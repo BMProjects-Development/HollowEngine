@@ -10,7 +10,7 @@ internal class IrisPreviewPipeline : AutoCloseable {
     private var source: IrisRenderingPipeline? = null
     private var preview: IrisRenderingPipeline? = null
 
-    fun bind() {
+    fun prepare() {
         if (!IrisHelper.hasIris) return
         val current = IrisHelper.currentPipeline() as? IrisRenderingPipeline
         if (source !== current) {
@@ -20,11 +20,19 @@ internal class IrisPreviewPipeline : AutoCloseable {
                 source = current
             }
         }
+        val view = preview ?: return
+        (view as IrisRenderingPipelineAccessor).`hollowengine$inheritBlockIds`(current as IrisRenderingPipelineAccessor)
+    }
+
+    fun bind() {
+        prepare()
         preview?.let(IrisPreviewScope::bind)
     }
 
     fun unbind() {
-        if (preview != null) IrisPreviewScope.clear()
+        val view = preview ?: return
+        IrisPreviewScope.clear()
+        (source as IrisRenderingPipelineAccessor).`hollowengine$inheritBlockIds`(view as IrisRenderingPipelineAccessor)
     }
 
     fun finish() {
@@ -38,5 +46,9 @@ internal class IrisPreviewPipeline : AutoCloseable {
         }
         preview = null
         source = null
+    }
+
+    companion object {
+        val active get() = IrisHelper.hasIris && IrisHelper.currentPipeline() is IrisRenderingPipeline
     }
 }

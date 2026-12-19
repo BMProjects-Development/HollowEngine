@@ -1,4 +1,7 @@
 {
+  "player_background": "Player view in background",
+  "overlay": "New overlay cutscene",
+  "camera_scene": "New fullscreen camera cutscene",
   "placement.title": "Reference point",
   "placement.map": "Map",
   "placement.detach": "Detach and keep world path",

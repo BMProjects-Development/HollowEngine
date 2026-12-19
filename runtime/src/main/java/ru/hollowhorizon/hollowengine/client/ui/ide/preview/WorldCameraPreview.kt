@@ -22,6 +22,7 @@ data class WorldCameraPreviewFrame(
     val environment: WorldPreviewEnvironment? = null,
     val cameraPath: List<Vec3f>? = null,
     val worldEye: Vector3d? = null,
+    val lens: CameraLens? = null,
 )
 
 /** Adds a live view of the loaded world to a dock surface. Input belongs to the caller. */
@@ -43,8 +44,10 @@ fun Modifier.worldCameraPreview(frame: () -> WorldCameraPreviewFrame): Modifier 
         }
 }
 
-internal class WorldPreviewView(val frame: () -> WorldCameraPreviewFrame) {
+internal class WorldPreviewView(val output: Boolean = false, val frame: () -> WorldCameraPreviewFrame) {
     val context = WorldViewContext()
+    var editorChunks = !output
+    var prepareOnly = false
     @Volatile
     var bounds: UiRect? = null
 

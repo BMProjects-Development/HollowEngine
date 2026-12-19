@@ -11,6 +11,7 @@ import ru.hollowhorizon.hollowengine.client.vfx.SceneVfxEffects
 import ru.hollowhorizon.hollowengine.common.scene.SceneObject
 import ru.hollowhorizon.hollowengine.common.scene.pose.evaluatePoses
 import ru.hollowhorizon.hollowengine.common.ui.scene.UiSceneView
+import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
 
 /** The widget owns playback. Its presentations can draw it at different resolutions in the same frame. */
 internal class ClientUiSceneView : UiSceneView() {
@@ -47,6 +48,7 @@ internal class ClientUiSceneView : UiSceneView() {
         frame: Long = TickHandler.renderFrame,
         ticks: Long = TickHandler.currentFrame.toLong(),
         partialTick: Float = TickHandler.partialTick,
+        eye: Vec3f = view.cameraPosition,
     ): SceneObject? {
         if (!isActive) return null
         val target = sceneObject ?: return null
@@ -54,7 +56,6 @@ internal class ClientUiSceneView : UiSceneView() {
         if (preparedFrame == frame) return target
         target.ensureModelsReady()
         if (effects.timelineDriven) {
-            val eye = view.cameraPosition
             effects.setCamera(Vec3(eye.x.toDouble(), eye.y.toDouble(), eye.z.toDouble()))
             preparedFrame = frame
             return target
@@ -64,7 +65,6 @@ internal class ClientUiSceneView : UiSceneView() {
                 fillAnimationVariables(it, null, partialTick, ticks)
             }
         }
-        val eye = view.cameraPosition
         effects.updateOffscreen(
             Vec3(eye.x.toDouble(), eye.y.toDouble(), eye.z.toDouble()), ticks + partialTick, partialTick,
         )

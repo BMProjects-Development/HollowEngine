@@ -186,7 +186,7 @@ object UiProps {
     val TextOverflow = inheritedProp("text-overflow", UiTextOverflow.SHOW)
     val BoxDecorationBreak = prop("box-decoration-break", UiBoxDecorationBreak.SLICE, fingerprint = true)
     val TextAlign = inheritedProp("text-align", UiTextAlign.LEFT, fingerprint = true)
-    val Whitespace = inheritedProp("white-space", UiWhitespace.COLLAPSE, fingerprint = true)
+    val Whitespace = inheritedProp("white-space", UiWhitespace.TRIM, fingerprint = true)
     val LineSpacing = inheritedProp("line-spacing", 0f, fingerprint = true)
     val SpaceWidth = inheritedProp<Float?>("space-width", null, fingerprint = true)
     val FontSize = inheritedProp<UiFontSize>(

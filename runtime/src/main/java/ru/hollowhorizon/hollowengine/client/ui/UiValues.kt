@@ -246,13 +246,14 @@ enum class UiTextAlign {
 
 /**
  * How runs of whitespace are treated when laying out text.
- * [COLLAPSE] folds consecutive spaces into one and drops leading/trailing spaces (prose default);
+ * [TRIM] keeps internal spacing and trims line edges. [COLLAPSE] also folds consecutive spaces.
  * [PRESERVE] keeps every space verbatim, so indentation and columns survive (code editors).
  */
 @Serializable
 enum class UiWhitespace {
     COLLAPSE,
     PRESERVE,
+    TRIM,
 }
 
 enum class UiCursorShape {

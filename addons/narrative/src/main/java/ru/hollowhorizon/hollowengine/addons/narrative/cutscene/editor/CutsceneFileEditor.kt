@@ -2,6 +2,8 @@ package ru.hollowhorizon.hollowengine.addons.narrative.cutscene.editor
 
 import androidx.compose.runtime.*
 import net.minecraft.client.Minecraft
+import ru.hollowhorizon.hollowengine.common.utils.math.QuatF
+import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
 import ru.hollowhorizon.hollowengine.addons.narrative.cutscene.*
 import ru.hollowhorizon.hollowengine.client.ui.ide.*
 import ru.hollowhorizon.hollowengine.client.ui.ide.timeline.ui.PublishTimeline
@@ -41,9 +43,37 @@ internal fun createCutsceneItem(ide: HollowIdeContext): UiDropdownItem =
     UiDropdownItem(
         CutsceneLang.CREATE.lang,
         mark = UiMenuParts.icon(CutsceneIcon),
-    ) { createCutscene(ide) }
+        children = CutsceneTemplate.entries.map { template ->
+            UiDropdownItem(template.label) { createCutscene(ide, template) }
+        },
+    )
 
-internal fun createCutscene(ide: HollowIdeContext, example: Boolean = false, directory: String = CutsceneStorage.ROOT_READABLE_PATH) {
+internal enum class CutsceneTemplate(private val key: String) {
+    OVERLAY("overlay"), CAMERA("camera_scene"), EXAMPLE("example");
+
+    val label get() = "hollowengine.gui.ide.cutscene.$key".lang
+
+    fun create(placement: CutscenePlacement): CutsceneAsset = when (this) {
+        OVERLAY -> CutsceneTemplates.blank()
+        EXAMPLE -> CutsceneTemplates.example()
+        CAMERA -> {
+            val client = Minecraft.getInstance()
+            val camera = client.gameRenderer.mainCamera
+            if (client.level == null || !camera.isInitialized) CutsceneTemplates.camera()
+            else {
+                val point = camera.position
+                val origin = placement.offset
+                val q = camera.rotation()
+                CutsceneTemplates.camera(
+                    Vec3f((point.x - origin.x).toFloat(), (point.y - origin.y).toFloat(), (point.z - origin.z).toFloat()),
+                    QuatF(q.x, q.y, q.z, q.w),
+                )
+            }
+        }
+    }
+}
+
+internal fun createCutscene(ide: HollowIdeContext, template: CutsceneTemplate = CutsceneTemplate.OVERLAY, directory: String = CutsceneStorage.ROOT_READABLE_PATH) {
     val placement = currentMapPlacement() ?: CutscenePlacement()
     ide.createFile(
         directory = directory,
@@ -51,7 +81,7 @@ internal fun createCutscene(ide: HollowIdeContext, example: Boolean = false, dir
         suggestedName = "cutscene",
         extension = CutsceneExtension,
     ) {
-        val scene = if (example) CutsceneTemplates.example() else CutsceneTemplates.blank()
+        val scene = template.create(placement)
         CutsceneStorage.encode(scene.copy(placement = placement))
     }
 }

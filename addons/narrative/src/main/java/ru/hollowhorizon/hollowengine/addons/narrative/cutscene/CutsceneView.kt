@@ -1,6 +1,7 @@
 package ru.hollowhorizon.hollowengine.addons.narrative.cutscene
 
 import ru.hollowhorizon.hollowengine.client.ui.HollowUiFrame
+import ru.hollowhorizon.hollowengine.client.ui.UiColor
 import ru.hollowhorizon.hollowengine.client.ui.scene.SceneUiHost
 import ru.hollowhorizon.hollowengine.client.ui.scene.SceneUiPresentation
 import ru.hollowhorizon.hollowengine.common.scene.*
@@ -18,7 +19,7 @@ class CutsceneView internal constructor(
 ) : AutoCloseable {
     private val root = run.root
     private val id = "cutscene/${UUID.randomUUID()}"
-    private val host = SceneUiHost()
+    private val host = SceneUiHost().apply { if (!run.asset.playerBackground) backdrop = UiColor.Black }
     private val mounts = mutableMapOf<String, SceneUiPresentation>()
     private var dirty = true
     private var closed = false

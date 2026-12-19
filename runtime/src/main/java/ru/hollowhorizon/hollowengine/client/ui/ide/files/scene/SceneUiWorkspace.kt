@@ -66,9 +66,19 @@ internal class SceneUiWorkspace(private val state: SceneEditorState) {
         private set
     var viewport = UiRect.Zero
     var scaling by mutableStateOf(false)
-    var orbit by mutableStateOf(false)
+    private var orbitEnabled by mutableStateOf(false)
+    var orbit: Boolean
+        get() = orbitEnabled && state.selectedAddress?.let(state.vfxDocument::node)
+            ?.componentOfType<UiSceneView>()?.let { it.refAddress("camera") == null } == true
+        set(value) { orbitEnabled = value }
     var checker by mutableStateOf(true)
-    val showsStage get() = state.animations.hasPrimary && mode != SurfaceMode.VIEW && !(mode == SurfaceMode.UI && checker)
+    private val worldBackground get() = state.animations.embedded?.previewWorldBackground != false
+    val showsStage get() = state.animations.hasPrimary && when (mode) {
+        SurfaceMode.WORLD -> true
+        SurfaceMode.VIEW -> false
+        SurfaceMode.UI -> worldBackground && !checker
+        SurfaceMode.RESULT -> worldBackground
+    }
     var snapping by mutableStateOf(true)
     var keep by mutableStateOf(false)
     var targeting by mutableStateOf(false)
@@ -275,7 +285,8 @@ internal class SceneUiWorkspace(private val state: SceneEditorState) {
         val scale = fitScale * zoom
         val view = SurfaceView(size, scale, (bounds.width - size.width * scale) / 2 + pan.x,
             (bounds.height - size.height * scale) / 2 + pan.y, aspect)
-        val preview = host ?: SceneUiHost().also { host = it }
+        val preview = host ?: SceneUiHost().also { it.editorPreview = true; host = it }
+        preview.backdrop = UiColor.Black.takeUnless { worldBackground || mode == SurfaceMode.UI && checker }
         val interactive = mode == SurfaceMode.RESULT && !state.animations.hasPrimary
         val mount = preview.show("editor", source, interactive = interactive)
         val mouse = if (interactive) view.local(pointer.x, pointer.y) else UiVec3(Float.NaN, Float.NaN)

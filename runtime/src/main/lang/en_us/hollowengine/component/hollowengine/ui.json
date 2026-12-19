@@ -1,4 +1,5 @@
 {
+  "scene_view.camera": "Camera",
   "surface": "UI surface",
   "surface.resolution": "Resolution",
   "surface.fit": "Scaling",

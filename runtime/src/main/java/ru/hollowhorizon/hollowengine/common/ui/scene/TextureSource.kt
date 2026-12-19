@@ -33,6 +33,7 @@ interface TextureProvider {
 
 fun interface TextureContext {
     fun surface(surface: UiSurface): ResourceLocation?
+    fun camera(camera: SceneCamera): ResourceLocation? = null
 }
 
 fun <T> SceneObject.textureSource(provider: T, output: String = "color"): TextureSource.Output

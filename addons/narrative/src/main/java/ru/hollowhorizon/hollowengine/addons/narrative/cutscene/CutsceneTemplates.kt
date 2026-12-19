@@ -2,13 +2,30 @@ package ru.hollowhorizon.hollowengine.addons.narrative.cutscene
 
 import ru.hollowhorizon.hollowengine.common.animation.*
 import ru.hollowhorizon.hollowengine.common.scene.*
-import ru.hollowhorizon.hollowengine.common.ui.scene.UiOpacity
-import ru.hollowhorizon.hollowengine.common.ui.scene.UiSurface
-import ru.hollowhorizon.hollowengine.common.ui.scene.UiText
+import ru.hollowhorizon.hollowengine.client.ui.percent
+import ru.hollowhorizon.hollowengine.client.ui.style.UiProps
+import ru.hollowhorizon.hollowengine.common.ui.scene.*
+import ru.hollowhorizon.hollowengine.common.utils.math.QuatF
+import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
 
 /** Templates are copied into a new document so every component and key stays editable. */
 internal object CutsceneTemplates {
     fun blank() = create { AnimationAsset(duration = 5f) }
+
+    fun camera(eye: Vec3f = Vec3f(0f, 1.62f, 0f), rotation: QuatF = QuatF.IDENTITY) = create { surface ->
+        val root = requireNotNull(surface.parent)
+        val node = root.create("Camera")
+        node.localTransform.translate(eye).rotate(rotation)
+        val camera = node.addComponent<SceneCamera>()
+        val environment = root.create("Environment").addComponent<SceneEnvironment>()
+        camera.environment = environment
+        val image = surface.create("View")
+        image.attach(UiImage(provider = image.textureSource(camera)))
+        val size = image.addComponent<UiSize>()
+        SceneStyleModifiers.write(size, UiProps.Width, 100.percent)
+        SceneStyleModifiers.write(size, UiProps.Height, 100.percent)
+        AnimationAsset(duration = 5f)
+    }.copy(playerBackground = false)
 
     fun example() = create { surface ->
         val fade = surface.create("Fade")

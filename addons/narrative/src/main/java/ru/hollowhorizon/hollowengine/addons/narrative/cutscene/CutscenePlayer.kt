@@ -5,7 +5,9 @@ import net.minecraft.world.level.Level
 import ru.hollowhorizon.hollowengine.HollowEngine
 import ru.hollowhorizon.hollowengine.client.render.WorldSceneBinding
 import ru.hollowhorizon.hollowengine.client.render.WorldViews
+import ru.hollowhorizon.hollowengine.client.ui.HollowUiFrame
 import ru.hollowhorizon.hollowengine.client.ui.render.MinecraftUiRenderer
+import ru.hollowhorizon.hollowengine.client.ui.scene.prepareCameraImages
 import ru.hollowhorizon.hollowengine.common.events.ClientOnly
 import ru.hollowhorizon.hollowengine.common.events.SubscribeEvent
 import ru.hollowhorizon.hollowengine.common.events.client.render.RenderHudEvent
@@ -16,6 +18,7 @@ import ru.hollowhorizon.hollowengine.common.events.level.LevelEvent
 @ClientOnly
 object CutscenePlayer {
     private class Showing(val level: Level, val run: CutsceneRun, val view: CutsceneView) {
+        var frame: HollowUiFrame? = null
         val renderer = lazy { MinecraftUiRenderer() }
 
         fun release(reason: CutsceneResult) {
@@ -91,16 +94,23 @@ object CutscenePlayer {
             return@present
         }
         if (!client.isPaused) active.run.advance(client.timer.realtimeDeltaTicks / 20f)
-        active.run.result?.let(::release)
+        active.run.result?.let {
+            release(it)
+            return@present
+        }
+        val window = client.window
+        val width = window.guiScaledWidth.toFloat()
+        val height = window.guiScaledHeight.toFloat()
+        active.frame = if (width > 0f && height > 0f) active.view.frame(width, height, System.nanoTime()).also {
+            it.prepareCameraImages(window.guiScale.toFloat())
+        } else null
     }
 
     // RenderHudEvent runs after HUD projections. Story fades use the default priority.
     @SubscribeEvent(priority = 1)
     fun onHud(event: RenderHudEvent) = present { active ->
-        val width = event.window.guiScaledWidth.toFloat()
-        val height = event.window.guiScaledHeight.toFloat()
-        if (width <= 0f || height <= 0f) return@present
+        val frame = active.frame ?: return@present
         event.guiGraphics.flush()
-        active.renderer.value.render(active.view.frame(width, height, System.nanoTime()))
+        active.renderer.value.render(frame)
     }
 }

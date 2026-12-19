@@ -36,8 +36,8 @@ internal fun textHssProperties(): List<HssProperty> = hssProperties {
 
     property(
         "white-space", "whitespace",
-        summary = "Whether runs of whitespace collapse or are preserved.",
-        syntax = syntax(keywordSlot("whitespace", "normal", "pre")),
+        summary = "Keep inner spaces, collapse runs, or preserve all whitespace including indentation.",
+        syntax = syntax(keywordSlot("whitespace", "trim", "normal", "pre")),
     ) { style { it.whitespace = parseWhitespace(value) } }
 
     property(

@@ -9,6 +9,7 @@ import net.irisshaders.iris.shaderpack.programs.ProgramSet;
 import net.irisshaders.iris.shaderpack.programs.ProgramSource;
 import net.minecraft.client.renderer.ShaderInstance;
 import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.gen.Invoker;
 import org.spongepowered.asm.mixin.injection.At;
@@ -21,6 +22,9 @@ import java.io.IOException;
 
 @Mixin(value = IrisRenderingPipeline.class, remap = false)
 public abstract class IrisRenderingPipelineMixin implements IrisRenderingPipelineAccessor {
+    @Shadow
+    private boolean initializedBlockIds;
+
     @Unique
     private ProgramSet hollowengine$programSet;
 
@@ -37,6 +41,18 @@ public abstract class IrisRenderingPipelineMixin implements IrisRenderingPipelin
     @Override
     public ProgramSet getProgramSet() {
         return hollowengine$programSet;
+    }
+
+    @Override
+    public boolean hollowengine$blockIdsReady() {
+        return initializedBlockIds;
+    }
+
+    @Override
+    public void hollowengine$inheritBlockIds(IrisRenderingPipelineAccessor source) {
+        if (hollowengine$programSet == source.getProgramSet() && source.hollowengine$blockIdsReady()) {
+            initializedBlockIds = true;
+        }
     }
 
     @Override

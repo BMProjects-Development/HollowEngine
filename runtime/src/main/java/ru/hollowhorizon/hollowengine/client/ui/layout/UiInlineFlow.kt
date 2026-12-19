@@ -300,7 +300,7 @@ private fun tokenizeSpanWords(span: SpanNode, style: UiComputedStyle, group: Gro
     val inlineStyle = UiInlineStyle(effects = effects)
     val spaceWidth = style.spaceWidth ?: UiTextLayouter.measureStyledTextWidth(" ", fontSize, fontFamily, inlineStyle)
     val height = UiTextFonts.resolve(fontFamily).lineHeight(fontSize)
-    val preserve = style.whitespace == UiWhitespace.PRESERVE
+    val whitespace = style.whitespace
     val text = span.text
     var wordStart = -1
     fun flush(end: Int) {
@@ -323,8 +323,8 @@ private fun tokenizeSpanWords(span: SpanNode, style: UiComputedStyle, group: Gro
 
             ch.isInlineWhitespace() -> {
                 flush(index)
-                if (preserve) {
-                    out += SpacePiece(spaceWidth, height, group, preserve = true, sourceStart = index)
+                if (whitespace != UiWhitespace.COLLAPSE || out.lastOrNull() !is SpacePiece) {
+                    out += SpacePiece(spaceWidth, height, group, preserve = whitespace == UiWhitespace.PRESERVE, sourceStart = index)
                 } else if (out.lastOrNull() !is SpacePiece) {
                     out += SpacePiece(spaceWidth, height, group, sourceStart = index)
                 }

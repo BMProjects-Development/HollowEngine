@@ -1,4 +1,5 @@
 {
+  "inline_camera": "Built-in camera",
   "panel_backdrop": "Backdrop source",
   "panel_ui_only": "Interface only",
   "panel_world": "Surrounding world",

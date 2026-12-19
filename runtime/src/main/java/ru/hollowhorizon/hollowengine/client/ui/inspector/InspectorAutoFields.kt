@@ -13,6 +13,7 @@ import ru.hollowhorizon.hollowengine.client.ui.layout.UiRect
 import ru.hollowhorizon.hollowengine.client.ui.widgets.*
 import ru.hollowhorizon.hollowengine.client.utils.lang
 import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorWidget
+import ru.hollowhorizon.hollowengine.common.scene.ComponentRegistry
 import ru.hollowhorizon.hollowengine.common.scene.SceneAddress
 import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
 import ru.hollowhorizon.hollowengine.common.utils.math.VectorDescriptors
@@ -198,7 +199,8 @@ internal fun ValueEditor(
         val current = if (value is JsonNull) null else runCatching {
             ComponentJson.format.decodeFromJsonElement(SceneAddress.serializer(), value)
         }.getOrNull()
-        SceneAddressField(label, description, current, nullable = descriptor.isNullable, id = path) { next ->
+        val type = hints.componentField?.let { key -> owner?.let(ComponentRegistry::ofOrNull)?.schema?.get(key)?.componentTarget }
+        SceneAddressField(label, description, current, nullable = descriptor.isNullable, id = path, type = type) { next ->
             val encoded = if (next == null) JsonNull else ComponentJson.format.encodeToJsonElement(
                 SceneAddress.serializer(), next,
             )

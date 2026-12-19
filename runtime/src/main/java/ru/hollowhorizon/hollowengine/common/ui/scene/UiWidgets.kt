@@ -74,6 +74,10 @@ open class UiSceneView(
     var cameraPosition: Vec3f = DEFAULT_CAMERA_POSITION,
     var cameraRotation: Vec3f = DEFAULT_CAMERA_ROTATION,
 ) : UiWidget(), LocalSceneScope {
+    var camera: SceneCamera? by componentRef()
+
+    fun localCamera(): SceneCamera? = camera?.takeIf { it.sceneObject?.spatialScope === this }
+
     companion object {
         internal val DEFAULT_CAMERA_POSITION = Vec3f(0f, 1f, -3f)
         internal val DEFAULT_CAMERA_ROTATION = Vec3f(0f, ModelSpace.FRONT_CAMERA_YAW, 0f)

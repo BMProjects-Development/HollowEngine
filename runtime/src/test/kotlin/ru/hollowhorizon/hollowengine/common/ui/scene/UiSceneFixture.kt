@@ -30,7 +30,7 @@ abstract class UiSceneFixture {
         @JvmStatic
         fun register() {
             val types = listOf(
-                UiSurface::class, UiPanel::class, ScreenProjection::class, UiMarker::class,
+                SceneCamera::class, SceneEnvironment::class, UiSurface::class, UiPanel::class, ScreenProjection::class, UiMarker::class,
                 UiBox::class, UiRow::class, UiColumn::class, UiSceneView::class, UiInlineFlow::class, UiImage::class,
                 UiText::class, UiButton::class, UiScriptPanel::class, UiAction::class, UiAnchor::class,
                 UiTextStyle::class, UiSize::class, UiLayer::class, UiMargin::class, UiPadding::class,

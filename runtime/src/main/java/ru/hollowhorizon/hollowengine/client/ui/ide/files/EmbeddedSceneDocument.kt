@@ -37,6 +37,7 @@ abstract class EmbeddedSceneDocument<S : Any>(
     }
 
     protected open fun onSettingsChanged() = Unit
+    open val previewWorldBackground: Boolean get() = true
     open val previewSpace: SceneWorldSpace? get() = null
     open val diagnostics: List<String> get() = emptyList()
 

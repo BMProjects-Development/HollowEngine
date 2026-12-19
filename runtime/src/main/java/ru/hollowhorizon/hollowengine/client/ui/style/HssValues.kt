@@ -98,6 +98,7 @@ internal fun parseBoxDecorationBreak(value: String): UiBoxDecorationBreak = when
 }
 
 internal fun parseWhitespace(value: String): UiWhitespace = when (value.trim().lowercase()) {
+    "trim" -> UiWhitespace.TRIM
     "normal", "collapse" -> UiWhitespace.COLLAPSE
     "pre", "preserve", "pre-wrap" -> UiWhitespace.PRESERVE
     else -> throw IllegalArgumentException("Unknown white-space '$value'")

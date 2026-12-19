@@ -1,0 +1,60 @@
+package ru.hollowhorizon.hollowengine.common.scene
+
+import kotlinx.serialization.SerialName
+import ru.hollowhorizon.hollowengine.api.Registerable
+import ru.hollowhorizon.hollowengine.api.Syncable
+import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorCategory
+import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorIcon
+import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorNotAnimated
+import ru.hollowhorizon.hollowengine.common.ui.scene.SurfaceResolution
+import ru.hollowhorizon.hollowengine.common.ui.scene.TextureContext
+import ru.hollowhorizon.hollowengine.common.ui.scene.TextureProvider
+import kotlin.math.roundToInt
+
+/** Node-local -Z is forward. FOV is vertical in degrees, clipping distances are in scene units. */
+@Registerable
+@Syncable
+@SerialName("hollowengine:camera")
+@EditorCategory("hollowengine.gui.component_categories.environment")
+@EditorIcon("hollowengine:textures/gui/icons/camera.svg")
+@ExcludesComponent(SceneCamera::class)
+class SceneCamera(
+    var fov: Float = 50f,
+    var near: Float = 0.05f,
+    var far: Float = 1024f,
+    @EditorNotAnimated var width: Int = 1920,
+    @EditorNotAnimated var height: Int = 1080,
+    @EditorNotAnimated var fixedResolution: Boolean = false,
+) : Component(), TextureProvider {
+    var environment: SceneEnvironment? by componentRef()
+
+    override val textureOutputs get() = COLOR
+    override fun texture(output: String, context: TextureContext) = if (output in COLOR) context.camera(this) else null
+
+    /** With adaptive resolution, width and height define only the aspect ratio. */
+    fun frameSize(outputWidth: Int, outputHeight: Int, limit: Int): SurfaceResolution? {
+        if (width <= 0 || height <= 0 || outputWidth <= 0 || outputHeight <= 0 || limit <= 0) return null
+        if (fixedResolution) return SurfaceResolution(width, height).takeIf { maxOf(width, height) <= limit }
+        val scale = minOf(minOf(outputWidth, limit).toDouble() / width, minOf(outputHeight, limit).toDouble() / height)
+        return SurfaceResolution((width * scale).roundToInt().coerceAtLeast(1), (height * scale).roundToInt().coerceAtLeast(1))
+    }
+
+    private companion object {
+        val COLOR = setOf("color")
+    }
+}
+
+enum class SceneWeather { INHERIT, CLEAR, RAIN, THUNDER }
+
+/** Optional per-camera overrides. Time is measured in ticks since the beginning of the day. */
+@Registerable
+@Syncable
+@SerialName("hollowengine:environment")
+@EditorCategory("hollowengine.gui.component_categories.environment")
+@EditorIcon("hollowengine:textures/gui/icons/view/preview.svg")
+@ExcludesComponent(SceneEnvironment::class)
+class SceneEnvironment(
+    var overrideTime: Boolean = false,
+    var timeOfDay: Float = 6000f,
+    var weather: SceneWeather = SceneWeather.INHERIT,
+) : Component()

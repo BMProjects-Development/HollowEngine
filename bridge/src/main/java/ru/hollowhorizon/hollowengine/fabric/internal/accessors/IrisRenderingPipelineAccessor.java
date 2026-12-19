@@ -13,6 +13,10 @@ import java.io.IOException;
 public interface IrisRenderingPipelineAccessor {
     ProgramSet getProgramSet();
 
+    boolean hollowengine$blockIdsReady();
+
+    void hollowengine$inheritBlockIds(IrisRenderingPipelineAccessor source);
+
     ShaderInstance hollowengine$createShader(
         String name,
         ProgramSource source,
