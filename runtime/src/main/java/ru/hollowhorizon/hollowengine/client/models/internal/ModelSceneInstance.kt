@@ -22,7 +22,7 @@ class ModelSceneInstance private constructor(
     private var authoredConstraintsApplied = false
     private var target: PoseTarget? = null
     private val hierarchySubscription: EventSubscription = root.scene.onChanged.register { event ->
-        if (event is SceneChangedEvent.Hierarchy) target = null
+        if (event is SceneChangedEvent.Hierarchy) target?.hierarchyChanged = true
     }
 
     /** Imported pose nodes in hierarchy order, including loader-generated transforms. */
@@ -32,18 +32,21 @@ class ModelSceneInstance private constructor(
     internal fun forgetPose(index: Int, node: SceneObject) {
         if (imported[index] !== node) return
         imported.remove(index)
-        target = null
+        target?.hierarchyChanged = true
     }
 
     /** Unified hierarchy [PoseTarget] backed by this instance's model bones and attached scene nodes. */
     fun poseTarget(): PoseTarget {
-        target?.let { return it }
+        target?.takeUnless { it.hierarchyChanged }?.let { return it }
         return PoseTarget.forHierarchy(
             root = root,
             animations = model.animationsByName,
             molangDefaults = model.molangDefaults,
             includeRoot = false,
-        ).also { target = it }
+        ).also {
+            it.inheritPose(target)
+            target = it
+        }
     }
 
     fun node(path: List<String>): SceneObject? = root.resolveRelative(path)
@@ -123,7 +126,7 @@ class ModelSceneInstance private constructor(
         }
         this.model = replacement
         imported = next
-        target = null
+        target?.hierarchyChanged = true
         authoredConstraintsApplied = false
         failures.throwIfAny()
         return removed

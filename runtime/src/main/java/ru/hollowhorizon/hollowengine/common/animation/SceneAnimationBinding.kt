@@ -1,0 +1,166 @@
+package ru.hollowhorizon.hollowengine.common.animation
+
+import net.minecraft.world.entity.Entity
+import net.minecraft.world.level.Level
+import ru.hollowhorizon.hollowengine.client.models.internal.animator.*
+import ru.hollowhorizon.hollowengine.common.attachments.api.sceneObjectOrNull
+import ru.hollowhorizon.hollowengine.common.events.LogicalSide
+import ru.hollowhorizon.hollowengine.common.models.LayerBlendMode
+import ru.hollowhorizon.hollowengine.common.scene.*
+import ru.hollowhorizon.hollowengine.common.scene.pose.*
+
+/**
+ * A timeline routed to its own scene and borrowed subtrees. Use on the scene thread and close on cancellation.
+ * The caller resolves the cast, advances playback and dispatches events. Times are in seconds.
+ */
+class SceneAnimationBinding private constructor(
+    private val duration: Float,
+    private val roles: List<AnimationRole>,
+    plan: Map<AnimationRole, AnimationAsset>,
+) : AutoCloseable {
+    private val ownership = AnimationOwnership()
+    private val layers = plan.entries.groupBy({ it.key.root }, { it.value })
+    private val registrations = mutableListOf<AutoCloseable>()
+    private val listeners = mutableListOf<AutoCloseable>()
+    private val roots = layers.keys
+    private val scenes = roots.map { it.scene }.distinct()
+    private var time = Float.NaN
+    private var data = emptyMap<String, Float>()
+    private var closed = false
+
+    val isActive: Boolean get() = !closed && ownership.active && roles.all { it.actor.isAvailable() }
+
+    private fun install() {
+        ownership.acquire(roles, ::close)
+        check(!closed && ownership.active) { "A channel was lost during animation binding" }
+        val nodes = roles.flatMap { role -> role.claims.map { it.node } + role.root }.distinct()
+        for (node in nodes) listeners += node.onRemoval(::close)
+        for ((root, assets) in layers) {
+            val driver = root.poseDriver()
+            registrations += root.scene.poseEngine.retainAnimationRoot(root)
+            driver.pipeline.register(this, poseContributor(PosePriorities.BOUND_ANIMATION) { target, context ->
+                if (!time.isFinite() || context.sceneSample != null || !isActive) return@poseContributor
+                val sceneTarget = target.includingRoot()
+                for (asset in assets) {
+                    val frame = AnimatorEvaluationContext()
+                    frame.sampleAt(time, root.scene.context.side, data)
+                    frame.variableDefaults = target.molangDefaults
+                    val pose = asset.sampleAt(sceneTarget, frame, time, sceneTarget.poseNodesByIndex.keys, 1f)
+                    sceneTarget.apply(pose, LayerBlendMode.Override, 1f)
+                    context.animations.addAll(frame.animations)
+                }
+            })
+        }
+    }
+
+    /** Updates all owners before solving cross-scene constraints. Repeating a time never advances a layer. */
+    fun evaluate(seconds: Float, values: Map<String, Float> = emptyMap()) {
+        require(seconds.isFinite())
+        if (!isActive) {
+            close()
+            error("Animation binding is closed or has lost an owner")
+        }
+        time = seconds.coerceIn(0f, duration)
+        data = values
+        try {
+            refresh()
+        } catch (failure: Exception) {
+            runCatching { close() }.exceptionOrNull()?.let(failure::addSuppressed)
+            throw failure
+        }
+    }
+
+    private fun refresh() {
+        val released = if (closed) {
+            roles.asSequence().flatMap { it.claims }.filter { it.component == null }.mapTo(hashSetOf()) { it.node }
+        } else emptySet()
+        ScenePoseEngine.evaluateAll(scenes, shouldPose = { _, node, _, _ ->
+            roots.any { !it.isRemoved && node.isInBranch(it) }
+        }, beforePose = { _, _, driver, _ ->
+            if (released.isNotEmpty()) driver.activeTarget?.releaseFrozen(released)
+        }) { scene, _ ->
+            val owner = scene.extensionOrNull<Entity>()
+            val context = if (owner == null) AnimatorEvaluationContext() else AnimatorEvaluationContext(owner)
+            context.refreshSide = scene.context.side
+            context
+        }
+    }
+
+    override fun close() {
+        if (closed) return
+        closed = true
+        val failures = SceneFailures()
+        listeners.forEach { failures.capture(it::close) }
+        listeners.clear()
+        for (root in roots) {
+            if (!root.isRemoved && !root.scene.isClosed) {
+                failures.capture { root.poseDriverOrNull()?.pipeline?.unregister(this) }
+            }
+        }
+        if (time.isFinite()) failures.capture(::refresh)
+        registrations.asReversed().forEach { failures.capture(it::close) }
+        registrations.clear()
+        failures.capture(ownership::close)
+        failures.throwIfAny()
+    }
+
+    companion object {
+        /** Lookup only. Loading a missing body or creating its scene belongs to the world owner. */
+        fun target(entity: Entity, level: Level): SceneObject? {
+            if (entity.level() !== level || entity.isRemoved || !entity.isAlive) return null
+            val root = entity.sceneObjectOrNull ?: return null
+            return root.takeIf { !it.scene.isClosed && it.scene.extensionOrNull<Entity>() === entity &&
+                level.isClientSide == (it.scene.context.side == LogicalSide.CLIENT) }
+        }
+
+        /** Accept only entities already attached to this level. No UUID lookup or entity creation happens here. */
+        fun bindEntities(
+            stage: SceneObject, animation: AnimationAsset, level: Level, actors: Map<SceneAddress, Entity>,
+        ): SceneAnimationBinding = bind(stage, animation, actors.mapValues { (address, entity) ->
+            requireNotNull(target(entity, level)) { "Unavailable actor '${entity.uuid}' for '$address'" }
+        })
+
+        /** Each key is the authored root of a role. No actor is spawned or reparented. */
+        fun bind(stage: SceneObject, animation: AnimationAsset, roles: Map<SceneAddress, SceneObject>): SceneAnimationBinding =
+            create(stage, animation, roles, preview = false)
+
+        /** Preview roles are visual samples owned by the same isolated preview scene. */
+        fun preview(stage: SceneObject, animation: AnimationAsset, samples: Map<SceneAddress, SceneObject>): SceneAnimationBinding {
+            require(samples.values.all { it.scene === stage.scene }) { "Preview targets must belong to the preview scene" }
+            return create(stage, animation, samples, preview = true)
+        }
+
+        private fun create(
+            stage: SceneObject, animation: AnimationAsset, targets: Map<SceneAddress, SceneObject>, preview: Boolean,
+        ): SceneAnimationBinding {
+            require(animation.duration.isFinite() && animation.duration >= 0f)
+            val actors = mutableMapOf<SceneObject, AnimationActor>()
+            fun role(address: SceneAddress, root: SceneObject): AnimationRole {
+                require(address.relative) { "Expected a relative role address: $address" }
+                require(root.scene.context.side == stage.scene.context.side) { "Wrong logical side for $address" }
+                val actor = actors.getOrPut(root) { AnimationActor(root, preview) }
+                if (!preview && address.owner != null && actor.entity != null) {
+                    require(address.owner == actor.entity.uuid) { "Wrong entity for $address" }
+                }
+                return AnimationRole(address, actor)
+            }
+            val roles = buildList {
+                add(role(SceneAddress.self(), stage))
+                for ((address, target) in targets) {
+                    require(!address.isSelfRoot) { "The stage cannot be rebound" }
+                    add(role(address, target))
+                }
+            }
+            require(actors.values.mapNotNull { it.level }.distinct().size <= 1) { "Animation owners belong to different levels" }
+            val plan = BoundAnimationPlan(stage, roles).compile(animation)
+            val binding = SceneAnimationBinding(animation.duration, roles, plan)
+            try {
+                binding.install()
+                return binding
+            } catch (failure: Exception) {
+                runCatching { binding.close() }.exceptionOrNull()?.let(failure::addSuppressed)
+                throw failure
+            }
+        }
+    }
+}

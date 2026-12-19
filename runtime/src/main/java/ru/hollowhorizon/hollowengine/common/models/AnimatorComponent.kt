@@ -1,6 +1,7 @@
 package ru.hollowhorizon.hollowengine.common.models
 
 import kotlinx.serialization.SerialName
+import ru.hollowhorizon.hollowengine.common.scene.pose.poseEngineOrNull
 import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorCategory
 import net.minecraft.resources.ResourceLocation
 import ru.hollowhorizon.hollowengine.api.Registerable
@@ -91,6 +92,7 @@ internal fun AnimatorComponent.resolveTarget(owner: SceneObject): SceneObject? {
 /** Whether any active node in this [SceneObject] subtree carries an enabled [AnimatorComponent] with layers or a controller. */
 internal fun SceneObject.hasActiveAnimators(): Boolean {
     if (isRemoved || !isActive) return false
+    if (scene.poseEngineOrNull?.hasBoundAnimation(this) == true) return true
     for (ref in scene.activeBindings(AnimatorComponent::class)) {
         val node = ref.owner as? SceneObject ?: continue
         if (node.isRemoved || !node.isInBranch(this)) continue

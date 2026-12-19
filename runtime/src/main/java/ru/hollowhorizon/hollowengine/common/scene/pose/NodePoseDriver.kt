@@ -209,8 +209,11 @@ internal class NodePoseDriver(
     }
 
     private fun plainTargetFor(root: SceneObject): PoseTarget {
-        cachedPlainTarget?.let { return it }
-        return PoseTarget.forHierarchy(root).also { cachedPlainTarget = it }
+        cachedPlainTarget?.takeUnless { it.hierarchyChanged }?.let { return it }
+        return PoseTarget.forHierarchy(root).also {
+            it.inheritPose(cachedPlainTarget)
+            cachedPlainTarget = it
+        }
     }
 
     private fun watchHierarchy(scene: Scene) {
@@ -219,7 +222,7 @@ internal class NodePoseDriver(
         watchedScene = scene
         hierarchySubscription = scene.onChanged.register { event ->
             if (event is SceneChangedEvent.Hierarchy) {
-                cachedPlainTarget = null
+                cachedPlainTarget?.hierarchyChanged = true
             }
         }
     }

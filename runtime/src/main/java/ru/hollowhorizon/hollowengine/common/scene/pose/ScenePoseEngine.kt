@@ -18,6 +18,19 @@ internal class ScenePoseEngine : AutoCloseable {
     private val models = LinkedHashMap<SceneObject, ScenePoseModel>()
     private val animators = LinkedHashSet<ScenePoseAnimator>()
     private val drivers = IdentityHashMap<SceneObject, NodePoseDriver>()
+    private val boundRoots = linkedMapOf<SceneObject, Int>()
+
+    /** Plain subtrees may have no model or AnimatorComponent to put them in the frame. */
+    fun retainAnimationRoot(root: SceneObject): AutoCloseable {
+        boundRoots[root] = (boundRoots[root] ?: 0) + 1
+        return AutoCloseable {
+            val count = boundRoots[root] ?: return@AutoCloseable
+            if (count == 1) boundRoots.remove(root) else boundRoots[root] = count - 1
+        }
+    }
+
+    fun hasBoundAnimation(root: SceneObject? = null) =
+        boundRoots.keys.any { !it.isRemoved && (root == null || it.isInBranch(root)) }
 
     /** Optional hook (e.g. client VFX) reporting whether active effects keep the scene from settling. */
     var hasLiveEffects: (() -> Boolean)? = null
@@ -93,7 +106,7 @@ internal class ScenePoseEngine : AutoCloseable {
 
     val activeModels: Collection<ScenePoseModel> get() = models.values
 
-    fun hasActiveAnimators(scopeRoot: SceneObject? = null): Boolean = animators.any { animator ->
+    fun hasActiveAnimators(scopeRoot: SceneObject? = null): Boolean = hasBoundAnimation(scopeRoot) || animators.any { animator ->
         val target = animator.resolveTargetNode() ?: return@any false
         if (scopeRoot != null && !target.isInBranch(scopeRoot)) return@any false
         val driver = drivers[target] ?: return@any true
@@ -180,6 +193,11 @@ internal class ScenePoseEngine : AutoCloseable {
             }
         }
 
+        for (root in boundRoots.keys) {
+            if (root.isRemoved || scopeRoot != null && !root.isInBranch(scopeRoot)) continue
+            if (seenTargets.add(root)) targets += root
+        }
+
         for (extra in extraTargets) {
             if (!extra.isRemoved && extra.scene === scene && seenTargets.add(extra)) {
                 targets += extra
@@ -245,6 +263,7 @@ internal class ScenePoseEngine : AutoCloseable {
         drivers.clear()
         models.clear()
         animators.clear()
+        boundRoots.clear()
         hasLiveEffects = null
     }
 
