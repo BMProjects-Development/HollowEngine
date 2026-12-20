@@ -1,17 +1,12 @@
 package ru.hollowhorizon.hollowengine.common.scene
 
+import kotlinx.serialization.Serializable
 import java.lang.annotation.Inherited
 import kotlin.reflect.KClass
 
 /** Validates the proposed configuration in the owner hierarchy before a live edit. */
 internal interface ComponentValidation {
-    fun configurationProblem(node: SceneObject): String? = null
-    fun configurationProblem(scene: Scene): String? = null
-    fun problemOn(owner: ComponentOwner): String? = when (owner) {
-        is SceneObject -> configurationProblem(owner)
-        is Scene -> configurationProblem(owner)
-        else -> error("Unsupported component owner $owner")
-    }
+    fun configurationProblem(owner: ComponentOwner): String?
 }
 
 /**
@@ -23,17 +18,11 @@ internal interface ComponentValidation {
 @Target(AnnotationTarget.CLASS)
 annotation class AllowMultiple
 
-/** Restricts this component class to a root [SceneObject] (`parent == null`). */
+/** This component belongs to the scene itself, including when upgrading a legacy entity prefab. */
 @Inherited
 @Retention(AnnotationRetention.RUNTIME)
 @Target(AnnotationTarget.CLASS)
 annotation class RootOnly
-
-/** Former entity-root bindings are upgraded at asset boundaries, never on a child node. */
-@Inherited
-@Retention(AnnotationRetention.RUNTIME)
-@Target(AnnotationTarget.CLASS)
-internal annotation class FormerlyOnRoot
 
 /**
  * The owner itself provides its [ComponentOwner] types, defaulting to [SceneObject].
@@ -46,8 +35,10 @@ internal annotation class FormerlyOnRoot
 annotation class RequiresExtension(vararg val extensions: KClass<*>)
 
 /** Search the logical node tree. A [Scene] is a separate owner, not the parent of its roots. */
-enum class ComponentSearch { SELF, PARENT, ANCESTORS, SELF_AND_ANCESTORS, SCOPE }
+@Serializable
+enum class ComponentSearch { SELF, PARENT, ANCESTORS, SELF_AND_ANCESTORS, SCOPE, SCENE }
 
+@Serializable
 enum class ComponentMatch { ALL, ANY }
 
 /**
@@ -96,7 +87,6 @@ data class ComponentRules(
     val extensions: List<KClass<*>> = emptyList(),
     val allowMultiple: Boolean = false,
     val rootOnly: Boolean = false,
-    internal val formerlyOnRoot: Boolean = false,
     val conditions: List<ComponentCondition> = emptyList(),
     val allowedChildren: List<KClass<*>>? = null,
 ) {
@@ -104,7 +94,6 @@ data class ComponentRules(
 
     fun acceptsOwner(candidate: ComponentOwner): Boolean {
         if (!ownerTypes.all { candidate.extensionOrNull(it) != null }) return false
-        if (rootOnly && (candidate !is SceneObject || candidate.parent != null)) return false
         val scope = (candidate as? SceneObject)?.scope
         return acceptsExtensions(candidate.scene, scope) ||
             scope != null && candidate.scene.extensionOrNull<ComponentLoad>() != null
@@ -114,11 +103,8 @@ data class ComponentRules(
         if (scope != null) extensions.all { scope.extensionOrNull(it) != null }
         else !scene.context.enforcesExtensions || extensions.all { scene.extensionOrNull(it) != null }
 
-    fun acceptsPrefabOwner(candidate: SceneObject?): Boolean {
-        if (!ownerTypes.all { it.java.isAssignableFrom(SceneObject::class.java) }) return false
-        if (rootOnly && candidate != null && candidate.parent != null) return false
-        return true
-    }
+    fun acceptsType(type: KClass<out ComponentOwner>): Boolean =
+        ownerTypes.all { it.java.isAssignableFrom(type.java) }
 
     companion object {
         private val DEFAULT_OWNER_TYPES: List<KClass<*>> = listOf(SceneObject::class)
@@ -127,12 +113,12 @@ data class ComponentRules(
             override fun computeValue(type: Class<*>): ComponentRules {
                 val declared = type.getAnnotation(RequiresExtension::class.java)?.extensions?.toList().orEmpty()
                 val (owners, extensions) = declared.partition { it.isOwnerType }
+                val rootOnly = type.isAnnotationPresent(RootOnly::class.java)
                 return ComponentRules(
-                    ownerTypes = owners.ifEmpty { DEFAULT_OWNER_TYPES },
+                    ownerTypes = if (rootOnly) (owners + Scene::class).distinct() else owners.ifEmpty { DEFAULT_OWNER_TYPES },
                     extensions = extensions,
                     allowMultiple = type.isAnnotationPresent(AllowMultiple::class.java),
-                    formerlyOnRoot = type.isAnnotationPresent(FormerlyOnRoot::class.java),
-                    rootOnly = type.isAnnotationPresent(RootOnly::class.java),
+                    rootOnly = rootOnly,
                     allowedChildren = type.getAnnotation(AllowsChildren::class.java)?.components?.toList(),
                     conditions = buildList {
                         var current: Class<*>? = type

@@ -109,7 +109,7 @@ class UiImage(
 ) : UiWidget(), ComponentValidation {
     var surface: UiSurface? by componentRef()
 
-    override fun configurationProblem(node: SceneObject) = SurfaceImages.problem(node, this)
+    override fun configurationProblem(owner: ComponentOwner) = SurfaceImages.problem(owner as SceneObject, this)
 }
 
 @Registerable

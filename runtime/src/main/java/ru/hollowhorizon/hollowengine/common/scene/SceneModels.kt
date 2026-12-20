@@ -3,6 +3,7 @@ package ru.hollowhorizon.hollowengine.common.scene
 import net.minecraft.world.entity.Entity
 import ru.hollowhorizon.hollowengine.common.attachments.api.sceneObject
 import ru.hollowhorizon.hollowengine.common.attachments.api.sceneObjectOrNull
+import ru.hollowhorizon.hollowengine.common.attachments.api.sceneOrNull
 import ru.hollowhorizon.hollowengine.common.models.ModelArmature
 import ru.hollowhorizon.hollowengine.common.models.hasModelArmature
 import java.util.UUID
@@ -38,7 +39,7 @@ internal fun SceneObject.sceneModels(includeDisabled: Boolean = false): List<Sce
 
 /** Collects every model reference attached inside this entity's scene hierarchy. */
 internal fun Entity.sceneModels(includeDisabled: Boolean = false): List<SceneModelRef> =
-    sceneObjectOrNull?.sceneModels(includeDisabled).orEmpty()
+    sceneOrNull?.children?.flatMap { it.sceneModels(includeDisabled) }.orEmpty()
 
 /** First non-blank model asset path in this [SceneObject] hierarchy, if any. */
 internal fun SceneObject.firstModelLocation(): String? =

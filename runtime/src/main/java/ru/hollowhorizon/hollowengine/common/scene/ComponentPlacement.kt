@@ -8,16 +8,16 @@ import java.util.UUID
 internal fun SceneObject.placementOwner(tag: CompoundTag, isScene: Boolean = false): ComponentOwner {
     if (isScene) return requireSceneOwner()
     if (parent != null) return this
-    return if (tag.formerlyOnRoot()) scene else this
+    return if (tag.requiresSceneOwner()) scene else this
 }
 
-internal fun CompoundTag.formerlyOnRoot(): Boolean {
+internal fun CompoundTag.requiresSceneOwner(): Boolean {
     val type = ResourceLocation.tryParse(getString("type")) ?: return false
-    return ComponentRegistry.ofOrNull(type)?.rules?.formerlyOnRoot == true
+    return ComponentRegistry.ofOrNull(type)?.rules?.rootOnly == true
 }
 
 internal val PrefabOp.SetComponent.targetsScene: Boolean
-    get() = isScene || path.isEmpty() && component.formerlyOnRoot()
+    get() = isScene || path.isEmpty() && component.requiresSceneOwner()
 
 internal fun SceneObject.requireSceneOwner(): Scene {
     require(parent == null) { "A scene component cannot be mounted on a child node" }
@@ -27,7 +27,7 @@ internal fun SceneObject.requireSceneOwner(): Scene {
 internal fun ComponentOwner.bindingOwner(id: UUID): ComponentOwner {
     if (this !is SceneObject || parent != null || component(id) != null) return this
     val value = scene.component(id) ?: scene.createDefaultComponent(id)?.data ?: return this
-    return if (ComponentRules.of(value.javaClass).formerlyOnRoot) scene else this
+    return if (ComponentRules.of(value.javaClass).rootOnly) scene else this
 }
 
 internal val ComponentOwner.storeOrNull: SceneComponentStore?

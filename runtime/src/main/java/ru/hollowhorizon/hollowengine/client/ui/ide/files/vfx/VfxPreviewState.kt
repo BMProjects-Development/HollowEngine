@@ -12,6 +12,8 @@ import ru.hollowhorizon.hollowengine.client.scene.ClientSceneContext
 import ru.hollowhorizon.hollowengine.client.ui.ChangeSignal
 import ru.hollowhorizon.hollowengine.client.ui.UiCanvasDrawScope
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.HollowIdeVfxDocument
+import ru.hollowhorizon.hollowengine.client.ui.ide.files.previewEmitter
+import ru.hollowhorizon.hollowengine.common.vfx.VfxEmitterSpec
 import ru.hollowhorizon.hollowengine.client.ui.widgets.OrbitCamera
 import ru.hollowhorizon.hollowengine.client.ui.widgets.SceneViewportState
 import ru.hollowhorizon.hollowengine.client.vfx.SceneVfxEffects
@@ -154,13 +156,16 @@ class VfxPreviewState(
         val docRevision = document.prefabDocument.revision
         if (sourceRoot === root && sourceRevision == docRevision) return false
         val widget = root.componentOfType<UiWidget>(true) != null
-        val current = previewRoot?.takeIf { sourceRoot === root && (it.parent != null) == widget }
+        val particle = !widget && document.prefab.previewEmitter()
+        val current = previewRoot?.takeIf { sourceRoot === root &&
+            (it.parent?.hasEnabledComponent<UiSurface>() == true) == widget &&
+            (it.parent?.hasEnabledComponent<VfxEmitterSpec>() == true) == particle }
         val next = if (current != null) {
             if (sourceRevision < 0 || !poses.applyChanges(document.prefabDocument, current)) {
                 current.scene.poseEngineOrNull?.resetDrivers()
-                val branch = ScenePrefab.branch(root, includeScene = !widget)
+                val branch = ScenePrefab.branch(root, includeScene = !widget && !particle)
                 poses.bind(document.prefabDocument, current, branch)
-                PrefabOverrides.replace(current, branch, includeScene = !widget)
+                PrefabOverrides.replace(current, branch, includeScene = !widget && !particle)
             }
             current
         } else {
@@ -168,6 +173,8 @@ class VfxPreviewState(
             try {
                 val display = if (widget) {
                     scene.create("preview").apply { addComponent<UiSurface>() }.create(root.name)
+                } else if (particle) {
+                    scene.create("preview").apply { addComponent<VfxEmitterSpec>() }.create(root.name)
                 } else scene.create(root.name)
                 display.also {
                     poses.bind(document.prefabDocument, it, document.prefab)

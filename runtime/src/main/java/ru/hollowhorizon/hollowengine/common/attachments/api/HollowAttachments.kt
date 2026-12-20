@@ -19,7 +19,15 @@ import java.util.*
 
 internal val ENTITY_SCENE_ROOT_ID: UUID = UUID(0L, 1L)
 
-internal class SceneTransfer(val name: String, val prefab: ScenePrefab, val variant: SceneWorldVariant?, val unresolved: CompoundTag?)
+internal class SceneTransfer(
+    val primary: String?,
+    val prefab: ScenePrefab,
+    val source: SceneSource?,
+    val ownerVariant: SceneWorldVariant?,
+    val linkedOverrides: CompoundTag?,
+    val variants: Map<String, SceneWorldVariant>,
+    val unresolved: Map<String?, CompoundTag>,
+)
 
 /**
  * Everything attached to one entity, under one owner:
@@ -35,9 +43,10 @@ class HollowAttachments internal constructor(entity: Entity) {
 
     private var dataStore: NbtDataStore? = null
     private var runtimeState: RuntimeAttachments? = null
+    private var ownedScene: Scene? = null
     private var sceneRoot: SceneObject? = null
     private var syncRevision = 0
-    internal val sceneOrNull get() = sceneRoot?.scene?.takeUnless { it.isClosed }
+    internal val sceneOrNull get() = ownedScene?.takeUnless { it.isClosed }
     private val sceneSync get() = sceneOrNull?.extensionOrNull(SceneFieldSync::class)
     val scenePending get() = sceneSync?.pending == true
     private var sceneSyncGuard: SceneSyncGuard? = null
@@ -53,50 +62,77 @@ class HollowAttachments internal constructor(entity: Entity) {
                 check(!entity.isRemoved) { "Cannot create a scene for a removed world object" }
             }
             val name = if (entity is WorldObjectEntity) "object" else "model"
-            sceneOrNull?.let { return it.create(name).also { root -> sceneRoot = root } }
+            return (scene.children.find { it.name == name } ?: scene.create(name)).also { sceneRoot = it }
+        }
+
+    val scene: Scene
+        get() {
+            sceneOrNull?.let { return it }
+            check(entity !is WorldObjectEntity || !entity.isRemoved) { "Cannot create a scene for a removed world object" }
             val context = SceneContext.forSide(
                 if (entity.level().isClientSide) LogicalSide.CLIENT else LogicalSide.SERVER,
                 hostEntity = entity,
                 hostScope = scope,
             )
-            val created = Scene(context).create(name)
+            val created = Scene(context)
             if (context.side == LogicalSide.SERVER) {
-                val sync = created.scene.extension(SceneFieldSync::class, ::SceneFieldSync)
-                created.scene.onChanged.register { event ->
+                val sync = created.extension(SceneFieldSync::class, ::SceneFieldSync)
+                created.onChanged.register { event ->
                     if (sync.record(event)) syncRevision++
                 }
             }
-            return created.also { sceneRoot = it }
+            return created.also { ownedScene = it }
         }
 
     internal val sceneRevision: Int get() = syncRevision
 
-    internal fun sceneBaseline() = sceneObjectOrNull?.let { sceneSync?.baseline(it) }
+    internal fun sceneBaseline() = sceneOrNull?.let { sceneSync?.baseline(it, sceneObjectOrNull) }
+    internal fun takeModelSceneChange() = sceneOrNull?.let { sceneSync?.drain(it, sceneObjectOrNull) }
 
-    internal fun takeModelSceneChange() = sceneObjectOrNull?.let { sceneSync?.drain(it) }
+    internal fun savedScene() = sceneOrNull?.let { SceneWorldData.write(it, sceneObjectOrNull) }
 
-    internal fun savedScene() = sceneObjectOrNull?.let(SceneWorldData::write)
+    internal fun loadScene(data: CompoundTag) {
+        if (!data.contains("roots")) return SceneWorldData.apply(sceneObject, data)
+        SceneWorldData.apply(scene, data)
+        sceneRoot = scene.children.find { it.name == data.getString("primary") }
+    }
 
-    internal fun transferScene() = sceneObjectOrNull?.let { root ->
+    internal fun transferScene() = sceneOrNull?.let { owner ->
+        val state = owner.extensionOrNull<SceneWorldState>()
         SceneTransfer(
-            root.name, ScenePrefab.branch(root, ComponentProjection.TRANSFER, includeScene = true),
-            root.worldVariant,
-            root.scene.extensionOrNull<SceneWorldState>()?.unresolved(root),
+            sceneObjectOrNull?.name, ScenePrefabPlacement.capture(owner, ComponentProjection.TRANSFER),
+            owner.sceneSource, state?.ownerVariant, state?.linkedOverrides?.copy(),
+            owner.children.mapNotNull { root -> root.worldVariant?.let { root.name to it } }.toMap(),
+            buildMap {
+                state?.unresolved(owner)?.let { put(null, it) }
+                for (root in owner.children) state?.unresolved(root)?.let { put(root.name, it) }
+            },
         )
     }
 
     internal fun acceptTransfer(transfer: SceneTransfer?) {
-        if (transfer == null && sceneObjectOrNull == null) return
-        val root = sceneObject
-        root.worldVariant = transfer?.variant
-        if (transfer == null) {
-            root.localTransform.setIdentity()
-            root.enabled = root.defaultEnabled
-            root.rename(if (entity is WorldObjectEntity) "object" else "model")
+        if (transfer == null && sceneOrNull == null) return
+        val owner = scene
+        owner.loadComponents {
+            if (transfer?.source == null) owner.setSceneSource(null)
+            else {
+                owner.prefabMount.source = transfer.source
+                owner.reloadSceneSource()
+            }
+            ScenePrefabPlacement.replace(owner, transfer?.prefab ?: ScenePrefab.of(ownerType = PrefabOwner.SCENE))
+            sceneRoot = owner.children.find { it.name == transfer?.primary }
+            val state = owner.extension(::SceneWorldState)
+            state.ownerVariant = transfer?.ownerVariant
+            state.linkedOverrides = transfer?.linkedOverrides?.copy() ?: CompoundTag()
+            state.restoreLinked(owner)
+            state.load(owner, transfer?.unresolved?.get(null) ?: CompoundTag())
+            owner.extensionOrNull<ComponentLoad>()?.restoreWorld(owner)
+            for (root in owner.children) {
+                root.worldVariant = transfer?.variants?.get(root.name)
+                state.load(root, transfer?.unresolved?.get(root.name) ?: CompoundTag())
+                state.requestRestore(root)
+            }
         }
-        root.scene.extension(::SceneWorldState).load(root, transfer?.unresolved ?: CompoundTag())
-        transfer?.let { if (root.name != it.name) root.rename(it.name) }
-        PrefabOverrides.replace(root, transfer?.prefab ?: ScenePrefab.empty(), includeScene = true)
     }
 
     internal fun nextSceneEditSequence(): Int =
@@ -110,7 +146,7 @@ class HollowAttachments internal constructor(entity: Entity) {
         sceneSyncGuard?.reject(sequence, serverRevision) ?: true
 
     internal fun receiveSyncedScene(data: SceneSyncUpdate?, revision: Int) {
-        if (data == null && sceneObjectOrNull == null) return
+        if (data == null && sceneOrNull == null) return
         val update = data ?: SceneSyncUpdate(nodes = emptyList())
         val guard = sceneSyncGuard
         applySceneUpdate(if (guard == null) update else guard.receiveSync(update, revision) ?: return)
@@ -121,7 +157,8 @@ class HollowAttachments internal constructor(entity: Entity) {
     }
 
     internal fun applySceneUpdate(update: SceneSyncUpdate) {
-        update.applyTo(sceneObject)
+        update.applyTo(scene)
+        if (update.nodes != null) sceneRoot = scene.children.find { it.name == update.primary }
         if (update.nodes != null) (entity as? WorldObjectEntity)?.onComponentsChanged()
     }
 
@@ -141,10 +178,11 @@ class HollowAttachments internal constructor(entity: Entity) {
     }
 
     internal fun closeScene() {
-        val root = sceneRoot ?: return
+        val root = ownedScene ?: return
+        ownedScene = null
         sceneRoot = null
         try {
-            root.scene.close()
+            root.close()
         } catch (exception: Exception) {
             HollowEngine.LOGGER.error("Could not close scene for entity {} ({})", entity.id, entity.uuid, exception)
         }

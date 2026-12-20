@@ -31,6 +31,7 @@ import ru.hollowhorizon.hollowengine.client.ui.ide.preview.WorldCameraPreviewRen
 import ru.hollowhorizon.hollowengine.client.vfx.vfxEffects
 import ru.hollowhorizon.hollowengine.common.attachments.api.AttachmentRegistry
 import ru.hollowhorizon.hollowengine.common.attachments.api.sceneObjectOrNull
+import ru.hollowhorizon.hollowengine.common.attachments.api.sceneOrNull
 import ru.hollowhorizon.hollowengine.common.colliders.hostRotation
 import ru.hollowhorizon.hollowengine.common.colliders.resolveNodeWorldTransform
 import ru.hollowhorizon.hollowengine.common.events.ClientOnly
@@ -164,7 +165,7 @@ object RenderManager {
         if (prepared.isEmpty()) return
 
         ScenePoseEngine.evaluateAll(
-            scenes = prepared.map { it.root.scene },
+            scenes = byScene.keys,
             frame = TickHandler.renderFrame,
             shouldPose = { scene, _, driver, model ->
                 val entry = byScene[scene] ?: return@evaluateAll true
@@ -191,16 +192,15 @@ object RenderManager {
 
     private fun poseSceneMounts(
         entity: Entity,
-        root: SceneObject,
+        scene: Scene,
         partialTick: Float,
         worldTransform: TrsTransformF,
         frustum: Frustum?,
         culled: Boolean,
     ) {
         val frame = TickHandler.renderFrame
-        root.scene.evaluatePoses(
+        scene.evaluatePoses(
             frame = frame,
-            scopeRoot = root,
             shouldPose = { _, driver, model ->
                 shouldPoseMount(entity, driver, model, worldTransform, frustum, culled)
             },
@@ -284,17 +284,18 @@ object RenderManager {
         packedLight: Int,
     ) {
         val level = Minecraft.getInstance().level ?: return
-        val root = entity.sceneObjectOrNull ?: return
-        root.ensureModelsReady()
+        val scene = entity.sceneOrNull ?: return
+        val model = entity.sceneObjectOrNull
+        for (root in scene.children) root.ensureModelsReady()
         val allowInstancing = isWorldPass && shouldAllowInstancingInCurrentPass()
         val worldTransform = resolveNodeWorldTransform(entity, partialTick)
-        val context = root.scene.context as? ClientSceneContext
+        val context = scene.context as? ClientSceneContext
         if (context != null && context.hostEntity == null) context.hostEntity = entity
 
-        val thinned = isWorldPass && root.scene.vfxEffects?.hasDraws != true
-        poseSceneMounts(entity, root, partialTick, worldTransform, frustum = null, culled = thinned)
+        val thinned = isWorldPass && scene.vfxEffects?.hasDraws != true
+        poseSceneMounts(entity, scene, partialTick, worldTransform, frustum = null, culled = thinned)
 
-        val drawnScene = root.scene.takeIf { it.hasDraws }
+        val drawnScene = scene.takeIf { it.hasDraws }
         val showSkeleton = DebugSkeletonRenderer.isEnabled
         if (drawnScene == null && !showSkeleton) return
 
@@ -303,8 +304,8 @@ object RenderManager {
         poseStack.mulPose(Quaternionf(hostRotation.x, hostRotation.y, hostRotation.z, hostRotation.w))
 
         if (drawnScene != null) {
-            val light = if (isWorldPass) {
-                root.worldTransform.getTranslation(modelOrigin)
+            val light = if (isWorldPass && model != null) {
+                model.worldTransform.getTranslation(modelOrigin)
                 worldTransform.matrixF.transform(modelOrigin, 1f, modelOrigin)
                 lightAt(level, entity, modelOrigin, packedLight)
             } else packedLight
@@ -317,7 +318,7 @@ object RenderManager {
         }
 
         if (showSkeleton) {
-            DebugSkeletonRenderer.render(root, poseStack, bufferSource)
+            for (root in scene.children) DebugSkeletonRenderer.render(root, poseStack, bufferSource)
         }
         poseStack.popPose()
     }

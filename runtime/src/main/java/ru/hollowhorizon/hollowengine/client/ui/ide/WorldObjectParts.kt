@@ -17,7 +17,8 @@ import ru.hollowhorizon.hollowengine.client.utils.lang
 import ru.hollowhorizon.hollowengine.common.scene.ComponentRegistry
 import ru.hollowhorizon.hollowengine.common.scene.ComponentOwner
 import ru.hollowhorizon.hollowengine.common.scene.ownerAddress
-import ru.hollowhorizon.hollowengine.common.scene.resolveEditOwner
+import ru.hollowhorizon.hollowengine.common.scene.resolveOwner
+import ru.hollowhorizon.hollowengine.common.attachments.api.sceneOrNull
 import ru.hollowhorizon.hollowengine.common.colliders.resolveNodeWorldTransform
 import ru.hollowhorizon.hollowengine.common.decals.Decal
 import ru.hollowhorizon.hollowengine.common.events.ClientOnly
@@ -138,13 +139,14 @@ internal object WorldObjectParts {
         items: MutableList<UiTreeItem<Any?>>,
         uuid: UUID,
         entityId: Int,
-        node: SceneObject,
+        node: ComponentOwner,
         depth: Int,
         open: (String) -> Boolean,
         activeSelection: WorldSceneSelection? = selected,
+        includeScene: Boolean = true,
     ) {
         val nodeSelected = activeSelection?.takeIf { it.uuid == uuid }
-        val owners = if (node.parent == null) listOf(node.scene, node) else listOf(node)
+        val owners = if (node is SceneObject && node.parent == null && includeScene) listOf(node.scene, node) else listOf(node)
         for (owner in owners) for ((componentId, value) in visibleComponents(owner)) {
             val nodeAddress = owner.ownerAddress
             val rowId = rowId(uuid, nodeAddress, componentId)
@@ -159,7 +161,8 @@ internal object WorldObjectParts {
                 selected = nodeSelected != null && nodeSelected.componentId == componentId && nodeSelected.address == nodeAddress,
             )
         }
-        for (child in node.children) {
+        val children = if (node is SceneObject) node.children else node.scene.children
+        for (child in children) {
             val childAddress = child.address
             val rowId = rowId(uuid, childAddress)
             val expanded = open(rowId)
@@ -173,7 +176,7 @@ internal object WorldObjectParts {
                 expanded = expanded,
                 selected = nodeSelected != null && nodeSelected.componentId == null && nodeSelected.address == childAddress,
             )
-            if (expanded) appendRows(items, uuid, entityId, child, depth + 1, open, activeSelection)
+            if (expanded) appendRows(items, uuid, entityId, child, depth + 1, open, activeSelection, includeScene = false)
         }
     }
 
@@ -193,7 +196,7 @@ internal object WorldObjectParts {
 
     fun menu(selection: WorldSceneSelection): List<UiDropdownItem> {
         val entity = WorldSceneComponentEditor.entity(selection) ?: return emptyList()
-        val owner = entity.sceneObjectOrNull?.resolveEditOwner(selection.address) ?: return emptyList()
+        val owner = entity.sceneOrNull?.resolveOwner(selection.address) ?: return emptyList()
         val componentId = selection.componentId
         if (componentId != null) {
             if (owner.component(componentId) == null) return emptyList()

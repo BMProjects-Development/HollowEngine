@@ -30,20 +30,20 @@ class ComponentPersistenceTest {
             val queue = SceneFieldSync()
             server.onChanged.register { queue.record(it) }
             server.attach(NoAi(), frozen)
-            owner.attach(HideVanillaEntityModelComponent(), hidden, enabled = false)
+            server.attach(HideVanillaEntityModelComponent(), hidden, enabled = false)
             val snapshot = assertNotNull(SceneWorldData.write(owner))
             Scene(SceneContext.CLIENT_DATA).use { client ->
                 val mirror = client.create("entity")
                 assertNotNull(queue.drain(owner)).applyTo(mirror)
                 assertNull(mirror.component(frozen))
-                assertIs<HideVanillaEntityModelComponent>(mirror.component(hidden))
-                assertFalse(mirror.hasEnabledComponent<HideVanillaEntityModelComponent>())
-                owner.setComponentEnabled(hidden, true)
+                assertIs<HideVanillaEntityModelComponent>(client.component(hidden))
+                assertFalse(client.hasEnabledComponent<HideVanillaEntityModelComponent>())
+                server.setComponentEnabled(hidden, true)
                 assertNotNull(queue.drain(owner)).applyTo(mirror)
-                assertTrue(mirror.hasEnabledComponent<HideVanillaEntityModelComponent>())
-                owner.detach(hidden)
+                assertTrue(client.hasEnabledComponent<HideVanillaEntityModelComponent>())
+                server.detach(hidden)
                 assertNotNull(queue.drain(owner)).applyTo(mirror)
-                assertNull(mirror.component(hidden))
+                assertNull(client.component(hidden))
             }
             snapshot
         }
@@ -52,8 +52,8 @@ class ComponentPersistenceTest {
             SceneWorldData.apply(restored, saved)
             assertIs<NoAi>(scene.component(frozen))
             assertNull(restored.component(frozen))
-            assertIs<HideVanillaEntityModelComponent>(restored.component(hidden))
-            assertFalse(restored.componentEnabled(hidden))
+            assertIs<HideVanillaEntityModelComponent>(scene.component(hidden))
+            assertFalse(scene.componentEnabled(hidden))
             assertEquals(saved, SceneWorldData.write(restored))
         }
     }
@@ -133,19 +133,19 @@ class ComponentPersistenceTest {
         val overrides = mapOf("arm" to ColliderOverride(hit = false, force = 2f))
         val saved = Scene(SceneContext.SERVER).use { scene ->
             val owner = scene.create("player")
-            owner.attach(PlayerSkinComponent("skin", "cape", "elytra", PlayerArms.SLIM))
-            owner.attach(NameplateComponent(NameplateMode.SHOW_ON_HOVER))
-            owner.attach(CollidersComponent(overrides))
+            scene.attach(PlayerSkinComponent("skin", "cape", "elytra", PlayerArms.SLIM))
+            scene.attach(NameplateComponent(NameplateMode.SHOW_ON_HOVER))
+            scene.attach(CollidersComponent(overrides))
             assertNotNull(SceneWorldData.write(owner))
         }
         Scene(SceneContext.SERVER).use { scene ->
             val owner = scene.create("player")
             SceneWorldData.apply(owner, saved)
-            val skin = assertNotNull(owner.componentOfType<PlayerSkinComponent>())
+            val skin = assertNotNull(scene.componentOfType<PlayerSkinComponent>())
             assertEquals(listOf("skin", "cape", "elytra"), listOf(skin.skin, skin.cape, skin.elytra))
             assertEquals(PlayerArms.SLIM, skin.arms)
-            assertEquals(NameplateMode.SHOW_ON_HOVER, owner.componentOfType<NameplateComponent>()?.mode)
-            assertEquals(overrides, owner.componentOfType<CollidersComponent>()?.overrides)
+            assertEquals(NameplateMode.SHOW_ON_HOVER, scene.componentOfType<NameplateComponent>()?.mode)
+            assertEquals(overrides, scene.componentOfType<CollidersComponent>()?.overrides)
         }
     }
 

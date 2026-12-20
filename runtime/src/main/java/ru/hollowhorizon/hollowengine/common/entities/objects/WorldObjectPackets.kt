@@ -19,7 +19,10 @@ import ru.hollowhorizon.hollowengine.client.editor.WorldHistory
 import ru.hollowhorizon.hollowengine.client.editor.WorldObjectEditing
 import ru.hollowhorizon.hollowengine.client.ui.ide.WorldObjectScene
 import ru.hollowhorizon.hollowengine.common.attachments.api.AttachmentRegistry
+import ru.hollowhorizon.hollowengine.common.attachments.api.scene
 import ru.hollowhorizon.hollowengine.common.attachments.api.sceneObject
+import ru.hollowhorizon.hollowengine.common.scene.PrefabOwner
+import ru.hollowhorizon.hollowengine.common.scene.placementRoot
 import ru.hollowhorizon.hollowengine.common.attachments.editor.canEditEntities
 import ru.hollowhorizon.hollowengine.common.attachments.sync.EntityStateSync
 import ru.hollowhorizon.hollowengine.common.attachments.sync.SceneSyncUpdate
@@ -58,7 +61,10 @@ class SpawnPrefabPacket(
         if (!level.isInWorldBounds(BlockPos.containing(position))) return
         val created = WorldObjectEntity(level)
         created.moveTo(position.x, position.y, position.z, 0f, 0f)
-        if (runCatching { SceneWorldVariant.spawn(created.sceneObject, prefab) }.isFailure) {
+        if (runCatching {
+                if (prefab.ownerType == PrefabOwner.SCENE) SceneWorldVariant.spawn(created.scene, prefab)
+                else SceneWorldVariant.spawn(created.sceneObject, prefab)
+            }.isFailure) {
             created.closeScene()
             player.displayClientMessage(
                 Component.translatable("hollowengine.gui.ide.objects.prefab_spawn_failed"), true
@@ -109,9 +115,13 @@ class EditWorldScenePacket(
         if (player !is ServerPlayer || !player.canEditEntities()) return
         val entity = player.level().getEntity(entityId) ?: return
         if (entity.isRemoved || entity.uuid != entityUuid) return
-        val root = entity.sceneObject
+        val scene = entity.scene
         if (runCatching {
-                WorldSceneUndo.apply(player, entityUuid, root, edit, operation, restore)
+                if (edit.target.isScene) !restore && SceneWorldVariant.edit(scene, edit, syncOnly = true)
+                else {
+                    val root = scene.resolve(edit.target)?.placementRoot() ?: return@runCatching false
+                    WorldSceneUndo.apply(player, entityUuid, root, edit, operation, restore)
+                }
             }.getOrDefault(false)) {
             EntityStateSync.markDirty(entity)
             if (entity is WorldObjectEntity) entity.onComponentsChanged()
@@ -168,8 +178,7 @@ class WorldSceneEditRejectedPacket(
         if (entity.uuid != entityUuid || entity.isRemoved) return
         val attachments = AttachmentRegistry.attachments(entity)
         if (!attachments.rejectSceneEdit(sequence, serverRevision)) return
-        val root = entity.sceneObject
-        rejected?.let { edit -> runCatching { edit.inverse().applyTo(root, syncOnly = true) } }
+        rejected?.let { edit -> runCatching { edit.inverse().applyTo(entity.scene, syncOnly = true) } }
         attachments.applySceneUpdate(state)
         WorldHistory.forget(entityId)
         WorldObjectEditing.sceneEditRejected()
@@ -202,8 +211,7 @@ class WorldObjectPosePacket(
         val tr = Vec3f(translation[0], translation[1], translation[2])
         val transform = TrsTransformF().setCompositionOf(tr, quat, scl).copyValidatedPoseTo(TrsTransformF()) ?: return
         target.snapPosition(x, y, z)
-        val root = target.sceneObject
-        root.localTransform.set(transform)
+        target.sceneObjectOrNull?.localTransform?.set(transform)
         EntityStateSync.markDirty(target)
         target.onComponentsChanged()
         if (sequence > 0) {

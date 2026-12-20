@@ -105,3 +105,10 @@ internal fun PrefabOp.replacePathPrefix(
     if (path.size < oldPrefix.size || path.subList(0, oldPrefix.size) != oldPrefix) return this
     return reroot(newPrefix + path.subList(oldPrefix.size, path.size))
 }
+
+internal fun PrefabOp.forSceneOwner(): PrefabOp = when {
+    targetPath.isNotEmpty() -> this
+    this is PrefabOp.SetComponent -> copy(isScene = true)
+    this is PrefabOp.RemoveComponent -> copy(isScene = true)
+    else -> this
+}

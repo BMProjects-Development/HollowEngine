@@ -9,6 +9,7 @@ import ru.hollowhorizon.hollowengine.client.scene.ClientModelMount
 import ru.hollowhorizon.hollowengine.client.ui.ChangeChannels
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.SceneChange.*
 import ru.hollowhorizon.hollowengine.client.ui.ide.HollowIdeFileDocument
+import ru.hollowhorizon.hollowengine.common.animation.AnimationAsset
 import ru.hollowhorizon.hollowengine.common.events.LogicalSide
 import ru.hollowhorizon.hollowengine.common.scene.*
 import ru.hollowhorizon.hollowengine.common.ui.scene.UiContentHost
@@ -212,7 +213,53 @@ internal class HollowIdePrefabDocument(
         if (batchDepth == 0) refreshDiagnostics() else diagnosticsPending = true
     }
 
-    fun setBase(base: String?): Boolean = applyPrefabTransform { it.withBase(base) }
+    var placementIssue by mutableStateOf<String?>(null)
+        private set
+
+    fun setOwnerType(next: PrefabOwner, animations: () -> Map<String, AnimationAsset> = { emptyMap() }): Boolean =
+        changePlacement { it.convertOwner(next, root, animations()) }
+
+    fun setConditions(next: List<PrefabCondition>): Boolean {
+        if (readOnly || next == prefab.conditions) return false
+        if (prefab.ownerType == PrefabOwner.SCENE && next.any { it.search != ComponentSearch.SELF }) return false
+        val before = prefab
+        fun apply(value: ScenePrefab) {
+            placementIssue = null
+            prefab = value
+            changes.mark(SOURCE)
+        }
+        apply(prefab.withConditions(next))
+        history.record(SnapshotStep(this, UndoLabel.EDIT, before, { prefab }, ::apply), null)
+        return true
+    }
+
+    fun setBase(base: String?): Boolean = changePlacement { previous ->
+        val next = previous.withBase(base)
+        if (base != null) {
+            val result = ScenePrefabs.evaluate(next, side = context.side)
+            require(result.diagnostics.isEmpty()) { result.diagnostics.joinToString { it.message } }
+            if (next.ownerType == PrefabOwner.SCENE) {
+                Scene(SceneContext.data(context.side)).use { scene ->
+                    PrefabPlacement.check(result, scene)?.let { error(it) }
+                }
+            } else {
+                Scene(context).use { scene ->
+                    val errors = PrefabOpApplier.mountForEditing(scene.create(root.name), next)
+                    require(errors.isEmpty()) { errors.joinToString { it.message } }
+                }
+            }
+        }
+        next
+    }
+
+    private inline fun changePlacement(change: (ScenePrefab) -> ScenePrefab): Boolean {
+        placementIssue = null
+        val candidate = runCatching { change(prefab) }.getOrElse {
+            placementIssue = it.message ?: it.javaClass.simpleName
+            return false
+        }
+        return applyPrefabTransform { candidate }
+    }
 
     fun resetPoseToBase(node: SceneObject): Boolean {
         val path = PrefabOpEditor.relativePath(root, node)
@@ -276,6 +323,7 @@ internal class HollowIdePrefabDocument(
     }
 
     internal fun rebuildFromPrefab(target: ScenePrefab) {
+        placementIssue = null
         prefab = target
         root.setSceneSource(null)
         for (child in root.children.toList()) {

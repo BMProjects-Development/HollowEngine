@@ -92,7 +92,10 @@ object SceneBindingCleanup {
     fun cleanup(scene: Scene, log: Boolean = false): SceneBindingCleanupReport {
         if (scene.isClosed || scene.context.preserveUnresolvedBindings) return SceneBindingCleanupReport()
         val collector = Collector()
-        cleanupOwner(scene, collector)
+        scene.loadComponents {
+            cleanupOwner(scene, collector)
+            scene.extensionOrNull<ComponentLoad>()?.restoreWorld(scene)
+        }
         for (root in scene.children.toList()) {
             if (!root.isRemoved) restoreBranch(root, collector)
         }

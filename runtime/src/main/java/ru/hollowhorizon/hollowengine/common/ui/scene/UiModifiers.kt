@@ -72,7 +72,7 @@ class UiStyle(var tags: List<String> = emptyList()) : UiWidgetModifier()
 @EditorCategory("hollowengine.gui.component_categories.appearance")
 @EditorIcon("hollowengine:textures/gui/icons/graph/color.svg")
 class UiBackground : UiStyleModifier(), ClipTimed, ComponentValidation {
-    override fun configurationProblem(node: SceneObject) = SurfaceImages.problem(node, this)
+    override fun configurationProblem(owner: ComponentOwner) = SurfaceImages.problem(owner as SceneObject, this)
 }
 
 @Registerable
@@ -177,7 +177,8 @@ class UiAnchor(
     /** An unset reference uses the parent's content box. A broken reference keeps the normal layout. */
     var target: SceneObject? by nodeRef()
 
-    override fun configurationProblem(node: SceneObject): String? {
+    override fun configurationProblem(owner: ComponentOwner): String? {
+        val node = owner as SceneObject
         val address = refAddress("target") ?: return null
         if (address.owner != null) return "An anchor must target the same UI surface"
         val target = node.resolveAddress(address) ?: return null
@@ -201,7 +202,7 @@ class UiFilter(
     var surfaces: Map<String, SceneAddress> = emptyMap(),
     var mask: UiFilterMask? = null,
 ) : UiWidgetModifier(), ClipTimed, ComponentValidation {
-    override fun configurationProblem(node: SceneObject) = SurfaceImages.problem(node, this)
+    override fun configurationProblem(owner: ComponentOwner) = SurfaceImages.problem(owner as SceneObject, this)
 }
 
 /** Only the client initializes the HollowUi declarations. Generated schemas don't reference UiProps. */

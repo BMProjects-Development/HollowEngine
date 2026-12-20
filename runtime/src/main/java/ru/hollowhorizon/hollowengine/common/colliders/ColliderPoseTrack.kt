@@ -3,7 +3,8 @@ package ru.hollowhorizon.hollowengine.common.colliders
 import net.minecraft.world.entity.Entity
 import net.minecraft.world.phys.AABB
 import ru.hollowhorizon.hollowengine.common.attachments.api.AttachmentRegistry
-import ru.hollowhorizon.hollowengine.common.attachments.api.sceneObjectOrNull
+import ru.hollowhorizon.hollowengine.common.attachments.api.sceneOrNull
+import ru.hollowhorizon.hollowengine.common.scene.Scene
 import ru.hollowhorizon.hollowengine.common.scene.SceneObject
 
 /**
@@ -11,7 +12,7 @@ import ru.hollowhorizon.hollowengine.common.scene.SceneObject
  */
 internal class EntityColliderTrack(
     private val historyTicks: Int,
-    private val poseBeforeRead: (Entity, SceneObject) -> Unit,
+    private val poseBeforeRead: (Entity, Scene) -> Unit,
 ) : AutoCloseable {
     private var posedAt = Long.MIN_VALUE
 
@@ -26,9 +27,11 @@ internal class EntityColliderTrack(
         if (posedAt == now && history.isNotEmpty()) return
         posedAt = now
 
-        val root = entity.sceneObjectOrNull ?: return
-        poseBeforeRead(entity, root)
-        val combined = root.placeSceneColliders(hostLinearMatrix(entity, 1f), hostPosition(entity, 1f))
+        val scene = entity.sceneOrNull ?: return
+        poseBeforeRead(entity, scene)
+        val matrix = hostLinearMatrix(entity, 1f)
+        val origin = hostPosition(entity, 1f)
+        val combined = scene.children.flatMap { it.placeSceneColliders(matrix, origin) }
         val placed = applyOverrides(entity, combined)
         bounds = placed.map { it.volume.bounds }.reduceOrNull(AABB::minmax)
         history.addFirst(placed)
@@ -47,16 +50,16 @@ internal class EntityColliderTrack(
 internal class ColliderPoseTracks(
     private val historyTicks: Int,
     private val shouldTrack: (entity: Entity, root: SceneObject) -> Boolean,
-    private val poseBeforeRead: (Entity, SceneObject) -> Unit,
+    private val poseBeforeRead: (Entity, Scene) -> Unit,
 ) {
     /**
      * The track of [entity], or null when nothing in its scene needs posing or collision history.
      * Only the tick poses it again with [advance]: callers asking mid-tick see the last recorded poses.
      */
     fun track(entity: Entity, advance: Boolean = false): EntityColliderTrack? {
-        val root = entity.sceneObjectOrNull
+        val scene = entity.sceneOrNull
         val existingRuntime = AttachmentRegistry.attachmentsOrNull(entity)?.runtime
-        if (root == null || !shouldTrack(entity, root)) {
+        if (scene == null || scene.children.none { shouldTrack(entity, it) }) {
             existingRuntime?.remove(this)
             return null
         }

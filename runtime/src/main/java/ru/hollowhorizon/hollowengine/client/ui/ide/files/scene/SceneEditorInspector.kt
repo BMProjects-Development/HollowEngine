@@ -439,6 +439,7 @@ private fun unifiedRootInspector(state: SceneEditorState, title: String): Inspec
         document.revision
         val diagnostics = document.diagnostics
         state.animations.embedded?.RootInspector()
+        if (!state.isVfxFile && !state.animations.hasPrimary) PrefabPlacementInspector(state)
         if (document.root.isUiNode()) {
             SurfaceNodeSection(state, document.root)
             if (diagnostics.isNotEmpty()) DiagnosticsSection(rootId, document, diagnostics)
@@ -451,6 +452,7 @@ private fun unifiedRootInspector(state: SceneEditorState, title: String): Inspec
             placeholder = "hollowengine.gui.ide.objects.prefab_base_placeholder".lang,
             clearTooltip = "hollowengine.gui.ide.objects.prefab_base_clear".lang,
             current = document.prefab.base.orEmpty(),
+            baseType = document.prefab.ownerType,
             owner = document.root,
         ) { next ->
             document.setBase(next)
@@ -471,7 +473,7 @@ private fun unifiedRootInspector(state: SceneEditorState, title: String): Inspec
         }
 
         val generators = SceneGenerators.all
-        if (generators.isNotEmpty()) {
+        if (generators.isNotEmpty() && document.prefab.ownerType == PrefabOwner.OBJECT) {
             Box(tags = listOf("insp-divider"))
             Section("hollowengine.gui.rig_editor.generate".lang, id = "$rootId-generate") {
                 for (entry in generators) {

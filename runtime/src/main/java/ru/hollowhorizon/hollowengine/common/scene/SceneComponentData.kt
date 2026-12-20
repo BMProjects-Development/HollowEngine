@@ -1,8 +1,8 @@
 package ru.hollowhorizon.hollowengine.common.scene
 
-import kotlinx.serialization.KSerializer
 import net.minecraft.nbt.CompoundTag
 import net.minecraft.resources.ResourceLocation
+import ru.hollowhorizon.hollowengine.api.schema.ComponentCodec
 import ru.hollowhorizon.hollowengine.api.schema.SchemaValues
 import ru.hollowhorizon.hollowengine.api.schema.schema
 import ru.hollowhorizon.hollowengine.common.events.LogicalSide
@@ -114,7 +114,7 @@ internal object SceneComponentData {
         if (component is ComponentValidation && owner.scene.extensionOrNull<ComponentLoad>() == null) {
             val candidate = component.cloneConfig()
             runCatching { codec.restore(candidate, data) }.onFailure { return false }
-            if ((candidate as ComponentValidation).problemOn(owner) != null) return false
+            if ((candidate as ComponentValidation).configurationProblem(owner) != null) return false
         }
         runCatching { codec.restore(component, data) }.onFailure { return false }
         val enabled = tag.getBoolean("enabled")
@@ -138,6 +138,12 @@ internal object SceneComponentData {
         }
     }
 
+    fun readSceneComponent(raw: CompoundTag, scene: Scene): Value {
+        val tag = raw.copy()
+        SceneAddressRewriter.remapSelfAddresses(tag, SceneAddress())
+        return readPrefab(tag, copyPayload = false, side = scene.context.side)
+    }
+
     fun readPrefabResolvingSelf(rawTag: CompoundTag, selfRoot: SceneObject): Value? {
         val tag = resolveSelf(rawTag, selfRoot)
         return runCatching {
@@ -159,7 +165,7 @@ internal object SceneComponentData {
     fun validatePrefab(owner: ComponentOwner?, id: UUID, value: Value) {
         if (value.data !is Unresolved) {
             val rules = ComponentRules.of(value.data.javaClass)
-            require(if (owner is Scene) rules.acceptsOwner(owner) else rules.acceptsPrefabOwner(owner as? SceneObject)) {
+            require(if (owner is Scene) rules.acceptsOwner(owner) else rules.acceptsType(SceneObject::class)) {
                 "Component ${value.data::class.simpleName} cannot be attached to this scene object"
             }
         }
@@ -230,12 +236,12 @@ internal object SceneComponentData {
         if (syncOnly && !type.synced) return null
         val component = value as Component
         @Suppress("UNCHECKED_CAST")
-        val serializer = type.codec as KSerializer<Any>
+        val serializer = type.codec as ComponentCodec<Any>
         val format = if (component is VfxNodeSpec) NBTFormat.omittingDefaults else NBTFormat
         return CompoundTag().apply {
             putString("type", type.id.toString())
             val data = if (syncOnly) component.schema().syncCodec.save(component, null, source, format)
-                else format.serialize(serializer, component)
+                else serializer.save(component, null, source, format)
             put("data", data)
             if (projection == ComponentProjection.TRANSFER) put("state", component.saveSection())
             putBoolean("enabled", enabled)

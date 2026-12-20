@@ -92,7 +92,7 @@ internal fun ComponentOwner.attachmentProblem(
         return "Component ${value::class.simpleName} is unavailable on this owner"
     ComponentHierarchy.attachmentProblem(this, value.javaClass, replacing, value as? SceneScope)?.let { return it }
     if (value is ComponentValidation && scene.extensionOrNull<ComponentLoad>() == null)
-        return value.problemOn(this)
+        return value.configurationProblem(this)
     return null
 }
 

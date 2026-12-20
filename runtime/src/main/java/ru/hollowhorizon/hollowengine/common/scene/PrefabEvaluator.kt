@@ -24,7 +24,9 @@ internal data class EvaluatedPrefab(
     val dependencies: Set<ResourceLocation>,
     val pending: Boolean,
     val definitions: List<ScenePrefab> = emptyList(),
-)
+) {
+    val ownerType get() = definitions.firstOrNull()?.ownerType ?: PrefabOwner.OBJECT
+}
 
 /** Pure inheritance and composition evaluator for [ScenePrefab] (`base + ops`), independent of live scene nodes. */
 internal object PrefabEvaluator {
@@ -98,6 +100,11 @@ internal object PrefabEvaluator {
                 )
                 break
             }
+            if (basePrefab.ownerType != prefab.ownerType) {
+                diagnostics += PrefabDiagnostic(selfId, -1, null, PrefabDiagnosticKind.INVALID_DATA,
+                    "Base '$baseId' targets ${basePrefab.ownerType}, expected ${prefab.ownerType}")
+                break
+            }
             if (basePrefab.pending) pending = true
             layers += Layer(baseId.toString(), basePrefab)
             currentBase = basePrefab.base
@@ -111,7 +118,7 @@ internal object PrefabEvaluator {
             for ((index, op) in layer.prefab.ops.withIndex()) {
                 applyLayerOp(
                     root = root,
-                    op = op,
+                    op = if (layer.prefab.ownerType == PrefabOwner.SCENE) op.forSceneOwner() else op,
                     layerId = layer.id,
                     opIndex = index,
                     allowDeferOnPending = pending && !layerPending,
@@ -248,7 +255,7 @@ internal object PrefabEvaluator {
             }
 
             is PrefabOp.RemoveComponent -> {
-                val scene = op.isScene || (op.id !in target.components && target.sceneComponents[op.id]?.formerlyOnRoot() == true)
+                val scene = op.isScene || (op.id !in target.components && target.sceneComponents[op.id]?.requiresSceneOwner() == true)
                 val removed = if (scene) target.removedSceneComponents else target.removedComponents
                 val components = if (scene) target.sceneComponents else target.components
                 val inherited = removed.add(op.id) && op.id in target.inheritedComponents

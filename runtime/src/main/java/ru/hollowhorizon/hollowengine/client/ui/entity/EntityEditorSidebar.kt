@@ -116,7 +116,7 @@ private fun ComponentsTab(session: EntityEditorSession) {
     }
 
     if (entries.isEmpty()) {
-        if (query.isNotBlank() || session.sceneRoot.sceneSource == null) {
+        if (query.isNotBlank() || session.sceneRoot?.sceneSource == null) {
             Text(EntityEditorLang.nothingFound, tags = listOf("insp-hint"))
         }
         return

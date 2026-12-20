@@ -15,8 +15,7 @@ import ru.hollowhorizon.hollowengine.api.SchemaType
 import ru.hollowhorizon.hollowengine.api.Registerable
 import ru.hollowhorizon.hollowengine.common.scene.Component
 import ru.hollowhorizon.hollowengine.common.scene.RequiresExtension
-import ru.hollowhorizon.hollowengine.common.scene.FormerlyOnRoot
-import ru.hollowhorizon.hollowengine.common.scene.Scene
+import ru.hollowhorizon.hollowengine.common.scene.RootOnly
 import ru.hollowhorizon.hollowengine.common.utils.nbt.ForResourceLocation
 import ru.hollowhorizon.hollowengine.common.utils.nbt.ForUuid
 import ru.hollowhorizon.hollowengine.common.utils.nbt.ForVec3
@@ -53,8 +52,8 @@ enum class LookTargetMode {
 }
 
 @Registerable
-@FormerlyOnRoot
-@RequiresExtension(Scene::class, Entity::class)
+@RootOnly
+@RequiresExtension(Entity::class)
 @SerialName("hollowengine:look_at_target")
 @EditorCategory("hollowengine.gui.component_categories.behavior")
 @EditorIcon("hollowengine:textures/gui/icons/eye.svg")
@@ -74,8 +73,8 @@ class LookAtTargetComponent(
 ) : Component()
 
 @Registerable
-@FormerlyOnRoot
-@RequiresExtension(Scene::class, Entity::class)
+@RootOnly
+@RequiresExtension(Entity::class)
 @SerialName("hollowengine:follow_target")
 @EditorCategory("hollowengine.gui.component_categories.behavior")
 @EditorIcon("hollowengine:textures/gui/icons/players.svg")
@@ -93,8 +92,8 @@ class FollowTargetComponent(
 ) : Component()
 
 @Registerable
-@FormerlyOnRoot
-@RequiresExtension(Scene::class, Entity::class)
+@RootOnly
+@RequiresExtension(Entity::class)
 @SerialName("hollowengine:move_to_position")
 @EditorCategory("hollowengine.gui.component_categories.behavior")
 @EditorIcon("hollowengine:textures/gui/icons/gizmo_translate.svg")
@@ -112,8 +111,8 @@ class MoveToPositionComponent(
 ) : Component()
 
 @Registerable
-@FormerlyOnRoot
-@RequiresExtension(Scene::class, Entity::class)
+@RootOnly
+@RequiresExtension(Entity::class)
 @SerialName("hollowengine:attack_target")
 @EditorCategory("hollowengine.gui.component_categories.behavior")
 @EditorIcon("hollowengine:textures/gui/icons/interaction.svg")
@@ -133,8 +132,8 @@ class AttackTargetComponent(
 ) : Component()
 
 @Registerable
-@FormerlyOnRoot
-@RequiresExtension(Scene::class, Entity::class)
+@RootOnly
+@RequiresExtension(Entity::class)
 @SerialName("hollowengine:pickup_loot")
 @EditorCategory("hollowengine.gui.component_categories.behavior")
 @EditorIcon("hollowengine:textures/gui/icons/box.svg")
@@ -159,8 +158,8 @@ data class PatrolPoint(
 )
 
 @Registerable
-@FormerlyOnRoot
-@RequiresExtension(Scene::class, Entity::class)
+@RootOnly
+@RequiresExtension(Entity::class)
 @SerialName("hollowengine:patrol_path")
 @EditorCategory("hollowengine.gui.component_categories.behavior")
 @EditorIcon("hollowengine:textures/gui/icons/curve.svg")

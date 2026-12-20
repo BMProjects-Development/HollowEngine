@@ -9,6 +9,7 @@ import ru.hollowhorizon.hollowengine.client.render.RenderFrame
 import ru.hollowhorizon.hollowengine.client.render.SceneRenderables
 import ru.hollowhorizon.hollowengine.client.vfx.ClientVfxBridge
 import ru.hollowhorizon.hollowengine.common.attachments.api.sceneObjectOrNull
+import ru.hollowhorizon.hollowengine.common.attachments.api.sceneOrNull
 import ru.hollowhorizon.hollowengine.common.events.LogicalSide
 import ru.hollowhorizon.hollowengine.common.scene.*
 import java.util.*
@@ -66,6 +67,11 @@ class ClientSceneContext(
         placement?.let { return it() }
         val entity = hostEntity?.takeUnless { it.isRemoved } ?: return SceneWorldSpace.IDENTITY
         return SceneWorldSpace.ofEntity(entity, TickHandler.partialTick)
+    }
+
+    override fun resolveExternalOwner(ownerId: UUID): Scene? {
+        val level = hostEntity?.level() as? ClientLevel ?: return null
+        return level.entitiesForRendering().firstOrNull { !it.isRemoved && it.uuid == ownerId }?.sceneOrNull
     }
 
     override fun resolveExternalScene(ownerId: UUID): SceneObject? {

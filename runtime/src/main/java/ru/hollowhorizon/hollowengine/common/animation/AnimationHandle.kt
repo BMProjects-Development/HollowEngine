@@ -228,8 +228,8 @@ object AnimationPlayback {
     internal fun tick(server: MinecraftServer) {
         if (playing.isNotEmpty()) playing.toList().forEach { handle -> if (!handle.tick()) playing.remove(handle) }
         for (level in server.allLevels) {
-            AttachmentRegistry.forEachSceneRoot(level) { _, root ->
-                ServerSceneAnimator.expireLayers(root.scene, level.gameTime)
+            AttachmentRegistry.forEachScene(level) { _, scene ->
+                ServerSceneAnimator.expireLayers(scene, level.gameTime)
             }
         }
     }

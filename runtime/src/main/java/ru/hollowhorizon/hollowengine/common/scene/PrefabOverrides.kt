@@ -15,9 +15,12 @@ internal object PrefabOverrides {
         owner: SceneObject,
         projection: ComponentProjection = ComponentProjection.CONFIGURATION,
         includeScene: Boolean = false,
+        projectScene: Boolean = false,
     ): List<PrefabOp> = buildList {
         val reload = projection == ComponentProjection.RELOAD
         val syncOnly = projection == ComponentProjection.NETWORK
+        val transfer = projection == ComponentProjection.TRANSFER
+        val rest = if (transfer) owner.scene.extensionOrNull<SceneProjection>() else null
         fun components(node: ComponentOwner, path: List<String>) {
             for (id in node.removedDefaults.orEmpty()) {
                 if (!syncOnly || node.createDefaultComponent(id)?.data?.let(SceneComponentData::synced) != false)
@@ -25,24 +28,29 @@ internal object PrefabOverrides {
             }
             for ((id, value) in node.components) {
                 if (reload && value is Component && node.hasDefaultComponent(id)) continue
-                if (projection != ComponentProjection.TRANSFER && node.isUnchangedDefault(id, value)) continue
+                val fromScene = projectScene && SceneComponentRef(node, id) in owner.scene.prefabMount.defaults
+                if (!fromScene && projection != ComponentProjection.TRANSFER && node.isUnchangedDefault(id, value)) continue
+                val entry = node.componentSet.entry(id) ?: continue
+                if (rest?.includes(entry) == false) continue
                 val encoded = if (syncOnly) SceneComponentData.network(node, id)
-                    else SceneComponentData.encode(value, node.componentEnabled(id), projection)
+                    else SceneComponentData.encode(value, rest?.enabled(entry) ?: entry.enabled, projection, rest?.fields(entry))
                 if (encoded != null) add(PrefabOp.SetComponent(path, id, encoded, node is Scene))
             }
         }
         fun capture(node: SceneObject, path: List<String>) {
             val isRoot = node === owner
-            if (!node.isImported) {
+            if (!node.isImported || projectScene && node in owner.scene.prefabMount.imported) {
                 if (!isRoot) {
-                    val poseTag = node.poseOverride()?.let(SceneTransformSerializer::writePose)
-                    this += PrefabOp.AddNode(path.dropLast(1), node.name, poseTag, node.enabled, node.sceneSource?.location)
+                    val poseTag = if (transfer || projectScene) SceneTransformSerializer.writePose(node.restPose())
+                        else node.poseOverride()?.let(SceneTransformSerializer::writePose)
+                    this += PrefabOp.AddNode(path.dropLast(1), node.name, poseTag, rest?.enabled(node) ?: node.enabled, node.sceneSource?.location)
                 }
             } else if (!isRoot) {
-                node.poseOverride()?.let {
+                (if (transfer) node.restPose().takeUnless { it.hasSamePoseAs(node.baseTransform()) } else node.poseOverride())?.let {
                     this += PrefabOp.SetPose(path, SceneTransformSerializer.writePose(it))
                 }
-                if (node.enabled != node.defaultEnabled) this += PrefabOp.SetEnabled(path, node.enabled)
+                val enabled = rest?.enabled(node) ?: node.enabled
+                if (enabled != node.defaultEnabled) this += PrefabOp.SetEnabled(path, enabled)
                 if (node.isSceneSourceOverridden) this += PrefabOp.SetSource(path, node.sceneSource?.location)
             }
 
@@ -114,7 +122,11 @@ internal object PrefabOverrides {
                 SceneComponentData.apply(node.requireSceneOwner(), sceneData, false, sceneRemovals)
             }
             SceneComponentData.apply(node, data, syncOnly = false, removals)
-            node.reconcileChildren(children.keys) { child ->
+            val authored = children.keys.filterTo(linkedSetOf()) { name ->
+                val child = node.child(name)
+                child == null || !child.isImported || child !in root.scene.prefabMount.imported
+            }
+            node.reconcileChildren(authored) { child ->
                 visit(child, path + child.name, children[child.name]?.source)
             }
         }

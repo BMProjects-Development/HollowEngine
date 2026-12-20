@@ -125,7 +125,7 @@ internal class BoundAnimationPlan(
             val location = resolve(scope, track.target)
             val id = requireNotNull(track.componentId) { "Missing component ID at '${location.path}'" }
             val dest = if (!location.path.isScene && (location.node.bindingOwner(id) is Scene ||
-                    temporary[location.node.scene to id]?.let { ComponentRules.of(it.javaClass).formerlyOnRoot } == true))
+                    temporary[location.node.scene to id]?.let { ComponentRules.of(it.javaClass).rootOnly } == true))
                 Scope(location.role, SceneAddress.scene(), location.node) else location
             checks += { validateField(dest, id, track) }
             val steps = track.discrete.map { key ->

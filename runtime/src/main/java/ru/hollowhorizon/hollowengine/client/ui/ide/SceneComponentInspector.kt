@@ -41,7 +41,7 @@ internal fun sceneComponentChoices(owner: ComponentOwner, syncOnly: Boolean): Li
             return@mapNotNull null
         }
         runCatching { type.create() }.getOrNull()?.takeIf {
-            it !is ComponentValidation || it.problemOn(owner) == null
+            it !is ComponentValidation || it.configurationProblem(owner) == null
         }
     }
 
@@ -270,10 +270,23 @@ internal fun SceneSourceSection(
     clearTooltip: String,
     current: String,
     owner: SceneObject? = null,
+    baseType: PrefabOwner? = null,
     onChange: (String?) -> Unit,
 ) {
-    var draft by remember(current) { mutableStateOf(current) }
-    val allowModels = owner == null || ComponentHierarchy.allowsModelSource(owner)
+    var draft by remember(id, current) { mutableStateOf(current) }
+    var candidate by remember(id, current) { mutableStateOf<String?>(null) }
+    var issue by remember(id, current) { mutableStateOf<String?>(null) }
+    val allowModels = baseType != PrefabOwner.SCENE && (owner == null || ComponentHierarchy.allowsModelSource(owner))
+    fun choose(value: String?) {
+        val source = value?.let(::SceneSource)
+        issue = if (source == null) null else if (baseType != null) {
+            val prefab = ScenePrefabs.get(source.location, LogicalSide.CLIENT)
+            if (prefab != null && prefab.ownerType != baseType) "Expected a $baseType prefab" else null
+        } else owner?.sourceProblem(source)
+        candidate = null
+        if (issue != null || value == current) return
+        if (current.isNotEmpty() && !value.isNullOrEmpty()) candidate = value else onChange(value)
+    }
     fun available(path: String) = (allowModels || !SceneSource(path).isModelAsset) && hasPrefabOrModel(path)
     Section(title, id = "$id-section") {
         Row(tags = listOf("insp-input-row")) {
@@ -297,9 +310,10 @@ internal fun SceneSourceSection(
                 ) { next ->
                     draft = next
                     val trimmed = next.trim()
-                    if (trimmed.isEmpty()) {
-                        onChange(null)
-                    } else if (available(trimmed) && owner?.hasSourceCycle(SceneSource(trimmed)) != true) {
+                    candidate = null
+                    issue = null
+                    if (trimmed.isEmpty()) choose(null)
+                    else if (available(trimmed)) choose(trimmed) else if (available(trimmed) && owner?.hasSourceCycle(SceneSource(trimmed)) != true) {
                         onChange(trimmed)
                     }
                 }
@@ -312,7 +326,21 @@ internal fun SceneSourceSection(
                     tags = listOf("insp-pick-button"),
                 ) {
                     draft = ""
-                    onChange(null)
+                    choose(null)
+                }
+            }
+        }
+        (issue ?: owner?.sourceProblem)?.let { Hint(it) }
+        candidate?.let { next ->
+            Hint("hollowengine.gui.prefab.warning".lang)
+            Row(tags = listOf("insp-input-row")) {
+                InspectorButton("hollowengine.gui.prefab.replace".lang, id = "$id-replace") {
+                    candidate = null
+                    onChange(next)
+                }
+                InspectorButton("hollowengine.gui.prefab.cancel".lang, id = "$id-cancel") {
+                    draft = current
+                    candidate = null
                 }
             }
         }

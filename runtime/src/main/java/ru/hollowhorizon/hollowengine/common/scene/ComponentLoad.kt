@@ -23,14 +23,14 @@ internal class ComponentLoad {
     private val pending = linkedSetOf<ComponentEntry>()
     private val sections = linkedMapOf<Component, CompoundTag>()
 
-    private val placements = linkedSetOf<SceneObject>()
+    private val placements = linkedSetOf<ComponentOwner>()
     private val scopes = linkedMapOf<ComponentOwner, Boolean>()
 
     fun scopeChanged(owner: ComponentOwner, recursive: Boolean) {
         scopes[owner] = recursive || scopes[owner] == true
     }
 
-    fun restoreWorld(root: SceneObject) {
+    fun restoreWorld(root: ComponentOwner) {
         placements.add(root)
     }
 

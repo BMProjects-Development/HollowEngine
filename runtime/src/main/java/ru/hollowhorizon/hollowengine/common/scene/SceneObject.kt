@@ -103,6 +103,8 @@ class SceneObject internal constructor(
         get() = !isRemoved && !scene.isClosed && field
         private set
 
+    var sourceProblem: String? = null
+        internal set
     val sceneSource: SceneSource? get() = sourceMount?.source
     fun hasSourceCycle(source: SceneSource): Boolean = hasPrefabSourceCycle(source)
 
@@ -112,6 +114,8 @@ class SceneObject internal constructor(
             ComponentHierarchy.allowsModelSource(this)) {
             "This branch does not allow model sources"
         }
+        if (source != null && scene.extensionOrNull<ComponentLoad>() == null)
+            sourceProblem(source)?.let { throw IllegalArgumentException(it) }
         updateSceneSource(source)
     }
 

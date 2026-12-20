@@ -12,6 +12,7 @@ import ru.hollowhorizon.hollowengine.api.schema.SchemaCopyable
 import ru.hollowhorizon.hollowengine.client.scene.ClientSceneContext
 import ru.hollowhorizon.hollowengine.common.attachments.api.AttachmentRegistry
 import ru.hollowhorizon.hollowengine.common.attachments.api.sceneObjectOrNull
+import ru.hollowhorizon.hollowengine.common.attachments.api.sceneOrNull
 import ru.hollowhorizon.hollowengine.common.attachments.components.BodyComponent
 import ru.hollowhorizon.hollowengine.common.colliders.CollidersComponent
 import ru.hollowhorizon.hollowengine.common.colliders.EntityColliders
@@ -55,6 +56,7 @@ interface SceneContext {
     fun <T : Any> extensionOrNull(type: KClass<T>): T? = null
     fun worldSpace(): SceneWorldSpace = SceneWorldSpace.IDENTITY
     fun resolveExternalScene(ownerId: UUID): SceneObject? = null
+    fun resolveExternalOwner(ownerId: UUID): Scene? = resolveExternalScene(ownerId)?.scene
     fun onComponentStateChanged(owner: ComponentOwner, id: UUID, value: Any, state: ComponentActivity) = Unit
     fun onComponentChanged(component: ComponentHandle, change: ComponentChange) = Unit
 
@@ -71,6 +73,9 @@ interface SceneContext {
             val entity = hostEntity?.takeUnless { it.isRemoved } ?: return SceneWorldSpace.IDENTITY
             return SceneWorldSpace.ofEntity(entity)
         }
+
+        override fun resolveExternalOwner(ownerId: UUID): Scene? =
+            (hostEntity?.level() as? ServerLevel)?.getEntity(ownerId)?.takeUnless { it.isRemoved }?.sceneOrNull
 
         override fun resolveExternalScene(ownerId: UUID): SceneObject? {
             val level = hostEntity?.level() as? ServerLevel ?: return null
@@ -188,6 +193,9 @@ data class SceneAddress(
  */
 class Scene(val context: SceneContext, internal val transformParent: SceneTransformParent? = null) : ComponentOwner,
     AutoCloseable {
+    internal val prefabMount = SceneSourceMount()
+    val sceneSource: SceneSource? get() = prefabMount.source
+    val sourceProblem: String? get() = prefabMount.problem
     private val roots = mutableListOf<SceneObject>()
     private var rootSnapshot: List<SceneObject>? = null
     internal val componentSet = SceneComponentStore(this)
@@ -327,6 +335,8 @@ class Scene(val context: SceneContext, internal val transformParent: SceneTransf
             val failures = SceneFailures()
             roots.toList().asReversed().forEach { it.removeInternal(failures) }
             roots.clear()
+            prefabMount.defaults.clear()
+            prefabMount.imported.clear()
             rootSnapshot = null
             componentSet.finish(failures)
             activeComponents.clear()
@@ -367,6 +377,7 @@ class Scene(val context: SceneContext, internal val transformParent: SceneTransf
     }
 
     private fun refreshSources() {
+        reloadSceneSource()
         fun visit(node: SceneObject) {
             if (node.isRemoved) return
             if (node.customSourceReloader != null) {
@@ -387,6 +398,7 @@ class Scene(val context: SceneContext, internal val transformParent: SceneTransf
     }
 
     private fun refreshSources(dependency: ResourceLocation) {
+        if (dependency in prefabMount.resolvedDependencies) reloadSceneSource()
         fun branchDependsOn(node: SceneObject): Boolean {
             if (node.isRemoved) return false
             if (node.sceneSource != null && node.dependsOn(dependency)) return true

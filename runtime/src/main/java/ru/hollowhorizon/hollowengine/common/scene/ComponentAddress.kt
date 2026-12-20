@@ -61,20 +61,23 @@ fun ComponentOwner.resolveOwner(address: SceneAddress): ComponentOwner? = resolv
 
 internal fun ComponentOwner.resolveTarget(address: SceneAddress): ComponentOwner? {
     if (isRemoved || scene.isClosed) return null
-    val external = address.owner?.let { id ->
-        val root = scene.context.resolveExternalScene(id) ?: return null
-        if (root.isRemoved || root.scene.isClosed || root.scene.context.side != scene.context.side) return null
+    val id = address.owner
+    val externalRoot = if (id != null && address.relative && !address.isScene)
+        scene.context.resolveExternalScene(id)?.takeUnless { it.isRemoved } ?: return null else null
+    val destination = if (id == null) scene else {
+        val target = externalRoot?.scene ?: scene.context.resolveExternalOwner(id)
+            ?: scene.context.resolveExternalScene(id)?.scene ?: return null
+        if (target.isClosed || target.context.side != scene.context.side) return null
         val host = scene.extensionOrNull<Entity>()
-        val entity = root.scene.extensionOrNull<Entity>()
+        val entity = target.extensionOrNull<Entity>()
         if (entity != null && (entity.isRemoved || entity.uuid != id ||
                 host != null && host.level() !== entity.level())) return null
-        root
+        target
     }
-    val destination = external?.scene ?: scene
     val target = when {
         address.isScene -> destination
         !address.relative -> destination.resolve(address.local())
-        external != null -> external.resolveRelative(address.path)
+        externalRoot != null -> externalRoot.resolveRelative(address.path)
         this is SceneObject -> enclosingSourceRoot().resolveRelative(address.path)
         else -> null
     } ?: return null
