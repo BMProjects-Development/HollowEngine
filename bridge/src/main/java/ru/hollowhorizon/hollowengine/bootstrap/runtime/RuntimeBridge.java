@@ -321,9 +321,9 @@ public interface RuntimeBridge extends AutoCloseable {
 
     @Nullable Vec3 entityNameplateAttachment(Entity entity, @Nullable Vec3 vanilla);
 
-    CameraSetup onCameraSetup(GameRenderer gameRenderer, Camera camera, float yaw, float pitch, float roll, float partialTick);
+    CameraSetup onCameraSetup(GameRenderer gameRenderer, Camera camera, float yaw, float pitch, float roll, float partialTick, boolean positioned);
 
-    CameraOverride getCameraOverride(float partialTick);
+    CameraOverride getCameraOverride(Camera camera);
 
     double onCameraFov(GameRenderer gameRenderer, Camera camera, double fov, float partialTick, boolean changingFov);
 

@@ -11,6 +11,8 @@ import net.minecraft.world.phys.Vec3
 import org.joml.Matrix4f
 import org.joml.Vector3f
 import org.lwjgl.opengl.GL33
+import ru.hollowhorizon.hollowengine.client.camera.CameraContext
+import ru.hollowhorizon.hollowengine.client.camera.CameraTransform
 import ru.hollowhorizon.hollowengine.client.decals.DecalDraw
 import ru.hollowhorizon.hollowengine.client.decals.DecalGround
 import ru.hollowhorizon.hollowengine.client.decals.DecalRenderer
@@ -21,6 +23,7 @@ import ru.hollowhorizon.hollowengine.client.models.internal.rendering.ModelRende
 import ru.hollowhorizon.hollowengine.client.render.*
 import ru.hollowhorizon.hollowengine.client.scene.ClientSceneContext
 import ru.hollowhorizon.hollowengine.client.scene.ensureModelsReady
+import ru.hollowhorizon.hollowengine.client.scene.presentationTime
 import ru.hollowhorizon.hollowengine.client.sounds.sounds
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.animator.AnimatorColors
 import ru.hollowhorizon.hollowengine.client.ui.layout.UiRect
@@ -43,6 +46,7 @@ import ru.hollowhorizon.hollowengine.common.scene.calculateBounds
 import ru.hollowhorizon.hollowengine.common.utils.Color
 import ru.hollowhorizon.hollowengine.common.utils.math.Mat4f
 import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
+import java.util.UUID
 
 /**
  * Shared offscreen 3D viewport renderer for scenes, VFX, models, and animations: renders a scene
@@ -56,7 +60,7 @@ internal class SceneViewportRenderer {
     private val vfxFrame = VfxDrawList()
     private val started = System.nanoTime()
 
-    val shake = FloatArray(3)
+    private val viewId = UUID.randomUUID()
     var texture = 0
         private set
 
@@ -86,9 +90,31 @@ internal class SceneViewportRenderer {
 
             RenderSystem.depthFunc(GL33.GL_LEQUAL)
             val worldProjection = world?.copyTo(offscreen)
-            val view = if (worldProjection != null) world.localView else camera?.view ?: local?.viewMatrix() ?: viewport.viewMatrix(shake)
-            val projection = worldProjection ?: camera?.lens?.projection() ?: if (local == null) viewport.perspective(size.first.toFloat(), size.second.toFloat())
-            else viewport.perspective(size.first.toFloat(), size.second.toFloat(), local.fov)
+            renderFrame.clear()
+            vfxFrame.clear()
+            val baseView = if (worldProjection != null) world.localView else camera?.view ?: local?.viewMatrix() ?: viewport.viewMatrix()
+            val time = if (local == null) (System.nanoTime() - started) / NANOS_PER_SECOND
+            else TickHandler.gameTime / TICKS_PER_SECOND
+            val space = sceneRoot?.takeUnless { it.isRemoved || it.scene.isClosed }?.childScope as? LocalSceneScope
+            val resolved = if (worldProjection == null && sceneRoot != null && !sceneRoot.isRemoved && !sceneRoot.scene.isClosed) {
+                val source = CameraTransform.local(baseView, camera?.lens?.fov ?: local?.fov ?: SceneViewportFieldOfView)
+                val effects = if (space == null) sceneRoot.scene.vfxEffects else space.extensionOrNull(SceneVfxEffects::class)
+                if (local == null) {
+                    sceneRoot.ensureModelsReady()
+                    if (externalVfxUpdate && space == null) {
+                        effects?.setCamera(source.eye)
+                        if (effects != null && !effects.timelineDriven) effects.updateFrame()
+                    } else effects?.updatePreview(viewport.effectClock?.invoke(), source.eye)
+                }
+                val context = CameraContext(viewId, source, null, Minecraft.getInstance().player,
+                    sceneRoot.scene.presentationTime ?: effects?.time ?: time, TickHandler.partialTick,
+                    size.first.toFloat() / size.second, camera?.camera)
+                CameraEffects(context, vfxFrame.posts).local(effects, sceneRoot).takeUnless { it == source }
+            } else null
+            val view = resolved?.localView() ?: baseView
+            val fov = resolved?.fov ?: camera?.lens?.fov ?: local?.fov ?: SceneViewportFieldOfView
+            val projection = worldProjection ?: camera?.lens?.copy(fov = fov)?.projection()
+                ?: viewport.perspective(size.first.toFloat(), size.second.toFloat(), fov)
             RenderSystem.setProjectionMatrix(projection, VertexSorting.DISTANCE_TO_ORIGIN)
             RenderSystem.getModelViewStack().set(view)
             RenderSystem.applyModelViewMatrix()
@@ -96,8 +122,6 @@ internal class SceneViewportRenderer {
 
             val buffers = (viewportBuffers ?: ViewBuffers().also { viewportBuffers = it }).source
             val eye = view.originAffine(Vector3f())
-            val time = if (local == null) (System.nanoTime() - started) / NANOS_PER_SECOND
-            else TickHandler.gameTime / TICKS_PER_SECOND
             val vfxView = VfxView(
                 modelView = view,
                 projection = projection,
@@ -108,8 +132,6 @@ internal class SceneViewportRenderer {
                 decalGround = DecalGround.floor(),
             )
 
-            renderFrame.clear()
-            vfxFrame.clear()
             try {
                 if (guides && local == null && viewport.showFloor) {
                     drawFloor(DebugLines.batch(buffers, PoseStack(), DebugLines.PANEL_DEPTH))
@@ -122,27 +144,13 @@ internal class SceneViewportRenderer {
 
                 var sceneDecals: List<DecalDraw> = emptyList()
                 if (sceneRoot != null && !sceneRoot.isRemoved && !sceneRoot.scene.isClosed) {
-                    val space = sceneRoot.childScope as? LocalSceneScope
                     if (worldProjection != null) {
                         (sceneRoot.scene.context as? ClientSceneContext)?.sounds?.updateAudition(viewport.playsSounds)
                         if (guides) drawDebugOverlays(viewport, sceneRoot, buffers)
                         return@withOwnRenderTarget
                     }
                     if (local == null) {
-                        sceneRoot.ensureModelsReady()
                         (sceneRoot.scene.context as? ClientSceneContext)?.sounds?.updateAudition(viewport.playsSounds)
-                        val simulation = if (space == null) sceneRoot.scene.vfxEffects else space.extensionOrNull(SceneVfxEffects::class)
-                        simulation?.let { effects ->
-                            if (externalVfxUpdate && space == null) {
-                                effects.camera.set(eye.x, eye.y, eye.z)
-                                if (!effects.timelineDriven) effects.updateFrame()
-                            } else {
-                                effects.updatePreview(
-                                    viewport.effectClock?.invoke(),
-                                    Vec3(eye.x.toDouble(), eye.y.toDouble(), eye.z.toDouble()),
-                                )
-                            }
-                        }
                     }
                     if (space == null) sceneRoot.scene.collectDraws(renderFrame, Matrix4f(), LightTexture.FULL_BRIGHT)
                     else space.extensionOrNull(SceneRenderables::class)
@@ -189,12 +197,6 @@ internal class SceneViewportRenderer {
                         }
                     }
                     if (guides && local == null) drawDebugOverlays(viewport, sceneRoot, buffers)
-                }
-
-                if (externalVfxUpdate) {
-                    vfxFrame.shake.copyInto(shake)
-                } else {
-                    shake.fill(0f)
                 }
 
                 if (viewport.hasPreviewFloor && local == null && worldProjection == null &&

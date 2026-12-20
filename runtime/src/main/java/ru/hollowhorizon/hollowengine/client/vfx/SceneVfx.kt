@@ -10,6 +10,7 @@ import ru.hollowhorizon.hollowengine.client.handlers.TickHandler
 import ru.hollowhorizon.hollowengine.client.scene.WorldSceneSystem
 import ru.hollowhorizon.hollowengine.client.scene.WorldSceneSystems
 import ru.hollowhorizon.hollowengine.client.vfx.render.VfxDrawList
+import ru.hollowhorizon.hollowengine.client.vfx.render.VfxViewEffect
 import ru.hollowhorizon.hollowengine.common.data.NbtDataStore
 import ru.hollowhorizon.hollowengine.common.scene.Scene
 import ru.hollowhorizon.hollowengine.common.scene.SceneObject
@@ -31,6 +32,7 @@ internal val Scene.vfxEffects: SceneVfxEffects?
  * Per-scene standalone VFX simulation host.
  */
 class SceneVfxEffects(internal val offscreen: Boolean = false) : AutoCloseable, WorldSceneSystem {
+    internal val viewEffects = linkedSetOf<VfxViewEffect<*>>()
     private val registered = LinkedHashSet<VfxBehaviorComponent<*>>()
     private val activeBehaviors = LinkedHashSet<VfxBehaviorComponent<*>>()
     private var orderedBehaviors: List<VfxBehaviorComponent<*>> = emptyList()
@@ -94,6 +96,7 @@ class SceneVfxEffects(internal val offscreen: Boolean = false) : AutoCloseable, 
 
     private fun setTimelineTime(seconds: Float) {
         timelineDriven = true
+        time = seconds
         environment = PreviewFloor
         gameTime = seconds * TICKS_PER_SECOND
         partialTick = gameTime.mod(1f)
@@ -425,6 +428,7 @@ class SceneVfxEffects(internal val offscreen: Boolean = false) : AutoCloseable, 
         ActiveSceneVfx.unregister(this)
         registered.forEach { it.stop(immediate = true); it.close() }
         activeBehaviors.clear()
+        viewEffects.clear()
         registered.clear()
         orderedBehaviors = emptyList()
         orderedEmitters = emptyList()

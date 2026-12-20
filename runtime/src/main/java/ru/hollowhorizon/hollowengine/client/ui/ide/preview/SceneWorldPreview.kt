@@ -86,17 +86,23 @@ internal fun SceneWorldSpace.cameraPose(view: Matrix4f, absolute: Vector3d = Vec
 }
 
 /** Both attachments use the same local view and projection as the terrain pass. Render thread only. */
-internal class SceneWorldPreview(viewport: SceneViewportState, scene: Scene) {
+internal class SceneWorldPreview(viewport: SceneViewportState, private val scene: Scene) {
     var localView = Matrix4f()
         private set
     val view = WorldPreviewView {
-        localView = viewport.viewMatrix()
         val eye = Vector3d()
-        WorldCameraPreviewFrame(scene.context.worldSpace().cameraPose(localView, eye), worldEye = eye)
+        WorldCameraPreviewFrame(scene.context.worldSpace().cameraPose(viewport.viewMatrix(), eye), worldEye = eye)
     }
 
     fun copyTo(destination: TextureTarget): Matrix4f? {
         val image = WorldCameraPreviewRenderer.image(view) ?: return null
+        val space = scene.context.worldSpace()
+        val eye = image.camera.eye
+        val q = space.rotation
+        localView.rotation(image.camera.orientation().conjugate())
+            .translate((space.position.x - eye.x).toFloat(), (space.position.y - eye.y).toFloat(), (space.position.z - eye.z).toFloat())
+            .rotate(Quaternionf(q.x, q.y, q.z, q.w))
+            .scale(space.scale.x, space.scale.y, space.scale.z)
         val source = image.target
         val previous = GL33.glGetInteger(GL33.GL_READ_FRAMEBUFFER_BINDING)
         try {

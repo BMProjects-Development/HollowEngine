@@ -121,8 +121,10 @@ class VfxRibbonDraw(
     }
 }
 
-/** A full-screen pass, with the uniforms it is drawn with this frame and where its node is in the space of the view. */
-class VfxPostDraw(val shader: String, val uniforms: VfxUniformValues, val position: Vector3f)
+/** Offset is relative to the resolved eye. Time in seconds belongs to the source. */
+class VfxPostDraw(
+    val shader: String, val uniforms: VfxUniformValues, val offset: Vector3f, val weight: Float, val time: Float,
+)
 
 /** A sky node's pass, with where its node is in the space of the view and how long the effect has played. */
 class VfxSkyDraw(val shader: String, val uniforms: VfxUniformValues, val position: Vector3f, val time: Float)
@@ -140,9 +142,6 @@ class VfxDrawList {
 
     /** Decals of decal nodes and of models drawn this frame; drawn first, onto the scene alone. */
     val decals = ArrayList<DecalDraw>()
-
-    /** Camera shake in degrees: pitch, yaw and roll, summed over every shaking node. */
-    val shake = FloatArray(3)
 
     val isEmpty: Boolean
         get() = quads.isEmpty() && meshes.isEmpty() && models.isEmpty() && ribbons.isEmpty() && posts.isEmpty() &&
@@ -171,6 +170,5 @@ class VfxDrawList {
         posts.clear()
         skies.clear()
         decals.clear()
-        shake.fill(0f)
     }
 }

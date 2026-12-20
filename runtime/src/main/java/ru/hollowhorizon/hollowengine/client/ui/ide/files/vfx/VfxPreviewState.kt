@@ -279,7 +279,7 @@ class VfxPreviewState(
     fun zoom(scrollY: Float) = viewport.zoom(scrollY)
     fun advanceCamera(frameNanos: Long) = viewport.advanceCamera(frameNanos)
     fun cameraBasis(): SceneViewportState.Basis = viewport.cameraBasis()
-    fun viewMatrix(shake: FloatArray? = null): Matrix4f = viewport.viewMatrix(shake)
+    fun viewMatrix(): Matrix4f = viewport.viewMatrix()
     fun perspective(width: Float, height: Float): Matrix4f = viewport.perspective(width, height)
     fun panelMatrix(width: Float, height: Float): Matrix4f = viewport.panelMatrix(width, height)
     fun project(matrix: Matrix4f, point: Vector3f): Vector3f? = viewport.project(matrix, point)

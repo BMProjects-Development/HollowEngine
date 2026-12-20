@@ -9,12 +9,12 @@ import net.minecraft.world.phys.Vec3
 
 /** Uses the panel's reach and rendered camera, including HollowEngine's ProjectileUtil collider hooks. */
 internal class UiPanelRaycast(private val source: Entity, private val eye: Vec3, private val look: Vec3) {
-    fun isOccluded(distance: Double): Boolean {
+    fun isOccluded(distance: Double, ignore: Entity? = null): Boolean {
         val end = eye.add(look.scale(distance))
         val block = source.level().clip(ClipContext(eye, end, ClipContext.Block.OUTLINE, ClipContext.Fluid.NONE, source))
         val entity = ProjectileUtil.getEntityHitResult(
             source, eye, end, AABB(eye, end).inflate(1.0),
-            { !it.isSpectator && it.isPickable }, distance * distance,
+            { it !== ignore && !it.isSpectator && it.isPickable }, distance * distance,
         )
         return UiPanelPicking.isOccluded(
             distance,

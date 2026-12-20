@@ -90,7 +90,7 @@ public class NeoForgeClientEvents {
     }
 
     private static void onCameraSetup(ViewportEvent.ComputeCameraAngles event) {
-        var setup = bridge.onCameraSetup(event.getRenderer(), event.getCamera(), event.getYaw(), event.getPitch(), event.getRoll(), (float) event.getPartialTick());
+        var setup = bridge.onCameraSetup(event.getRenderer(), event.getCamera(), event.getYaw(), event.getPitch(), event.getRoll(), (float) event.getPartialTick(), false);
         event.setYaw(setup.yaw());
         event.setPitch(setup.pitch());
         event.setRoll(setup.roll());

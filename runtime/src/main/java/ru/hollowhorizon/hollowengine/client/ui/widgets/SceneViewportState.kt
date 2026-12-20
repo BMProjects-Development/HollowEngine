@@ -348,18 +348,13 @@ class SceneViewportState(
         return Basis(eye, right, up, forward)
     }
 
-    /** Builds the look-at view matrix, optionally rotated by camera shake degrees `[pitch, yaw, roll]`. */
-    fun viewMatrix(shake: FloatArray? = null): Matrix4f {
+    fun viewMatrix(): Matrix4f {
         val basis = cameraBasis()
-        val look = Matrix4f().setLookAt(
+        return Matrix4f().setLookAt(
             basis.eye.x, basis.eye.y, basis.eye.z,
             targetX, targetY, targetZ,
             0f, 1f, 0f,
         )
-        if (shake == null) return look
-        return Matrix4f().rotateZ(Math.toRadians(shake[2].toDouble()).toFloat())
-            .rotateX(Math.toRadians(shake[0].toDouble()).toFloat())
-            .rotateY(Math.toRadians(shake[1].toDouble()).toFloat()).mul(look)
     }
 
     /** Builds the perspective projection matrix for a viewport of ([width], [height]). */
