@@ -35,13 +35,13 @@ internal class AnimationRole(val address: SceneAddress, val actor: AnimationActo
     val label get() = address.owner?.toString() ?: address.path.joinToString("/").ifEmpty { "<stage>" }
     val claims = linkedSetOf<AnimationChannel>()
 
-    fun claim(node: SceneObject, property: String, component: UUID? = null) {
+    fun claim(node: ComponentOwner, property: String, component: UUID? = null) {
         claims += AnimationChannel(node, component, property)
     }
 }
 
 /** A temporary component claims the entire binding. A property track claims its field only. */
-internal data class AnimationChannel(val node: SceneObject, val component: UUID?, val property: String) {
+internal data class AnimationChannel(val node: ComponentOwner, val component: UUID?, val property: String) {
     fun overlaps(other: AnimationChannel): Boolean =
         node === other.node && component == other.component && (property == other.property ||
             property.isEmpty() || other.property.isEmpty() ||
@@ -49,13 +49,13 @@ internal data class AnimationChannel(val node: SceneObject, val component: UUID?
 }
 
 private class AnimationClaims {
-    private val byNode = mutableMapOf<SceneObject, MutableMap<AnimationChannel, AnimationRole>>()
+    private val byNode = mutableMapOf<ComponentOwner, MutableMap<AnimationChannel, AnimationRole>>()
 
     fun acquire(key: AnimationChannel, role: AnimationRole): () -> Unit {
         val channels = byNode.getOrPut(key.node) { mutableMapOf() }
         val conflict = channels.entries.firstOrNull { it.value !== role && key.overlaps(it.key) }
         require(conflict == null) {
-            "Conflicting animation roles '${conflict?.value?.label}' and '${role.label}' on ${key.node.name}/${key.property}"
+            "Conflicting animation roles '${conflict?.value?.label}' and '${role.label}' on ${key.node.ownerAddress}/${key.property}"
         }
         channels[key] = role
         return {

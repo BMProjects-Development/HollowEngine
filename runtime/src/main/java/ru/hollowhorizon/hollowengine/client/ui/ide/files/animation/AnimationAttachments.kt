@@ -20,12 +20,15 @@ import java.util.*
 internal data class AnimationComponentKey(
     val path: List<String>,
     val id: UUID,
+    val isScene: Boolean = false,
 ) {
+    val target get() = if (isScene) SceneAddress.scene() else sceneTargetOf(path)
+
     fun boneName(): String? = path.lastOrNull()
 
     fun matches(track: PropertyAnimationTrack) = track.componentKey() == this
 
-    fun storageKey(): String = "${path.trackPath()}|$id"
+    fun storageKey(): String = "${if (isScene) "%scene" else path.trackPath()}|$id"
 }
 
 internal data class AnimationComponentEntry(
@@ -35,7 +38,8 @@ internal data class AnimationComponentEntry(
     val owned: Boolean,
 )
 
-private fun AnimationAttachment.componentKey() = AnimationComponentKey(target.path, id)
+private fun AnimationAttachment.componentKey() =
+    AnimationComponentKey(target.path, id, target.isScene || target.isSelfRoot && component.formerlyOnRoot())
 
 /** Authored attachments, their active windows and the underlying scene components. */
 internal class AnimationAttachments(
@@ -58,7 +62,7 @@ internal class AnimationAttachments(
         return AnimationComponentEntry(attachment.componentKey(), value.data, value.enabled, owned = true)
     }
 
-    private fun liveEntry(key: AnimationComponentKey, node: SceneObject): AnimationComponentEntry? {
+    private fun liveEntry(key: AnimationComponentKey, node: ComponentOwner): AnimationComponentEntry? {
         val spec = node.component(key.id) ?: return null
         val descriptor = ComponentRegistry.ofOrNull(spec::class)?.codec?.descriptor
         if (descriptor != null && ComponentLabels.isHidden(descriptor)) return null
@@ -68,7 +72,7 @@ internal class AnimationAttachments(
     fun entry(key: AnimationComponentKey, root: SceneObject?): AnimationComponentEntry? {
         val owned = ownedAttachment(key)
         if (owned != null) return ownedEntry(owned, root)
-        return root?.resolveRelative(key.path)?.let { liveEntry(key, it) }
+        return (if (key.isScene) root?.scene else root?.resolveRelative(key.path))?.let { liveEntry(key, it) }
     }
 
     fun entries(root: SceneObject?, path: List<String>? = null): List<AnimationComponentEntry> = buildList {
@@ -77,14 +81,15 @@ internal class AnimationAttachments(
             if (path != null && path != attachment.target.path) continue
             if (owned.add(attachment.componentKey())) ownedEntry(attachment, root)?.let(::add)
         }
-        fun visit(node: SceneObject, current: List<String>) {
+        fun visit(node: ComponentOwner, current: List<String>) {
             if (node.isRemoved) return
             for (id in node.components.keys) {
-                val key = AnimationComponentKey(current, id)
+                val key = AnimationComponentKey(current, id, node is Scene)
                 if (key !in owned) liveEntry(key, node)?.let(::add)
             }
-            if (path == null) for (child in node.children) visit(child, current + child.name)
+            if (node is SceneObject && path == null) for (child in node.children) visit(child, current + child.name)
         }
+        if (root != null && path.isNullOrEmpty() && root.spatialScope == null) visit(root.scene, emptyList())
         if (path == null) root?.let { visit(it, emptyList()) }
         else root?.resolveRelative(path)?.let { visit(it, path) }
     }
@@ -98,8 +103,8 @@ internal class AnimationAttachments(
             val current = asset.attachments
             val index = current.indexOfFirst { it.componentKey() == key }
             val updated = if (index < 0) {
-                current + AnimationAttachment(SceneAddress.self(key.path), key.id, encoded)
-            } else current.toMutableList().apply { set(index, get(index).copy(component = encoded)) }
+                current + AnimationAttachment(key.target ?: SceneAddress.self(), key.id, encoded)
+            } else current.toMutableList().apply { set(index, get(index).copy(target = key.target ?: SceneAddress.self(), component = encoded)) }
             asset.copy(attachments = updated)
         }
         return true

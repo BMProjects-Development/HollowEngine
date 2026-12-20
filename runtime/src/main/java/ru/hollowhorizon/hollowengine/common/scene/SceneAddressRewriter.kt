@@ -29,6 +29,7 @@ internal object SceneAddressRewriter {
             if (next != old) {
                 val encoded = NBTFormat.serialize(SceneAddress.serializer(), next) as CompoundTag
                 data.remove("owner")
+                data.remove("isScene")
                 data.merge(encoded)
             }
         }
@@ -106,7 +107,8 @@ internal object SceneAddressRewriter {
     private fun readAddressTag(tag: CompoundTag, includeExternal: Boolean): Pair<List<String>, Boolean>? {
         if (!tag.contains("path", Tag.TAG_LIST.toInt())) return null
         if (!tag.contains("relative", Tag.TAG_BYTE.toInt())) return null
-        if (!tag.allKeys.all { it == "path" || it == "relative" || it == "owner" }) return null
+        if (!tag.allKeys.all { it == "path" || it == "relative" || it == "owner" || it == "isScene" }) return null
+        if (!includeExternal && tag.getBoolean("isScene")) return null
         val ownerTag = tag.get("owner")
         if (!includeExternal && ownerTag != null && (ownerTag !is ByteTag || ownerTag.asByte != NbtFormatNull)) return null
         val list = tag.get("path") as? ListTag ?: return null

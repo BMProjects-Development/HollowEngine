@@ -9,19 +9,19 @@ internal fun interface ComponentDefinition {
     fun create(): SceneComponentData.Value?
 }
 
-internal val SceneObject.defaultComponents get() = componentState?.defaults
+internal val ComponentOwner.defaultComponents get() = storeOrNull?.defaults
 
-internal var SceneObject.removedDefaults: MutableSet<UUID>?
-    get() = componentState?.removedDefaults
+internal var ComponentOwner.removedDefaults: MutableSet<UUID>?
+    get() = storeOrNull?.removedDefaults
     set(value) {
-        if (value != null || componentState != null) componentSet.removedDefaults = value
+        if (value != null || storeOrNull != null) componentSet.removedDefaults = value
     }
 
-internal fun SceneObject.hasDefaultComponent(id: UUID): Boolean = defaultComponents?.containsKey(id) == true
+internal fun ComponentOwner.hasDefaultComponent(id: UUID): Boolean = defaultComponents?.containsKey(id) == true
 
-internal fun SceneObject.createDefaultComponent(id: UUID) = defaultComponents?.get(id)?.create()
+internal fun ComponentOwner.createDefaultComponent(id: UUID) = defaultComponents?.get(id)?.create()
 
-internal fun SceneObject.isUnchangedDefault(id: UUID, value: Any): Boolean {
+internal fun ComponentOwner.isUnchangedDefault(id: UUID, value: Any): Boolean {
     val default = createDefaultComponent(id) ?: return false
     return sameComponentConfig(default.data, value) && componentEnabled(id) == default.enabled
 }
@@ -43,7 +43,7 @@ internal fun sameComponentConfig(a: Any, b: Any): Boolean {
     return a == b
 }
 
-internal fun SceneObject.setDefaultComponent(id: UUID, definition: ComponentDefinition): Boolean {
+internal fun ComponentOwner.setDefaultComponent(id: UUID, definition: ComponentDefinition): Boolean {
     val (value, enabled) = definition.create() ?: return false
     if (!SceneComponentData.isUnknown(value) && attachmentProblem(value, local = false, replacing = id) != null) return false
     val map = defaultComponents ?: linkedMapOf<UUID, ComponentDefinition>().also { componentSet.defaults = it }
@@ -51,7 +51,7 @@ internal fun SceneObject.setDefaultComponent(id: UUID, definition: ComponentDefi
     if (removedDefaults?.contains(id) == true) return true
     val attached = component(id)
     if (SceneComponentData.isUnknown(value)) {
-        if (attached == null) restoreUnknown(value, id)
+        if (attached == null) componentSet.restoreUnknown(value, id)
         return true
     }
     val component = value as Component
@@ -94,7 +94,7 @@ internal fun SceneObject.setDefaultComponent(id: UUID, definition: ComponentDefi
     return true
 }
 
-internal fun SceneObject.removeDefaultComponent(id: UUID, failures: SceneFailures? = null) {
+internal fun ComponentOwner.removeDefaultComponent(id: UUID, failures: SceneFailures? = null) {
     val previousDefault = defaultComponents?.remove(id)?.create()
     if (defaultComponents?.isEmpty() == true) componentSet.defaults = null
     removedDefaults?.let { removed ->
@@ -103,12 +103,12 @@ internal fun SceneObject.removeDefaultComponent(id: UUID, failures: SceneFailure
     val current = component(id)
     val currentEnabled = componentEnabled(id)
     if (previousDefault != null && sameComponentConfig(current ?: return, previousDefault.data) && currentEnabled == previousDefault.enabled) {
-        if (failures != null) removeComponentInMutation(id, failures)
+        if (failures != null) componentSet.removeInMutation(id, failures)
         else detachInternal(id, recordDefaultRemoval = false)
     }
 }
 
-internal fun SceneObject.applyRemovedDefaults(ids: Set<UUID>, isSynced: (UUID) -> Boolean) {
+internal fun ComponentOwner.applyRemovedDefaults(ids: Set<UUID>, isSynced: (UUID) -> Boolean) {
     val current = removedDefaults
     val next = LinkedHashSet<UUID>()
     if (current != null) {
@@ -123,13 +123,13 @@ internal fun SceneObject.applyRemovedDefaults(ids: Set<UUID>, isSynced: (UUID) -
     if (changed) removedDefaultsChanged { (current.orEmpty() - next) + (next - current.orEmpty()) }
 }
 
-internal fun SceneObject.clearRemovedDefaultOnAttach(id: UUID) {
+internal fun ComponentOwner.clearRemovedDefaultOnAttach(id: UUID) {
     removedDefaults?.let { removed ->
         if (removed.remove(id) && removed.isEmpty()) removedDefaults = null
     }
 }
 
-internal fun SceneObject.recordDefaultRemovalOnDetach(id: UUID) {
+internal fun ComponentOwner.recordDefaultRemovalOnDetach(id: UUID) {
     if (defaultComponents?.containsKey(id) != true) return
     val removed = removedDefaults ?: LinkedHashSet<UUID>().also { removedDefaults = it }
     if (removed.add(id)) removedDefaultsChanged { setOf(id) }

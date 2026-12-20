@@ -14,7 +14,8 @@ import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorName
 import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorRange
 import ru.hollowhorizon.hollowengine.common.scene.Component
 import ru.hollowhorizon.hollowengine.common.scene.RequiresExtension
-import ru.hollowhorizon.hollowengine.common.scene.RootOnly
+import ru.hollowhorizon.hollowengine.common.scene.FormerlyOnRoot
+import ru.hollowhorizon.hollowengine.common.scene.Scene
 
 private const val LANG = "hollowengine.component.hollowengine.entity.body"
 
@@ -35,8 +36,8 @@ enum class BodyMode {
 }
 
 @Registerable
-@RootOnly
-@RequiresExtension(Entity::class)
+@FormerlyOnRoot
+@RequiresExtension(Scene::class, Entity::class)
 @Syncable
 @SerialName("hollowengine:entity/body")
 @EditorCategory("hollowengine.gui.component_categories.entities")

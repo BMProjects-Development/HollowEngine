@@ -24,6 +24,7 @@ private const val LANG = "hollowengine.component.hollowengine.constraint.child_o
  * `PosePriorities.CONSTRAINT`: `animator -> .anim/overrides -> Child Of -> authored constraints -> IK`.
  */
 @Registerable
+@RequiresExtension(ComponentOwner::class)
 @AllowMultiple
 @Syncable
 @SerialName(ChildOf.TYPE_ID)
@@ -46,8 +47,17 @@ class ChildOf(
     @EditorRange(0.0, 1.0, slider = true)
     var weight: Float = 1f,
 ) : Component(), ComponentValidation {
+    override fun configurationProblem(scene: Scene): String? {
+        val address = targetAddress ?: return null
+        if (address.isScene) return "Child Of requires a node target"
+        if (!address.isExternal && address.relative) return "A scene constraint requires an explicit node path"
+        val target = scene.resolveTarget(address) as? SceneObject
+        return if (target?.spatialScope == null) null else "Child Of requires a target in the same coordinate space"
+    }
+
     override fun configurationProblem(node: SceneObject): String? {
         val address = targetAddress ?: return null
+        if (address.isScene) return "Child Of requires a node target"
         val target = node.resolveAddress(address) ?: return null
         return if (node.sharesSpaceWith(target)) null else "Child Of requires a target in the same coordinate space"
     }

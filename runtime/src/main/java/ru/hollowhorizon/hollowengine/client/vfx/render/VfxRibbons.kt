@@ -421,7 +421,7 @@ class VfxBeamRenderer(
 
     private fun resolveTarget(): SceneObject? {
         val address = spec.targetAddress ?: return null
-        if (address.relative && !address.isExternal) {
+        if (!address.isScene && address.relative && !address.isExternal) {
             var root: SceneObject = owner
             while (root.parent != null) root = root.parent!!
             return root.resolveRelative(address.path) ?: owner.resolveAddress(address)

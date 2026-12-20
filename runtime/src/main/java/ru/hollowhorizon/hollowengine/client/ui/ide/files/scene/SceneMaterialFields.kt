@@ -80,7 +80,7 @@ internal fun MaterialFields(
     }
     val relativePath = PrefabOpEditor.relativePath(state.root, node)
     val tracks = state.animations.document?.animation?.properties.orEmpty().filter {
-        it.componentId == id && it.target?.path.orEmpty() == relativePath &&
+        it.componentId == id && it.target?.isScene != true && it.target?.path.orEmpty() == relativePath &&
             it.property.startsWith("$prefix.")
     }
     val unmatched = tracks.filter {

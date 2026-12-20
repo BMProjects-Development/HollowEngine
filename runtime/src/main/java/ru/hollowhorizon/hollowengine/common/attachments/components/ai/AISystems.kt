@@ -30,12 +30,12 @@ object AIComponentSystems {
             cleanupMissing(entity.uuid, null, null, null)
             return
         }
-        val attack = root.componentOfType<AttackTargetComponent>()
-        val follow = root.componentOfType<FollowTargetComponent>()
-        val moveTo = root.componentOfType<MoveToPositionComponent>()
-        val patrol = root.componentOfType<PatrolPathComponent>()
-        val lookAt = root.componentOfType<LookAtTargetComponent>()
-        val pickup = root.componentOfType<PickupLootComponent>()
+        val attack = root.scene.componentOfType<AttackTargetComponent>()
+        val follow = root.scene.componentOfType<FollowTargetComponent>()
+        val moveTo = root.scene.componentOfType<MoveToPositionComponent>()
+        val patrol = root.scene.componentOfType<PatrolPathComponent>()
+        val lookAt = root.scene.componentOfType<LookAtTargetComponent>()
+        val pickup = root.scene.componentOfType<PickupLootComponent>()
 
         handleAttack(entity, attack)
         handleFollow(entity, follow, attack)

@@ -10,6 +10,8 @@ internal class EvaluatedNode(
     var enabled: Boolean? = null,
     var source: String? = null,
     val components: LinkedHashMap<UUID, CompoundTag> = LinkedHashMap(),
+    val sceneComponents: LinkedHashMap<UUID, CompoundTag> = LinkedHashMap(),
+    val removedSceneComponents: LinkedHashSet<UUID> = LinkedHashSet(),
     val removedComponents: LinkedHashSet<UUID> = LinkedHashSet(),
     val children: LinkedHashMap<String, EvaluatedNode> = LinkedHashMap(),
     val mountedOps: MutableList<PrefabOp> = ArrayList(),
@@ -236,13 +238,21 @@ internal object PrefabEvaluator {
             is PrefabOp.SetPose -> target.pose = op.pose.copy()
             is PrefabOp.SetEnabled -> target.enabled = op.enabled
             is PrefabOp.SetComponent -> {
-                target.removedComponents.remove(op.id)
-                target.components[op.id] = op.component
+                if (op.targetsScene) {
+                    target.removedSceneComponents.remove(op.id)
+                    target.sceneComponents[op.id] = op.component
+                } else {
+                    target.removedComponents.remove(op.id)
+                    target.components[op.id] = op.component
+                }
             }
 
             is PrefabOp.RemoveComponent -> {
-                val inherited = target.removedComponents.add(op.id) && op.id in target.inheritedComponents
-                if (target.components.remove(op.id) == null && !inherited && !allowDeferOnPending) {
+                val scene = op.isScene || (op.id !in target.components && target.sceneComponents[op.id]?.formerlyOnRoot() == true)
+                val removed = if (scene) target.removedSceneComponents else target.removedComponents
+                val components = if (scene) target.sceneComponents else target.components
+                val inherited = removed.add(op.id) && op.id in target.inheritedComponents
+                if (components.remove(op.id) == null && !inherited && !allowDeferOnPending) {
                     diagnostics += PrefabDiagnostic(
                         layerId,
                         opIndex,

@@ -374,7 +374,7 @@ object AnimationNla {
                         val combinedWeight = weight * clipWeight
                         if (combinedWeight <= WEIGHT_EPSILON) continue
                         val address = placement.target
-                        if (address?.isExternal == true) continue
+                        if (address?.isExternal == true || address?.isScene == true) continue
                         val placementPath = when {
                             address == null -> emptyList()
                             address.relative -> address.path

@@ -33,9 +33,9 @@ internal class ComponentBinding(
 
     private inline fun validate(proposed: () -> GeneratedAccess) {
         if (component !is ComponentValidation) return
-        val node = component.sceneObject ?: return
+        val node = component.owner
         if (node.scene.extensionOrNull<ComponentLoad>() != null) return
-        (proposed() as ComponentValidation).configurationProblem(node)?.let { throw IllegalArgumentException(it) }
+        (proposed() as ComponentValidation).problemOn(node)?.let { throw IllegalArgumentException(it) }
     }
 
     private data class FieldWrite(val binding: LiveBinding, val index: Int, val value: Any?) {

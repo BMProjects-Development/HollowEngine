@@ -42,7 +42,7 @@ sealed interface SceneChangedEvent : Event {
     ) : SceneChangedEvent
 
     /** Prefab removal overrides can change even when no component is attached. */
-    class RemovedDefaults(override val owner: SceneObject, val ids: Set<UUID>) : SceneChangedEvent {
+    class RemovedDefaults(override val owner: ComponentOwner, val ids: Set<UUID>) : SceneChangedEvent {
         override val replicate = true
     }
 }
@@ -62,6 +62,6 @@ internal fun SceneObject.applyAuthoredPose(pose: TrsTransformF, replicate: Boole
     scene.onChanged.post { SceneChangedEvent.Transform(this, replicate) }
 }
 
-internal inline fun SceneObject.removedDefaultsChanged(ids: () -> Set<UUID>) {
+internal inline fun ComponentOwner.removedDefaultsChanged(ids: () -> Set<UUID>) {
     scene.onChanged.post { SceneChangedEvent.RemovedDefaults(this, ids()) }
 }

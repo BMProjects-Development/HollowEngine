@@ -10,6 +10,8 @@ import ru.hollowhorizon.hollowengine.api.schema.SchemaField
 import ru.hollowhorizon.hollowengine.common.models.AnimationExpression
 import ru.hollowhorizon.hollowengine.common.models.ComponentFields.Kind
 import ru.hollowhorizon.hollowengine.common.scene.SceneAddress
+import ru.hollowhorizon.hollowengine.common.scene.ComponentOwner
+import ru.hollowhorizon.hollowengine.common.scene.addressOf
 import ru.hollowhorizon.hollowengine.common.scene.SceneObject
 import ru.hollowhorizon.hollowengine.common.ui.scene.registerUiAnimationTypes
 import ru.hollowhorizon.hollowengine.common.utils.Color
@@ -69,12 +71,12 @@ class DiscreteType<T : Any> private constructor(
     id: String, type: KClass<T>,
     private val fixed: KSerializer<T>?,
     private val resolve: (SchemaField?, T) -> KSerializer<*>?,
-    private val validate: (SceneObject, T) -> Boolean,
+    private val validate: (ComponentOwner, T) -> Boolean,
     private val relocate: ((T, (SceneAddress) -> SceneAddress) -> T)?,
 ) : AnimationValueType<T>(id, type) {
     constructor(
         id: String, type: KClass<T>, serializer: KSerializer<T>,
-        validate: (SceneObject, T) -> Boolean = { _, _ -> true },
+        validate: (ComponentOwner, T) -> Boolean = { _, _ -> true },
         relocate: ((T, (SceneAddress) -> SceneAddress) -> T)? = null,
     ) : this(id, type, serializer, { _, _ -> serializer }, validate, relocate)
 
@@ -89,13 +91,13 @@ class DiscreteType<T : Any> private constructor(
     internal fun encode(value: Any, field: SchemaField?): DiscreteValue? =
         serializer(field, value)?.let { DiscreteValue(id, NBTFormat.serialize(it, value)) }
 
-    internal fun valid(owner: SceneObject, value: Any) = validate(owner, cast(value))
+    internal fun valid(owner: ComponentOwner, value: Any) = validate(owner, cast(value))
 
-    internal fun scoped(value: Any, owner: SceneObject, root: SceneObject): Any {
+    internal fun scoped(value: Any, owner: ComponentOwner, root: SceneObject): Any {
         val transform = relocate ?: return value
         return transform(cast(value)) { address ->
-            if (!address.relative || address.isExternal) address
-            else owner.targetAddressOf(root).let { scope -> scope.copy(path = scope.path + address.path) }
+            if (address.isScene || !address.relative || address.isExternal) address
+            else owner.addressOf(root).let { scope -> scope.copy(path = scope.path + address.path) }
         }
     }
 

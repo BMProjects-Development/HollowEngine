@@ -17,14 +17,15 @@ internal class BoundAnimationPlan(
 ) {
     private val client = stage.scene.context.side == LogicalSide.CLIENT
     private val stack = Collections.newSetFromMap(IdentityHashMap<AnimationAsset, Boolean>())
-    private val temporary = mutableMapOf<Pair<SceneObject, UUID>, Component>()
+    private val temporary = mutableMapOf<Pair<ComponentOwner, UUID>, Component>()
     private val checks = mutableListOf<() -> Unit>()
     private val targets = mutableMapOf<SceneObject, PoseTarget>()
 
     private class Scope(val role: AnimationRole, val path: SceneAddress, val node: SceneObject) {
+        val owner: ComponentOwner get() = if (path.isScene) node.scene else node
         fun base(other: AnimationRole) = if (other === role) node else other.root
         fun relative(destination: Scope): SceneAddress =
-            requireNotNull(base(destination.role).selfAddressOf(destination.node)) {
+            if (destination.path.isScene) SceneAddress.scene() else requireNotNull(base(destination.role).selfAddressOf(destination.node)) {
                 "Target '${destination.path}' escapes clip scope '$path'"
             }
     }
@@ -49,6 +50,14 @@ internal class BoundAnimationPlan(
 
     private fun resolve(scope: Scope, address: SceneAddress?): Scope {
         if (address == null || address.isSelfRoot) return scope
+        if (address.isScene) {
+            val role = if (!address.isExternal) scope.role else roles.singleOrNull {
+                it.address.owner == address.owner && it.address.path.isEmpty()
+            }
+            requireNotNull(role) { "Unbound scene owner '$address'" }
+            require(role.root.spatialScope == null) { "Scene owner is outside the animation space" }
+            return Scope(role, address, role.root)
+        }
         val path = when {
             address.isExternal -> address
             address.relative -> scope.path.copy(path = scope.path.path + address.path)
@@ -73,6 +82,12 @@ internal class BoundAnimationPlan(
     private fun reference(scope: Scope, owner: AnimationRole, address: SceneAddress): SceneAddress {
         val dest = resolve(scope, address)
         val base = scope.base(owner)
+        if (address.isScene) {
+            if (base.scene === dest.owner.scene) return SceneAddress.scene()
+            val external = SceneAddress.scene(requireNotNull(dest.role.actor.entity?.uuid ?: dest.role.address.owner))
+            require(base.resolveOwner(external) === dest.owner) { "Unreachable animation reference '$external'" }
+            return external
+        }
         base.selfAddressOf(dest.node)?.let { return it }
         if (base.scene === dest.node.scene) return dest.node.address
         val id = dest.role.actor.entity?.uuid ?: dest.role.address.owner
@@ -89,24 +104,29 @@ internal class BoundAnimationPlan(
         val parts = linkedMapOf<AnimationRole, Part>()
         fun part(role: AnimationRole) = parts.getOrPut(role, ::Part)
         for (binding in asset.attachments) {
-            val dest = resolve(scope, binding.target)
+            val location = resolve(scope, binding.target)
+            val dest = if (!location.path.isScene && location.node.placementOwner(binding.component) is Scene)
+                Scope(location.role, SceneAddress.scene(), location.node) else location
             val payload = binding.component.copy()
             SceneAddressRewriter.remapBindings(payload.getCompound("data")) { reference(scope, dest.role, it) }
             val decoded = SceneComponentData.readPrefabResolvingSelf(payload, scope.base(dest.role))?.data
             require(decoded is Component) { "Invalid attachment '${binding.id}' at '${dest.path}'" }
-            val existing = dest.node.component(binding.id)
+            val existing = dest.owner.component(binding.id)
             require(existing == null || ComponentRegistry.canonicalType(existing::class) == ComponentRegistry.canonicalType(decoded::class)) {
                 "Incompatible attachment '${binding.id}' at '${dest.path}'"
             }
-            val problem = dest.node.attachmentProblem(decoded, local = true, replacing = binding.id)
+            val problem = dest.owner.attachmentProblem(decoded, local = true, replacing = binding.id)
             require(problem == null) { "Attachment '${binding.id}' at '${dest.path}': $problem" }
-            temporary[dest.node to binding.id] = decoded
-            dest.role.claim(dest.node, "", binding.id)
+            temporary[dest.owner to binding.id] = decoded
+            dest.role.claim(dest.owner, "", binding.id)
             part(dest.role).attachments += binding.copy(target = scope.relative(dest), component = payload)
         }
         for (track in asset.properties) {
-            val dest = resolve(scope, track.target)
-            val id = requireNotNull(track.componentId) { "Missing component ID at '${dest.path}'" }
+            val location = resolve(scope, track.target)
+            val id = requireNotNull(track.componentId) { "Missing component ID at '${location.path}'" }
+            val dest = if (!location.path.isScene && (location.node.bindingOwner(id) is Scene ||
+                    temporary[location.node.scene to id]?.let { ComponentRules.of(it.javaClass).formerlyOnRoot } == true))
+                Scope(location.role, SceneAddress.scene(), location.node) else location
             checks += { validateField(dest, id, track) }
             val steps = track.discrete.map { key ->
                 key.copy(value = key.value.remap { reference(scope, dest.role, it) })
@@ -114,6 +134,7 @@ internal class BoundAnimationPlan(
             part(dest.role).fields += track.copy(target = scope.relative(dest), discrete = steps)
         }
         for (track in asset.nodes) {
+            require(track.target?.isScene != true) { "A pose track requires a node" }
             val dest = when {
                 track.target != null || track.node.isBlank() -> resolve(scope, track.target)
                 else -> {
@@ -126,6 +147,7 @@ internal class BoundAnimationPlan(
             part(dest.role).nodes += track.copy(target = scope.relative(dest), node = dest.node.name)
         }
         for (placement in asset.clips) {
+            require(placement.target?.isScene != true) { "A clip placement requires a node" }
             val dest = resolve(scope, placement.target)
             val pose = target(dest.node)
             val resolved = requireNotNull(placement.resolveClip(pose, client)) {
@@ -150,7 +172,7 @@ internal class BoundAnimationPlan(
     }
 
     private fun validateField(dest: Scope, id: UUID, track: PropertyAnimationTrack) {
-        val data = temporary[dest.node to id] ?: dest.node.component(id)
+        val data = temporary[dest.owner to id] ?: dest.owner.component(id)
         requireNotNull(data) { "Missing component '$id' at '${dest.path}'" }
         val name = ComponentFields.fieldName(data, track.property)
         if (name == ComponentFields.ENABLED_PROPERTY) {
@@ -166,7 +188,7 @@ internal class BoundAnimationPlan(
                 "Incompatible animation field '$name' on '$id' at '${dest.path}'"
             }
         }
-        dest.role.claim(dest.node, name, id)
+        dest.role.claim(dest.owner, name, id)
     }
 
     private fun PropertyAnimationTrack.acceptsSteps(field: ComponentFields.Field): Boolean {

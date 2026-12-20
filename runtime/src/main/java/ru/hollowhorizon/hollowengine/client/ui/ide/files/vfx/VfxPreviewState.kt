@@ -158,9 +158,9 @@ class VfxPreviewState(
         val next = if (current != null) {
             if (sourceRevision < 0 || !poses.applyChanges(document.prefabDocument, current)) {
                 current.scene.poseEngineOrNull?.resetDrivers()
-                val branch = ScenePrefab.branch(root)
+                val branch = ScenePrefab.branch(root, includeScene = !widget)
                 poses.bind(document.prefabDocument, current, branch)
-                PrefabOverrides.replace(current, branch)
+                PrefabOverrides.replace(current, branch, includeScene = !widget)
             }
             current
         } else {

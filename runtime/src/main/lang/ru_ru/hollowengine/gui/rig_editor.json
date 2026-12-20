@@ -23,6 +23,7 @@
   "alias": "Алиас",
   "visible": "видима",
   "hidden": "скрыта",
+  "attach_scene": "Добавить на сцену",
   "attach": "Прикрепить",
   "hide_in_preview": "Скрыть в превью",
   "show_in_preview": "Показать в превью",

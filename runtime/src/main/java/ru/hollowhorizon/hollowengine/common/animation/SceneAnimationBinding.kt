@@ -34,7 +34,7 @@ class SceneAnimationBinding private constructor(
         ownership.acquire(roles, ::close)
         check(!closed && ownership.active) { "A channel was lost during animation binding" }
         val nodes = roles.flatMap { role -> role.claims.map { it.node } + role.root }.distinct()
-        for (node in nodes) listeners += node.onRemoval(::close)
+        for (node in nodes.filterIsInstance<SceneObject>()) listeners += node.onRemoval(::close)
         for ((root, assets) in layers) {
             val driver = root.poseDriver()
             registrations += root.scene.poseEngine.retainAnimationRoot(root)
@@ -72,7 +72,7 @@ class SceneAnimationBinding private constructor(
 
     private fun refresh() {
         val released = if (closed) {
-            roles.asSequence().flatMap { it.claims }.filter { it.component == null }.mapTo(hashSetOf()) { it.node }
+            roles.asSequence().flatMap { it.claims }.filter { it.component == null }.mapNotNullTo(hashSetOf()) { it.node as? SceneObject }
         } else emptySet()
         ScenePoseEngine.evaluateAll(scenes, shouldPose = { _, node, _, _ ->
             roots.any { !it.isRemoved && node.isInBranch(it) }
@@ -136,7 +136,7 @@ class SceneAnimationBinding private constructor(
             require(animation.duration.isFinite() && animation.duration >= 0f)
             val actors = mutableMapOf<SceneObject, AnimationActor>()
             fun role(address: SceneAddress, root: SceneObject): AnimationRole {
-                require(address.relative) { "Expected a relative role address: $address" }
+                require(address.relative && !address.isScene) { "Expected a relative role address: $address" }
                 require(root.scene.context.side == stage.scene.context.side) { "Wrong logical side for $address" }
                 val actor = actors.getOrPut(root) { AnimationActor(root, preview) }
                 if (!preview && address.owner != null && actor.entity != null) {

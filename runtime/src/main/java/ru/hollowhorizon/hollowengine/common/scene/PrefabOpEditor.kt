@@ -9,6 +9,11 @@ internal object PrefabOpEditor {
         SceneAddressRewriter.relativePath(root, node)
 
     fun applySceneEdit(prefab: ScenePrefab, root: SceneObject, edit: SceneEdit): ScenePrefab {
+        if (edit is SceneEdit.Component && edit.target.isScene) {
+            val owner = root.resolveEditOwner(edit.target) ?: return prefab
+            return if (edit.after != null) setComponent(prefab, emptyList(), edit.id, edit.after, isScene = true)
+            else removeComponent(prefab, owner, emptyList(), edit.id)
+        }
         val targetNode = root.resolveEditTarget(edit.target) ?: return prefab
         val path = relativePath(root, targetNode)
         return when (edit) {
@@ -86,24 +91,23 @@ internal object PrefabOpEditor {
         }
     }
 
-    fun setComponent(prefab: ScenePrefab, path: List<String>, id: UUID, encoded: CompoundTag): ScenePrefab {
-        val cleaned = prefab.ops.filterNot {
-            (it is PrefabOp.SetComponent && it.path == path && it.id == id) || (it is PrefabOp.RemoveComponent && it.path == path && it.id == id)
-        }
-        return prefab.withOps(cleaned + PrefabOp.SetComponent(path, id, encoded.copy()))
+    fun setComponent(prefab: ScenePrefab, path: List<String>, id: UUID, encoded: CompoundTag, isScene: Boolean = false): ScenePrefab {
+        val cleaned = resetComponent(prefab, path, id, isScene)
+        return cleaned.withOp(PrefabOp.SetComponent(path, id, encoded.copy(), isScene))
     }
 
     fun removeComponent(
         prefab: ScenePrefab,
-        targetNode: SceneObject,
+        targetNode: ComponentOwner,
         path: List<String>,
         id: UUID,
     ): ScenePrefab {
-        val hadOwnAdd = prefab.ops.any { it is PrefabOp.SetComponent && it.path == path && it.id == id }
+        val isScene = targetNode is Scene
+        val hadOwnAdd = prefab.ops.any { it is PrefabOp.SetComponent && it.targetsScene == isScene && it.path == path && it.id == id }
         val hadInherited = targetNode.hasDefaultComponent(id)
-        val withoutSet = prefab.ops.filterNot { it is PrefabOp.SetComponent && it.path == path && it.id == id }
+        val withoutSet = prefab.ops.filterNot { it is PrefabOp.SetComponent && it.targetsScene == isScene && it.path == path && it.id == id }
         val nextOps = if (hadInherited || !hadOwnAdd) {
-            withoutSet + PrefabOp.RemoveComponent(path, id)
+            withoutSet + PrefabOp.RemoveComponent(path, id, isScene)
         } else {
             withoutSet
         }
@@ -164,9 +168,13 @@ internal object PrefabOpEditor {
     fun resetEnabled(prefab: ScenePrefab, path: List<String>): ScenePrefab =
         prefab.withOps(prefab.ops.filterNot { it is PrefabOp.SetEnabled && it.path == path })
 
-    fun resetComponent(prefab: ScenePrefab, path: List<String>, id: UUID): ScenePrefab = prefab.withOps(
+    fun resetComponent(prefab: ScenePrefab, path: List<String>, id: UUID, isScene: Boolean = false): ScenePrefab = prefab.withOps(
         prefab.ops.filterNot {
-            (it is PrefabOp.SetComponent && it.path == path && it.id == id) || (it is PrefabOp.RemoveComponent && it.path == path && it.id == id)
+            when (it) {
+                is PrefabOp.SetComponent -> it.targetsScene == isScene && it.path == path && it.id == id
+                is PrefabOp.RemoveComponent -> it.isScene == isScene && it.path == path && it.id == id
+                else -> false
+            }
         },
     )
 

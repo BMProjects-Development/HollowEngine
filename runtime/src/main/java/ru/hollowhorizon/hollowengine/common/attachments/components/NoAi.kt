@@ -9,13 +9,14 @@ import ru.hollowhorizon.hollowengine.api.Persistent
 import ru.hollowhorizon.hollowengine.api.Registerable
 import ru.hollowhorizon.hollowengine.common.scene.Component
 import ru.hollowhorizon.hollowengine.common.scene.RequiresExtension
-import ru.hollowhorizon.hollowengine.common.scene.RootOnly
+import ru.hollowhorizon.hollowengine.common.scene.FormerlyOnRoot
+import ru.hollowhorizon.hollowengine.common.scene.Scene
 import ru.hollowhorizon.hollowengine.common.scene.extensionOrNull
 
 @Registerable
-@RootOnly
+@FormerlyOnRoot
 @Persistent
-@RequiresExtension(Entity::class)
+@RequiresExtension(Scene::class, Entity::class)
 @SerialName("hollowengine:no_ai")
 @EditorCategory("hollowengine.gui.component_categories.entities")
 @EditorIcon("hollowengine:textures/gui/icons/logic.svg")

@@ -32,7 +32,7 @@ internal fun componentIcon(value: Any): String {
     return codec?.descriptor?.let(ComponentLabels::componentIcon) ?: PartIcons.ATTACHMENT
 }
 
-internal fun sceneComponentChoices(owner: SceneObject, syncOnly: Boolean): List<Any> =
+internal fun sceneComponentChoices(owner: ComponentOwner, syncOnly: Boolean): List<Any> =
     ComponentRegistry.mapNotNull { holder ->
         val type = holder.value
         if (syncOnly && !type.synced || ComponentLabels.isHidden(type.codec.descriptor) ||
@@ -41,14 +41,14 @@ internal fun sceneComponentChoices(owner: SceneObject, syncOnly: Boolean): List<
             return@mapNotNull null
         }
         runCatching { type.create() }.getOrNull()?.takeIf {
-            it !is ComponentValidation || it.configurationProblem(owner) == null
+            it !is ComponentValidation || it.problemOn(owner) == null
         }
     }
 
 internal fun sceneComponentInspector(
     key: String, history: UndoHistory,
     read: () -> Any?,
-    owner: SceneObject? = null,
+    owner: ComponentOwner? = null,
     syncOnly: Boolean = false,
     fieldFocus: (String) -> Unit = {},
     fieldDriven: (String) -> VfxDrivenValue? = { null },
@@ -70,9 +70,9 @@ internal fun sceneComponentInspector(
                     RenderSystem.recordRenderCall { previous.close() }
                 }
             }
-            val underEmitter = owner?.parent?.let { VfxBranch.settings(it) is VfxEmitterSpec } == true
+            val underEmitter = (owner as? SceneObject)?.parent?.let { VfxBranch.settings(it) is VfxEmitterSpec } == true
             val editing = remember(key, owner, history, change) {
-                SceneVfxNodeEditing(key, owner, history, change)
+                SceneVfxNodeEditing(key, owner as? SceneObject, history, change)
             }
             CompositionLocalProvider(
                 LocalInspectorSceneOwner provides owner,
@@ -83,7 +83,7 @@ internal fun sceneComponentInspector(
             }
             return@InspectorTarget
         }
-        val bones = editorBonesFor(owner)
+        val bones = editorBonesFor(owner as? SceneObject)
         CompositionLocalProvider(
             LocalInspectorSceneOwner provides owner,
             LocalEditorBones provides bones,

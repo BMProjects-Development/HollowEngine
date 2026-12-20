@@ -274,21 +274,7 @@ class SceneObject internal constructor(
         }
     }
 
-    fun resolveAddress(address: SceneAddress): SceneObject? {
-        val ownerId = address.owner
-        if (ownerId != null) {
-            val externalRoot = scene.context.resolveExternalScene(ownerId)
-                ?.takeUnless { it.isRemoved || it.scene.isClosed }
-                ?: return null
-            return if (address.relative) {
-                externalRoot.resolveRelative(address.path)
-            } else {
-                externalRoot.scene.resolve(address.local())
-            }?.takeUnless { it.isRemoved || it.scene.isClosed }
-        }
-        return if (address.relative) enclosingSourceRoot().resolveRelative(address.path)
-        else scene.resolve(address)
-    }
+    fun resolveAddress(address: SceneAddress): SceneObject? = resolveOwner(address) as? SceneObject
 
     /**
      * Resolves [address] (local or cross-scene) and returns the target [SceneObject] alongside its transform
@@ -337,17 +323,6 @@ class SceneObject internal constructor(
         return detachInternal(id, recordDefaultRemoval = true)
     }
 
-    internal fun detachInternal(id: UUID, recordDefaultRemoval: Boolean): Boolean {
-        val value = component(id) ?: return false
-        if (componentState?.remove(id) != true) return false
-        if (recordDefaultRemoval) {
-            recordDefaultRemovalOnDetach(id)
-            val type = ComponentRegistry.idFor(value::class)?.toString() ?: SceneComponentData.unknownTypeId(value)
-            if (type != null) scene.extensionOrNull<SceneWorldState>()?.removed(this, id, type)
-        }
-        return true
-    }
-
     internal fun restoreUnknown(value: Any, id: UUID) = componentSet.restoreUnknown(value, id)
     internal fun unknownComponents(): Map<UUID, Any> = componentState?.unknownComponents() ?: emptyMap()
     override fun isLocal(id: UUID) = componentState?.isLocal(id) == true
@@ -357,9 +332,13 @@ class SceneObject internal constructor(
 
     /** Detaches every `@LooseOnDeath` component on this node and its descendants. */
     internal fun stripLooseOnDeath() {
-        for ((id, value) in components.entries.toList()) {
-            if (ComponentRegistry.isLooseOnDeath(value)) detach(id)
+        fun removeLoose(owner: ComponentOwner) {
+            for ((id, value) in owner.components.entries.toList()) {
+                if (ComponentRegistry.isLooseOnDeath(value)) owner.detach(id)
+            }
         }
+        if (parent == null) removeLoose(scene)
+        removeLoose(this)
         ownChildren?.toList()?.forEach { it.stripLooseOnDeath() }
     }
 
@@ -454,6 +433,11 @@ class SceneObject internal constructor(
         failures.capture { observer?.onRemoved() }
         observer = null
         worldTransformCache.markChanged()
+        if (!scene.isClosed) {
+            for ((owner, id) in sourceMount?.defaults.orEmpty()) {
+                if (owner === scene) scene.removeDefaultComponent(id, failures)
+            }
+        }
         sourceMount = null
         isRemoved = true
         poseListeners = null

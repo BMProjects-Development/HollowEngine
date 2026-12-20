@@ -92,7 +92,10 @@ object SceneConstraintSolver {
             }
             return node.children.any(::split)
         }
-        return if (branch.scene.children.any(::split)) "Child Of cannot span coordinate spaces" else null
+        val splitsOwner = space == null && branch.scene.components.values.any { value ->
+            value is ChildOf && value.target?.let(::moves) == true
+        }
+        return if (splitsOwner || branch.scene.children.any(::split)) "Child Of cannot span coordinate spaces" else null
     }
 
     /**

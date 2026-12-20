@@ -675,6 +675,16 @@ private fun animationSceneTarget(state: AnimationEditorState, filePath: String, 
                     if (node.modelSource == null) {
                         addAll(buildClipContextMenu(session.clips, session.timeline.currentTime, null, path))
                     }
+                    if (path.isEmpty()) {
+                        val sceneTypes = sceneComponentChoices(node.scene, syncOnly = false)
+                        if (sceneTypes.isNotEmpty()) add(UiDropdownItem(
+                            "hollowengine.gui.rig_editor.attach_scene".lang,
+                            mark = UiMenuParts.icon(PartIcons.ADD),
+                            children = componentItems(sceneTypes) { spec ->
+                                session.addComponent(path, spec, isScene = true)?.let { state.select(path, it) }
+                            },
+                        ))
+                    }
                     val choices = sceneComponentChoices(node, syncOnly = false)
                     if (choices.isNotEmpty()) {
                         add(

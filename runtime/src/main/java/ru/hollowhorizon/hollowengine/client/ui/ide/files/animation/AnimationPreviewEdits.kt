@@ -55,7 +55,7 @@ internal class AnimationPreviewEdits(private val timeline: TimelineController) {
         names.fold(this) { current, field ->
             val step = ComponentFields.readDiscrete(after, field)
             if (step != null) {
-                val track = PropertyAnimationTrack(sceneTargetOf(key.path), key.id, field, discrete = listOf(DiscreteKey(0f, step)))
+                val track = PropertyAnimationTrack(key.target, key.id, field, discrete = listOf(DiscreteKey(0f, step)))
                 return@fold current.copy(fields = current.fields + ((key to field) to track))
             }
             val old = ComponentFields.read(before, field) ?: return@fold current
@@ -75,7 +75,7 @@ internal class AnimationPreviewEdits(private val timeline: TimelineController) {
         val curves = previous + changes.map { (channel, value) ->
             TrackCurve(channel, true, listOf(CurveKey(0f, value, CurveInterpolation.CONSTANT)))
         }
-        val track = PropertyAnimationTrack(sceneTargetOf(key.path), key.id, field, curves)
+        val track = PropertyAnimationTrack(key.target, key.id, field, curves)
         return copy(fields = fields + (target to track))
     }
 

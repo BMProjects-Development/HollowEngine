@@ -37,7 +37,8 @@ class HollowAttachments internal constructor(entity: Entity) {
     private var runtimeState: RuntimeAttachments? = null
     private var sceneRoot: SceneObject? = null
     private var syncRevision = 0
-    private val sceneSync get() = sceneObjectOrNull?.scene?.extensionOrNull(SceneFieldSync::class)
+    internal val sceneOrNull get() = sceneRoot?.scene?.takeUnless { it.isClosed }
+    private val sceneSync get() = sceneOrNull?.extensionOrNull(SceneFieldSync::class)
     val scenePending get() = sceneSync?.pending == true
     private var sceneSyncGuard: SceneSyncGuard? = null
 
@@ -51,12 +52,14 @@ class HollowAttachments internal constructor(entity: Entity) {
             if (entity is WorldObjectEntity) {
                 check(!entity.isRemoved) { "Cannot create a scene for a removed world object" }
             }
+            val name = if (entity is WorldObjectEntity) "object" else "model"
+            sceneOrNull?.let { return it.create(name).also { root -> sceneRoot = root } }
             val context = SceneContext.forSide(
                 if (entity.level().isClientSide) LogicalSide.CLIENT else LogicalSide.SERVER,
                 hostEntity = entity,
                 hostScope = scope,
             )
-            val created = Scene(context).create(if (entity is WorldObjectEntity) "object" else "model")
+            val created = Scene(context).create(name)
             if (context.side == LogicalSide.SERVER) {
                 val sync = created.scene.extension(SceneFieldSync::class, ::SceneFieldSync)
                 created.scene.onChanged.register { event ->
@@ -76,7 +79,7 @@ class HollowAttachments internal constructor(entity: Entity) {
 
     internal fun transferScene() = sceneObjectOrNull?.let { root ->
         SceneTransfer(
-            root.name, ScenePrefab.branch(root, ComponentProjection.TRANSFER),
+            root.name, ScenePrefab.branch(root, ComponentProjection.TRANSFER, includeScene = true),
             root.worldVariant,
             root.scene.extensionOrNull<SceneWorldState>()?.unresolved(root),
         )
@@ -93,7 +96,7 @@ class HollowAttachments internal constructor(entity: Entity) {
         }
         root.scene.extension(::SceneWorldState).load(root, transfer?.unresolved ?: CompoundTag())
         transfer?.let { if (root.name != it.name) root.rename(it.name) }
-        PrefabOverrides.replace(root, transfer?.prefab ?: ScenePrefab.empty())
+        PrefabOverrides.replace(root, transfer?.prefab ?: ScenePrefab.empty(), includeScene = true)
     }
 
     internal fun nextSceneEditSequence(): Int =

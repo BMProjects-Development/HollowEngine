@@ -287,6 +287,11 @@ internal class SceneAnimationHost(
         selectedAddress: SceneAddress?,
         selectedComponent: UUID?,
     ): Triple<List<String>, List<AnimationComponentKey>, AnimationComponentKey?> {
+        if (selectedAddress?.isScene == true) {
+            val scene = prefabDocument.root.scene
+            val keys = scene.components.keys.map { componentKey(scene, it) }
+            return Triple(emptyList(), keys, selectedComponent?.let { componentKey(scene, it) })
+        }
         val node = selectedAddress?.let(prefabDocument.root.scene::resolve)
         val path = if (node == null || node === prefabDocument.root) emptyList()
         else PrefabOpEditor.relativePath(prefabDocument.root, node)
@@ -310,26 +315,28 @@ internal class SceneAnimationHost(
         preview.timelineAdvanced(activeSession.time)
     }
 
+    fun componentKey(owner: ComponentOwner, id: UUID): AnimationComponentKey {
+        val path = if (owner is SceneObject) PrefabOpEditor.relativePath(prefabDocument.root, owner) else emptyList()
+        return AnimationComponentKey(path, id, owner is Scene)
+    }
+
     /** UI gestures edit the evaluated value, including when a key returns to the authored default. */
-    fun inspectorSpec(node: SceneObject, id: UUID, base: Any): Any {
+    fun inspectorSpec(node: ComponentOwner, id: UUID, base: Any): Any {
         val active = session?.takeIf { it.isRecording && document?.readOnly == false } ?: return base
         if (base !is UiWidgetModifier && base !is UiWidget && base !is UiSurface && base !is UiProjection && base !is UiMarker)
             return base
-        val path = PrefabOpEditor.relativePath(prefabDocument.root, node)
-        return active.shownSpec(AnimationComponentKey(path, id), base)
+        return active.shownSpec(componentKey(node, id), base)
     }
 
-    fun drivenValue(node: SceneObject, componentId: UUID, fieldPath: String): VfxDrivenValue? {
+    fun drivenValue(node: ComponentOwner, componentId: UUID, fieldPath: String): VfxDrivenValue? {
         val activeSession = session ?: return null
         val baseSpec = node.component(componentId) ?: return null
-        val path = PrefabOpEditor.relativePath(prefabDocument.root, node)
-        return activeSession.drivenValue(AnimationComponentKey(path, componentId), fieldPath, baseSpec)
+        return activeSession.drivenValue(componentKey(node, componentId), fieldPath, baseSpec)
     }
 
-    fun focusField(node: SceneObject, componentId: UUID, fieldPath: String) {
+    fun focusField(node: ComponentOwner, componentId: UUID, fieldPath: String) {
         val activeSession = session ?: return
-        val path = PrefabOpEditor.relativePath(prefabDocument.root, node)
-        activeSession.focusField(AnimationComponentKey(path, componentId), fieldPath)
+        activeSession.focusField(componentKey(node, componentId), fieldPath)
     }
 
     /**
@@ -337,7 +344,7 @@ internal class SceneAnimationHost(
      * in `.anim` rather than mutating the prefab's rest spec. Returns null if no changes remain
      * for the prefab, or the remaining non-animatable spec to apply to the prefab.
      */
-    fun recordSpecEditIfRecording(node: SceneObject, componentId: UUID, afterSpec: Any): SpecRecordResult {
+    fun recordSpecEditIfRecording(node: ComponentOwner, componentId: UUID, afterSpec: Any): SpecRecordResult {
         val activeSession = session ?: return SpecRecordResult.ApplyToPrefab(afterSpec)
         if (!activeSession.isRecording || document?.readOnly == true) return SpecRecordResult.ApplyToPrefab(afterSpec)
         val beforeSpec = node.component(componentId) ?: return SpecRecordResult.ApplyToPrefab(afterSpec)
@@ -348,8 +355,7 @@ internal class SceneAnimationHost(
         val (animChanges, staticChanges) = changed.partition { it in animatable }
         if (animChanges.isEmpty() && shown === beforeSpec) return SpecRecordResult.ApplyToPrefab(afterSpec)
 
-        val path = PrefabOpEditor.relativePath(prefabDocument.root, node)
-        val key = AnimationComponentKey(path, componentId)
+        val key = componentKey(node, componentId)
         activeSession.recordComponentFields(key, beforeSpec, afterSpec, animChanges)
         if (staticChanges.isEmpty()) return SpecRecordResult.HandledByAnimation
         val partial =

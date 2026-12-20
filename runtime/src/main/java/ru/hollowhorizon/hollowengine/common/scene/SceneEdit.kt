@@ -78,6 +78,7 @@ sealed interface SceneEdit {
  */
 fun SceneEdit.applyTo(root: SceneObject, syncOnly: Boolean = false): Boolean {
     if (root.isRemoved || root.scene.isClosed) return false
+    if (target.isScene) return this is SceneEdit.Component && applyComponent(root.resolveEditOwner(target) ?: return false, syncOnly)
     val node = root.resolveEditTarget(target) ?: return false
     return when (this) {
         is SceneEdit.Component -> applyComponent(node, syncOnly)
@@ -111,7 +112,12 @@ fun SceneEdit.applyTo(root: SceneObject, syncOnly: Boolean = false): Boolean {
     }
 }
 
+internal fun SceneObject.resolveEditOwner(target: SceneAddress): ComponentOwner? =
+    if (target.isScene) scene.takeIf { parent == null && !target.isExternal && !isRemoved && !scene.isClosed }
+    else resolveEditTarget(target)
+
 internal fun SceneObject.resolveEditTarget(target: SceneAddress): SceneObject? {
+    if (target.isScene || target.isExternal) return null
     val node = if (target.relative) resolveRelative(target.path) else scene.resolve(target)
     if (node == null) return null
     for (ancestor in generateSequence(node) { it.parent }) {
@@ -120,7 +126,7 @@ internal fun SceneObject.resolveEditTarget(target: SceneAddress): SceneObject? {
     return null
 }
 
-internal fun SceneObject.editComponentData(id: UUID, syncOnly: Boolean): CompoundTag? =
+internal fun ComponentOwner.editComponentData(id: UUID, syncOnly: Boolean): CompoundTag? =
     if (syncOnly) SceneComponentData.network(this, id)
     else component(id)?.let { SceneComponentData.encode(it, componentEnabled(id)) }
 
@@ -132,13 +138,13 @@ internal fun SceneObject.editBranchData(syncOnly: Boolean): ScenePrefab =
 
 /** Captures the canonical result after validation, including any defaults filled in on insert. */
 internal fun SceneEdit.withResult(root: SceneObject, syncOnly: Boolean): SceneEdit = when (this) {
-    is SceneEdit.Component -> copy(after = root.resolveEditTarget(target)?.editComponentData(id, syncOnly))
+    is SceneEdit.Component -> copy(after = root.resolveEditOwner(target)?.editComponentData(id, syncOnly))
     is SceneEdit.Pose -> copy(after = root.resolveEditTarget(target)?.editPoseData())
     is SceneEdit.Branch -> copy(after = root.resolveEditTarget(target)?.child(name)?.editBranchData(syncOnly))
     else -> this
 }
 
-private fun SceneEdit.Component.applyComponent(node: SceneObject, syncOnly: Boolean): Boolean {
+private fun SceneEdit.Component.applyComponent(node: ComponentOwner, syncOnly: Boolean): Boolean {
     val current = node.component(id)
     if (syncOnly && current != null && (node.isLocal(id) || !SceneComponentData.synced(current))) return false
     if (node.editComponentData(id, syncOnly) != before) return false
@@ -147,7 +153,7 @@ private fun SceneEdit.Component.applyComponent(node: SceneObject, syncOnly: Bool
         return node.detach(id)
     }
     if (data.contains("state")) return false
-    if (current is Component || syncOnly || node.scene.context.enforcesExtensions) {
+    if (node !is SceneObject || current is Component || syncOnly || node.scene.context.enforcesExtensions) {
         return SceneComponentData.set(node, id, data, syncOnly = syncOnly)
     }
     val value = SceneComponentData.readPrefab(data, side = node.scene.context.side)

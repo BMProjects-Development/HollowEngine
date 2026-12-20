@@ -29,7 +29,7 @@ class ComponentPersistenceTest {
             val owner = server.create("entity")
             val queue = SceneFieldSync()
             server.onChanged.register { queue.record(it) }
-            owner.attach(NoAi(), frozen)
+            server.attach(NoAi(), frozen)
             owner.attach(HideVanillaEntityModelComponent(), hidden, enabled = false)
             val snapshot = assertNotNull(SceneWorldData.write(owner))
             Scene(SceneContext.CLIENT_DATA).use { client ->
@@ -50,7 +50,8 @@ class ComponentPersistenceTest {
         Scene(SceneContext.SERVER).use { scene ->
             val restored = scene.create("entity")
             SceneWorldData.apply(restored, saved)
-            assertIs<NoAi>(restored.component(frozen))
+            assertIs<NoAi>(scene.component(frozen))
+            assertNull(restored.component(frozen))
             assertIs<HideVanillaEntityModelComponent>(restored.component(hidden))
             assertFalse(restored.componentEnabled(hidden))
             assertEquals(saved, SceneWorldData.write(restored))

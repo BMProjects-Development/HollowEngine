@@ -71,7 +71,7 @@ internal class HollowIdePrefabDocument(
 
     fun edit(edit: SceneEdit, mergeKey: String? = null, recorded: Boolean = true): Boolean {
         if (readOnly || edit == edit.inverse()) return false
-        root.resolveEditTarget(edit.target) ?: return false
+        root.resolveEditOwner(edit.target) ?: return false
         if (edit is SceneEdit.Move) {
             root.resolveEditTarget(edit.after) ?: return false
         }
@@ -114,7 +114,7 @@ internal class HollowIdePrefabDocument(
         return true
     }
 
-    fun setComponent(node: SceneObject, id: UUID, value: Any, enabled: Boolean = true): Boolean {
+    fun setComponent(node: ComponentOwner, id: UUID, value: Any, enabled: Boolean = true): Boolean {
         if (readOnly || !belongsToRoot(node)) return false
         if (node.attachmentProblem(value, local = false, replacing = id) != null) return false
         val encoded = SceneComponentData.encode(value, enabled, syncOnly = false) ?: return false
@@ -126,13 +126,13 @@ internal class HollowIdePrefabDocument(
         val wrapped = SceneComponentData.Value(value, enabled)
         SceneComponentData.validatePrefab(node, id, wrapped)
         SceneComponentData.put(node, id, wrapped)
-        commitDirectOp(PrefabOpEditor.setComponent(prefab, PrefabOpEditor.relativePath(root, node), id, encoded), *change)
+        commitDirectOp(PrefabOpEditor.setComponent(prefab, ownerPath(node), id, encoded, node is Scene), *change)
         return true
     }
 
-    fun removeComponent(node: SceneObject, id: UUID): Boolean {
+    fun removeComponent(node: ComponentOwner, id: UUID): Boolean {
         if (readOnly || !belongsToRoot(node)) return false
-        val nextPrefab = PrefabOpEditor.removeComponent(prefab, node, PrefabOpEditor.relativePath(root, node), id)
+        val nextPrefab = PrefabOpEditor.removeComponent(prefab, node, ownerPath(node), id)
         if (!node.detach(id)) return false
         commitDirectOp(nextPrefab, COMPONENTS)
         return true
@@ -181,6 +181,11 @@ internal class HollowIdePrefabDocument(
         return true
     }
 
+    private fun belongsToRoot(owner: ComponentOwner) = owner === scene || owner is SceneObject && belongsToRoot(owner)
+
+    private fun ownerPath(owner: ComponentOwner) =
+        if (owner is SceneObject) PrefabOpEditor.relativePath(root, owner) else emptyList()
+
     private fun belongsToRoot(node: SceneObject): Boolean {
         if (node.isRemoved || node.scene.isClosed) return false
         var current: SceneObject? = node
@@ -219,9 +224,9 @@ internal class HollowIdePrefabDocument(
         return applyPrefabTransform { PrefabOpEditor.resetEnabled(it, path) }
     }
 
-    fun resetComponentToBase(node: SceneObject, id: UUID): Boolean {
-        val path = PrefabOpEditor.relativePath(root, node)
-        return applyPrefabTransform { PrefabOpEditor.resetComponent(it, path, id) }
+    fun resetComponentToBase(node: ComponentOwner, id: UUID): Boolean {
+        if (!belongsToRoot(node)) return false
+        return applyPrefabTransform { PrefabOpEditor.resetComponent(it, ownerPath(node), id, node is Scene) }
     }
 
     fun ownsBrokenOp(issue: PrefabDiagnostic): Boolean =
@@ -276,6 +281,8 @@ internal class HollowIdePrefabDocument(
         for (child in root.children.toList()) {
             if (!child.isRemoved) child.remove()
         }
+        for (id in scene.components.keys.toList()) scene.detachInternal(id, recordDefaultRemoval = false)
+        scene.removedDefaults = null
         for (id in root.components.keys.toList()) {
             root.detachInternal(id, recordDefaultRemoval = false)
         }
@@ -317,6 +324,14 @@ internal class HollowIdePrefabDocument(
                 clearAuthoredOverrides(child, isRoot = false)
             }
         }
+        if (isRoot) clearComponentOverrides(node.scene)
+        clearComponentOverrides(node)
+        node.localTransform.set(node.baseTransform())
+        node.enabled = node.defaultEnabled
+        if (!isRoot) node.resetSceneSourceOverride()
+    }
+
+    private fun clearComponentOverrides(node: ComponentOwner) {
         node.removedDefaults = null
         for (id in node.components.keys) {
             if (!node.hasDefaultComponent(id)) node.detachInternal(id, recordDefaultRemoval = false)
@@ -328,9 +343,6 @@ internal class HollowIdePrefabDocument(
                 SceneComponentData.put(node, id, value)
             }
         }
-        node.localTransform.set(node.baseTransform())
-        node.enabled = node.defaultEnabled
-        if (!isRoot) node.resetSceneSourceOverride()
     }
 
     internal fun refreshDiagnostics() {

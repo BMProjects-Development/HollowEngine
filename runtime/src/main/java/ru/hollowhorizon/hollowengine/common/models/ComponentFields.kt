@@ -199,7 +199,7 @@ object ComponentFields {
         val codec = type.serializer(field, current) ?: return null
         val decoded = (if (sample == null) bound.decode(codec) else sample.read(bound, codec)) ?: return null
         if (!type.type.isInstance(decoded)) return null
-        val node = (spec as? Component)?.sceneObject
+        val node = (spec as? Component)?.ownerOrNull
         val next = if (node != null && scope != null) type.scoped(decoded, node, scope) else decoded
         if (node != null && next != current && !type.valid(node, next)) return null
         initial?.invoke(name)

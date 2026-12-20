@@ -23,6 +23,7 @@
   "alias": "Alias",
   "visible": "visible",
   "hidden": "hidden",
+  "attach_scene": "Attach to scene",
   "attach": "Attach",
   "hide_in_preview": "Hide in the preview",
   "show_in_preview": "Show in the preview",

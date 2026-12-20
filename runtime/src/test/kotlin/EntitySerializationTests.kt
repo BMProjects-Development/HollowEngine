@@ -51,7 +51,7 @@ class EntitySerializationTests {
             val root = scene.create("root")
             root.attach(BasicComponent("keep"))
             root.attach(LooseComponent("drop_root"))
-            root.attach(
+            scene.attach(
                 LookAtTargetComponent(
                     enabled = true,
                     targetMode = LookTargetMode.ENTITY,
@@ -64,7 +64,7 @@ class EntitySerializationTests {
                     pitchSpeed = 15f,
                 )
             )
-            root.attach(
+            scene.attach(
                 PatrolPathComponent(
                     enabled = true,
                     points = listOf(
@@ -79,17 +79,19 @@ class EntitySerializationTests {
             val child = root.create("child")
             child.attach(BasicComponent("keep_child"))
             child.attach(LooseComponent("drop_child"))
-            ScenePrefab.branch(root, ComponentProjection.TRANSFER)
+            ScenePrefab.branch(root, ComponentProjection.TRANSFER, includeScene = true)
         }
 
         Scene(SceneContext.CLIENT_DATA).use { scene ->
             val root = scene.create("root")
-            PrefabOverrides.replace(root, tag)
+            PrefabOverrides.replace(root, tag, includeScene = true)
 
             assertEquals("keep", root.componentOfType<BasicComponent>()?.value)
             assertEquals("drop_root", root.componentOfType<LooseComponent>()?.value)
-            val look = root.componentOfType<LookAtTargetComponent>()
-            val patrol = root.componentOfType<PatrolPathComponent>()
+            assertNull(root.componentOfType<LookAtTargetComponent>())
+            assertNull(root.componentOfType<PatrolPathComponent>())
+            val look = scene.componentOfType<LookAtTargetComponent>()
+            val patrol = scene.componentOfType<PatrolPathComponent>()
             assertNotNull(look)
             assertNotNull(patrol)
             assertEquals(LookTargetMode.ENTITY, look.targetMode)
@@ -130,9 +132,10 @@ class EntitySerializationTests {
             assertFalse(root.accepts(SceneOnlyComponent("nope")))
             assertTrue(scene.accepts(SceneOnlyComponent("ok")))
 
-            // @RootOnly
-            assertTrue(root.accepts(NoAi()))
-            assertTrue(root.canOfferInEditor(noAiType))
+            assertTrue(scene.accepts(NoAi()))
+            assertTrue(scene.canOfferInEditor(noAiType))
+            assertFalse(root.accepts(NoAi()))
+            assertFalse(root.canOfferInEditor(noAiType))
             assertFalse(child.accepts(NoAi()))
             assertFalse(child.canOfferInEditor(noAiType))
 

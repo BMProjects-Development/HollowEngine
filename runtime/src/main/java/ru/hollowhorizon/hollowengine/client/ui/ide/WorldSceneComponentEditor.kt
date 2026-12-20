@@ -58,6 +58,21 @@ internal object WorldSceneComponentEditor {
             ),
         )
         SceneAssetDrop.pasteCopyItem(root) { insertBranch(entity, root, it) }?.let(::add)
+        if (root === entity.sceneObject) {
+            val sceneTypes = sceneComponentChoices(root.scene, syncOnly = true)
+            if (sceneTypes.isNotEmpty()) add(UiDropdownItem(
+                "hollowengine.gui.rig_editor.attach_scene".lang,
+                mark = UiMenuParts.icon(PartIcons.ADD),
+                children = componentItems(sceneTypes) { value ->
+                    val id = UUID.randomUUID()
+                    val data = SceneComponentData.encode(value, true, syncOnly = true) ?: return@componentItems
+                    if (edit(entity, root.scene, id, data)) {
+                        WorldObjectScene.expand(entity.uuid.toString())
+                        WorldObjectParts.select(WorldSceneSelection(entity.id, entity.uuid, SceneAddress.scene(), id))
+                    }
+                },
+            ))
+        }
         val types = sceneComponentChoices(root, syncOnly = true)
         if (types.isNotEmpty()) {
             add(
@@ -104,7 +119,7 @@ internal object WorldSceneComponentEditor {
 
     fun target(selection: WorldSceneSelection): InspectorTarget? {
         val entity = entity(selection) ?: return null
-        val owner = owner(entity, selection.address) ?: return null
+        val owner = entity.sceneObjectOrNull?.resolveEditOwner(selection.address) ?: return null
         val id = selection.componentId ?: return null
         return sceneComponentInspector(
             "scene-component-$id", WorldHistory.history,
@@ -122,7 +137,7 @@ internal object WorldSceneComponentEditor {
 
     fun remove(selection: WorldSceneSelection): Boolean {
         val entity = entity(selection) ?: return false
-        val owner = owner(entity, selection.address) ?: return false
+        val owner = entity.sceneObjectOrNull?.resolveEditOwner(selection.address) ?: return false
         return edit(entity, owner, selection.componentId ?: return false, null)
     }
 
@@ -314,7 +329,7 @@ internal object WorldSceneComponentEditor {
     }
 
     private fun rewrite(
-        entity: WorldObjectEntity, owner: SceneObject, id: UUID, value: Any, mergeKey: String?,
+        entity: WorldObjectEntity, owner: ComponentOwner, id: UUID, value: Any, mergeKey: String?,
         label: UndoLabel? = null, recorded: Boolean = true,
     ) {
         val next = SceneComponentData.encode(value, owner.componentEnabled(id), syncOnly = true) ?: return
@@ -322,11 +337,11 @@ internal object WorldSceneComponentEditor {
     }
 
     private fun edit(
-        entity: WorldObjectEntity, owner: SceneObject, id: UUID, next: CompoundTag?, mergeKey: String? = null,
+        entity: WorldObjectEntity, owner: ComponentOwner, id: UUID, next: CompoundTag?, mergeKey: String? = null,
         label: UndoLabel? = null, recorded: Boolean = true,
     ): Boolean {
         if (owner.isRemoved) return false
-        val edit = SceneEdit.Component(owner.address, id, owner.editComponentData(id, syncOnly = true), next)
+        val edit = SceneEdit.Component(owner.ownerAddress, id, owner.editComponentData(id, syncOnly = true), next)
         return apply(entity, edit, mergeKey?.let { "$id/$it" }, label, recorded)
     }
 

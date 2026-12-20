@@ -8,7 +8,8 @@ import java.util.UUID
 abstract class Component : ComponentSpec {
     lateinit var owner: ComponentOwner
         private set
-    val sceneObject: SceneObject? get() = if (::owner.isInitialized) owner as? SceneObject else null
+    internal val ownerOrNull: ComponentOwner? get() = if (::owner.isInitialized) owner else null
+    val sceneObject: SceneObject? get() = ownerOrNull as? SceneObject
     internal fun idOn(candidate: ComponentOwner): UUID? =
         if (::owner.isInitialized && owner === candidate) componentId else null
     lateinit var componentId: UUID
