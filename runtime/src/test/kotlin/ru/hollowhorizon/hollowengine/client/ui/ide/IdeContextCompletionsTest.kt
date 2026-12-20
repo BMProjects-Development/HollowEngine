@@ -1,6 +1,7 @@
 package ru.hollowhorizon.hollowengine.client.ui.ide
 
 import net.minecraft.nbt.CompoundTag
+import net.minecraft.world.phys.Vec2
 import net.minecraft.world.phys.Vec3
 import ru.hollowhorizon.hollowengine.client.ui.widgets.TextFieldCompletionState
 import ru.hollowhorizon.hollowengine.client.ui.widgets.TextFieldState
@@ -30,6 +31,20 @@ class IdeContextCompletionsTest {
         val onlyItems = contextSnippetCompletions(Vec3.ZERO, "minecraft:diamond", 1, listOf(ItemSnippetType))
         assertEquals(listOf("item(\"minecraft:diamond\", 1)"), onlyItems.map { it.insertText })
         assertTrue(contextSnippetCompletions(Vec3.ZERO, "minecraft:diamond", 1, emptyList()).isEmpty())
+    }
+
+    @Test
+    fun `head rotation snippet inserts pitch before yaw and imports rotation`() {
+        val snippets = contextSnippetCompletions(
+            Vec3.ZERO,
+            null,
+            0,
+            listOf(RotationSnippetType),
+            headRotation = Vec2(-12.5f, 90f),
+        )
+
+        assertEquals(listOf("rotation(-12.5, 90)"), snippets.map { it.insertText })
+        assertTrue(snippets.single().importFqName!!.endsWith(".rotation"))
     }
 
     @Test

@@ -6,6 +6,7 @@ import net.minecraft.core.component.DataComponentPatch
 import net.minecraft.nbt.CompoundTag
 import net.minecraft.nbt.NbtOps
 import net.minecraft.world.phys.HitResult
+import net.minecraft.world.phys.Vec2
 import net.minecraft.world.phys.Vec3
 import ru.hollowhorizon.hollowengine.client.ui.widgets.UiCompletionContext
 import ru.hollowhorizon.hollowengine.client.ui.widgets.UiTextCompletion
@@ -18,9 +19,10 @@ import java.math.RoundingMode
 
 /** What the snippets evaluate to, as scripts see these classes: they compile against Mojang names. */
 internal const val PositionSnippetType = "net.minecraft.world.phys.Vec3"
+internal const val RotationSnippetType = "net.minecraft.world.phys.Vec2"
 internal const val BlockSnippetType = "net.minecraft.core.BlockPos"
 internal const val ItemSnippetType = "net.minecraft.world.item.ItemStack"
-internal val ContextSnippetTypes = listOf(PositionSnippetType, BlockSnippetType, ItemSnippetType)
+internal val ContextSnippetTypes = listOf(PositionSnippetType, RotationSnippetType, BlockSnippetType, ItemSnippetType)
 
 private const val LookReach = 96.0
 private const val Places = 2
@@ -55,7 +57,14 @@ internal fun ideContextCompletions(
             patch?.let { itemSpecification(stack.itemHolder.unwrapKey().orElseThrow().location().toString(), it) }
         }
     } else null
-    return contextSnippetCompletions(position, specification, stack.count, acceptedTypes, look)
+    return contextSnippetCompletions(
+        position,
+        specification,
+        stack.count,
+        acceptedTypes,
+        look,
+        headRotation = Vec2(player.xRot, player.yRot),
+    )
 }
 
 internal fun contextSnippetCompletions(
@@ -64,10 +73,14 @@ internal fun contextSnippetCompletions(
     count: Int,
     acceptedTypes: List<String> = ContextSnippetTypes,
     look: Vec3? = null,
+    headRotation: Vec2? = null,
 ): List<UiTextCompletion> = buildList {
     if (PositionSnippetType in acceptedTypes) {
         add(contextSnippet("pos", vector(position), "player_position"))
         look?.let { add(contextSnippet("pos", vector(it), "player_look")) }
+    }
+    if (RotationSnippetType in acceptedTypes) {
+        headRotation?.let { add(contextSnippet("rotation", rotationSnippet(it), "player_rotation")) }
     }
     if (BlockSnippetType in acceptedTypes) {
         add(blockSnippet(position, "block_position"))
@@ -81,9 +94,15 @@ internal fun contextSnippetCompletions(
 }
 
 /** `pos(x, y, z)` at [at], to a hundredth of a block. */
-private fun vector(at: Vec3) = listOf(at.x, at.y, at.z).joinToString(prefix = "pos(", postfix = ")") {
-    BigDecimal(it).setScale(Places, RoundingMode.HALF_UP).stripTrailingZeros().toPlainString()
-}
+private fun vector(at: Vec3) =
+    listOf(at.x, at.y, at.z).joinToString(prefix = "pos(", postfix = ")") { formatNumber(it) }
+
+/** `rotation(pitch, yaw)` of the player's head, in degrees. */
+private fun rotationSnippet(at: Vec2) =
+    listOf(at.x, at.y).joinToString(prefix = "rotation(", postfix = ")") { formatNumber(it.toDouble()) }
+
+private fun formatNumber(value: Double) =
+    BigDecimal(value).setScale(Places, RoundingMode.HALF_UP).stripTrailingZeros().toPlainString()
 
 /** `BlockPos(x, y, z)` of the block [at] is in. */
 private fun blockSnippet(at: Vec3, label: String): UiTextCompletion {

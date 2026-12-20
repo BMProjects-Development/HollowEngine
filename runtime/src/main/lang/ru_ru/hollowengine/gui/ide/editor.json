@@ -3,6 +3,7 @@
   "completion.block_position": "блок игрока",
   "completion.player_look": "куда смотрит игрок",
   "completion.player_position": "позиция игрока",
+  "completion.player_rotation": "поворот головы игрока (pitch, yaw)",
   "completion.held_item": "предмет в руке",
   "fix.import_declaration": "Импортировать %s",
   "fix.remove_unused_variable": "Удалить неиспользуемую переменную",
