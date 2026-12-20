@@ -190,7 +190,7 @@ internal fun CurveKey.toEditor(): Keyframe = Keyframe(
     time = time,
     value = value,
     interpolation = interpolation,
-    handleMode = HandleMode.FREE,
+    handleMode = handles,
     incoming = KeyTangent(inTime, inValue),
     outgoing = KeyTangent(outTime, outValue),
 )
@@ -206,5 +206,6 @@ internal fun Keyframe.toStored(curve: ChannelCurve): CurveKey {
         inValue = tangents.incoming.value,
         outTime = tangents.outgoing.time,
         outValue = tangents.outgoing.value,
+        handles = handleMode,
     )
 }

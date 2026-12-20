@@ -25,6 +25,7 @@ class SceneCamera(
     @EditorNotAnimated var width: Int = 1920,
     @EditorNotAnimated var height: Int = 1080,
     @EditorNotAnimated var fixedResolution: Boolean = false,
+    @EditorNotAnimated var matchViewport: Boolean = false,
 ) : Component(), TextureProvider {
     var environment: SceneEnvironment? by componentRef()
 
@@ -36,6 +37,11 @@ class SceneCamera(
     fun frameSize(outputWidth: Int, outputHeight: Int, limit: Int): SurfaceResolution? {
         if (width <= 0 || height <= 0 || outputWidth <= 0 || outputHeight <= 0 || limit <= 0) return null
         if (fixedResolution) return SurfaceResolution(width, height).takeIf { maxOf(width, height) <= limit }
+        if (matchViewport) {
+            val scale = minOf(1.0, limit.toDouble() / maxOf(outputWidth, outputHeight))
+            return SurfaceResolution((outputWidth * scale).roundToInt().coerceAtLeast(1),
+                (outputHeight * scale).roundToInt().coerceAtLeast(1))
+        }
         val scale = minOf(minOf(outputWidth, limit).toDouble() / width, minOf(outputHeight, limit).toDouble() / height)
         return SurfaceResolution((width * scale).roundToInt().coerceAtLeast(1), (height * scale).roundToInt().coerceAtLeast(1))
     }

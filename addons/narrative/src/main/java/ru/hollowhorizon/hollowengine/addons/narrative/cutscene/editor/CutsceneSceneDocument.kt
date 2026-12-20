@@ -27,7 +27,6 @@ internal class CutsceneSceneDocument(
 
     override fun readContent(bytes: ByteArray): Content<CutsceneSettings> {
         val resource = CutsceneStorage.read(bytes, path)
-        require(resource is CutsceneAsset) { "Reopen the file to switch cutscene formats" }
         return Content(resource.scene, resource.animation, resource.settings())
     }
 

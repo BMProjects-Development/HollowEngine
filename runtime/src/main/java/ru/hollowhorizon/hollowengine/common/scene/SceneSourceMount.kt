@@ -314,4 +314,4 @@ internal fun SceneObject.baseTransformOrNull(): TrsTransformF? =
 internal fun SceneObject.baseTransform(): TrsTransformF = baseTransformOrNull() ?: IDENTITY_TRANSFORM
 
 internal fun SceneObject.poseOverride(): TrsTransformF? =
-    localTransform.takeUnless { it.hasSamePoseAs(baseTransform()) }
+    SceneConstraintSolver.unconstrainedPose(this).takeUnless { it.hasSamePoseAs(baseTransform()) }

@@ -16,7 +16,5 @@
   "hollowengine.gui.history.story.edit": "Правка карточки",
   "hollowengine.gui.history.story.link": "Изменение связи",
   "hollowengine.gui.history.story.move": "Перемещение карточки",
-  "hollowengine.gui.history.story.remove": "Удаление карточки",
-  "hollowengine.gui.history.timeline.move_cutscene": "Перемещение катсцены",
-  "hollowengine.gui.history.timeline.reanchor_cutscene": "Перепривязка катсцены"
+  "hollowengine.gui.history.story.remove": "Удаление карточки"
 }

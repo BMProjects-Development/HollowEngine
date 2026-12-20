@@ -40,7 +40,7 @@ internal class HollowIdeFileSync(
         checkActive()
         if (revision != externalRevision || !content.contentEquals(Files.readAllBytes(path))) return false
         checkActive()
-        writeIdeFile(path, bytes)
+        writeIdeFile(path, bytes, content)
         content = bytes
         return true
     }

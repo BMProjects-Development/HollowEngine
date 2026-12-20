@@ -2,16 +2,14 @@ package ru.hollowhorizon.hollowengine.addons.narrative.cutscene.editor
 
 import androidx.compose.runtime.*
 import net.minecraft.client.Minecraft
-import ru.hollowhorizon.hollowengine.common.utils.math.QuatF
-import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
 import ru.hollowhorizon.hollowengine.addons.narrative.cutscene.*
+import ru.hollowhorizon.hollowengine.client.ui.*
 import ru.hollowhorizon.hollowengine.client.ui.ide.*
-import ru.hollowhorizon.hollowengine.client.ui.ide.timeline.ui.PublishTimeline
-import ru.hollowhorizon.hollowengine.client.ui.ide.timeline.ui.TimelineTarget
 import ru.hollowhorizon.hollowengine.client.ui.widgets.UiDropdownItem
 import ru.hollowhorizon.hollowengine.client.ui.widgets.UiMenuParts
-import ru.hollowhorizon.hollowengine.client.ui.widgets.UiTreeItem
 import ru.hollowhorizon.hollowengine.client.utils.lang
+import ru.hollowhorizon.hollowengine.common.utils.math.QuatF
+import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
 
 internal const val CutsceneIcon = "hollowengine-narrative:textures/gui/icons/cutscene.svg"
 private const val CutsceneExtension = ".${CutsceneStorage.EXTENSION}"
@@ -28,9 +26,8 @@ internal val CutsceneFileType = HollowIdeFileType(
     pathMatcher = ::isCutscenePath,
     matcher = { path, _ -> isCutscenePath(path) },
     loader = { path, bytes ->
-        val asset = if (bytes.isEmpty()) CutsceneTemplates.blank() else runCatching { CutsceneStorage.read(bytes, path) }.getOrNull()
-        if (asset is CutsceneAsset) CutsceneSceneDocument(path, asset, bytes)
-        else CutsceneDocument(path, bytes)
+        if (bytes.isEmpty()) CutsceneSceneDocument(path, CutsceneTemplates.blank(), bytes)
+        else CutsceneSceneDocument(path, CutsceneAsset(), byteArrayOf()).apply { reload(bytes) }
     },
     editor = ::CutsceneFileEditor,
     icon = CutsceneIcon,
@@ -88,72 +85,24 @@ internal fun createCutscene(ide: HollowIdeContext, template: CutsceneTemplate = 
 
 @Composable
 private fun CutsceneFileEditor(file: HollowIdeOpenFile) {
-    val embedded = file.document as? CutsceneSceneDocument
-    if (embedded != null) {
-        DisposableEffect(embedded) {
-            val observation = embedded.observe()
-            onDispose { observation.close() }
-        }
-        val error = embedded.error
-        if (error == null) embedded.Editor(file) else CutscenePreviewMessage(CutsceneLang.LOAD_FAILED.lang(error))
-        return
+    val embedded = file.document as CutsceneSceneDocument
+    DisposableEffect(embedded) {
+        val observation = embedded.observe()
+        onDispose { observation.close() }
     }
-    val document = file.document as CutsceneDocument
-    val ide = LocalHollowIdeContext.current
-    val session = document.session
-    val error = document.error
-    if (error != null) {
-        CutscenePreviewMessage(CutsceneLang.LOAD_FAILED.lang(error))
-        return
-    }
-
-    val active = ide?.activeFile.let { it == null || it === file }
-    if (active) {
-        PublishTimeline(file.id, document) {
-            TimelineTarget(
-                id = file.id,
-                controller = session.timeline,
-                refresh = session::invalidateUi,
-                onCapture = session::captureFrame,
-                inspector = { refresh -> CutsceneProperties(session, refresh) },
-            )
-        }
-        CutsceneScene(file, ide, session)
-    }
-
-    CutsceneViewport(file, session, showGuides = active, inputActive = ide == null || ide.focusedFile === file)
+    val error = embedded.error
+    if (error == null) embedded.Editor(file) else CutscenePreviewMessage(CutsceneLang.LOAD_FAILED.lang(error))
 }
 
 @Composable
-private fun CutsceneScene(file: HollowIdeOpenFile, ide: HollowIdeContext?, session: CutsceneEditorSession) {
-    var selected by remember(file) { mutableStateOf<String?>(null) }
-    PublishScene(file.id, selected) {
-        SceneTarget(
-            id = file.id,
-            items = listOf(
-                UiTreeItem(
-                    CameraRig.CAMERA_ID,
-                    CutsceneLang.CAMERA.lang,
-                    0,
-                    null,
-                    CutsceneIcon,
-                    selected = selected == CameraRig.CAMERA_ID
-                ),
-            ),
-            onSelect = { selected = it },
-            onToggle = {},
-            menu = { id ->
-                if (id == null && ide != null) listOf(createCutsceneItem(ide))
-                else listOf(
-                    UiDropdownItem(
-                        CutsceneLang.INSERT_CAMERA_KEY.lang,
-                        enabled = Minecraft.getInstance().level != null
-                    ) {
-                        session.captureCamera(session.timeline.currentTime, session.previewPose)
-                    },
-                )
-            },
-            history = session.timeline.history,
+private fun CutscenePreviewMessage(message: String) {
+    Box(
+        modifier = Modifier.size(100.percent, 100.percent).style("hollowengine-narrative:ui/styles/cutscene.hss").inputTransparent(),
+    ) {
+        Text(
+            message,
+            tags = listOf("cutscene-preview-message"),
+            modifier = Modifier.align(UiAlign.CENTER, UiAlign.CENTER)
         )
     }
 }

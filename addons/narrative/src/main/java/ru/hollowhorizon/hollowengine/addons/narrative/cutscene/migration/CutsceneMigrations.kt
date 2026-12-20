@@ -1,10 +1,11 @@
-package ru.hollowhorizon.hollowengine.addons.narrative.cutscene
+package ru.hollowhorizon.hollowengine.addons.narrative.cutscene.migration
 
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import net.minecraft.nbt.Tag
 import ru.hollowhorizon.hollowengine.HollowEngine
-import ru.hollowhorizon.hollowengine.client.ui.ide.timeline.*
+import ru.hollowhorizon.hollowengine.addons.narrative.cutscene.CutsceneAsset
+import ru.hollowhorizon.hollowengine.common.animation.AnimationCurvePreset
 import ru.hollowhorizon.hollowengine.common.animation.CurveInterpolation
 import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
 import ru.hollowhorizon.hollowengine.common.utils.nbt.NBTFormat
@@ -16,15 +17,23 @@ import ru.hollowhorizon.hollowengine.common.utils.serialization.deserialize
  * Version 1 stored one keyframe per *vector*, in absolute world coordinates, with a named easing.
  * Version 2 added an origin and Bezier handles but kept the vector keys.
  * Version 3 had properties whose curves lived inside a stack of blended layers.
- * All of them end up in the current shape: coordinates relative to an origin, one key per channel, and curves directly on the property.
+ * Version 4 is the common intermediate representation for importing camera rigs into scenes.
  */
-object CutsceneMigrations {
-    const val CURRENT_VERSION = 4
+internal object CutsceneMigrations {
+    const val LEGACY_VERSION = 4
 
-    fun read(payload: Tag, version: Int): CutsceneData = when {
-        version == CURRENT_VERSION -> NBTFormat.deserialize(payload)
+    fun read(payload: Tag, version: Int, fileName: String): CutsceneAsset {
+        val data = decode(payload, version)
+        if (data.name != fileName) {
+            HollowEngine.LOGGER.warn("Cutscene '{}' was renamed to '{}'. Using the file name.", data.name, fileName)
+        }
+        return CameraRigImport.convert(data)
+    }
+
+    private fun decode(payload: Tag, version: Int): CutsceneData = when {
+        version == LEGACY_VERSION -> NBTFormat.deserialize(payload)
         version == 3 -> flattenLayers(NBTFormat.deserialize<LayeredCutsceneData, Tag>(payload))
-        version in 1..2 -> convert(NBTFormat.deserialize<LegacyCutsceneData, Tag>(payload), version)
+        version in 1..2 -> NBTFormat.deserialize<LegacyCutsceneData, Tag>(payload).toCutscene(version)
         else -> error("Unsupported legacy cutscene version: $version")
     }
 
@@ -63,8 +72,6 @@ object CutsceneMigrations {
         },
     )
 
-    internal fun convert(legacy: LegacyCutsceneData, version: Int): CutsceneData = legacy.toCutscene(version)
-
     private fun LegacyCutsceneData.toCutscene(version: Int): CutsceneData {
         val tracks = flattenTracks(nodes)
         val origin = if (version >= 2 && anchor != null) {
@@ -74,55 +81,17 @@ object CutsceneMigrations {
             val position = (first?.value as? LegacyKeyframeSnapshot.Vec3fSnapshot)?.vector ?: Vec3f.ZERO
             CutsceneOrigin(position.x, position.y, position.z)
         }
-        val frame = origin.frame
-
-        val toLocalPosition: (Vec3f) -> Vec3f = if (version >= 2) ({ it }) else frame::toLocal
-        val toLocalRotation: (Vec3f) -> Vec3f =
-            if (version >= 2) ({ it }) else ({ Vec3f(it.x, it.y - origin.yaw, it.z) })
-
+        val offset = if (version == 1) Vec3f(origin.x, origin.y, origin.z) else Vec3f.ZERO
         return CutsceneData(
             name = name,
             duration = duration,
             origin = origin,
             nodes = listOf(
-                CutsceneNodeData(
-                    id = CameraRig.CAMERA_ID,
-                    name = "Camera",
-                    kind = CutsceneNodeKind.GROUP,
-                    children = listOf(
-                        CutsceneNodeData(
-                            id = CameraRig.TRANSFORM_ID,
-                            name = "Transform",
-                            kind = CutsceneNodeKind.GROUP,
-                            children = listOf(
-                                vectorProperty(
-                                    id = CameraRig.TRANSLATION_ID,
-                                    name = "Translation",
-                                    type = TranslationPropertyType.ID,
-                                    channelNames = listOf("X", "Y", "Z"),
-                                    keys = tracks[LegacyTracks.POSITION].orEmpty(),
-                                    convert = toLocalPosition,
-                                ),
-                                vectorProperty(
-                                    id = CameraRig.ROTATION_ID,
-                                    name = "Rotation",
-                                    type = RotationPropertyType.ID,
-                                    channelNames = listOf("Pitch", "Yaw", "Roll"),
-                                    keys = tracks[LegacyTracks.ROTATION].orEmpty(),
-                                    convert = toLocalRotation,
-                                ),
-                            ),
-                        ),
-                        CutsceneNodeData(
-                            id = CameraRig.LENS_ID,
-                            name = "Lens",
-                            kind = CutsceneNodeKind.GROUP,
-                            children = listOf(
-                                floatProperty(CameraRig.FOV_ID, "FOV", tracks[LegacyTracks.FOV].orEmpty()),
-                            ),
-                        ),
-                    ),
-                ),
+                vectorProperty(CameraRigImport.TRANSLATION, "Translation", "translation",
+                    listOf("X", "Y", "Z"), tracks[LegacyTracks.POSITION].orEmpty()) { it - offset },
+                vectorProperty(CameraRigImport.ROTATION, "Rotation", "rotation",
+                    listOf("Pitch", "Yaw", "Roll"), tracks[LegacyTracks.ROTATION].orEmpty()) { it },
+                floatProperty(CameraRigImport.FOV, "FOV", tracks[LegacyTracks.FOV].orEmpty()),
             ),
         )
     }
@@ -155,7 +124,7 @@ object CutsceneMigrations {
             val value = (key.value as? LegacyKeyframeSnapshot.FloatSnapshot)?.value ?: return@mapNotNull null
             LegacySample(key.time, value, LegacyEasings.presetFor(key.easing))
         }.sortedBy { it.time }
-        return propertyNode(id, name, FloatPropertyType.ID, listOf(buildCurve("FOV", samples)))
+        return propertyNode(id, name, "float", listOf(buildCurve("FOV", samples)))
     }
 
     private fun buildCurve(channel: String, keys: List<LegacySample>): CutsceneCurveData {
@@ -163,7 +132,7 @@ object CutsceneMigrations {
             CutsceneKeyData(
                 time = sample.time,
                 value = sample.value,
-                interpolation = CutsceneEnums.nameOf(sample.preset?.interpolation ?: CurveInterpolation.BEZIER),
+                interpolation = (sample.preset?.interpolation ?: CurveInterpolation.BEZIER).name.lowercase(),
                 handles = "free",
             )
         }.toMutableList()
@@ -212,7 +181,7 @@ object CutsceneMigrations {
         return result
     }
 
-    private class LegacySample(val time: Float, val value: Float, val preset: CurvePreset?)
+    private class LegacySample(val time: Float, val value: Float, val preset: AnimationCurvePreset?)
 }
 
 private object LegacyTracks {
@@ -235,7 +204,7 @@ private object LegacyEasings {
         "easeInBack" to "backIn", "easeOutBack" to "backOut", "easeInOutBack" to "backInOut",
     )
 
-    fun presetFor(easing: String): CurvePreset? = CurvePresets.byId(presets[easing] ?: "smooth")
+    fun presetFor(easing: String): AnimationCurvePreset? = AnimationCurvePreset.byId(presets[easing] ?: "smooth")
 }
 
 /** Version 3: properties whose curves lived inside a stack of blended layers. */
@@ -252,7 +221,7 @@ internal data class LayeredLayerData(
 @Serializable
 internal data class LayeredPropertyData(
     val type: String,
-    val rotationMode: String = CutsceneEnums.DEFAULT_ROTATION_MODE,
+    val rotationMode: String = "euler",
     val layers: List<LayeredLayerData> = emptyList(),
 )
 

@@ -26,7 +26,9 @@ internal class AnimationKeyRecorder(
             .associateWith { values[it] }
         if (changes.isEmpty()) return false
         listing.pin(id)
-        timeline.recordKeys(track, changes, previous)
+        val channels = if ((track.type as? ViewRotationType)?.format == RotationChannels.VIEW_QUATERNION)
+            values.indices.associateWith { values[it] } else changes
+        timeline.recordKeys(track, channels, previous)
         return true
     }
 
@@ -75,7 +77,8 @@ internal class AnimationKeyRecorder(
         val position = tracks.propertyOf(fieldId(key, "positionOffset")) ?: return false
         val rotation = tracks.propertyOf(fieldId(key, "rotationOffset")) ?: return false
         val scale = tracks.propertyOf(fieldId(key, "scaleOffset")) ?: return false
-        if (listOf(enabled, position, rotation, scale).any(timeline::isLocked)) return false
+        val weight = tracks.propertyOf(fieldId(key, ChildOf::weight.name)) ?: return false
+        if (listOf(enabled, position, rotation, scale, weight).any(timeline::isLocked)) return false
         val label = UndoLabel(animationKey("child_of_attach_keep_pose"))
         timeline.history.transaction {
             if (base.targetAddress != target) {
@@ -84,6 +87,8 @@ internal class AnimationKeyRecorder(
             }
             timeline.edit(label) {
                 transition(enabled, floatArrayOf(1f), floatArrayOf(wasEnabled.channel()))
+                if (before.weight != after.weight)
+                    transition(weight, floatArrayOf(after.weight), floatArrayOf(before.weight))
                 transition(position, after.positionOffset.channels(), before.positionOffset.channels())
                 transition(rotation, after.rotationOffset.channels(), before.rotationOffset.channels())
                 transition(scale, after.scaleOffset.channels(), before.scaleOffset.channels())
@@ -105,7 +110,8 @@ internal class AnimationKeyRecorder(
         timeline.edit(UndoLabel(animationKey("child_of_detach_keep_pose"))) {
             transition(enabled, floatArrayOf(0f), floatArrayOf(wasEnabled.channel()))
             transition(position, offset.position.channels(), previous(address, NodeTrackProperty.POSITION).channels())
-            transition(rotation, offset.rotationEulerDeg.channels(), previous(address, NodeTrackProperty.ROTATION).channels())
+            transition(rotation, rotation.channelsFor(offset.rotationEulerDeg, timeline.currentTime),
+                rotation.channelsFor(previous(address, NodeTrackProperty.ROTATION), timeline.currentTime))
             transition(scale, offset.scale.channels(), previous(address, NodeTrackProperty.SCALE).channels())
         }
         preview.releaseEnabled(key)

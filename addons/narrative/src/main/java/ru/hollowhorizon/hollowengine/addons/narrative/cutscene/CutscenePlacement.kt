@@ -41,9 +41,8 @@ data class CutsceneBasis(
     }
 
     companion object {
-        fun from(frame: CutsceneFrame) = CutsceneBasis(
-            frame.origin.x.toDouble(), frame.origin.y.toDouble(), frame.origin.z.toDouble(),
-            QuatF((-frame.yaw).deg, Vec3f.Y_AXIS),
+        internal fun atYaw(x: Float, y: Float, z: Float, yaw: Float) = CutsceneBasis(
+            x.toDouble(), y.toDouble(), z.toDouble(), QuatF((-yaw).deg, Vec3f.Y_AXIS),
         )
     }
 }

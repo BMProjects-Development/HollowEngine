@@ -7,6 +7,7 @@ import ru.hollowhorizon.hollowengine.api.Registerable
 import ru.hollowhorizon.hollowengine.api.Syncable
 import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorDescription
 import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorName
+import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorRange
 import ru.hollowhorizon.hollowengine.common.utils.math.Mat4f
 import ru.hollowhorizon.hollowengine.common.utils.math.MutableMat4f
 import ru.hollowhorizon.hollowengine.common.utils.math.QuatF
@@ -41,6 +42,9 @@ class ChildOf(
     @EditorName("$LANG.scaleOffset")
     @EditorDescription("$LANG.scaleOffset.hint")
     var scaleOffset: Vec3f = Vec3f.ONES,
+    @EditorName("$LANG.weight")
+    @EditorRange(0.0, 1.0, slider = true)
+    var weight: Float = 1f,
 ) : Component(), ComponentValidation {
     override fun configurationProblem(node: SceneObject): String? {
         val address = targetAddress ?: return null

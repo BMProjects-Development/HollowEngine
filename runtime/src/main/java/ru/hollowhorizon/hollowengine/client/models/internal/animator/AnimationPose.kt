@@ -2,6 +2,7 @@ package ru.hollowhorizon.hollowengine.client.models.internal.animator
 
 import ru.hollowhorizon.hollowengine.client.models.internal.animator.AnimationPose.Companion.mix
 import ru.hollowhorizon.hollowengine.common.models.LayerBlendMode
+import ru.hollowhorizon.hollowengine.common.scene.SceneConstraintSolver
 import ru.hollowhorizon.hollowengine.common.scene.pose.ScenePoseModel
 import ru.hollowhorizon.hollowengine.common.utils.math.*
 
@@ -182,6 +183,7 @@ fun applyAnimationPose(
     pose.entries.forEach { (nodeIndex, bonePose) ->
         val runtimeNode = nodes[nodeIndex] ?: return@forEach
         if (!target.acceptsPose(runtimeNode)) return@forEach
+        SceneConstraintSolver.restore(runtimeNode)
         target.markNodeAnimated(nodeIndex)
         val base = target.restTransformOf(runtimeNode)
         val transform = runtimeNode.localTransform

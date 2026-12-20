@@ -407,7 +407,7 @@ internal class AnimationTimelineSession(
             floatArrayOf(if (isBoneShown(address)) 1f else 0f)
         } else {
             val current = boneValue(address, property)
-            floatArrayOf(current.x, current.y, current.z)
+            tracks.propertyOf(boneId(address, property))?.channelsFor(current, time) ?: return
         }
         if (!recorder.toggle(boneId(address, property), values)) return
         if (property == NodeTrackProperty.ENABLED) {
@@ -496,7 +496,8 @@ internal class AnimationTimelineSession(
     fun keyBone(address: SceneAddress, property: NodeTrackProperty, value: Vec3f) {
         if (!timeline.isRecording) return
         listing.touchBone(address)
-        recorder.record(boneId(address, property), value.channels(), keyedValue(address, property).channels())
+        val track = tracks.propertyOf(boneId(address, property)) ?: return
+        recorder.record(track.id, track.channelsFor(value, time), track.channelsFor(keyedValue(address, property), time))
     }
 
     fun keyPicked(path: List<String>, picked: AnimationComponentKey?, parts: KeyParts = KeyParts.ALL) {
@@ -519,7 +520,7 @@ internal class AnimationTimelineSession(
                 listing.touchBone(nodeAddress)
                 PoseParts.filter(parts::covers).mapNotNull { property ->
                     val value = boneValue(nodeAddress, property)
-                    tracks.propertyOf(boneId(nodeAddress, property))?.let { it to floatArrayOf(value.x, value.y, value.z) }
+                    tracks.propertyOf(boneId(nodeAddress, property))?.let { it to it.channelsFor(value, time) }
                 }
             }
 

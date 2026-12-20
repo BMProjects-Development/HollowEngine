@@ -134,7 +134,7 @@ enum class NodeTrackProperty(val rest: Float) {
     /** Shifted in the parent's space, in blocks. */
     POSITION(0f),
 
-    /** Turned in the node's own space, by Euler degrees about X, then Y, then Z. */
+    /** Turned in the node's own space. [NodeAnimationTrack.rotationChannels] defaults to XYZ degrees. */
     ROTATION(0f),
 
     SCALE(1f),
@@ -157,14 +157,26 @@ data class NodeAnimationTrack(
     val curves: List<TrackCurve> = emptyList(),
     val absoluteOrigin: Boolean = false,
     override val target: SceneAddress? = null,
+    val rotationChannels: RotationChannels = RotationChannels.XYZ,
+    val editing: TrackEditing = TrackEditing(),
 ) : AnimationTarget {
-    /** The value of a 3-axis track at [time], one number per axis. */
-    fun valueAt(time: Float): Vec3f {
-        fun axis(channel: Int) =
-            curves.firstOrNull { it.channel == channel && it.visible }?.keys?.takeIf { it.isNotEmpty() }
-                ?.let { AnimCurve(it).valueAt(time) } ?: property.rest
-        return Vec3f(axis(0), axis(1), axis(2))
+    init {
+        require(rotationChannels == RotationChannels.XYZ || property == NodeTrackProperty.ROTATION && !absoluteOrigin)
     }
+
+    private fun axis(time: Float, channel: Int, fallback: Float = property.rest) =
+        curves.firstOrNull { it.channel == channel && it.visible }?.keys?.takeIf { it.isNotEmpty() }
+            ?.let { AnimCurve(it).valueAt(time) } ?: fallback
+
+    private fun vector(time: Float) = Vec3f(axis(time, 0), axis(time, 1), axis(time, 2))
+    private fun scalar(time: Float) =
+        if (rotationChannels == RotationChannels.VIEW_QUATERNION) axis(time, 3, 1f) else 1f
+
+    internal fun rotationAt(time: Float) = rotationChannels.orientation(vector(time), scalar(time))
+
+    /** The editor exposes local XYZ degrees even when the source uses view angles. */
+    fun valueAt(time: Float): Vec3f = if (rotationChannels == RotationChannels.XYZ) vector(time)
+        else rotationChannels.toXyz(vector(time), scalar(time))
 
     /** Sampled morph target weights at [time]. */
     fun weightsAt(time: Float): FloatArray {
@@ -197,6 +209,7 @@ data class PropertyAnimationTrack(
     val discrete: List<DiscreteKey> = emptyList(),
     val discreteVisible: Boolean = true,
     val valueType: String = discrete.firstOrNull()?.value?.typeId.orEmpty(),
+    val editing: TrackEditing = TrackEditing(),
 ) : AnimationTarget {
     init {
         require(discrete.all { it.value.typeId == valueType }) { "Mixed value types for $property" }

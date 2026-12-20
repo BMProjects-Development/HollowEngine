@@ -13,6 +13,7 @@ import ru.hollowhorizon.hollowengine.common.events.tick.TickEvent
 import ru.hollowhorizon.hollowengine.common.network.HollowAddonPacket
 import ru.hollowhorizon.hollowengine.common.network.HollowPacketHandler
 import ru.hollowhorizon.hollowengine.common.network.trackCameraChunks
+import ru.hollowhorizon.hollowengine.common.utils.isPhysicalClient
 import ru.hollowhorizon.hollowengine.common.utils.nbt.ForUuid
 import java.io.FileNotFoundException
 import java.util.UUID
@@ -23,6 +24,18 @@ data class CutsceneStream(
     val dimension: String,
     val basis: CutsceneBasis,
 )
+
+/** A distant entity can be outside the viewer's entity tracking range even while its chunks are visible. */
+@Serializable
+@HollowPacketHandler(HollowPacketHandler.Direction.TO_CLIENT)
+internal class CutsceneAnchorPacket(
+    @Serializable(with = ForUuid::class) val id: UUID,
+    val basis: CutsceneBasis,
+) : HollowAddonPacket {
+    override fun handle(player: Player) {
+        if (isPhysicalClient && player.level().isClientSide) CutscenePlayer.anchorUpdate(id, basis)
+    }
+}
 
 /** The client can report a playhead or release its own session. It never supplies a file, pose or chunk. */
 @Serializable
@@ -44,6 +57,7 @@ internal object CutsceneStreams {
 
     private class Session(
         val player: ServerPlayer, val stream: CutsceneStream, asset: CutsceneAsset, loop: Boolean,
+        val anchor: CutsceneAnchor,
     ) : AutoCloseable {
         val level = player.serverLevel()
         val duration = asset.duration
@@ -51,6 +65,18 @@ internal object CutsceneStreams {
         var lastReport = level.server.tickCount
         var lastUpdate = lastReport - UPDATE_TICKS
         var pending: Float? = null
+        private var placement = stream.basis
+        private val authored = asset.placement.offset
+
+        fun update(seconds: Float) {
+            if (CutsceneAnchors.follows(anchor)) {
+                val next = CutsceneAnchors.place(authored, anchor, CutsceneAnchors.target(anchor, player))
+                if (next != placement && anchor.kind == CutsceneAnchorKind.ENTITY)
+                    CutsceneAnchorPacket(stream.id, next).send(player)
+                placement = next
+            }
+            player.trackCameraChunks(stream.id, plan.centers(seconds, placement))
+        }
 
         override fun close() {
             try {
@@ -66,7 +92,7 @@ internal object CutsceneStreams {
         check(level.server.isSameThread)
         if (player.hasDisconnected()) return
         val asset = try {
-            CutsceneStorage.load(path) as? CutsceneAsset
+            CutsceneStorage.load(path)
         } catch (_: FileNotFoundException) {
             // A client-only asset may still use the player's existing chunks.
             null
@@ -75,14 +101,9 @@ internal object CutsceneStreams {
             val location = CutsceneLandmarks.capture(level, asset.placement.reference?.uuid)
             val authored = asset.placement.resolve(location)
             val basis = requireNotNull(authored.basis) { "Cannot place $path: ${authored.problem}" }
-            val placement = when {
-                asset.placement.reference != null || anchor.kind == CutsceneAnchorKind.WORLD -> basis
-                anchor.kind == CutsceneAnchorKind.PLAYER ->
-                    CutsceneBasis.from(CutsceneAnchors.resolveEntityAnchor(CutsceneOrigin(), anchor, player))
-                else -> CutsceneBasis.from(CutsceneAnchors.resolveEntityAnchor(CutsceneOrigin(),
-                    anchor.copy(hasFallbackPosition = true), null))
-            }
-            val session = Session(player, CutsceneStream(UUID.randomUUID(), location.dimension, placement), asset, loop)
+            val binding = if (asset.placement.reference == null) anchor else CutsceneAnchor.WHERE_RECORDED
+            val placement = CutsceneAnchors.place(basis, binding, CutsceneAnchors.target(binding, player))
+            val session = Session(player, CutsceneStream(UUID.randomUUID(), location.dimension, placement), asset, loop, binding)
             if (session.plan.hasCameras) session else {
                 session.close()
                 null
@@ -127,7 +148,7 @@ internal object CutsceneStreams {
             session.pending = null
             session.lastUpdate = now
             try {
-                player.trackCameraChunks(session.stream.id, session.plan.centers(seconds))
+                session.update(seconds)
             } catch (failure: Exception) {
                 iterator.remove()
                 session.close()

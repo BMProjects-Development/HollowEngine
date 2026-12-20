@@ -53,9 +53,16 @@ private fun AnimationAsset.mixRow(samples: List<Contribution>, time: Float): Ani
         val index = nodes.indexOfFirst { it.key() == key }
         val original = nodes.getOrNull(index)
         val track = original ?: group.first().second
-        val inputs = group.filter { it.second.absoluteOrigin == track.absoluteOrigin }.map { it.first to it.second.curves }
-        val curves = mixChannels(original?.curves.orEmpty(), inputs, time, track.property == NodeTrackProperty.ENABLED,
-            if (track.absoluteOrigin) null else track.property.rest)
+        val inputs = group.filter { (_, child) ->
+            child.absoluteOrigin == track.absoluteOrigin && child.rotationChannels == track.rotationChannels
+        }.map { it.first to it.second.curves }
+        val curves = mixChannels(original?.curves.orEmpty(), inputs, time, track.property == NodeTrackProperty.ENABLED) { channel ->
+            when {
+                track.absoluteOrigin -> null
+                track.rotationChannels == RotationChannels.VIEW_QUATERNION && channel == 3 -> 1f
+                else -> track.property.rest
+            }
+        }
         if (curves.isEmpty()) continue
         val merged = track.copy(curves = curves)
         if (index < 0) nodes += merged else nodes[index] = merged
@@ -72,7 +79,7 @@ private fun AnimationAsset.mixRow(samples: List<Contribution>, time: Float): Ani
         } else {
             val type = AnimationValueTypes.byId(track.valueType) as? NumericType<*>
             val toggle = track.property == ComponentFields.ENABLED_PROPERTY || type?.kind == ComponentFields.Kind.TOGGLE
-            val curves = mixChannels(original?.curves.orEmpty(), compatible.map { it.first to it.second.curves }, time, toggle, null, type)
+            val curves = mixChannels(original?.curves.orEmpty(), compatible.map { it.first to it.second.curves }, time, toggle, type)
             if (curves.isEmpty()) continue
             track.copy(curves = curves)
         }
@@ -83,7 +90,7 @@ private fun AnimationAsset.mixRow(samples: List<Contribution>, time: Float): Ani
 
 private fun mixChannels(
     base: List<TrackCurve>, inputs: List<Pair<Contribution, List<TrackCurve>>>, time: Float,
-    stepped: Boolean, rest: Float?, type: NumericType<*>? = null,
+    stepped: Boolean, type: NumericType<*>? = null, rest: (Int) -> Float? = { null },
 ): List<TrackCurve> {
     val result = base.associateByTo(linkedMapOf()) { it.channel }
     val active = inputs.flatMap { (sample, curves) ->
@@ -100,7 +107,7 @@ private fun mixChannels(
         if (total <= 0f) continue
         val source = result[channel]?.takeIf { it.visible && it.keys.isNotEmpty() }
         val amount = total.coerceAtMost(1f)
-        val underlying = source?.let { AnimCurve(it.keys).valueAt(time, 0f, stepped) } ?: rest
+        val underlying = source?.let { AnimCurve(it.keys).valueAt(time, 0f, stepped) } ?: rest(channel)
         val remaining = if (underlying == null) 0f else (1f - amount) * (source?.influence ?: 1f)
         val influence = amount + remaining
         val value = when {

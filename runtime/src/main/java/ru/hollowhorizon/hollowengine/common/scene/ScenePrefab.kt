@@ -179,7 +179,7 @@ data class ScenePrefab private constructor(
 
         internal fun branch(root: SceneObject, projection: ComponentProjection = ComponentProjection.CONFIGURATION): ScenePrefab =
             of(root.sceneSource?.location, PrefabOverrides.captureOps(root, projection))
-                .placed(root.localTransform, root.enabled)
+                .placed(SceneConstraintSolver.unconstrainedPose(root), root.enabled)
 
         internal fun insert(parent: SceneObject, name: String, prefab: ScenePrefab, syncOnly: Boolean) = parent.scene.loadComponents {
             requireUniqueName(parent.children, name)

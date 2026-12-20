@@ -5,6 +5,9 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.Transient
 import kotlin.math.abs
 
+@Serializable
+enum class CurveHandleMode { AUTO, MIRRORED, ALIGNED, FREE }
+
 /** How the segment starting at a key reaches the next one. */
 @Serializable
 enum class CurveInterpolation {
@@ -31,6 +34,7 @@ data class CurveKey(
     @SerialName("in_value") val inValue: Float = 0f,
     @SerialName("out_time") val outTime: Float = 0f,
     @SerialName("out_value") val outValue: Float = 0f,
+    val handles: CurveHandleMode = CurveHandleMode.FREE,
 )
 
 /**
