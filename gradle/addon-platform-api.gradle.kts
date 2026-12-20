@@ -6,11 +6,12 @@ val addonPlatformApiList = layout.buildDirectory.file("addon-platform-api/classp
 val listAddonPlatformApi = tasks.register("listAddonPlatformApi") {
     group = "build"
     description = "Lists the compile classpath of this loader for the addons that have code for it."
-    val classpath = configurations.named(JavaPlugin.COMPILE_CLASSPATH_CONFIGURATION_NAME)
+    val classpath = files(configurations.named(JavaPlugin.COMPILE_CLASSPATH_CONFIGURATION_NAME))
+    val output = addonPlatformApiList
     inputs.files(classpath)
-    outputs.file(addonPlatformApiList)
+    outputs.file(output)
     doLast {
-        addonPlatformApiList.get().asFile.writeText(classpath.get().files.joinToString("\n") { it.absolutePath })
+        output.get().asFile.writeText(classpath.files.joinToString("\n") { it.absolutePath })
     }
 }
 

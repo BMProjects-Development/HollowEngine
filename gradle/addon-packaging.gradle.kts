@@ -9,6 +9,7 @@ import org.gradle.jvm.tasks.Jar
 import org.gradle.language.jvm.tasks.ProcessResources
 import org.gradle.process.CommandLineArgumentProvider
 import java.util.Properties
+import java.util.zip.ZipFile
 
 val hollowScriptsDirectory = "scripts"
 val hollowCompiledScriptsPath = "META-INF/hollowengine/scripts"
@@ -100,6 +101,7 @@ fun Project.registerHollowScriptCompilation(
     fingerprint: String,
 ): TaskProvider<JavaExec> {
     val outputDirectory = layout.buildDirectory.dir("hollowengine/scripts/named")
+    val identity = namedScriptIdentity
     val scriptFiles = fileTree(scriptsDirectory) { include("**/*.kts") }
     return tasks.register<JavaExec>("compileNamedScripts") {
         group = "build"
@@ -112,7 +114,7 @@ fun Project.registerHollowScriptCompilation(
         inputs.files(scriptFiles).withPathSensitivity(PathSensitivity.RELATIVE)
         inputs.property("namespace", namespace)
         inputs.property("fingerprint", fingerprint)
-        inputs.property("identity", namedScriptIdentity)
+        inputs.property("identity", identity)
         outputs.dir(outputDirectory)
         argumentProviders.add(CommandLineArgumentProvider {
             listOf(
@@ -120,7 +122,7 @@ fun Project.registerHollowScriptCompilation(
                 "--output", outputDirectory.get().asFile.absolutePath,
                 "--namespace", namespace,
                 "--fingerprint", fingerprint,
-                "--identity", namedScriptIdentity,
+                "--identity", identity,
                 "--remap", "false",
                 "--mappings", "",
             )
@@ -151,13 +153,16 @@ fun Project.registerHollowRemapTable(content: TaskProvider<Jar>, fabricClasspath
         engineClasses.name,
         dependencies.project(mapOf("path" to ":runtime", "configuration" to "namedElements")),
     )
+    val payload = content.flatMap { it.archiveFile }
+    val remapClasspath = files(fabricClasspath, ownSources.get().compileClasspath)
+    val keepClasses = files(engineClasses)
     return tasks.register<JavaExec>("generateAddonRemapTable") {
         group = "build"
         description = "Generates the table that remaps this addon for Fabric when it is loaded."
         mainClass.set(hollowRemapTableTool)
         classpath = hollowScriptCompilerClasspath()
         maxHeapSize = "2g"
-        inputs.file(content.flatMap { it.archiveFile }).withPathSensitivity(PathSensitivity.NONE)
+        inputs.file(payload).withPathSensitivity(PathSensitivity.NONE)
         inputs.file(mappings).withPathSensitivity(PathSensitivity.NONE)
         inputs.files(engineClasses).withPathSensitivity(PathSensitivity.NONE)
         inputs.files(fabricClasspath).withPathSensitivity(PathSensitivity.NONE)
@@ -165,70 +170,62 @@ fun Project.registerHollowRemapTable(content: TaskProvider<Jar>, fabricClasspath
         outputs.file(table)
         argumentProviders.add(CommandLineArgumentProvider {
             listOf(
-                "--payload", content.get().archiveFile.get().asFile.absolutePath,
+                "--payload", payload.get().asFile.absolutePath,
                 "--mappings", mappings.absolutePath,
-                "--classpath", (fabricClasspath + ownSources.get().compileClasspath).asPath,
+                "--classpath", remapClasspath.asPath,
                 "--from", "named",
                 "--to", "intermediary",
                 "--output", table.get().asFile.absolutePath,
                 "--work", workDirectory.get().asFile.resolve("work").absolutePath,
                 "--relocate", relocation,
-                "--keep", engineClasses.asPath,
+                "--keep", keepClasses.asPath,
             )
         })
     }
 }
 
-fun isHostProvidedAddonLibrary(fileName: String): Boolean = listOf(
-    "kotlin-stdlib",
-    "kotlin-reflect",
-    "kotlinx-coroutines",
-    "kotlinx-serialization-core-jvm-",
-    "kotlinx-serialization-json-jvm-",
-    "koin-core",
-    "slf4j-",
-    "log4j-",
-    "annotations-",
-    "lwjgl",
-    "jemalloc",
-    "glfw",
-    "openal",
-    "opengl",
-    "stb",
-    "tinyfd",
-    "shaderc",
-    "vulkan",
-    "jinput",
-    "jna-",
-    "jna-platform-",
-    "netty-",
-    "oshi-core",
-).any(fileName::startsWith)
+object AddonLibraries {
+    private val nativePrefixes = listOf(
+        "lwjgl",
+        "jemalloc",
+        "glfw",
+        "openal",
+        "opengl",
+        "stb",
+        "tinyfd",
+        "shaderc",
+        "vulkan",
+        "jinput",
+        "jna-",
+        "jna-platform-",
+        "netty-",
+        "oshi-core",
+    )
+    private val providedPrefixes = nativePrefixes + listOf(
+        "kotlin-stdlib",
+        "kotlin-reflect",
+        "kotlinx-coroutines",
+        "kotlinx-serialization-core-jvm-",
+        "kotlinx-serialization-json-jvm-",
+        "koin-core",
+        "slf4j-",
+        "log4j-",
+        "annotations-",
+    )
 
-fun isHostNativeAddonLibrary(fileName: String): Boolean = listOf(
-    "lwjgl",
-    "jemalloc",
-    "glfw",
-    "openal",
-    "opengl",
-    "stb",
-    "tinyfd",
-    "shaderc",
-    "vulkan",
-    "jinput",
-    "jna-",
-    "jna-platform-",
-    "netty-",
-    "oshi-core",
-).any(fileName.lowercase()::startsWith)
+    fun isHostProvided(fileName: String) = providedPrefixes.any(fileName::startsWith)
+    fun isHostNative(fileName: String) = nativePrefixes.any(fileName.lowercase()::startsWith)
+}
 
 val addonLibraries = configurations.getByName("addonLibraries")
 val addonRuntimeLibraries = configurations.getByName("addonRuntimeLibraries")
 val addonBootstrapLibraries = configurations.getByName("addonBootstrapLibraries")
 
 val processAddonResources = tasks.named<ProcessResources>("processResources") {
+    val addonVersion = version.toString()
+    inputs.property("addonVersion", addonVersion)
     filesMatching("META-INF/plugin.properties") {
-        expand("version" to version)
+        expand("version" to addonVersion)
     }
 }
 val namedClassesJar = tasks.named<Jar>("jar")
@@ -307,9 +304,10 @@ val addonJar = tasks.register<Jar>("addonJar") {
         if (!project.shipsScriptSources()) exclude("**/*.kts")
     }
     from(addonModMetadata)
+    val classesName = hollowAddonClassesJar.substringAfterLast('/')
     from(namedClassesJar) {
         into(hollowAddonClassesJar.substringBeforeLast('/'))
-        rename { hollowAddonClassesJar.substringAfterLast('/') }
+        rename { classesName }
     }
     platformClassesJars.forEach { (platform, classesJar) ->
         from(classesJar) {
@@ -325,20 +323,24 @@ val addonJar = tasks.register<Jar>("addonJar") {
     }
     from(addonLibraries) {
         into("hollowengine-addon-libs")
-        exclude { details -> isHostProvidedAddonLibrary(details.file.name) }
+        exclude { details -> AddonLibraries.isHostProvided(details.file.name) }
     }
     from(addonRuntimeLibraries) {
         into("hollowengine-addon-libs")
-        exclude { details -> isHostProvidedAddonLibrary(details.file.name) }
+        exclude { details -> AddonLibraries.isHostProvided(details.file.name) }
     }
     from(addonBootstrapLibraries) {
         into("hollowengine-addon-bootstrap")
-        exclude { details -> isHostProvidedAddonLibrary(details.file.name) }
+        exclude { details -> AddonLibraries.isHostProvided(details.file.name) }
     }
+    val libraries = files(addonLibraries, addonRuntimeLibraries, addonBootstrapLibraries)
+    val commonJar = namedClassesJar.flatMap { it.archiveFile }
+    val platformJars = platformClassesJars.mapValues { (_, jar) -> jar.flatMap { it.archiveFile } }
+    val namespace = addonNamespace
     doFirst {
-        val forbiddenLibraries = (addonLibraries + addonRuntimeLibraries + addonBootstrapLibraries)
+        val forbiddenLibraries = libraries
             .files
-            .filter { file -> isHostNativeAddonLibrary(file.name) }
+            .filter { file -> AddonLibraries.isHostNative(file.name) }
         check(forbiddenLibraries.isEmpty()) {
             "Addons must use Minecraft's native libraries instead of bundling: " +
                 forbiddenLibraries.joinToString { file -> file.name }
@@ -346,18 +348,14 @@ val addonJar = tasks.register<Jar>("addonJar") {
 
         // The game lays a loader's classes over the common ones, where a second class of the same
         // name would silently replace the first.
-        fun classesOf(jar: TaskProvider<Jar>): Set<String> {
-            val names = HashSet<String>()
-            zipTree(jar.get().archiveFile).matching { include("**/*.class") }.visit {
-                if (!isDirectory) names += relativePath.pathString
-            }
-            return names
+        fun classesOf(jar: File): Set<String> = ZipFile(jar).use { archive ->
+            archive.entries().asSequence().map { it.name }.filter { it.endsWith(".class") }.toSet()
         }
-        val commonClasses = classesOf(namedClassesJar)
-        platformClassesJars.forEach { (platform, classesJar) ->
-            val repeated = classesOf(classesJar).intersect(commonClasses)
+        val commonClasses = classesOf(commonJar.get().asFile)
+        platformJars.forEach { (platform, classesJar) ->
+            val repeated = classesOf(classesJar.get().asFile).intersect(commonClasses)
             check(repeated.isEmpty()) {
-                "Addon '$addonNamespace' defines the same classes in src/main and src/$platform: " +
+                "Addon '$namespace' defines the same classes in src/main and src/$platform: " +
                     repeated.sorted().take(5).joinToString()
             }
         }

@@ -28,16 +28,21 @@ val generatePayloadRemapTable = tasks.register<JavaExec>("generatePayloadRemapTa
     inputs.property("relocation", fabricRelocation)
     outputs.file(remapTableFile)
 
+    val mappings = payloadMappings
+    val compileClasspath = files(mainSources.get().compileClasspath)
+    val table = remapTableFile
+    val work = remapWorkDirectory
+    val relocation = fabricRelocation
     argumentProviders.add(CommandLineArgumentProvider {
         listOf(
             "--payload", payloadJar.get().asFile.absolutePath,
-            "--mappings", payloadMappings.absolutePath,
-            "--classpath", mainSources.get().compileClasspath.asPath,
+            "--mappings", mappings.absolutePath,
+            "--classpath", compileClasspath.asPath,
             "--from", "named",
             "--to", "intermediary",
-            "--output", remapTableFile.get().asFile.absolutePath,
-            "--work", remapWorkDirectory.get().asFile.resolve("work").absolutePath,
-            "--relocate", fabricRelocation,
+            "--output", table.get().asFile.absolutePath,
+            "--work", work.get().asFile.resolve("work").absolutePath,
+            "--relocate", relocation,
             "--reference", referenceJar.get().asFile.absolutePath,
         )
     })

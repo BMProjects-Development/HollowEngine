@@ -61,8 +61,10 @@ sourceSets.named("main").configure {
 }
 
 tasks.named<ProcessResources>("processResources") {
+    val refmap = "$modId.bridge.refmap.json"
+    inputs.property("refmap", refmap)
     filesMatching("hollowengine.bridge.mixins.json") {
-        expand("refmap" to "$modId.bridge.refmap.json")
+        expand("refmap" to refmap)
     }
 }
 

@@ -199,8 +199,10 @@ tasks.named<Jar>("jar") {
 }
 
 val processAddonResources = tasks.named<ProcessResources>("processResources") {
+    val addonVersion = version.toString()
+    inputs.property("addonVersion", addonVersion)
     filesMatching("META-INF/plugin.properties") {
-        expand("version" to version)
+        expand("version" to addonVersion)
     }
 }
 

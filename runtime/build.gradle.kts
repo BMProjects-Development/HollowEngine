@@ -46,10 +46,6 @@ apply(from = rootProject.file("gradle/lang-merge.gradle"))
 val sourceSets = extensions.getByType<SourceSetContainer>()
 val generatedAssetsDir = layout.buildDirectory.dir("generated/sources/assets/kotlin")
 val mergedLangDir = layout.buildDirectory.dir("generated/lang/assets/$modId/lang")
-val runtimeResourcesPath = sourceSets.named("main").get().output.resourcesDir
-    ?.toPath()
-    ?.toAbsolutePath()
-    ?.normalize()
 val runtimeMappingAttribute = Attribute.of("hollowengine.runtime.mapping", String::class.java)
 val shadowBundle = configurations.create("shadowBundle") {
     isCanBeResolved = true
@@ -178,14 +174,14 @@ apply(from = rootProject.file("gradle/runtime-build-info.gradle.kts"))
 
 tasks.named<ProcessResources>("processResources") {
     dependsOn("mergeLang")
+    val tokens = mapOf(
+        "mod_name" to modName,
+        "mod_id" to modId,
+        "mod_version" to modVersion,
+    )
+    inputs.properties(tokens)
     filesMatching(listOf("pack.mcmeta")) {
-        expand(
-            mapOf(
-                "mod_name" to modName,
-                "mod_id" to modId,
-                "mod_version" to modVersion,
-            )
-        )
+        expand(tokens)
     }
     from(mergedLangDir) {
         into("assets/$modId/lang")
@@ -225,6 +221,10 @@ val runtimeShadowJar = tasks.named<ShadowJar>("shadowJar") {
             "Require-Kotlin-Version" to kotlinVersion,
         )
     }
+    val runtimeResourcesPath = sourceSets.named("main").get().output.resourcesDir
+        ?.toPath()
+        ?.toAbsolutePath()
+        ?.normalize()
     eachFile {
         val sourcePath = file.toPath().toAbsolutePath().normalize()
         if (runtimeResourcesPath != null && sourcePath.startsWith(runtimeResourcesPath)) {
@@ -295,6 +295,7 @@ tasks.named("build") {
 
 tasks.named<RemapJarTask>("remapJar") {
     inputFile.set(tasks.named<ShadowJar>("shadowJar").flatMap { it.archiveFile })
+    notCompatibleWithConfigurationCache("Architectury common marker action captures the project extension.")
     archiveClassifier.set("fabric")
 }
 
