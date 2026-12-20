@@ -4,6 +4,7 @@ import ru.hollowhorizon.hollowengine.client.models.internal.animator.AnimatorEva
 import ru.hollowhorizon.hollowengine.client.models.internal.animator.PosePipeline
 import ru.hollowhorizon.hollowengine.common.scene.*
 import ru.hollowhorizon.hollowengine.common.utils.math.TrsTransformF
+import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
 import java.util.*
 
 /**
@@ -296,11 +297,8 @@ internal class ScenePoseEngine : AutoCloseable {
 
     companion object {
         /**
-         * Coordinates a single 3-phase pose evaluation across multiple linked [scenes] (e.g. a cutscene cast or
-         * cross-entity rig):
-         * 1. Pre-constraint animation + scene effects across every scene.
-         * 2. One unified topological `ChildOf` solve across all [scenes] via [SceneConstraintSolver.evaluateScenes].
-         * 3. Post-constraint authored rig constraints + IK + descendant model notifications across every scene.
+         * Sample every clip, then solve linked owners in dependency order. A dependent receives
+         * its target's accepted placement and final bone pose, including IK.
          */
         fun evaluateAll(
             scenes: Collection<Scene>,
@@ -309,6 +307,7 @@ internal class ScenePoseEngine : AutoCloseable {
             updateRenderFrame: Boolean = frame != Long.MIN_VALUE,
             shouldPose: ((scene: Scene, target: SceneObject, driver: NodePoseDriver, model: ScenePoseModel?) -> Boolean)? = null,
             beforePose: ((scene: Scene, target: SceneObject, driver: NodePoseDriver, model: ScenePoseModel?) -> Unit)? = null,
+            simulation: SceneSimulationStep? = null,
             makeContext: (scene: Scene, target: SceneObject) -> AnimatorEvaluationContext = { _, _ -> AnimatorEvaluationContext() },
         ) {
             if (scenes.isEmpty()) return
@@ -321,7 +320,7 @@ internal class ScenePoseEngine : AutoCloseable {
             }
             if (liveScenes.isEmpty()) return
 
-            val batches = ArrayList<ScenePoseBatch>(liveScenes.size)
+            val batches = IdentityHashMap<Scene, ScenePoseBatch>(liveScenes.size)
             for (scene in liveScenes) {
                 val engine = scene.poseEngineOrNull ?: continue
                 val batch = engine.prepareAndRunPreConstraint(
@@ -351,38 +350,38 @@ internal class ScenePoseEngine : AutoCloseable {
                     },
                     makeContext = { target -> makeContext(scene, target) },
                 ) ?: continue
-                batches += batch
+                batches[scene] = batch
             }
 
-            val batchedEngines = Collections.newSetFromMap(IdentityHashMap<ScenePoseEngine, Boolean>())
-            for (batch in batches) batchedEngines += batch.engine
-
-            val hasConstraints = liveScenes.any(SceneConstraintSolver::hasActiveConstraints)
-            if (hasConstraints) {
-                val report = SceneConstraintSolver.evaluateScenes(liveScenes)
-                if (report.evaluatedCount > 0) {
-                    for (scene in liveScenes) {
-                        val engine = scene.poseEngineOrNull ?: continue
-                        if (engine !in batchedEngines && SceneConstraintSolver.hasActiveConstraints(scene)) {
-                            engine.notifyMountedModels()
+            fun finish(group: List<Scene>): SceneConstraintReport {
+                val constraints = group.any(SceneConstraintSolver::hasActiveConstraints)
+                val report = if (constraints) SceneConstraintSolver.evaluateNodes(group) else SceneConstraintReport.EMPTY
+                var repeat = false
+                for (scene in group) {
+                    val batch = batches[scene]
+                    if (batch != null) {
+                        simulation?.moved(scene)?.let { accepted ->
+                            val modelToWorld = TrsTransformF().setCompositionOf(
+                                Vec3f(accepted.position.x.toFloat(), accepted.position.y.toFloat(), accepted.position.z.toFloat()),
+                                accepted.rotation, accepted.scale,
+                            )
+                            for (handle in batch.pending) handle.context.modelToWorld = modelToWorld
                         }
+                        batch.engine.finishPending(batch)
+                        if (constraints && batch.hasActiveIk()) repeat = true
+                    } else if (report.evaluatedCount > 0 && SceneConstraintSolver.hasActiveConstraints(scene)) {
+                        scene.poseEngineOrNull?.notifyMountedModels()
                     }
                 }
-            }
-
-            for (batch in batches) {
-                batch.engine.finishPending(batch)
-            }
-
-            if (hasConstraints && batches.any(ScenePoseBatch::hasActiveIk)) {
-                if (SceneConstraintSolver.evaluateScenes(liveScenes).evaluatedCount > 0) {
-                    for (scene in liveScenes) {
-                        if (SceneConstraintSolver.hasActiveConstraints(scene)) {
-                            scene.poseEngineOrNull?.notifyMountedModels()
-                        }
-                    }
+                if (!repeat) return report
+                val final = SceneConstraintSolver.evaluateNodes(group)
+                if (final.evaluatedCount > 0) for (scene in group) {
+                    if (SceneConstraintSolver.hasActiveConstraints(scene)) scene.poseEngineOrNull?.notifyMountedModels()
                 }
+                return final
             }
+
+            SceneConstraintSolver.solve(liveScenes, simulation, ::finish)
         }
     }
 }

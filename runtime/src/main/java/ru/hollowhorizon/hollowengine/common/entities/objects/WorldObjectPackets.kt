@@ -204,6 +204,7 @@ class WorldObjectPosePacket(
         if (!serverPlayer.canEditEntities() || rotation.size != 4 || orientation.size != 4 || scale.size != 3 || translation.size != 3) return
         if (!x.isFinite() || !y.isFinite() || !z.isFinite()) return
         val target = serverPlayer.level().worldObject(entityId) ?: return
+        if (target.constrainedPlacement) return
         fun validated(values: List<Float>): QuatF? {
             val q = QuatF(values[0], values[1], values[2], values[3])
             return q.takeIf { it.sqrLength().isFinite() && it.sqrLength() > 1e-12f }?.normed()

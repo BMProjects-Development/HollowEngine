@@ -116,6 +116,7 @@ internal class BoundAnimationPlan(
             val problem = dest.owner.attachmentProblem(decoded, local = true, replacing = binding.id)
             require(problem == null) { "Attachment '${binding.id}' at '${dest.path}': $problem" }
             temporary[dest.owner to binding.id] = decoded
+            if (dest.owner is Scene && decoded is ChildOf) dest.role.placementConstraints += binding.id
             dest.role.claim(dest.owner, "", binding.id)
             part(dest.role).attachments += binding.copy(target = scope.relative(dest), component = payload)
         }
@@ -184,6 +185,7 @@ internal class BoundAnimationPlan(
                 "Incompatible animation field '$name' on '$id' at '${dest.path}'"
             }
         }
+        if (dest.owner is Scene && data is ChildOf) dest.role.placementConstraints += id
         dest.role.claim(dest.owner, name, id)
     }
 

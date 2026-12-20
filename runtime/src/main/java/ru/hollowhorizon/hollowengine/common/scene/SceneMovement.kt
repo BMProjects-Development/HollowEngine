@@ -1,6 +1,8 @@
 package ru.hollowhorizon.hollowengine.common.scene
 
+import kotlinx.serialization.Serializable
 import net.minecraft.server.level.ServerPlayer
+import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorName
 import net.minecraft.util.Mth
 import net.minecraft.world.entity.Entity
 import net.minecraft.world.entity.LivingEntity
@@ -17,12 +19,26 @@ import ru.hollowhorizon.hollowengine.common.entities.objects.registry.worldObjec
 import ru.hollowhorizon.hollowengine.common.utils.math.*
 import kotlin.math.atan2
 
-enum class SceneCollision { RESPECT, IGNORE }
+@Serializable
+enum class SceneCollision {
+    @EditorName("hollowengine.component.hollowengine.constraint.child_of.collision.respect")
+    RESPECT,
+    @EditorName("hollowengine.component.hollowengine.constraint.child_of.collision.ignore")
+    IGNORE,
+}
 
 /** Returns the actual world placement after collision resolution and axis constraints. */
 fun interface SceneMovement {
     fun move(desired: SceneWorldSpace, collision: SceneCollision): SceneWorldSpace
+    fun placementChanged() = Unit
 }
+
+/** Hosts with their own tick combine bound playback and Animator layers before moving. */
+internal abstract class TickSceneMovement : SceneMovement {
+    var pending: SceneMove? = null
+}
+
+internal data class SceneMove(val pose: SceneWorldSpace, val collision: SceneCollision)
 
 internal fun SceneContext.advance(motion: SceneMotion, collision: SceneCollision = SceneCollision.RESPECT): SceneWorldSpace? {
     if (motion.empty) return null
@@ -37,7 +53,11 @@ internal fun bodyYaw(rotation: QuatF, previous: Float): Float {
     return previous + Mth.wrapDegrees(target - previous)
 }
 
-internal class EntitySceneMovement(private val entity: Entity) : SceneMovement {
+internal class EntitySceneMovement(private val entity: Entity) : TickSceneMovement() {
+    override fun placementChanged() {
+        if (entity is WorldObjectEntity) entity.placementChanged()
+    }
+
     override fun move(desired: SceneWorldSpace, collision: SceneCollision): SceneWorldSpace {
         val level = entity.level()
         check(!level.isClientSide && level.server?.isSameThread == true) { "Scene motion requires the server thread" }

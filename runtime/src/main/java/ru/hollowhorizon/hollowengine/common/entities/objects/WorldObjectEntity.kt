@@ -22,7 +22,10 @@ import ru.hollowhorizon.hollowengine.common.colliders.EntityColliders
 import ru.hollowhorizon.hollowengine.common.entities.objects.registry.worldObjectsOrNull
 import ru.hollowhorizon.hollowengine.common.network.sendTrackingEntity
 import ru.hollowhorizon.hollowengine.common.registry.ModEntities
-import ru.hollowhorizon.hollowengine.common.scene.ChildOf
+import ru.hollowhorizon.hollowengine.common.scene.SceneConstraintSolver
+import ru.hollowhorizon.hollowengine.common.scene.freePlacement
+import ru.hollowhorizon.hollowengine.common.scene.TickSceneMovement
+import ru.hollowhorizon.hollowengine.common.scene.keepPlacement
 import ru.hollowhorizon.hollowengine.common.scene.SceneObject
 import ru.hollowhorizon.hollowengine.common.scene.extractPlacementRotation
 import ru.hollowhorizon.hollowengine.common.utils.math.*
@@ -38,9 +41,21 @@ class WorldObjectEntity(type: EntityType<WorldObjectEntity>, level: Level) : Ent
     private var positionTarget: Vector3d? = null
     private var positionSteps = 0
 
-    /** The body follows the target for chunk tracking. Its placement stays at the last explicit position. */
-    private var beforeFollow: Vec3? = null
-    internal val placementPosition: Vec3 get() = beforeFollow ?: position()
+    private val savedPlacement get() = AttachmentRegistry.attachmentsOrNull(this)?.sceneOrNull?.freePlacement
+    internal val placementPosition: Vec3
+        get() = savedPlacement?.position?.let { Vec3(it.x, it.y, it.z) } ?: position()
+
+    internal val constrainedPlacement: Boolean
+        get() {
+            val scene = AttachmentRegistry.attachmentsOrNull(this)?.sceneOrNull ?: return false
+            return SceneConstraintSolver.hasEffectiveConstraint(scene) ||
+                    sceneObjectOrNull?.let(SceneConstraintSolver::hasEffectiveConstraint) == true
+        }
+
+    internal fun placementChanged() {
+        server?.worldObjectsOrNull?.onUpdated(this)
+        WorldObjectFavorites.refresh(this)
+    }
 
     /**
      * Until this tick the client shows the position its own editor set and lets the server's answers to it go by:
@@ -93,7 +108,10 @@ class WorldObjectEntity(type: EntityType<WorldObjectEntity>, level: Level) : Ent
 
     /** Places this entity directly at ([x], [y], [z]) without client position interpolation. */
     fun snapPosition(x: Double, y: Double, z: Double) {
-        beforeFollow = null
+        AttachmentRegistry.attachmentsOrNull(this)?.sceneOrNull?.let { scene ->
+            scene.keepPlacement()
+            (scene.context.movement as? TickSceneMovement)?.pending = null
+        }
         setImmediatePosition(x, y, z)
         if (level().isClientSide) predictedUntil = tickCount + PREDICTION_TICKS
         else server?.worldObjectsOrNull?.onUpdated(this)
@@ -125,50 +143,9 @@ class WorldObjectEntity(type: EntityType<WorldObjectEntity>, level: Level) : Ent
 
     override fun tick() {
         previousRotation = placementRotation
-        if (level().isClientSide) {
-            easePosition()
-        } else {
-            followExternalChildOfTarget()
-        }
+        if (level().isClientSide) easePosition()
         drift()
         firstTick = false
-    }
-
-    private fun followExternalChildOfTarget() {
-        val serverLevel = level() as? ServerLevel ?: return
-        val targetEntity = externalTarget(serverLevel) ?: return stopFollowing()
-        val targetPos = targetEntity.position()
-        if (chunkPosition() == targetEntity.chunkPosition() &&
-            position().distanceToSqr(targetPos) <= FOLLOW_SYNC_DISTANCE_SQR
-        ) {
-            return
-        }
-        if (beforeFollow == null) beforeFollow = position()
-        setImmediatePosition(targetPos.x, targetPos.y, targetPos.z)
-    }
-
-    internal fun onConstraintChanged() {
-        if (beforeFollow == null || isRemoved) return
-        val level = level() as? ServerLevel ?: return
-        if (externalTarget(level) == null) stopFollowing()
-    }
-
-    private fun stopFollowing() {
-        val original = beforeFollow ?: return
-        snapPosition(original.x, original.y, original.z)
-        WorldObjectSnapPositionPacket(id, x, y, z).sendTrackingEntity(this)
-    }
-
-    private fun externalTarget(level: ServerLevel): Entity? {
-        val root = sceneObjectOrNull?.takeIf { it.isActive } ?: return null
-        var last: ChildOf? = null
-        for ((id, component) in root.components) {
-            if (component is ChildOf && root.componentEnabled(id) && component.target?.isActive == true) {
-                last = component
-            }
-        }
-        val owner = last?.targetAddress?.owner ?: return null
-        return level.getEntity(owner)?.takeUnless { it === this || it.isRemoved }
     }
 
     /**
@@ -259,10 +236,11 @@ class WorldObjectEntity(type: EntityType<WorldObjectEntity>, level: Level) : Ent
     }
 
     override fun addAdditionalSaveData(tag: CompoundTag) {
-        val q = placementRotation
+        val saved = savedPlacement
+        val q = saved?.rotation ?: placementRotation
         tag.put(ORIENTATION, newFloatList(q.x, q.y, q.z, q.w))
         if (!level().isClientSide) {
-            beforeFollow?.let { tag.put("Pos", newDoubleList(it.x, it.y, it.z)) }
+            saved?.position?.let { tag.put("Pos", newDoubleList(it.x, it.y, it.z)) }
             WorldObjectFavorites.refresh(this)
         }
     }
@@ -283,9 +261,6 @@ class WorldObjectEntity(type: EntityType<WorldObjectEntity>, level: Level) : Ent
 
         /** How long the client trusts its own editor over the server: a second covers the answer even on a slow connection. */
         private const val PREDICTION_TICKS = 20
-
-        /** How far an externally `ChildOf`-attached root may lag behind its target before syncing physical position. */
-        private const val FOLLOW_SYNC_DISTANCE_SQR = 0.25
 
         /** In blocks; far enough for a decoration to stay in view across its tracking range. */
         private const val RENDER_DISTANCE = 160.0

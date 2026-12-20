@@ -3,9 +3,6 @@ package ru.hollowhorizon.hollowengine.common.colliders
 import net.minecraft.world.entity.Entity
 import net.minecraft.world.level.Level
 import ru.hollowhorizon.hollowengine.client.models.internal.animator.AnimatorEvaluationContext
-import ru.hollowhorizon.hollowengine.client.models.internal.animator.SceneMotionFrame
-import ru.hollowhorizon.hollowengine.common.scene.advance
-import ru.hollowhorizon.hollowengine.common.animation.unclaimedMotion
 import ru.hollowhorizon.hollowengine.client.models.internal.animator.fillAnimationVariables
 import ru.hollowhorizon.hollowengine.common.attachments.api.AttachmentRegistry
 import ru.hollowhorizon.hollowengine.common.attachments.api.sceneOrNull
@@ -17,7 +14,11 @@ import ru.hollowhorizon.hollowengine.common.models.hasActiveAnimators
 import ru.hollowhorizon.hollowengine.common.scene.SceneConstraintSolver
 import ru.hollowhorizon.hollowengine.common.scene.Scene
 import ru.hollowhorizon.hollowengine.common.scene.SceneObject
-import ru.hollowhorizon.hollowengine.common.scene.pose.evaluatePoses
+import ru.hollowhorizon.hollowengine.common.scene.SceneSimulationStep
+import ru.hollowhorizon.hollowengine.common.scene.TickSceneMovement
+import ru.hollowhorizon.hollowengine.common.models.IkChain
+import ru.hollowhorizon.hollowengine.common.scene.freePlacement
+import ru.hollowhorizon.hollowengine.common.scene.pose.ScenePoseEngine
 import ru.hollowhorizon.hollowengine.common.scene.sceneModels
 
 /**
@@ -33,30 +34,31 @@ object ServerColliderPoses {
     private val tracks = ColliderPoseTracks(
         HISTORY_TICKS,
         shouldTrack = ::shouldTrackEntity,
-        poseBeforeRead = ::poseModels,
-        poseOnRead = false,
+        poseBeforeRead = null,
     )
 
     private fun shouldTrackEntity(entity: Entity, root: SceneObject): Boolean =
         root.hasActiveColliders() || root.hasActiveAnimators() || SceneConstraintSolver.hasActiveConstraints(root) ||
                 entity.sceneModels().any { ServerColliderAssets.runsOnServer(it.model) }
 
-    private fun poseModels(entity: Entity, scene: Scene) {
-        val gameTime = entity.level().gameTime
-        val frame = scene.context.movement?.let { SceneMotionFrame() }
-        val worldTransform = resolveNodeWorldTransform(entity, 1f)
-        scene.evaluatePoses(
-            frame = Long.MIN_VALUE,
-            force = true,
-            updateRenderFrame = false,
-        ) {
+    private fun poseModels(entities: List<Entity>) {
+        val owners = linkedMapOf<Scene, Entity>()
+        for (entity in entities) {
+            val scene = entity.sceneOrNull ?: continue
+            if ((scene.context.movement as? TickSceneMovement)?.pending != null || scene.freePlacement != null ||
+                scene.activeBindings(IkChain::class).isNotEmpty() || SceneConstraintSolver.hasActiveConstraints(scene) ||
+                scene.children.any { shouldTrackEntity(entity, it) }) owners[scene] = entity
+        }
+        if (owners.isEmpty()) return
+        val step = SceneSimulationStep()
+        ScenePoseEngine.evaluateAll(owners.keys, simulation = step) { scene, _ ->
+            val entity = owners.getValue(scene)
             AnimatorEvaluationContext().also {
-                fillAnimationVariables(it, entity, 1f, gameTime)
-                it.motionFrame = frame
-                it.modelToWorld = worldTransform
+                fillAnimationVariables(it, entity, 1f, entity.level().gameTime)
+                it.motionFrame = step.frame(scene)
+                it.modelToWorld = resolveNodeWorldTransform(entity, 1f)
             }
         }
-        if (frame != null) scene.context.advance(scene.unclaimedMotion(frame.motion))
     }
 
     private val hosts = HashMap<Level, List<ColliderHost>>()
@@ -85,6 +87,7 @@ object ServerColliderPoses {
     }
 
     internal fun tick(level: Level, entities: List<Entity>) {
+        poseModels(entities)
         val posed = entities.mapNotNull { entity -> tracks.track(entity, advance = true)?.let { entity to it } }
         hosts[level] = posed.mapNotNull { (entity, track) -> track.bounds?.let { ColliderHost(entity, it) } }
         physical[level] = posed.mapNotNull { (entity, track) -> PosedHost.of(entity, track.history) }

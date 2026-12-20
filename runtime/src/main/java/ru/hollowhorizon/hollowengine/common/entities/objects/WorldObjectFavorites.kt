@@ -131,14 +131,11 @@ class WorldObjectFavorites private constructor() : SavedData() {
             server.playerList.players.filter { it.canEditEntities() }.forEach { packet.send(it) }
         }
 
-        private fun entryOf(target: WorldObjectEntity) = WorldObjectFavorite(
-            target.uuid,
-            target.name.string,
-            target.level().dimension().location().toString(),
-            target.placementPosition.x,
-            target.placementPosition.y,
-            target.placementPosition.z,
-        )
+        private fun entryOf(target: WorldObjectEntity): WorldObjectFavorite {
+            val pos = target.placementPosition
+            return WorldObjectFavorite(target.uuid, target.name.string, target.level().dimension().location().toString(),
+                pos.x, pos.y, pos.z)
+        }
     }
 
     private fun put(favorite: WorldObjectFavorite) {

@@ -29,7 +29,6 @@ import ru.hollowhorizon.hollowengine.common.colliders.resolveNodeWorldTransform
 import ru.hollowhorizon.hollowengine.common.entities.objects.*
 import ru.hollowhorizon.hollowengine.common.events.ClientOnly
 import ru.hollowhorizon.hollowengine.common.scene.SceneAddress
-import ru.hollowhorizon.hollowengine.common.scene.SceneConstraintSolver
 import ru.hollowhorizon.hollowengine.common.scene.ScenePrefab
 import ru.hollowhorizon.hollowengine.common.scene.calculateBounds
 import ru.hollowhorizon.hollowengine.common.scene.copyValidatedPoseTo
@@ -195,6 +194,7 @@ object WorldObjectEditing {
 
     /** Lowers the object straight down until its origin rests on the first solid thing below it. */
     fun dropToGround(target: WorldObjectEntity) {
+        if (target.constrainedPlacement) return
         val minecraft = Minecraft.getInstance()
         val level = minecraft.level ?: return
         val player = minecraft.player ?: return
@@ -296,7 +296,7 @@ object WorldObjectEditing {
 
     /** Moves the object to where the gizmo left it. */
     internal fun applyGizmo(target: WorldObjectEntity, values: GizmoTransformValues) {
-        if (target.sceneObjectOrNull?.let(SceneConstraintSolver::hasEffectiveConstraint) == true) return
+        if (target.constrainedPlacement) return
         val root = target.sceneObjectOrNull?.localTransform ?: TrsTransformF()
         val orientation = (values.rotation * root.rotation.conjugate()).normed()
         val offset = root.translation.rotateBy(orientation)
@@ -314,7 +314,7 @@ object WorldObjectEditing {
 
     /** Clears the object's own rotation and scale, keeping its position in the world. */
     internal fun resetRotationAndScale(target: WorldObjectEntity) {
-        if (target.sceneObjectOrNull?.let(SceneConstraintSolver::hasEffectiveConstraint) == true) return
+        if (target.constrainedPlacement) return
         val before = WorldObjectHistory.capture(target)
         val offset = before.localTransform.translation.rotateBy(before.orientation)
         val worldOrigin = Vector3d(
@@ -339,6 +339,7 @@ object WorldObjectEditing {
     }
 
     internal fun place(target: WorldObjectEntity, transform: WorldObjectTransform) {
+        if (target.constrainedPlacement) return
         target.placementRotation = transform.orientation
         target.snapPosition(transform.position.x, transform.position.y, transform.position.z)
         val validated = transform.localTransform.copyValidatedPoseTo(TrsTransformF()) ?: TrsTransformF()

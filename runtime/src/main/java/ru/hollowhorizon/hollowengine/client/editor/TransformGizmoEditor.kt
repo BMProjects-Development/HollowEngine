@@ -637,7 +637,7 @@ object TransformGizmoEditor {
             entry.worldObject = target
             entry.target = TransformGizmoTarget(TransformGizmoTargetType.TRANSFORM, "Object", TRANSFORM_ICON)
             entry.visible = true
-            entry.editable = target.sceneObjectOrNull?.let { !SceneConstraintSolver.hasEffectiveConstraint(it) } ?: true
+            entry.editable = !target.constrainedPlacement
             val dragging = draggingKey == entryId
             val resolved = ResolvedNodeTransform(WorldObjectEditing.gizmoTransform(target, partialTick), 0)
             val display = displayResolved(entry, resolved, dragging)

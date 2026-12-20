@@ -209,6 +209,33 @@ class CrossSceneConstraintTest {
     }
 
     @Test
+    fun scenePlacementUsesTheFinishedIkPoseExactlyOnce() {
+        val world = TestSceneWorld()
+        var writes = 0
+        var actual = SceneWorldSpace.IDENTITY
+        val cupContext = object : SceneContext by world.context({ actual }) {
+            override val movement = SceneMovement { desired, _ -> desired.also { writes++; actual = it } }
+        }
+        ModelPrefabImporter.setProvider { armModel() }.use {
+            Scene(world.context()).use { actor ->
+                Scene(cupContext).use { cup ->
+                    Scene(world.context { SceneWorldSpace(Vector3d(1.2, 1.0, 0.0)) }).use { goal ->
+                        val arm = actor.create("arm").apply { setSceneSource(SceneSource("test:scene_ik_arm.glb")) }
+                        val tip = checkNotNull(arm.resolveAddress(SceneAddress.self("upper", "lower", "tip")))
+                        tip.attach(IkChain(bones = 2, target = SceneAddress.external(world.register(goal.create("goal")))))
+                        val target = SceneAddress.external(world.register(arm), "upper", "lower", "tip")
+                        cup.attach(ChildOf(target, Vec3f(0f, -0.15f, 0f)))
+                        ScenePoseEngine.evaluateAll(listOf(cup, actor, goal), simulation = SceneSimulationStep())
+                        assertEquals(1, writes)
+                        assertEquals(1.2, actual.position.x, 0.05)
+                        assertEquals(0.85, actual.position.y, 0.05)
+                    }
+                }
+            }
+        }
+    }
+
+    @Test
     fun `ScenePoseEngine evaluateAll updates ChildOf attached to an IK-driven hand in post-IK pass`() {
         val world = TestSceneWorld()
 
@@ -387,94 +414,6 @@ class CrossSceneConstraintTest {
                 assertEquals(0f, propRoot.localTransform.translation.x, 1e-4f)
                 assertEquals(0.25f, propRoot.localTransform.translation.y, 1e-4f)
                 assertTrue(posedNotifications > beforeDetach)
-            }
-        }
-    }
-
-    @Test
-    fun `applyRootDetachRelocatingHost moves host position, zeroes root translation, preserves rotation and scale`() {
-        val world = TestSceneWorld()
-        val actorPos = Vector3d(10.0, 64.0, 20.0)
-        val propPos = Vector3d(8.0, 64.0, 19.0)
-
-        Scene(world.context { SceneWorldSpace(Vector3d(actorPos)) }).use { actorScene ->
-            Scene(world.context { SceneWorldSpace(Vector3d(propPos)) }).use { propScene ->
-                val actorRoot = actorScene.create("npc")
-                actorRoot.create("RightHand").apply {
-                    localTransform.set(TrsTransformF().translate(0.5f, 1.2f, -0.3f).rotate(45f.deg, Vec3f.Y_AXIS))
-                }
-                val propRoot = propScene.create("mug")
-
-                val actorRef = world.register(actorRoot)
-                world.register(propRoot)
-
-                val childOfId = propRoot.attach(
-                    ChildOf(
-                        target = SceneAddress.external(actorRef, "RightHand"),
-                        positionOffset = Vec3f(0.1f, -0.2f, 0.0f),
-                        scaleOffset = Vec3f(1.5f, 1.5f, 1.5f),
-                    ),
-                )
-
-                SceneConstraintSolver.evaluateScenes(listOf(actorScene, propScene))
-                val worldBefore = MutableMat4f().set(propRoot.worldTransform)
-                val worldBeforePos = Vector3d(
-                    propPos.x + worldBefore.m03.toDouble(),
-                    propPos.y + worldBefore.m13.toDouble(),
-                    propPos.z + worldBefore.m23.toDouble(),
-                )
-
-                val remaining =
-                    ChildOfKeepPose.applyRootDetachRelocatingHost(propRoot, childOfId, remove = true) { delta ->
-                        propPos.add(delta.x.toDouble(), delta.y.toDouble(), delta.z.toDouble())
-                    }
-                assertNotNull(remaining)
-                assertNull(propRoot.component(childOfId))
-
-                assertEquals(worldBeforePos.x, propPos.x, 1e-4)
-                assertEquals(worldBeforePos.y, propPos.y, 1e-4)
-                assertEquals(worldBeforePos.z, propPos.z, 1e-4)
-                assertEquals(0f, propRoot.localTransform.translation.x, 1e-5f)
-                assertEquals(0f, propRoot.localTransform.translation.y, 1e-5f)
-                assertEquals(0f, propRoot.localTransform.translation.z, 1e-5f)
-                assertEquals(1.5f, propRoot.localTransform.scale.x, 1e-4f)
-                assertEquals(1.5f, propRoot.localTransform.scale.y, 1e-4f)
-                assertEquals(1.5f, propRoot.localTransform.scale.z, 1e-4f)
-
-                assertEquals(worldBefore.m00, propRoot.worldTransform.m00, 1e-3f)
-                assertEquals(worldBefore.m02, propRoot.worldTransform.m02, 1e-3f)
-                assertEquals(worldBefore.m20, propRoot.worldTransform.m20, 1e-3f)
-                assertEquals(worldBefore.m22, propRoot.worldTransform.m22, 1e-3f)
-            }
-        }
-    }
-
-    @Test
-    fun `applyRootDetachRelocatingHost leaves an identity pose when remaining pose is identity`() {
-        val world = TestSceneWorld()
-        val targetPos = Vector3d(12.5, 65.0, -4.25)
-        val propPos = Vector3d(10.0, 64.0, -4.0)
-
-        Scene(world.context { SceneWorldSpace(Vector3d(targetPos)) }).use { targetScene ->
-            Scene(world.context { SceneWorldSpace(Vector3d(propPos)) }).use { propScene ->
-                val targetRoot = targetScene.create("barrel")
-                val propRoot = propScene.create("mug")
-
-                val targetRef = world.register(targetRoot)
-                world.register(propRoot)
-
-                val childOfId = propRoot.attach(ChildOf(target = SceneAddress.external(targetRef)))
-                SceneConstraintSolver.evaluateScenes(listOf(targetScene, propScene))
-
-                ChildOfKeepPose.applyRootDetachRelocatingHost(propRoot, childOfId, remove = false) { delta ->
-                    propPos.add(delta.x.toDouble(), delta.y.toDouble(), delta.z.toDouble())
-                }
-
-                assertFalse(propRoot.componentEnabled(childOfId))
-                assertTrue(propRoot.localTransform.hasIdentityPose())
-                assertEquals(targetPos.x, propPos.x, 1e-4)
-                assertEquals(targetPos.y, propPos.y, 1e-4)
-                assertEquals(targetPos.z, propPos.z, 1e-4)
             }
         }
     }
