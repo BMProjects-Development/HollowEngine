@@ -81,7 +81,7 @@ internal fun SceneObject.activeAnimatorAssetFor(target: SceneObject): ResourceLo
 internal fun AnimatorComponent.resolveTarget(owner: SceneObject): SceneObject? {
     if (owner.isRemoved || owner.scene.isClosed) return null
     val address = targetAddress ?: return owner
-    val resolved = if (address.relative && !address.isExternal) {
+    val resolved = if (!address.isScene && address.relative && !address.isExternal) {
         if (address.path.isEmpty()) owner else owner.resolveRelative(address.path)
     } else {
         owner.resolveAddress(address)

@@ -42,6 +42,7 @@ sealed interface PrefabOp {
         val path: List<String> = emptyList(),
         val id: UUID,
         val component: CompoundTag,
+        val isScene: Boolean = false,
     ) : PrefabOp
 
     @Serializable
@@ -49,6 +50,7 @@ sealed interface PrefabOp {
     data class RemoveComponent(
         val path: List<String> = emptyList(),
         val id: UUID,
+        val isScene: Boolean = false,
     ) : PrefabOp
 
     @Serializable

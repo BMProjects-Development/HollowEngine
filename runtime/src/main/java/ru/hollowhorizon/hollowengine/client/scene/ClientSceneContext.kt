@@ -78,13 +78,13 @@ class ClientSceneContext(
     }
 
     override fun onComponentStateChanged(owner: ComponentOwner, id: UUID, value: Any, state: ComponentActivity) {
+        val type = ComponentRegistry.canonicalType(value::class)
+        hostEntity?.onSceneComponentChanged(type)
         if (owner !is SceneObject) return
         if (value is Renderable) {
             if (state == ComponentActivity.ACTIVE) SceneRenderables.register(owner, id, value)
             else SceneRenderables.unregister(owner, id)
         }
-        val type = ComponentRegistry.canonicalType(value::class)
-        hostEntity?.onSceneComponentChanged(type)
         val system = systems?.get(type) ?: run {
             if (state != ComponentActivity.ACTIVE) return
             val create = systemFactories[type] ?: return
@@ -101,8 +101,8 @@ class ClientSceneContext(
     }
 
     override fun onComponentChanged(component: ComponentHandle, change: ComponentChange) {
-        val owner = component.owner as? SceneObject ?: return
         hostEntity?.onSceneComponentChanged(component.type)
+        val owner = component.owner as? SceneObject ?: return
         systems?.get(component.type)?.onValueChanged(SceneComponentKey(owner, component.id), component.snapshot())
     }
 

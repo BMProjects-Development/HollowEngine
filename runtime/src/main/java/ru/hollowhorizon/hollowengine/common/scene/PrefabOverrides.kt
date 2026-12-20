@@ -14,9 +14,23 @@ internal object PrefabOverrides {
     fun captureOps(
         owner: SceneObject,
         projection: ComponentProjection = ComponentProjection.CONFIGURATION,
+        includeScene: Boolean = false,
     ): List<PrefabOp> = buildList {
         val reload = projection == ComponentProjection.RELOAD
         val syncOnly = projection == ComponentProjection.NETWORK
+        fun components(node: ComponentOwner, path: List<String>) {
+            for (id in node.removedDefaults.orEmpty()) {
+                if (!syncOnly || node.createDefaultComponent(id)?.data?.let(SceneComponentData::synced) != false)
+                    add(PrefabOp.RemoveComponent(path, id, node is Scene))
+            }
+            for ((id, value) in node.components) {
+                if (reload && value is Component && node.hasDefaultComponent(id)) continue
+                if (projection != ComponentProjection.TRANSFER && node.isUnchangedDefault(id, value)) continue
+                val encoded = if (syncOnly) SceneComponentData.network(node, id)
+                    else SceneComponentData.encode(value, node.componentEnabled(id), projection)
+                if (encoded != null) add(PrefabOp.SetComponent(path, id, encoded, node is Scene))
+            }
+        }
         fun capture(node: SceneObject, path: List<String>) {
             val isRoot = node === owner
             if (!node.isImported) {
@@ -32,20 +46,7 @@ internal object PrefabOverrides {
                 if (node.isSceneSourceOverridden) this += PrefabOp.SetSource(path, node.sceneSource?.location)
             }
 
-            if (!isRoot || !reload) {
-                for (removedId in node.removedDefaults.orEmpty()) {
-                    if (!syncOnly || node.createDefaultComponent(removedId)?.data?.let(SceneComponentData::synced) != false) {
-                        this += PrefabOp.RemoveComponent(path, removedId)
-                    }
-                }
-                for ((compId, value) in node.components) {
-                    if (reload && value is Component && node.hasDefaultComponent(compId)) continue
-                    if (projection != ComponentProjection.TRANSFER && node.isUnchangedDefault(compId, value)) continue
-                    val encoded = if (syncOnly) SceneComponentData.network(node, compId)
-                    else SceneComponentData.encode(value, node.componentEnabled(compId), projection)
-                    if (encoded != null) this += PrefabOp.SetComponent(path, compId, encoded)
-                }
-            }
+            if (!isRoot || !reload) components(node, path)
 
             node.unresolvedOps?.forEach { deferred ->
                 filterOpForSync(deferred, syncOnly)?.let { this += it.replacePathPrefix(emptyList(), path) }
@@ -61,11 +62,12 @@ internal object PrefabOverrides {
                 capture(child, path + child.name)
             }
         }
+        if (includeScene) components(owner.requireSceneOwner(), emptyList())
         capture(owner, emptyList())
     }
 
     /** Reconcile an editor mirror or a transferred branch without recreating matching live instances. */
-    fun replace(root: SceneObject, prefab: ScenePrefab) = root.scene.loadComponents {
+    fun replace(root: SceneObject, prefab: ScenePrefab, includeScene: Boolean = false) = root.scene.loadComponents {
         val byPath = prefab.ops.groupBy { it.targetPath }.toMutableMap()
         fun visit(node: SceneObject, path: List<String>, source: String?) {
             val changes = byPath.remove(path).orEmpty()
@@ -83,18 +85,33 @@ internal object PrefabOverrides {
             node.enabled = prefab.placements.switches[path] ?: node.defaultEnabled
             val data = CompoundTag()
             val removals = linkedSetOf<UUID>()
+            val sceneData = CompoundTag()
+            val sceneRemovals = linkedSetOf<UUID>()
             val children = linkedMapOf<String, PrefabOp.AddNode>()
             for (op in changes) when (op) {
                 is PrefabOp.AddNode -> children[op.name] = op
                 is PrefabOp.SetComponent -> {
-                    removals.remove(op.id)
-                    data.put(op.id.toString(), op.component)
+                    if (node.placementOwner(op.component, op.isScene) is Scene) {
+                        sceneRemovals.remove(op.id)
+                        sceneData.put(op.id.toString(), op.component)
+                    } else {
+                        removals.remove(op.id)
+                        data.put(op.id.toString(), op.component)
+                    }
                 }
                 is PrefabOp.RemoveComponent -> {
-                    data.remove(op.id.toString())
-                    removals += op.id
+                    if (op.isScene || node.bindingOwner(op.id) is Scene) {
+                        sceneData.remove(op.id.toString())
+                        sceneRemovals += op.id
+                    } else {
+                        data.remove(op.id.toString())
+                        removals += op.id
+                    }
                 }
                 else -> Unit
+            }
+            if (node === root && (includeScene || !sceneData.isEmpty || sceneRemovals.isNotEmpty())) {
+                SceneComponentData.apply(node.requireSceneOwner(), sceneData, false, sceneRemovals)
             }
             SceneComponentData.apply(node, data, syncOnly = false, removals)
             node.reconcileChildren(children.keys) { child ->
@@ -143,7 +160,7 @@ internal object PrefabOverrides {
                 }
                 is TargetResolution.Found -> {
                     val node = target.node
-                    if (op is PrefabOp.RemoveComponent && node.component(op.id) == null &&
+                    if (op is PrefabOp.RemoveComponent && (if (op.isScene) node.scene else node.bindingOwner(op.id)).component(op.id) == null &&
                         !basePending && !target.pendingSource) {
                         diagnostics += PrefabDiagnostic(
                             "<editor>", index, original, PrefabDiagnosticKind.MISSING_COMPONENT, "Missing component ${op.id}",
@@ -222,10 +239,11 @@ internal object PrefabOverrides {
                     target.setSceneSourceOverride(src)
                 }
             }
-            is PrefabOp.SetComponent -> SceneComponentData.applyEntry(target, op.id, op.component, syncOnly)
+            is PrefabOp.SetComponent -> SceneComponentData.applyEntry(target.placementOwner(op.component, op.isScene), op.id, op.component, syncOnly)
             is PrefabOp.RemoveComponent -> {
-                if (!syncOnly || !target.isLocal(op.id) && target.component(op.id)?.let(SceneComponentData::synced) == true) {
-                    target.detach(op.id)
+                val owner = if (op.isScene) target.requireSceneOwner() else target.bindingOwner(op.id)
+                if (!syncOnly || !owner.isLocal(op.id) && owner.component(op.id)?.let(SceneComponentData::synced) == true) {
+                    owner.detach(op.id)
                 }
             }
         }

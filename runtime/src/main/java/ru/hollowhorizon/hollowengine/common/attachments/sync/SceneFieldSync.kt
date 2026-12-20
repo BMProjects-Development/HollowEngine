@@ -36,11 +36,19 @@ data class SceneNodeSync(
 )
 
 @Serializable
-data class SceneSyncUpdate(val nodes: List<SceneNodeSync>? = null, val fields: List<SceneFieldDelta> = emptyList()) {
+data class SceneSyncUpdate(
+    val nodes: List<SceneNodeSync>? = null,
+    val fields: List<SceneFieldDelta> = emptyList(),
+    val sceneComponents: CompoundTag = CompoundTag(),
+    val removedSceneComponents: List<UUID> = emptyList(),
+) {
     internal fun applyTo(root: SceneObject) {
         if (nodes != null) {
             root.scene.extensionOrNull<ScriptFields>()?.values?.clear()
-            root.scene.loadComponents { reconcile(root, nodes) }
+            root.scene.loadComponents {
+                reconcile(root, nodes)
+                SceneComponentData.apply(root.scene, sceneComponents, true, removedSceneComponents.toSet())
+            }
         }
         applyFields(root)
     }
@@ -109,14 +117,14 @@ data class SceneSyncUpdate(val nodes: List<SceneNodeSync>? = null, val fields: L
 
     private fun applyFields(root: SceneObject) {
         for (delta in fields) {
-            if (delta.target.isExternal || delta.target.path.firstOrNull() != root.name) continue
+            if (delta.target.isExternal || !delta.target.isScene && delta.target.path.firstOrNull() != root.name) continue
             if (delta.type == NODE_SCRIPT_ID) {
                 val values = root.scene.extension(::ScriptFields).values
                 val target = values.getOrPut(delta.target to delta.id) { CompoundTag() }
                 for (key in delta.fields.allKeys) target.put(key, delta.fields.get(key)!!.copy())
                 continue
             }
-            val node = root.scene.resolve(delta.target)
+            val node = root.resolveOwner(delta.target)
             if (node == null) {
                 mergePending(root, delta)
                 continue
@@ -143,11 +151,11 @@ fun SceneObject.syncedScriptFields(id: UUID): CompoundTag? =
 /** Confined to the owning server scene. Structural changes supersede pending field writes. */
 internal class SceneFieldSync {
     private var structural = false
-    private val dirty = linkedMapOf<SceneComponentRef<SceneObject>, MutableSet<String>>()
+    private val dirty = linkedMapOf<SceneComponentRef<ComponentOwner>, MutableSet<String>>()
     val pending get() = structural || dirty.isNotEmpty()
 
     fun record(event: SceneChangedEvent): Boolean {
-        val node = event.owner as? SceneObject ?: return false
+        val node = event.owner
         if (!event.replicate) {
             // Deltas read live values at flush time. A later local write supersedes a queued field.
             if (event !is SceneChangedEvent.Component || dirty.isEmpty()) return false
@@ -177,7 +185,7 @@ internal class SceneFieldSync {
         return true
     }
 
-    private fun encode(ref: SceneComponentRef<SceneObject>, keys: Set<String>?): SceneFieldDelta? {
+    private fun encode(ref: SceneComponentRef<ComponentOwner>, keys: Set<String>?): SceneFieldDelta? {
         val owner = ref.owner
         if (owner.isRemoved) return null
         val value = owner.component(ref.id) ?: return null
@@ -190,7 +198,7 @@ internal class SceneFieldSync {
             owner.componentSet.entry(ref.id)?.let(projection::fields)
         }
         val data = codec.save(component, keys, source)
-        return SceneFieldDelta(owner.address, ref.id, type.toString(), data)
+        return SceneFieldDelta(owner.ownerAddress, ref.id, type.toString(), data)
     }
 
     fun baseline(root: SceneObject): SceneSyncUpdate {
@@ -245,7 +253,15 @@ internal class SceneFieldSync {
             }
         }
         visit(root, listOf(root.name))
-        return SceneSyncUpdate(nodes.values.toList(), fields)
+        val owner = root.scene
+        val sceneComponents = CompoundTag()
+        for (id in owner.components.keys) {
+            SceneComponentData.network(owner, id, projection)?.let { sceneComponents.put(id.toString(), it) }
+        }
+        val removed = owner.removedDefaults.orEmpty().filter {
+            owner.createDefaultComponent(it)?.data?.let(SceneComponentData::synced) != false
+        }
+        return SceneSyncUpdate(nodes.values.toList(), fields, sceneComponents, removed)
     }
 
     fun drain(root: SceneObject): SceneSyncUpdate? {

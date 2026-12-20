@@ -91,8 +91,8 @@ internal fun ComponentOwner.attachmentProblem(
     if (!ComponentRules.of(value.javaClass).acceptsOwner(this) || !local && ComponentRegistry.ofOrNull(value::class) == null)
         return "Component ${value::class.simpleName} is unavailable on this owner"
     ComponentHierarchy.attachmentProblem(this, value.javaClass, replacing, value as? SceneScope)?.let { return it }
-    if (this is SceneObject && value is ComponentValidation && scene.extensionOrNull<ComponentLoad>() == null)
-        return value.configurationProblem(this)
+    if (value is ComponentValidation && scene.extensionOrNull<ComponentLoad>() == null)
+        return value.problemOn(this)
     return null
 }
 

@@ -15,6 +15,9 @@ import ru.hollowhorizon.hollowengine.client.ui.widgets.UiMenuParts
 import ru.hollowhorizon.hollowengine.client.ui.widgets.UiTreeItem
 import ru.hollowhorizon.hollowengine.client.utils.lang
 import ru.hollowhorizon.hollowengine.common.scene.ComponentRegistry
+import ru.hollowhorizon.hollowengine.common.scene.ComponentOwner
+import ru.hollowhorizon.hollowengine.common.scene.ownerAddress
+import ru.hollowhorizon.hollowengine.common.scene.resolveEditOwner
 import ru.hollowhorizon.hollowengine.common.colliders.resolveNodeWorldTransform
 import ru.hollowhorizon.hollowengine.common.decals.Decal
 import ru.hollowhorizon.hollowengine.common.events.ClientOnly
@@ -90,14 +93,15 @@ internal object WorldObjectParts {
         return Triple(uuid, address, componentId)
     }
 
-    fun visibleComponents(node: SceneObject): List<Map.Entry<UUID, Any>> =
+    fun visibleComponents(node: ComponentOwner): List<Map.Entry<UUID, Any>> =
         node.components.entries.filterNot { (_, value) ->
             value is ModelArmature || ComponentRegistry.ofOrNull(value::class)?.codec?.descriptor?.let(
                 ComponentLabels::isHidden
             ) == true
         }
 
-    fun hasVisibleParts(node: SceneObject): Boolean = visibleComponents(node).isNotEmpty() || node.children.isNotEmpty()
+    fun hasVisibleParts(node: SceneObject): Boolean = visibleComponents(node).isNotEmpty() || node.children.isNotEmpty() ||
+        node.parent == null && visibleComponents(node.scene).isNotEmpty()
 
     fun isModelLoading(
         node: SceneObject,
@@ -139,9 +143,10 @@ internal object WorldObjectParts {
         open: (String) -> Boolean,
         activeSelection: WorldSceneSelection? = selected,
     ) {
-        val nodeAddress = node.address
         val nodeSelected = activeSelection?.takeIf { it.uuid == uuid }
-        for ((componentId, value) in visibleComponents(node)) {
+        val owners = if (node.parent == null) listOf(node.scene, node) else listOf(node)
+        for (owner in owners) for ((componentId, value) in visibleComponents(owner)) {
+            val nodeAddress = owner.ownerAddress
             val rowId = rowId(uuid, nodeAddress, componentId)
             items += UiTreeItem(
                 id = rowId,
@@ -188,7 +193,7 @@ internal object WorldObjectParts {
 
     fun menu(selection: WorldSceneSelection): List<UiDropdownItem> {
         val entity = WorldSceneComponentEditor.entity(selection) ?: return emptyList()
-        val owner = WorldSceneComponentEditor.owner(entity, selection.address) ?: return emptyList()
+        val owner = entity.sceneObjectOrNull?.resolveEditOwner(selection.address) ?: return emptyList()
         val componentId = selection.componentId
         if (componentId != null) {
             if (owner.component(componentId) == null) return emptyList()

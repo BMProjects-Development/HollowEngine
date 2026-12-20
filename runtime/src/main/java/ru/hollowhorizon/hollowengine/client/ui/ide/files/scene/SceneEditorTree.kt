@@ -45,7 +45,7 @@ internal fun sceneEditorTreeTarget(state: SceneEditorState, title: String): Scen
                     val comp = rows().components[id]
                     if (comp != null) {
                         val (owner, compId) = comp
-                        state.selectComponent(owner.address, compId)
+                        state.selectComponent(owner.ownerAddress, compId)
                     } else {
                         rows().nodes[id]?.let { state.selectNode(it.address) }
                     }
@@ -105,7 +105,7 @@ internal fun sceneEditorTreeTarget(state: SceneEditorState, title: String): Scen
     )
 }
 
-private fun componentMenu(state: SceneEditorState, owner: SceneObject, componentId: UUID): List<UiDropdownItem> =
+private fun componentMenu(state: SceneEditorState, owner: ComponentOwner, componentId: UUID): List<UiDropdownItem> =
     listOf(
         UiDropdownItem(
             "hollowengine.gui.rig_editor.remove_attachment".lang,
@@ -220,6 +220,21 @@ private fun addNodeItems(state: SceneEditorState, node: SceneObject): List<UiDro
         ),
     )
 
+    if (isRoot && !state.isVfxFile && node.componentOfType<UiWidget>(true) == null) {
+        val sceneChoices = sceneComponentChoices(node.scene, syncOnly = false)
+        if (sceneChoices.isNotEmpty()) add(UiDropdownItem(
+            "hollowengine.gui.rig_editor.attach_scene".lang,
+            mark = UiMenuParts.icon(PartIcons.ADD),
+            children = componentItems(sceneChoices) { value ->
+                val data = SceneComponentData.encode(value, enabled = true) ?: return@componentItems
+                val id = UUID.randomUUID()
+                if (document.edit(SceneEdit.Component(SceneAddress.scene(), id, null, data))) {
+                    state.revealNode(null)
+                    state.selectComponent(SceneAddress.scene(), id)
+                }
+            },
+        ))
+    }
     val choices = sceneComponentChoices(node, syncOnly = false).filterNot { it is UiWidget || it is UiWidgetModifier }
     if (choices.isNotEmpty() || attachments.isNotEmpty()) {
         add(
@@ -333,11 +348,11 @@ private fun dropAsset(state: SceneEditorState, target: SceneObject, file: Hollow
     return insertBranch(state, target, edit)
 }
 
-internal fun removeComponent(state: SceneEditorState, owner: SceneObject, componentId: UUID): Boolean {
+internal fun removeComponent(state: SceneEditorState, owner: ComponentOwner, componentId: UUID): Boolean {
     state.ui.cancel()
-    val edit = SceneEdit.Component(owner.address, componentId, owner.editComponentData(componentId, false), null)
+    val edit = SceneEdit.Component(owner.ownerAddress, componentId, owner.editComponentData(componentId, false), null)
     if (!state.prefabDocument.edit(edit)) return false
-    state.selectNode(if (owner === state.root) null else owner.address)
+    state.selectNode(if (owner !is SceneObject || owner === state.root) null else owner.address)
     return true
 }
 
@@ -374,6 +389,10 @@ private fun handleKey(state: SceneEditorState, key: Int, modifiers: Int, repeat:
     if (!repeat && UndoKeys.handle(state.prefabDocument.history, key, modifiers)) return true
     if (state.branchShortcut(key, modifiers, repeat)) return true
     val selectedAddress = state.selectedAddress ?: return false
+    if (selectedAddress.isScene) {
+        val id = state.selectedComponent ?: return false
+        return !repeat && HollowKeys.DELETE.matches(key, modifiers) && removeComponent(state, state.root.scene, id)
+    }
     val node = state.vfxDocument.node(selectedAddress) ?: return false
     val componentId = state.selectedComponent
     if (componentId != null && node.component(componentId)?.isUiComponent() != true) {

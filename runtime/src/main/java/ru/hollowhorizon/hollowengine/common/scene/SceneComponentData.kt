@@ -34,8 +34,8 @@ internal object SceneComponentData {
     fun write(owner: ComponentOwner, syncOnly: Boolean = false) = CompoundTag().apply {
         for ((id, value) in owner.components) {
             if (syncOnly && owner.isLocal(id)) continue
-            if (owner is SceneObject && owner.isUnchangedDefault(id, value)) continue
-            val item = if (syncOnly && owner is SceneObject) {
+            if (owner.isUnchangedDefault(id, value)) continue
+            val item = if (syncOnly) {
                 network(owner, id)
             } else encode(value, owner.componentEnabled(id), ComponentProjection.snapshot(syncOnly))
             if (item != null) put(id.toString(), item)
@@ -56,19 +56,15 @@ internal object SceneComponentData {
         syncOnly: Boolean,
         removedDefaults: Set<UUID> = emptySet(),
     ) = owner.scene.loadComponents {
-        if (owner is SceneObject) {
-            owner.applyRemovedDefaults(removedDefaults) { id ->
-                !syncOnly || !owner.isLocal(id) && owner.createDefaultComponent(id)?.data?.let(::synced) != false
-            }
+        owner.applyRemovedDefaults(removedDefaults) { id ->
+            !syncOnly || !owner.isLocal(id) && owner.createDefaultComponent(id)?.data?.let(::synced) != false
         }
         // Remove stale slots first so a new ID can claim a unique component type.
         for ((id, value) in owner.components) {
             if (syncOnly && owner.isLocal(id)) continue
             if (syncOnly && !synced(value)) continue
             if (tag.contains(id.toString())) continue
-            if (owner is SceneObject) {
-                if (!owner.hasDefaultComponent(id)) owner.detachInternal(id, recordDefaultRemoval = false)
-            } else owner.detach(id)
+            if (!owner.hasDefaultComponent(id)) owner.detachInternal(id, recordDefaultRemoval = false)
         }
         for (key in tag.allKeys) {
             val id = runCatching { UUID.fromString(key) }.getOrNull() ?: continue
@@ -76,7 +72,6 @@ internal object SceneComponentData {
             val item = tag.getCompound(key)
             applyEntry(owner, id, item, syncOnly)
         }
-        if (owner !is SceneObject) return@loadComponents
         for ((id, definition) in owner.defaultComponents.orEmpty()) {
             if ((syncOnly && owner.isLocal(id)) || id in owner.removedDefaults.orEmpty() || tag.contains(id.toString())) continue
             val default = definition.create() ?: continue
@@ -116,10 +111,10 @@ internal object SceneComponentData {
         if (!owner.accepts(component)) return false
         val section = if (!syncOnly && tag.contains("state")) tag.getCompound("state") else null
         val codec = if (syncOnly) component.schema().syncCodec else type.codec
-        if (component is ComponentValidation && owner is SceneObject && owner.scene.extensionOrNull<ComponentLoad>() == null) {
+        if (component is ComponentValidation && owner.scene.extensionOrNull<ComponentLoad>() == null) {
             val candidate = component.cloneConfig()
             runCatching { codec.restore(candidate, data) }.onFailure { return false }
-            if ((candidate as ComponentValidation).configurationProblem(owner) != null) return false
+            if ((candidate as ComponentValidation).problemOn(owner) != null) return false
         }
         runCatching { codec.restore(component, data) }.onFailure { return false }
         val enabled = tag.getBoolean("enabled")
@@ -128,7 +123,7 @@ internal object SceneComponentData {
                 if (previous != null) owner.detach(id)
                 owner.attach(component, id, enabled)
             } else if (owner.componentEnabled(id) != enabled) owner.setComponentEnabled(id, enabled)
-            if (syncOnly && owner is SceneObject) owner.componentSet.entry(id)?.let {
+            if (syncOnly) owner.componentSet.entry(id)?.let {
                 owner.scene.extensionOrNull<SceneProjection>()?.received(it, data.allKeys, structural = true)
             }
             if (section != null) owner.scene.extensionOrNull<ComponentLoad>()?.restore(component, section)
@@ -161,14 +156,15 @@ internal object SceneComponentData {
         return Value(instance, tag.getBoolean("enabled"))
     }
 
-    fun validatePrefab(owner: SceneObject?, id: UUID, value: Value) {
+    fun validatePrefab(owner: ComponentOwner?, id: UUID, value: Value) {
         if (value.data !is Unresolved) {
-            require(ComponentRules.of(value.data.javaClass).acceptsPrefabOwner(owner)) {
+            val rules = ComponentRules.of(value.data.javaClass)
+            require(if (owner is Scene) rules.acceptsOwner(owner) else rules.acceptsPrefabOwner(owner as? SceneObject)) {
                 "Component ${value.data::class.simpleName} cannot be attached to this scene object"
             }
         }
         val current = owner?.component(id) ?: return
-        require(typeOf(current) == typeOf(value.data)) { "Prefab component '$id' has a different type on '${owner.name}'" }
+        require(typeOf(current) == typeOf(value.data)) { "Prefab component '$id' has a different type on '${owner.ownerAddress}'" }
     }
 
     private fun typeOf(value: Any): ResourceLocation? =
@@ -218,7 +214,7 @@ internal object SceneComponentData {
         encode(value, enabled, if (syncOnly) ComponentProjection.NETWORK else ComponentProjection.CONFIGURATION)
 
     fun network(
-        node: SceneObject, id: UUID,
+        node: ComponentOwner, id: UUID,
         projection: SceneProjection? = node.scene.extensionOrNull(),
     ): CompoundTag? {
         if (node.isLocal(id)) return null

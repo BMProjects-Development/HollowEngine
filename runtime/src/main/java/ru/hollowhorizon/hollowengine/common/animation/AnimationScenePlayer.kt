@@ -125,7 +125,8 @@ internal class AnimationScenePlayer {
             val scopedRoot = root.resolveRelative(moment.scopePath) ?: continue
             for (attachment in moment.animation.attachments) {
                 if (!attachment.isActive(moment.time)) continue
-                val node = scopedRoot.resolveRelative(attachment.target.path) ?: continue
+                val target = resolveTarget(scopedRoot, attachment.target) ?: continue
+                val node = if (target is SceneObject) target.placementOwner(attachment.component) else target
                 val entry = node.componentSet.entry(attachment.id)
                 if (entry != null && attached[entry] === attachment) {
                     active += entry
@@ -182,7 +183,7 @@ internal class AnimationScenePlayer {
                 if (track.valueType.isNotEmpty() && AnimationValueTypes.byId(track.valueType) == null) continue
                 val targetNode = resolveTarget(scopedRoot, track.target) ?: continue
                 if (targetNode.isRemoved) continue
-                val entry = targetNode.componentSet.entry(componentId) ?: continue
+                val entry = targetNode.bindingOwner(componentId).componentSet.entry(componentId) ?: continue
                 if (track.discrete.isNotEmpty()) {
                     if (moment.additive || moment.weight <= 0f) continue
                     val value = track.discreteAt(moment.time) ?: continue
@@ -254,15 +255,18 @@ internal class AnimationScenePlayer {
     private fun detachStaleComponents(keep: Set<ComponentEntry>, failures: SceneFailures) {
         for (entry in attached.keys.filter { it !in keep }) {
             attached.remove(entry)
-            val node = entry.owner as SceneObject
+            val node = entry.owner
             node.scene.animationRest.attached.remove(entry)
             if (!node.isRemoved && !node.scene.isClosed && entry.store.contains(entry)) {
-                failures.capture { node.detachInternal(entry.id, recordDefaultRemoval = false) }
+                failures.capture {
+                    node.detachInternal(entry.id, recordDefaultRemoval = false)
+                }
             }
         }
     }
 
-    private fun resolveTarget(root: SceneObject, address: SceneAddress?): SceneObject? = when {
+    private fun resolveTarget(root: SceneObject, address: SceneAddress?): ComponentOwner? = when {
+        address?.isScene == true -> root.resolveOwner(address)
         address == null -> root
         address.relative && !address.isExternal -> root.resolveRelative(address.path)
         else -> root.resolveAddress(address)
@@ -273,7 +277,7 @@ internal class AnimationScenePlayer {
         target: PoseTarget?,
         track: NodeAnimationTrack,
     ): SceneObject? {
-        if (track.target != null) return resolveTarget(scopedRoot, track.target)
+        if (track.target != null) return resolveTarget(scopedRoot, track.target) as? SceneObject
         if (track.node.isBlank()) return scopedRoot
         target?.node(track.node)?.takeUnless { it.isRemoved }?.let { return it }
         return findDescendantByName(scopedRoot, track.node)

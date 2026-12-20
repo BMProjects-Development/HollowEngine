@@ -286,7 +286,7 @@ class PoseTarget private constructor(
     }
 
     fun nodeIndex(address: SceneAddress): Int? {
-        val resolved = if (address.relative && !address.isExternal) {
+        val resolved = if (!address.isScene && address.relative && !address.isExternal) {
             val base = root ?: return null
             if (address.path.isEmpty()) base else base.resolveRelative(address.path)
         } else {

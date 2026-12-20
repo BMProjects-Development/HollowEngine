@@ -20,32 +20,33 @@ internal fun SceneEditorState.relocate(node: SceneObject, destination: SceneAddr
     fun movedAddress(value: SceneObject): SceneAddress =
         if (value.isInBranch(node)) destination.copy(path = destination.path + value.address.path.drop(origin.path.size))
         else value.address
-    fun visit(owner: SceneObject) {
+    fun visit(owner: ComponentOwner) {
         for ((id, component) in owner.components) {
             if (SceneComponentData.isUnknown(component)) continue
             val tag = owner.editComponentData(id, false) ?: continue
             val targets = mutableMapOf<SceneAddress, SceneAddress>()
             SceneAddressRewriter.remapLocal(tag) { address ->
-                val target = owner.resolveAddress(address)
-                if (target != null && (owner.isInBranch(node) || target.isInBranch(node))) targets[address] = movedAddress(target)
+                val target = owner.resolveOwner(address) as? SceneObject
+                if (target != null && (owner is SceneObject && owner.isInBranch(node) || target.isInBranch(node))) targets[address] = movedAddress(target)
                 null
             }
-            if (targets.isNotEmpty()) references += LocalReferences(movedAddress(owner), id, tag, targets)
+            if (targets.isNotEmpty()) references += LocalReferences(if (owner is SceneObject) movedAddress(owner) else owner.ownerAddress, id, tag, targets)
         }
-        owner.children.forEach(::visit)
+        if (owner is SceneObject) owner.children.forEach(::visit)
     }
+    visit(root.scene)
     visit(root)
     val selected = selectedComponent.takeIf { selectedAddress == origin }
     val result = prefabDocument.history.transaction {
         if (!change()) return@transaction false
         prefabDocument.batch {
             for ((ownerAddress, id, original, targets) in references) {
-                val owner = root.scene.resolve(ownerAddress) ?: continue
+                val owner = root.resolveEditOwner(ownerAddress) ?: continue
                 val next = original.copy()
                 SceneAddressRewriter.remapLocal(next) { old ->
-                    targets[old]?.let(root.scene::resolve)?.let { if (old.relative) owner.targetAddressOf(it) else it.address }
+                    targets[old]?.let(root.scene::resolve)?.let { if (old.relative) owner.addressOf(it) else it.address }
                 }
-                if (next != original) prefabDocument.edit(SceneEdit.Component(owner.address, id, original, next))
+                if (next != original) prefabDocument.edit(SceneEdit.Component(owner.ownerAddress, id, original, next))
             }
         }
         if (relocated != null) owned.edit { relocated }
@@ -73,14 +74,16 @@ internal fun AnimationAsset.unresolvedTargets(root: SceneObject): Set<String> = 
         } else checkPath(track)
     }
     clips.forEach(::checkPath)
+    fun owner(track: AnimationTarget): ComponentOwner? =
+        if (track.target == SceneAddress.scene()) root.scene else checkPath(track)
     val temporary = attachments.mapNotNull { attachment ->
-        checkPath(attachment)?.let { ComponentAddress(it.address, attachment.id) }
+        owner(attachment)?.let { ComponentAddress(it.ownerAddress, attachment.id) }
     }.toSet()
     for (track in properties) {
-        val node = checkPath(track) ?: continue
+        val node = owner(track) ?: continue
         val id = track.componentId
-        if (id == null || node.component(id) == null && ComponentAddress(node.address, id) !in temporary) {
-            add("${node.address.path.joinToString("/")}: ${track.property} ($id)")
+        if (id == null || node.bindingOwner(id).component(id) == null && ComponentAddress(node.ownerAddress, id) !in temporary) {
+            add("${node.ownerAddress.path.joinToString("/")}: ${track.property} ($id)")
         }
     }
 }
@@ -92,7 +95,7 @@ private data class LocalReferences(
 internal fun AnimationAsset.relocated(from: List<String>, to: List<String>, root: SceneObject? = null): AnimationAsset {
     val pose by lazy { root?.let { PoseTarget.forHierarchy(it) } }
     fun move(address: SceneAddress): SceneAddress =
-        if (address.relative && !address.isExternal && address.path.take(from.size) == from)
+        if (!address.isScene && address.relative && !address.isExternal && address.path.take(from.size) == from)
             address.copy(path = to + address.path.drop(from.size))
         else address
     return copy(

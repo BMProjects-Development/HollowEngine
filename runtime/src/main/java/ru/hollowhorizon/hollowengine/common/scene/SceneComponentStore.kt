@@ -109,7 +109,7 @@ internal class SceneComponentStore(private val owner: ComponentOwner) {
             val failures = SceneFailures()
             val batch = if (owner.scene.context.runsLifecycles) owner.scene.extensionOrNull<ComponentLoad>() else null
             if (value is Component) {
-                if (owner is SceneObject && owner.scene.context.runsLifecycles) {
+                if (owner.scene.context.runsLifecycles) {
                     owner.scene.extension(::SceneWorldState).track(entry)
                 }
                 batch?.stage(entry)

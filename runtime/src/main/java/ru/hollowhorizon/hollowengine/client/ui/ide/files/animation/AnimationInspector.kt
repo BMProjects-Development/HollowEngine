@@ -118,7 +118,7 @@ private fun componentInspectorTarget(
     ) {
         CompositionLocalProvider(
             LocalEditorBones provides bones,
-            LocalInspectorSceneOwner provides (state.nodeAt(key.path) ?: state.viewer.mount.sceneRoot),
+            LocalInspectorSceneOwner provides (if (key.isScene) state.viewer.mount.sceneRoot?.scene else state.nodeAt(key.path)),
         ) {
             Column(tags = listOf("insp-body")) {
                 ComponentEditorSection(state, key)
@@ -209,6 +209,22 @@ private fun NodeComponentsSection(state: AnimationEditorState, path: List<String
             }
         }
         if (node != null) {
+            if (path.isEmpty()) {
+                val choices = sceneComponentChoices(node.scene, syncOnly = false)
+                if (choices.isNotEmpty()) {
+                    var expanded by remember { mutableStateOf(false) }
+                    UiDropdown(
+                        id = "animation-scene-component",
+                        label = "hollowengine.gui.rig_editor.attach_scene".lang,
+                        icon = PartIcons.ADD,
+                        expanded = expanded,
+                        onExpandedChange = { expanded = it },
+                        items = componentItems(choices) { choice ->
+                            session.addComponent(path, choice, isScene = true)?.let { state.select(path, it) }
+                        },
+                    )
+                }
+            }
             val choices = sceneComponentChoices(node, syncOnly = false)
             if (choices.isNotEmpty()) {
                 var attachExpanded by remember { mutableStateOf(false) }
@@ -268,8 +284,12 @@ private fun ComponentEditorBody(state: AnimationEditorState, entry: AnimationCom
 
         override fun toggle(name: String) = session.toggle(key, name)
     }
-    CompositionLocalProvider(LocalAnimatedFields provides animated) {
-        val node = state.nodeAt(key.path)
+    val host = state.nodeAt(key.path)
+    CompositionLocalProvider(
+        LocalAnimatedFields provides animated,
+        LocalInspectorSceneOwner provides (if (key.isScene) host?.scene else host),
+    ) {
+        val node = host
         val excluded = if (shown is UiImage && node != null) {
             ImageSourceField(state.viewer.mount.sceneRoot, node, key.id, shown) {
                 session.editComponentSpec(key, entry, it)
@@ -280,7 +300,7 @@ private fun ComponentEditorBody(state: AnimationEditorState, entry: AnimationCom
             session.editComponentSpec(key, entry, changed, mergeKey = "comp-${key.storageKey()}")
         }
     }
-    if (shown is ChildOf) {
+    if (shown is ChildOf && !key.isScene) {
         val node = state.nodeAt(key.path)
         val targetAddress = shown.targetAddress
         val canAttach = node != null && targetAddress != null && node.resolveAddress(targetAddress) != null

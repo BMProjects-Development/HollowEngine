@@ -90,11 +90,11 @@ internal fun sceneEditorInspectorTarget(state: SceneEditorState, title: String):
     val selectedAddress = state.selectedAddress
     val selectedComponent = state.selectedComponent
     if (selectedComponent != null) {
-        val owner = selectedAddress?.let(vfxDocument::node) ?: document.root
+        val owner = if (selectedAddress == null) document.root else document.root.resolveEditOwner(selectedAddress) ?: return null
         if (owner.component(selectedComponent) != null) {
-            if (owner.isUiNode() && owner.component(selectedComponent)?.isUiComponent() == true) return if (owner === document.root) unifiedRootInspector(state, title)
+            if (owner is SceneObject && owner.isUiNode() && owner.component(selectedComponent)?.isUiComponent() == true) return if (owner === document.root) unifiedRootInspector(state, title)
                 else unifiedNodeInspector(state, owner.address)
-            val compKey = "${owner.address}/$selectedComponent"
+            val compKey = "${owner.ownerAddress}/$selectedComponent"
             val editableSession = activeSession?.takeIf { state.animations.document?.readOnly != true }
             return sceneComponentInspector(
                 key = compKey,
@@ -108,13 +108,12 @@ internal fun sceneEditorInspectorTarget(state: SceneEditorState, title: String):
                 owner = owner,
                 fieldFocus = { path -> state.animations.focusField(owner, selectedComponent, path) },
                 fieldDriven = { path -> state.animations.drivenValue(owner, selectedComponent, path) },
-                fields = { component ->
+                fields = if (owner !is SceneObject) null else { component ->
                     SceneComponentFields(state, owner, selectedComponent, component)
                 },
                 headerExtra = editableSession?.let { session ->
                     {
-                        val relPath = PrefabOpEditor.relativePath(document.root, owner)
-                        val animKey = AnimationComponentKey(relPath, selectedComponent)
+                        val animKey = state.animations.componentKey(owner, selectedComponent)
                         val entry = session.componentEntry(animKey)
                         if (entry != null) {
                             val animated = session.isComponentEnabledAnimated(animKey)
@@ -134,7 +133,7 @@ internal fun sceneEditorInspectorTarget(state: SceneEditorState, title: String):
                                         val data = SceneComponentData.encode(currentSpec, enabled) ?: return@ToggleRow
                                         document.edit(
                                             SceneEdit.Component(
-                                                owner.address,
+                                                owner.ownerAddress,
                                                 selectedComponent,
                                                 owner.editComponentData(selectedComponent, false),
                                                 data,
@@ -148,6 +147,7 @@ internal fun sceneEditorInspectorTarget(state: SceneEditorState, title: String):
                     }
                 },
                 footerExtra = { current ->
+                    if (owner !is SceneObject) return@sceneComponentInspector
                     val childOf = current as? ChildOf ?: return@sceneComponentInspector
                     val targetAddress = childOf.targetAddress
                     val canAttach = targetAddress != null && owner.resolveAddress(targetAddress) != null
@@ -174,7 +174,7 @@ internal fun sceneEditorInspectorTarget(state: SceneEditorState, title: String):
                                     ?: return@ChildOfKeepPoseActions
                                 document.edit(
                                     SceneEdit.Component(
-                                        owner.address,
+                                        owner.ownerAddress,
                                         selectedComponent,
                                         owner.editComponentData(selectedComponent, false),
                                         data,
@@ -219,7 +219,7 @@ internal fun sceneEditorInspectorTarget(state: SceneEditorState, title: String):
                 if (data != null) {
                     document.edit(
                         SceneEdit.Component(
-                            owner.address,
+                            owner.ownerAddress,
                             selectedComponent,
                             owner.editComponentData(selectedComponent, false),
                             data,

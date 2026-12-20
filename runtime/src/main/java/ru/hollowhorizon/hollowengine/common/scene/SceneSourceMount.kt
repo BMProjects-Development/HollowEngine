@@ -19,7 +19,7 @@ internal class SceneSourceMount {
     var deferredSyncOnly: Boolean = false
     var sourceReady: Boolean = false
     val imported = linkedSetOf<SceneObject>()
-    val defaults = linkedSetOf<SceneComponentRef<SceneObject>>()
+    val defaults = linkedSetOf<SceneComponentRef<ComponentOwner>>()
     var defaultSource: SceneSource? = null
     var sourceOverridden: Boolean = false
     var hasMountedModel: Boolean = false
@@ -177,6 +177,11 @@ internal fun SceneObject.reloadMountedSource() {
 internal fun SceneObject.unpackMountedSource() = scene.mutate {
     checkAttached()
     if (sceneSource == null) return@mutate
+    for ((owner, id) in sourceMount?.defaults.orEmpty()) {
+        if (owner !== scene) continue
+        scene.componentSet.defaults?.remove(id)
+        scene.clearRemovedDefaultOnAttach(id)
+    }
     sourceMount = null
     unpackDefaults()
     promoteImportedDescendants()

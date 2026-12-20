@@ -29,7 +29,7 @@ internal class SceneTreeRows(
     private val expandAll: Boolean = false,
 ) {
     val nodes = HashMap<String, SceneObject>()
-    val components = HashMap<String, Pair<SceneObject, UUID>>()
+    val components = HashMap<String, Pair<ComponentOwner, UUID>>()
     private val componentNames = HashMap<String, List<String>>()
     val items = buildList<UiTreeItem<Any?>> { appendNode(state.root, title, 0) }
 
@@ -39,6 +39,7 @@ internal class SceneTreeRows(
         val key = if (root) SceneRootId else address.keyString()
         val open = expandAll || (if (root) state.rootExpanded else key in state.expanded)
         val visible = visibleTreeComponents(node, root)
+        val sceneEntries = if (root) WorldObjectParts.visibleComponents(node.scene) else emptyList()
         val icon = when {
             root && state.isVfxFile -> VfxIcons.EFFECT
             root -> WorldObjectParts.nodeIcon(node)
@@ -54,7 +55,7 @@ internal class SceneTreeRows(
         if (!root) nodes[key] = node
         add(UiTreeItem(
             id = key, label = label, depth = depth, payload = node.takeUnless { root }, icon = icon,
-            hasChildren = visible.isNotEmpty() || node.children.isNotEmpty(), expanded = open, selected = selected,
+            hasChildren = sceneEntries.isNotEmpty() || visible.isNotEmpty() || node.children.isNotEmpty(), expanded = open, selected = selected,
             tags = if (root || state.nodeEnabled(address)) emptyList() else listOf("scene-node-hidden"),
         ))
         if (!open) return
@@ -65,6 +66,16 @@ internal class SceneTreeRows(
             for ((id, value) in node.components) {
                 if (id == emitter || inline && value.isUiComponent()) index(key, value)
             }
+        }
+        for ((id, value) in sceneEntries) {
+            val componentKey = "$key/scene/$id"
+            components[componentKey] = node.scene to id
+            if (expandAll) index(componentKey, value)
+            add(UiTreeItem(
+                id = componentKey, label = componentLabel(value), depth = depth + 1, payload = null,
+                icon = componentIcon(value),
+                selected = state.selectedComponent == id && state.selectedAddress?.isScene == true,
+            ))
         }
         for ((id, value) in visible) {
             val componentKey = "$key/$id"

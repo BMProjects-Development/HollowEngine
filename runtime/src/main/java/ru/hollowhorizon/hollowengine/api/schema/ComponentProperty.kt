@@ -24,7 +24,7 @@ class MutableComponentProperty<C : ComponentSpec, T> internal constructor(
         if (access.heBinding() == null) return setter.set(owner, value)
         val stored = when {
             owner is Component && value is SceneObject -> resolveAddressFor(owner, value)
-            owner is Component && value is Component -> value.sceneObject?.let { resolveAddressFor(owner, it) }
+            owner is Component && value is Component -> value.ownerOrNull?.let { resolveAddressFor(owner, it) }
             else -> value
         }
         access.setLocal(descriptor.index, stored)

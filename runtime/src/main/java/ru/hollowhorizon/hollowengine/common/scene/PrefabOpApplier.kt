@@ -1,6 +1,8 @@
 package ru.hollowhorizon.hollowengine.common.scene
 
+import net.minecraft.nbt.CompoundTag
 import ru.hollowhorizon.hollowengine.HollowEngine
+import java.util.UUID
 
 /** Applies [EvaluatedPrefab] results and editor-authored [PrefabOp] lists onto live [SceneObject] subtrees. */
 internal object PrefabOpApplier {
@@ -85,10 +87,14 @@ internal object PrefabOpApplier {
 
     private fun applyOverlayToScene(target: SceneObject, node: EvaluatedNode, selfRoot: SceneObject) {
         for (removedId in node.removedComponents) {
-            target.removeDefaultComponent(removedId)
+            target.bindingOwner(removedId).removeDefaultComponent(removedId)
+        }
+        for (id in node.removedSceneComponents) target.requireSceneOwner().removeDefaultComponent(id)
+        for ((id, rawTag) in node.sceneComponents) {
+            target.requireSceneOwner().setDefaultComponent(id) { SceneComponentData.readPrefabResolvingSelf(rawTag, selfRoot) }
         }
         for ((id, rawTag) in node.components) {
-            target.setDefaultComponent(id) { SceneComponentData.readPrefabResolvingSelf(rawTag, selfRoot) }
+            target.placementOwner(rawTag).setDefaultComponent(id) { SceneComponentData.readPrefabResolvingSelf(rawTag, selfRoot) }
         }
         for ((name, childEval) in node.children) {
             val child = target.child(name)?.takeIf { it.isImported } ?: target.importChild(name)
@@ -105,7 +111,7 @@ internal object PrefabOpApplier {
 
     private fun mountNode(
         target: SceneObject, node: EvaluatedNode, selfRoot: SceneObject, mount: SceneSourceMount,
-        staleNodes: MutableSet<SceneObject>, staleComponents: MutableSet<SceneComponentRef<SceneObject>>,
+        staleNodes: MutableSet<SceneObject>, staleComponents: MutableSet<SceneComponentRef<ComponentOwner>>,
     ) {
         if (target !== selfRoot) {
             staleNodes.remove(target)
@@ -122,12 +128,14 @@ internal object PrefabOpApplier {
             mountNode(child, childEval, selfRoot, mount, staleNodes, staleComponents)
         }
 
-        for ((id, rawTag) in node.components) {
+        fun mountComponent(owner: ComponentOwner, id: UUID, rawTag: CompoundTag) {
             val definition = ComponentDefinition { SceneComponentData.readPrefabResolvingSelf(rawTag, selfRoot) }
-            if (!target.setDefaultComponent(id, definition)) continue
-            val ref = SceneComponentRef(target, id)
+            if (!owner.setDefaultComponent(id, definition)) return
+            val ref = SceneComponentRef(owner, id)
             staleComponents.remove(ref)
             mount.defaults.add(ref)
         }
+        for ((id, tag) in node.components) mountComponent(target.placementOwner(tag), id, tag)
+        for ((id, tag) in node.sceneComponents) mountComponent(target.requireSceneOwner(), id, tag)
     }
 }

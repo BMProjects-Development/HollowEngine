@@ -60,7 +60,7 @@ object EntityEditorService {
     fun snapshot(entity: Entity): EntityEditorSnapshot {
         val files = ScriptRegistry.list()
         val root = entity.sceneObject
-        val sceneData = ScenePrefab.branch(root)
+        val sceneData = ScenePrefab.branch(root, includeScene = true)
 
         return EntityEditorSnapshot(
             entityId = entity.id,

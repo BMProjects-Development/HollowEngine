@@ -10,12 +10,13 @@ import ru.hollowhorizon.hollowengine.common.animation.AnimationValueTypes
 import ru.hollowhorizon.hollowengine.common.animation.DiscreteType
 import ru.hollowhorizon.hollowengine.common.models.AnimationFieldAdapter
 import ru.hollowhorizon.hollowengine.common.models.AnimationFieldAdapters
+import ru.hollowhorizon.hollowengine.common.scene.SceneObject
 import ru.hollowhorizon.hollowengine.common.scene.refAddress
 import ru.hollowhorizon.hollowengine.common.utils.rl
 
 internal fun AnimationValueTypes.registerUiAnimationTypes() {
     register(DiscreteType("hollowengine:texture", TextureSource::class, TextureSource.serializer(),
-        validate = { owner, value -> value !is TextureSource.Output || SurfaceImages.problem(owner, value) == null },
+        validate = { owner, value -> value !is TextureSource.Output || owner is SceneObject && SurfaceImages.problem(owner, value) == null },
         relocate = { source, move ->
             if (source is TextureSource.Output) source.copy(target = source.target.copy(node = move(source.target.node)))
             else source

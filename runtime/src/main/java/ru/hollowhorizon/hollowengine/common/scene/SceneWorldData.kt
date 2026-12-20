@@ -92,10 +92,11 @@ internal object SceneWorldData {
 internal class SceneWorldState {
     private class Index {
         val entries = linkedSetOf<ComponentEntry>()
-        val removed = linkedMapOf<Pair<SceneObject, UUID>, String>()
+        val removed = linkedMapOf<Pair<ComponentOwner, UUID>, String>()
     }
 
-    private val roots = IdentityHashMap<SceneObject, Index>()
+    private val roots = IdentityHashMap<ComponentOwner, Index>()
+    private fun ComponentOwner.indexOwner() = if (this is SceneObject) placementRoot() else this
     private val pending = IdentityHashMap<SceneObject, CompoundTag>()
     val variants = IdentityHashMap<SceneObject, SceneWorldVariant>()
 
@@ -103,25 +104,25 @@ internal class SceneWorldState {
         roots.remove(node)
         pending.remove(node)
         variants.remove(node)
-        if (node.parent != null) roots[node.placementRoot()]?.removed?.keys?.removeAll { it.first === node }
+        if (node.parent != null) roots[node.indexOwner()]?.removed?.keys?.removeAll { it.first === node }
     }
 
     fun track(entry: ComponentEntry) {
-        val node = entry.owner as SceneObject
-        val root = node.placementRoot()
+        val node = entry.owner
+        val root = node.indexOwner()
         if (!entry.store.isLocal(entry.id)) roots[root]?.removed?.remove(node to entry.id)
         if (ComponentSchema.of(entry.data)?.persistent != true) return
         roots.getOrPut(root, ::Index).entries.add(entry)
     }
 
     fun untrack(entry: ComponentEntry) {
-        val node = entry.owner as? SceneObject ?: return
-        roots[node.placementRoot()]?.entries?.remove(entry)
+        val node = entry.owner
+        roots[node.indexOwner()]?.entries?.remove(entry)
     }
 
-    fun removed(node: SceneObject, id: UUID, type: String) {
-        val root = node.placementRoot()
-        if (!node.hasDefaultComponent(id) && root.worldVariant == null) return
+    fun removed(node: ComponentOwner, id: UUID, type: String) {
+        val root = node.indexOwner()
+        if (!node.hasDefaultComponent(id) && (root as? SceneObject)?.worldVariant == null) return
         roots.getOrPut(root, ::Index).removed[node to id] = type
     }
 
@@ -134,7 +135,7 @@ internal class SceneWorldState {
             (entry.owner as SceneObject).isInBranch(branch) && target.entries.add(entry)
         }
         old.removed.entries.removeAll { (key, type) ->
-            if (!key.first.isInBranch(branch)) false else {
+            if ((key.first as? SceneObject)?.isInBranch(branch) != true) false else {
                 target.removed[key] = type
                 true
             }
@@ -149,21 +150,26 @@ internal class SceneWorldState {
 
     fun save(root: SceneObject, projection: SceneProjection?): CompoundTag {
         val state = unresolved(root) ?: CompoundTag()
-        val index = roots[root] ?: return state
+        roots[root.scene]?.let { saveIndex(root, projection, it, state) }
+        roots[root]?.let { saveIndex(root, projection, it, state) }
+        return state
+    }
+
+    private fun saveIndex(root: SceneObject, projection: SceneProjection?, index: Index, state: CompoundTag) {
         for ((address, type) in index.removed) {
             val (node, id) = address
             val path = path(root, node) ?: continue
-            val current = node.componentState?.entry(id)
+            val current = node.storeOrNull?.entry(id)
             if (current != null && projection?.includes(current) != false) continue
             if (!authored(root, node, path, id)) continue
-            state.put(key(path, id), CompoundTag().apply {
+            state.put(key(node, path, id), CompoundTag().apply {
                 putString("type", type)
                 putBoolean("removed", true)
             })
         }
         for (entry in index.entries.toList()) {
             if (!entry.store.contains(entry) || projection?.includes(entry) == false) continue
-            val node = entry.owner as SceneObject
+            val node = entry.owner
             val path = path(root, node) ?: continue
             val value = entry.data as Component
             val type = ComponentRegistry.ofOrNull(value::class) ?: continue
@@ -182,13 +188,13 @@ internal class SceneWorldState {
             }
             if (data.isEmpty) continue
             data.putString("type", type.id.toString())
-            state.put(key(path, entry.id), data)
+            state.put(key(node, path, entry.id), data)
         }
-        return state
     }
 
-    private fun path(root: SceneObject, node: SceneObject): List<String>? {
-        var current = node
+    private fun path(root: SceneObject, node: ComponentOwner): List<String>? {
+        if (node !is SceneObject) return emptyList()
+        var current: SceneObject = node
         while (current !== root) {
             if (!current.isImported) {
                 val variant = root.worldVariant ?: return null
@@ -199,11 +205,12 @@ internal class SceneWorldState {
         return SceneAddressRewriter.relativePath(root, node)
     }
 
-    private fun authored(root: SceneObject, node: SceneObject, path: List<String>, id: UUID): Boolean {
-        return root.worldVariant?.componentPresence(path, id) ?: node.hasDefaultComponent(id)
+    private fun authored(root: SceneObject, node: ComponentOwner, path: List<String>, id: UUID): Boolean {
+        return root.worldVariant?.componentPresence(path, id, node is Scene) ?: node.hasDefaultComponent(id)
     }
 
-    private fun key(path: List<String>, id: UUID): String {
+    private fun key(owner: ComponentOwner, path: List<String>, id: UUID): String {
+        if (owner is Scene) return "%scene#$id"
         val prefix = path.joinToString("/") { it.replace("%", "%25").replace("/", "%2F") }
         return "$prefix#$id"
     }
@@ -226,7 +233,8 @@ internal class SceneWorldState {
         val (removals, updates) = state.allKeys.partition { state.getCompound(it).getBoolean("removed") }
         for (key in removals + updates) {
             val data = state.getCompound(key)
-            val node = root.resolveRelative(parsePath(key)) ?: continue
+            val node = if (key.substringBeforeLast('#') == "%scene") root.scene
+                else root.resolveRelative(parsePath(key))?.placementOwner(data) ?: continue
             val id = UUID.fromString(key.substringAfterLast('#'))
             val typeId = ResourceLocation.tryParse(data.getString("type")) ?: continue
             val type = ComponentRegistry.ofOrNull(typeId) ?: continue

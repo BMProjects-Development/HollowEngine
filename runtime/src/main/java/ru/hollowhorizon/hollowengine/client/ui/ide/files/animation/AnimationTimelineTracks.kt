@@ -1,6 +1,7 @@
 package ru.hollowhorizon.hollowengine.client.ui.ide.files.animation
 
 import ru.hollowhorizon.hollowengine.client.ui.ide.componentLabel
+import ru.hollowhorizon.hollowengine.client.utils.lang
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.EditableAnimation
 import ru.hollowhorizon.hollowengine.client.ui.ide.timeline.*
 import ru.hollowhorizon.hollowengine.common.animation.*
@@ -15,7 +16,7 @@ import ru.hollowhorizon.hollowengine.common.vfx.VfxEmitterSpec
 internal fun SceneAddress.displayName(): String = path.lastOrNull().orEmpty()
 
 internal fun SceneAddress.storageKey(): String {
-    val pathPart = path.trackPath()
+    val pathPart = if (isScene) "%scene" else path.trackPath()
     return when {
         owner != null -> "owner:$owner:$relative/$pathPart"
         relative -> pathPart
@@ -36,7 +37,7 @@ internal fun PropertyAnimationTrack.componentKey(): AnimationComponentKey? {
     val id = componentId ?: return null
     val address = target
     if (address != null && (!address.relative || address.owner != null)) return null
-    return AnimationComponentKey(address?.path.orEmpty(), id)
+    return AnimationComponentKey(address?.path.orEmpty(), id, address?.isScene == true)
 }
 
 internal const val FIELD = "field|"
@@ -90,7 +91,7 @@ internal class AnimationTimelineTracks(
             if (selected.isNotEmpty()) nodes[index] = selected
         }
         for ((index, track) in animation.properties.withIndex()) {
-            val key = track.componentKey() ?: continue
+            val key = keyFor(track) ?: continue
             val spec = specs[key] ?: continue
             val id = fieldId(key, ComponentFields.fieldName(spec, track.property))
             val selected = channels(properties[id] ?: continue)
@@ -101,6 +102,14 @@ internal class AnimationTimelineTracks(
         }
         if (count != picked.size) return null
         return ClipSelection(picked.minOf { it.time }, picked.maxOf { it.time }, nodes, fields, types)
+    }
+
+    fun keyFor(track: PropertyAnimationTrack): AnimationComponentKey? {
+        val key = track.componentKey() ?: return null
+        if (key.isScene || key.path.isNotEmpty() || key in specs) return key
+        val sceneKey = key.copy(isScene = true)
+        val spec = specs[sceneKey] ?: return key
+        return if (ComponentRules.of(spec.javaClass).formerlyOnRoot) sceneKey else key
     }
 
     fun specOf(key: AnimationComponentKey) = specs[key]
@@ -121,10 +130,10 @@ internal class AnimationTimelineTracks(
         bones.clear()
         specs.clear()
 
-        val byComponent = animation.properties.groupBy { it.componentKey() }
+        for (entry in entries) specs[entry.key] = entry.spec
+        val byComponent = animation.properties.groupBy(::keyFor)
         for (entry in entries) {
             val key = entry.key
-            specs[key] = entry.spec
             val group = group(componentGroupPath(key, entry.spec), componentKey(key))
             if (entry.owned) group.lanes += attachments.windowLane(key)
             val stored = byComponent[key].orEmpty().associateBy { ComponentFields.fieldName(entry.spec, it.property) }
@@ -286,7 +295,7 @@ internal class AnimationTimelineTracks(
         val fields = fieldTargets.entries.associateTo(linkedMapOf()) { (id, target) -> target to properties.getValue(id) }
         val nextProperties = buildList {
             for (track in animation.properties) {
-                val key = track.componentKey()
+                val key = keyFor(track)
                 val spec = specs[key]
                 if (key == null || spec == null) {
                     add(track)
@@ -294,11 +303,11 @@ internal class AnimationTimelineTracks(
                 }
                 val bound = fields.remove(key to ComponentFields.fieldName(spec, track.property))
                 if (bound == null) add(track)
-                else bound.storedField(track)?.let(::add)
+                else bound.storedField(if (key.isScene) track.copy(target = key.target) else track)?.let(::add)
             }
             for ((target, bound) in fields) {
                 val (key, field) = target
-                bound.storedField(PropertyAnimationTrack(sceneTargetOf(key.path), key.id, field))?.let(::add)
+                bound.storedField(PropertyAnimationTrack(key.target, key.id, field))?.let(::add)
             }
         }
         val pending = bones.toMutableMap()
@@ -449,6 +458,7 @@ internal class AnimationTimelineTracks(
     }
 
     private fun componentGroupPath(key: AnimationComponentKey, spec: Any): List<String> {
+        if (key.isScene) return listOf("hollowengine.gui.ide.windows.scene".lang, componentLabel(spec))
         val address = SceneAddress.self(key.path)
         if (key.path.isNotEmpty() && isSceneActorNode(address)) return nodeGroupPath(address) + componentLabel(spec)
         return listOf("${key.boneName() ?: animationText("model")} (${componentLabel(spec)})")

@@ -1,20 +1,23 @@
 package ru.hollowhorizon.hollowengine.common.attachments.api
 
 import net.minecraft.world.entity.Entity
-import ru.hollowhorizon.hollowengine.common.scene.componentOfType
-import ru.hollowhorizon.hollowengine.common.scene.removeComponentOfType
-import ru.hollowhorizon.hollowengine.common.scene.setUniqueComponent
+import ru.hollowhorizon.hollowengine.common.scene.*
 
-/**
- * Attaches [component] to this entity's root scene object, replacing any existing instance of that type.
- */
+val Entity.scene: Scene get() = sceneOrNull ?: sceneObject.scene
+val Entity.sceneOrNull: Scene? get() = AttachmentRegistry.attachmentsOrNull(this)?.sceneOrNull
+
+/** Scene-only types belong to the entity. Dual-purpose components default to the model root. */
 infix fun Entity.set(component: Any) {
-    sceneObject.setUniqueComponent(component)
+    val root = sceneObject
+    val owner = if (ComponentRules.of(component.javaClass).acceptsOwner(root)) root else root.scene
+    owner.setUniqueComponent(component)
 }
 
-/** Reads an enabled component of type [T] from this entity's root scene object without creating a scene. */
-inline fun <reified T : Any> Entity.componentOrNull(): T? = sceneObjectOrNull?.componentOfType<T>()
+inline fun <reified T : Any> Entity.componentOrNull(): T? {
+    return sceneObjectOrNull?.componentOfType<T>() ?: sceneOrNull?.componentOfType<T>()
+}
 
-/** Removes any component of type [T] from this entity's root scene object. */
-inline fun <reified T : Any> Entity.removeComponent(): Boolean = sceneObjectOrNull?.removeComponentOfType<T>() == true
+inline fun <reified T : Any> Entity.removeComponent(): Boolean {
+    return sceneObjectOrNull?.removeComponentOfType<T>() == true || sceneOrNull?.removeComponentOfType<T>() == true
+}
 

@@ -131,11 +131,8 @@ interface SceneTransformParent {
 }
 
 /**
- * Addresses a [SceneObject] by its unique-name [path] inside the caller's [Scene] (`owner == null`) or inside
- * another entity's scene (`owner != null`).
- *
- * When [relative] is true, [path] is resolved from the caller's enclosing source/prefab root (used in reusable
- * assets such as prefabs and animations); otherwise [path] starts at the owning [Scene]'s root node name.
+ * [scene] addresses the owner itself. [self] and [external] address a subtree root when the path is empty.
+ * A relative node path starts at a bound subtree. An absolute path includes the root node name.
  */
 @OptIn(ExperimentalSerializationApi::class)
 @Serializable
@@ -145,12 +142,18 @@ data class SceneAddress(
     val owner: @Serializable(ForUuid::class) UUID? = null,
     @EncodeDefault(EncodeDefault.Mode.ALWAYS)
     val relative: Boolean = false,
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
+    val isScene: Boolean = false,
 ) : SchemaCopyable {
+    init {
+        require(!isScene || relative && path.isEmpty()) { "A scene has no node path" }
+    }
+
     override fun copyForSchema() = copy(path = path.toList())
 
     val isExternal: Boolean get() = owner != null
 
-    val isSelfRoot: Boolean get() = relative && path.isEmpty() && owner == null
+    val isSelfRoot: Boolean get() = !isScene && relative && path.isEmpty() && owner == null
 
     /** Relative path segments when this is a local relative address, or empty otherwise. */
     fun selfPathOrEmpty(): List<String> = if (relative && owner == null) path else emptyList()
@@ -166,6 +169,8 @@ data class SceneAddress(
         if (path.isEmpty()) this else copy(path = path.dropLast(1) + name)
 
     companion object {
+        fun scene(owner: UUID? = null) = SceneAddress(owner = owner, relative = true, isScene = true)
+
         fun self(vararg path: String): SceneAddress = SceneAddress(path.toList(), relative = true)
 
         fun self(path: List<String>): SceneAddress = SceneAddress(path.toList(), relative = true)
@@ -227,7 +232,7 @@ class Scene(val context: SceneContext, internal val transformParent: SceneTransf
         value: Any,
         id: UUID,
         enabled: Boolean,
-    ): UUID = componentSet.add(value, id, enabled)
+    ): UUID = componentSet.add(value, id, enabled).also { clearRemovedDefaultOnAttach(id) }
 
     override fun attachLocal(value: Any, id: UUID, enabled: Boolean): UUID =
         componentSet.add(value, id, enabled, local = true)
@@ -242,7 +247,7 @@ class Scene(val context: SceneContext, internal val transformParent: SceneTransf
 
     override fun detach(id: UUID): Boolean {
         if (extensionOrNull<ComponentLoad>() == null && ComponentHierarchy.removalProblem(this, id) != null) return false
-        return componentSet.remove(id)
+        return detachInternal(id, recordDefaultRemoval = true)
     }
 
     fun create(name: String): SceneObject = mutate {

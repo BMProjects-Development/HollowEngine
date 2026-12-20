@@ -5,7 +5,13 @@ import kotlin.reflect.KClass
 
 /** Validates the proposed configuration in the owner hierarchy before a live edit. */
 internal interface ComponentValidation {
-    fun configurationProblem(node: SceneObject): String?
+    fun configurationProblem(node: SceneObject): String? = null
+    fun configurationProblem(scene: Scene): String? = null
+    fun problemOn(owner: ComponentOwner): String? = when (owner) {
+        is SceneObject -> configurationProblem(owner)
+        is Scene -> configurationProblem(owner)
+        else -> error("Unsupported component owner $owner")
+    }
 }
 
 /**
@@ -22,6 +28,12 @@ annotation class AllowMultiple
 @Retention(AnnotationRetention.RUNTIME)
 @Target(AnnotationTarget.CLASS)
 annotation class RootOnly
+
+/** Former entity-root bindings are upgraded at asset boundaries, never on a child node. */
+@Inherited
+@Retention(AnnotationRetention.RUNTIME)
+@Target(AnnotationTarget.CLASS)
+internal annotation class FormerlyOnRoot
 
 /**
  * The owner itself provides its [ComponentOwner] types, defaulting to [SceneObject].
@@ -84,6 +96,7 @@ data class ComponentRules(
     val extensions: List<KClass<*>> = emptyList(),
     val allowMultiple: Boolean = false,
     val rootOnly: Boolean = false,
+    internal val formerlyOnRoot: Boolean = false,
     val conditions: List<ComponentCondition> = emptyList(),
     val allowedChildren: List<KClass<*>>? = null,
 ) {
@@ -118,6 +131,7 @@ data class ComponentRules(
                     ownerTypes = owners.ifEmpty { DEFAULT_OWNER_TYPES },
                     extensions = extensions,
                     allowMultiple = type.isAnnotationPresent(AllowMultiple::class.java),
+                    formerlyOnRoot = type.isAnnotationPresent(FormerlyOnRoot::class.java),
                     rootOnly = type.isAnnotationPresent(RootOnly::class.java),
                     allowedChildren = type.getAnnotation(AllowsChildren::class.java)?.components?.toList(),
                     conditions = buildList {

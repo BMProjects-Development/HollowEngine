@@ -73,7 +73,7 @@ data class ScenePrefab private constructor(
                 evaluated.root.pose?.let { add(PrefabOp.SetPose(emptyList(), it)) }
                 evaluated.root.enabled?.let { add(PrefabOp.SetEnabled(emptyList(), it)) }
             }
-            val contents = capture(root)
+            val contents = capture(root, includeScene = true)
             contents.withOps(placement + contents.ops)
         }
     }
@@ -170,15 +170,17 @@ data class ScenePrefab private constructor(
             return NBTFormat.deserialize(serializer(), tag).upgradeSceneViews()
         }
 
-        fun capture(owner: SceneObject): ScenePrefab {
+        fun capture(owner: SceneObject, includeScene: Boolean = false): ScenePrefab {
             check(!owner.isRemoved && !owner.scene.isClosed) { "Cannot capture a removed scene object" }
             val baseLocation = owner.sceneSource?.location
-            val ops = PrefabOverrides.captureOps(owner)
+            val ops = PrefabOverrides.captureOps(owner, includeScene = includeScene)
             return ScenePrefab(baseLocation, SceneAddressRewriter.normalizeInternalAddresses(owner, ops))
         }
 
-        internal fun branch(root: SceneObject, projection: ComponentProjection = ComponentProjection.CONFIGURATION): ScenePrefab =
-            of(root.sceneSource?.location, PrefabOverrides.captureOps(root, projection))
+        internal fun branch(
+            root: SceneObject, projection: ComponentProjection = ComponentProjection.CONFIGURATION, includeScene: Boolean = false,
+        ): ScenePrefab =
+            of(root.sceneSource?.location, PrefabOverrides.captureOps(root, projection, includeScene))
                 .placed(SceneConstraintSolver.unconstrainedPose(root), root.enabled)
 
         internal fun insert(parent: SceneObject, name: String, prefab: ScenePrefab, syncOnly: Boolean) = parent.scene.loadComponents {
@@ -209,7 +211,7 @@ data class ScenePrefab private constructor(
             }
 
             val rollback = ArrayDeque<() -> Unit>()
-            data class Write(val node: SceneObject, val id: UUID, val value: SceneComponentData.Value, val section: CompoundTag?)
+            data class Write(val node: ComponentOwner, val id: UUID, val value: SceneComponentData.Value, val section: CompoundTag?)
             val pendingComponentWrites = ArrayList<Write>()
             val pendingActivations = linkedSetOf<SceneObject>()
             val attemptedSourceMounts = Collections.newSetFromMap(IdentityHashMap<SceneObject, Boolean>())
@@ -313,8 +315,8 @@ data class ScenePrefab private constructor(
                             }
 
                             is PrefabOp.SetComponent -> {
-                                val node = lookupOverrideTarget(op.path, "SetComponent") ?: continue
-                                val entryTag = if (remapSelf) {
+                                val node = lookupOverrideTarget(op.path, "SetComponent")?.placementOwner(op.component, op.isScene) ?: continue
+                                val entryTag = if (remapSelf || node is Scene) {
                                     op.component.copy().also { copy ->
                                         SceneAddressRewriter.remapSelfAddresses(copy, anchor)
                                     }
@@ -331,7 +333,8 @@ data class ScenePrefab private constructor(
                             }
 
                             is PrefabOp.RemoveComponent -> {
-                                val node = lookupTarget(op.path) ?: continue
+                                val target = lookupTarget(op.path) ?: continue
+                                val node = if (op.isScene) target.requireSceneOwner() else target.bindingOwner(op.id)
                                 pendingComponentWrites.removeAll { it.node === node && it.id == op.id }
                                 val prev = node.component(op.id)?.let { SceneComponentData.Value(it, node.componentEnabled(op.id)) }
                                 val wasRemovedDefault = node.removedDefaults?.contains(op.id) == true

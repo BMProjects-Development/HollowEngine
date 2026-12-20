@@ -54,11 +54,12 @@ internal class ComponentLoad {
             for ((component, tag) in sections) {
                 if (component.owner.component(component.componentId) === component) component.loadSection(tag)
             }
-            for (entry in pending) {
+            val ordered = if (pending.any { it.owner is Scene }) pending.sortedBy { it.owner !is Scene } else pending
+            for (entry in ordered) {
                 if (entry.store.contains(entry)) entry.attach()
             }
             val failures = SceneFailures()
-            for (entry in pending) {
+            for (entry in ordered) {
                 if (!entry.store.contains(entry)) continue
                 entry.waitingForLoad = false
                 val wasIsolated = entry.store.isolatesChildren

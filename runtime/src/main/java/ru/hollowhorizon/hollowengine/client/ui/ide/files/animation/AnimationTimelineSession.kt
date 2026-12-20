@@ -157,18 +157,18 @@ internal class AnimationTimelineSession(
 
     private fun keyedSpec(key: AnimationComponentKey, base: Any): Any {
         timeline.observeKeys()
-        return ComponentFields.driveAll(base, sampled().properties.filter(key::matches), time, 1f)
+        return ComponentFields.driveAll(base, sampled().properties.filter { tracks.keyFor(it) == key }, time, 1f)
     }
 
     fun shownSpec(key: AnimationComponentKey, base: Any): Any {
         if (!preview.hasComponent(key)) return keyedSpec(key, base)
         timeline.observeKeys()
-        val tracks = sampled().properties.filter(key::matches)
+        val tracks = sampled().properties.filter { tracks.keyFor(it) == key }
         return ComponentFields.driveAll(base, preview.properties(tracks, key), time, 1f)
     }
 
-    fun addComponent(path: List<String>, spec: Any): AnimationComponentKey? {
-        val key = AnimationComponentKey(path, UUID.randomUUID())
+    fun addComponent(path: List<String>, spec: Any, isScene: Boolean = false): AnimationComponentKey? {
+        val key = AnimationComponentKey(path, UUID.randomUUID(), isScene)
         if (!attachments.write(key, spec, true, label = UndoLabel("hollowengine.gui.rig_editor.attach"))) return null
         listing.touchComponent(key)
         return key
@@ -182,7 +182,7 @@ internal class AnimationTimelineSession(
     private fun keyedComponentEnabled(key: AnimationComponentKey, baseEnabled: Boolean): Boolean {
         timeline.observeKeys()
         val track = sampled().properties.firstOrNull {
-            key.matches(it) && it.property == ComponentFields.ENABLED_PROPERTY
+            tracks.keyFor(it) == key && it.property == ComponentFields.ENABLED_PROPERTY
         } ?: return baseEnabled
         return ComponentFields.evaluateEnabled(track, timeline.currentTime, baseEnabled)
     }

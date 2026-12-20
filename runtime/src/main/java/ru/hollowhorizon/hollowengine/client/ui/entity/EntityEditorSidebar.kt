@@ -6,6 +6,8 @@ import androidx.compose.runtime.*
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.json.JsonObject
 import ru.hollowhorizon.hollowengine.api.schema.GeneratedAccess
+import ru.hollowhorizon.hollowengine.common.scene.Component
+import ru.hollowhorizon.hollowengine.common.scene.Scene
 import ru.hollowhorizon.hollowengine.client.ui.*
 import ru.hollowhorizon.hollowengine.client.ui.inspector.*
 import ru.hollowhorizon.hollowengine.client.ui.widgets.UiTextFieldMode
@@ -121,8 +123,11 @@ private fun ComponentsTab(session: EntityEditorSession) {
     }
 
     entries.forEach { entry ->
-        val entryKey = entry.instanceId?.toString() ?: entry.id.toString()
-        key(entryKey) { ComponentCard(session, entry, query) }
+        val owner = (entry.value as? Component)?.ownerOrNull ?: LocalInspectorSceneOwner.current
+        val entryKey = (if (owner is Scene) "scene-" else "") + (entry.instanceId?.toString() ?: entry.id.toString())
+        key(entryKey) {
+            CompositionLocalProvider(LocalInspectorSceneOwner provides owner) { ComponentCard(session, entry, query, entryKey) }
+        }
     }
 }
 
@@ -138,11 +143,10 @@ private fun matchesComponent(entry: ComponentEntry, query: String): Boolean {
 }
 
 @Composable
-private fun ComponentCard(session: EntityEditorSession, entry: ComponentEntry, query: String) {
+private fun ComponentCard(session: EntityEditorSession, entry: ComponentEntry, query: String, entryKey: String) {
     val descriptor = entry.serializer.descriptor
     if (ComponentLabels.isHidden(descriptor)) return
 
-    val entryKey = entry.instanceId?.toString() ?: entry.id.toString()
     var expanded by remember(entryKey) { mutableStateOf(false) }
     var draft by remember(entryKey) { mutableStateOf<JsonObject?>(null) }
 
