@@ -47,6 +47,8 @@
   "section_post": "Screen effect",
   "section_sky": "Sky",
   "section_shake": "Shake",
+  "section_view": "Camera influence",
+  "source_radius": "Source radius",
   "section_sound": "Sound",
   "section_decal": "Decal",
   "section_sound_playback": "Playback",

@@ -4,6 +4,9 @@ import com.mojang.blaze3d.systems.RenderSystem
 import net.minecraft.client.Minecraft
 import org.joml.Matrix4f
 import org.lwjgl.opengl.GL33
+import ru.hollowhorizon.hollowengine.client.camera.CameraContext
+import ru.hollowhorizon.hollowengine.client.camera.CameraTransform
+import ru.hollowhorizon.hollowengine.client.scene.WorldSceneSystems
 import ru.hollowhorizon.hollowengine.client.decals.DecalGround
 import ru.hollowhorizon.hollowengine.client.decals.decalsOrNull
 import ru.hollowhorizon.hollowengine.client.render.*
@@ -22,14 +25,19 @@ import ru.hollowhorizon.hollowengine.common.events.client.render.RenderStage
  */
 @ClientOnly
 object VfxWorldRenderer {
+    fun prepareFrame(client: Minecraft, partialTick: Float) {
+        val viewer = client.cameraEntity ?: client.player ?: return
+        val eye = viewer.getEyePosition(partialTick)
+        VfxScenes.current()?.update(eye)
+        WorldSceneSystems.update(eye, partialTick)
+    }
+
     @SubscribeEvent
     fun onRenderLevel(event: RenderLevelStageEvent) {
+        if (RenderManager.isShadowPass) return
         val view = WorldViews.current
         when (event.stage) {
-            RenderStage.AFTER_SKY -> {
-                view.frame.clear()
-                if (view === WorldViews.primary) VfxScenes.current()?.update(event.camera.position)
-            }
+            RenderStage.AFTER_SKY -> view.frame.clear()
 
             RenderStage.AFTER_WEATHER -> view.effects.drawEffects(event, view.frame)
             else -> Unit
@@ -37,12 +45,12 @@ object VfxWorldRenderer {
     }
 
     @SubscribeEvent(10)
-    fun onLevelDone(event: RenderLevelStageEvent) = WorldViews.current.effects.onLevelDone(event)
+    fun onLevelDone(event: RenderLevelStageEvent) {
+        if (!RenderManager.isShadowPass) WorldViews.current.effects.onLevelDone(event)
+    }
 
     fun onShaderPackFrameFinished() = WorldViews.current.effects.onShaderPackFrameFinished()
 
-    @SubscribeEvent
-    fun onCameraSetup(event: CameraSetupEvent) = WorldViews.current.effects.applyShake(event)
 }
 
 private const val SECONDS_PER_DAY = 1200f
@@ -50,7 +58,7 @@ private const val SECONDS_PER_DAY = 1200f
 internal class WorldEffects : AutoCloseable {
     private val frame = VfxDrawList()
     private val activePasses = RenderFrame(isPreview = false)
-    private val shake = FloatArray(3)
+    private val posts = mutableListOf<VfxPostDraw>()
     private var buffers: ViewBuffers? = null
 
     override fun close() {
@@ -60,6 +68,7 @@ internal class WorldEffects : AutoCloseable {
         frameView = null
         activePasses.clear()
         frame.clear()
+        posts.clear()
     }
 
     /** The view of the frame, while its surfaces wait for the shader pack to finish. */
@@ -108,16 +117,17 @@ internal class WorldEffects : AutoCloseable {
         }
     }
 
-    fun applyShake(event: CameraSetupEvent) {
-        event.pitch += shake[0]
-        event.yaw += shake[1]
-        event.roll += shake[2]
+    fun prepare(view: WorldViewContext, context: CameraContext): CameraTransform {
+        posts.clear()
+        return CameraEffects(context, posts).world(view)
     }
 
     fun drawEffects(event: RenderLevelStageEvent, world: RenderFrame) {
         val camera = event.camera.position
         val scene = VfxScenes.current()
         frame.clear()
+        frame.posts.addAll(posts)
+        posts.clear()
         activePasses.clear()
         world.meshesOrNull()?.draws?.let(frame.meshes::addAll)
         world.decalsOrNull()?.draws?.let(frame.decals::addAll)
@@ -126,17 +136,11 @@ internal class WorldEffects : AutoCloseable {
         world.clear()
         deferred = null
         frameView = null
-        if (scene == null && boundEntries.isEmpty() && frame.decals.isEmpty() && frame.meshes.isEmpty() && activePasses.isEmpty) {
-            shake.fill(0f)
-            return
-        }
-
         val levelPose = event.poseStack.last().pose()
         scene?.forEachPlayback { playback ->
             playback.collectInWorld(frame, placeInWorld(playback, levelPose, camera.x, camera.y, camera.z), camera)
         }
         boundEntries.forEach { entry -> entry.behavior.collectInWorld(frame, entry.placement, camera) }
-        frame.shake.copyInto(shake)
         if (frame.isEmpty && activePasses.isEmpty) return
 
         val time = RenderSystem.getShaderGameTime() * SECONDS_PER_DAY

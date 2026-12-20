@@ -17,6 +17,7 @@ import net.minecraft.client.renderer.chunk.SectionRenderDispatcher
 import net.minecraft.world.entity.Entity
 import net.minecraft.core.BlockPos
 import net.minecraft.world.level.ChunkPos
+import net.minecraft.world.phys.Vec3
 import org.joml.Matrix4f
 import org.joml.Quaternionf
 import org.lwjgl.opengl.GL11
@@ -26,6 +27,10 @@ import ru.hollowhorizon.hollowengine.bridge.client.WorldPreviewTargets
 import ru.hollowhorizon.hollowengine.bridge.mixins.client.CameraInvoker
 import ru.hollowhorizon.hollowengine.bridge.mixins.client.LevelRendererInvoker
 import ru.hollowhorizon.hollowengine.bridge.mixins.client.LightTextureAccessor
+import ru.hollowhorizon.hollowengine.client.camera.CameraContext
+import ru.hollowhorizon.hollowengine.client.camera.CameraTransform
+import ru.hollowhorizon.hollowengine.client.handlers.TickHandler
+import ru.hollowhorizon.hollowengine.client.scene.presentationTime
 import ru.hollowhorizon.hollowengine.client.render.WorldView
 import ru.hollowhorizon.hollowengine.client.render.WorldViews
 import ru.hollowhorizon.hollowengine.client.ui.ide.HollowIdeOverlay
@@ -54,7 +59,7 @@ internal object WorldCameraPreviewRenderer {
     var status by mutableStateOf(WorldCameraPreviewStatus.NO_WORLD)
         private set
 
-    internal class Image(val target: TextureTarget, val projection: Matrix4f)
+    internal class Image(val target: TextureTarget, val projection: Matrix4f, val camera: CameraTransform)
 
     internal fun image(view: WorldPreviewView): Image? =
         if (view.texture == 0) null else resources[view]?.image
@@ -170,7 +175,6 @@ internal object WorldCameraPreviewRenderer {
                 val aspect = width.toFloat() / height
                 view.guide = frame.cameraPath?.let { WorldCameraGuide(pose, aspect, it) }
                 val lens = frame.lens ?: CameraLens(pose.fov, NEAR_PLANE, minecraft.previewFarPlane, aspect)
-                val projection = lens.projection()
                 val resources = resources.getOrPut(view) { ViewResources(view, width, height) }
                 val targets = resources.targets
                 val shader = resources.shader
@@ -187,11 +191,20 @@ internal object WorldCameraPreviewRenderer {
                     }
                     continue
                 }
+                val origin = frame.worldEye?.let { Vec3(it.x, it.y, it.z) } ?: pose.position.let {
+                    Vec3(it.x.toDouble(), it.y.toDouble(), it.z.toDouble())
+                }
+                val source = CameraTransform(origin, pose.rotation, lens.fov)
+                val world = resources.world
+                val time = frame.camera?.scene?.presentationTime ?: TickHandler.gameTime / 20f
+                val context = CameraContext(world.id, source, level, player, time, partialTick, lens.aspect, frame.camera)
+                val resolved = world.effects.prepare(view.context, context)
+                val projection = lens.copy(fov = resolved.fov).projection()
                 if (!sodium && dispatcher != null) targets.updateTerrain(level, dispatcher, previewDistance)
                 val restoreEnvironment = frame.environment?.apply(level)
                 minecraft.profiler.push("ide_camera_preview")
                 try {
-                    prepareCamera(level, player, partialTick, frame)
+                    prepareCamera(level, player, partialTick, resolved)
                     if (editor && view.editorChunks) centers.add(ChunkPos(camera.blockPosition))
                     activeCamera = camera
                     WorldViews.withView(resources.world) {
@@ -208,7 +221,7 @@ internal object WorldCameraPreviewRenderer {
                         shader.finish()
                     }
                     if (view in views) {
-                        resources.image = Image(targets.target(), projection)
+                        resources.image = Image(targets.target(), projection, resolved)
                         view.texture = targets.target().colorTextureId
                     }
                 } finally {
@@ -236,16 +249,13 @@ internal object WorldCameraPreviewRenderer {
         chunkStreaming.update(minecraft, centers)
     }
 
-    private fun prepareCamera(level: ClientLevel, player: Entity, partialTick: Float, frame: WorldCameraPreviewFrame) {
-        val pose = frame.pose
-        val eye = frame.worldEye
+    private fun prepareCamera(level: ClientLevel, player: Entity, partialTick: Float, pose: CameraTransform) {
+        val eye = pose.eye
         camera.setup(level, player, false, false, partialTick)
         val accessor = camera as CameraInvoker
         accessor.`hollowengine$setDetached`(true)
-        accessor.`hollowcore$setPosition`(
-            eye?.x ?: pose.position.x.toDouble(), eye?.y ?: pose.position.y.toDouble(), eye?.z ?: pose.position.z.toDouble()
-        )
-        CameraTransforms.setRotation(camera, pose.yaw, pose.pitch, pose.roll)
+        accessor.`hollowcore$setPosition`(eye.x, eye.y, eye.z)
+        CameraTransforms.setRotation(camera, pose.rotation.y, pose.rotation.x, pose.rotation.z)
     }
 
     private class ViewResources(view: WorldPreviewView, width: Int, height: Int) : AutoCloseable {

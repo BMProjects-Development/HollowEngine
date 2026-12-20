@@ -18,14 +18,14 @@ public class CameraMixin {
     private void onSetup(BlockGetter blockGetter, Entity entity, boolean detached, boolean inverseView, float partialTick, CallbackInfo ci) {
         var camera = (Camera) (Object) this;
         var bridge = BootstrapRuntimeManager.bridge();
-        var override = bridge.getCameraOverride(partialTick);
+        var renderer = Minecraft.getInstance().gameRenderer;
+        var setup = bridge.onCameraSetup(renderer, camera, camera.getYRot(), camera.getXRot(), 0.0F, partialTick, true);
+        var override = bridge.getCameraOverride(camera);
 
         if (override.active()) {
             ((CameraInvoker) camera).hollowcore$setPosition(override.x(), override.y(), override.z());
         }
 
-        var renderer = Minecraft.getInstance().gameRenderer;
-        var setup = bridge.onCameraSetup(renderer, camera, override.active() ? override.yaw() : camera.getYRot(), override.active() ? override.pitch() : camera.getXRot(), override.active() ? override.roll() : 0.0F, partialTick);
         CameraTransforms.setRotation(camera, setup.yaw(), setup.pitch(), setup.roll());
     }
 }

@@ -1,19 +1,32 @@
 package ru.hollowhorizon.hollowengine.common.vfx
 
 import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
+import ru.hollowhorizon.hollowengine.api.SchemaType
 import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorCategory
 import ru.hollowhorizon.hollowengine.api.Registerable
 import ru.hollowhorizon.hollowengine.api.Syncable
 import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorIcon
 import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorName
+import ru.hollowhorizon.hollowengine.common.ui.scene.SurfaceAudience
+import ru.hollowhorizon.hollowengine.common.ui.scene.ViewInfluence
 import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
+
+/** Source radius in blocks. A point source only tests its center. */
+@Serializable
+@SchemaType
+data class VfxViewSettings(
+    val audience: SurfaceAudience = SurfaceAudience.Spatial,
+    val influence: ViewInfluence = ViewInfluence.Unrestricted,
+    @EditorName("hollowengine.gui.vfx.source_radius")
+    val radius: Float = 0f,
+)
 
 /**
  * A full-screen pass over the frame while the node is on: a core shader drawn over the whole screen,
  * reading the frame so far as `SceneColor` and its depth as `SceneDepth`.
  *
- * How strong it is, and whether it fades with distance, is up to the uniforms the author declares:
- * an expression such as `1 - n.camera_distance / 32` makes it weaker the farther away the node is.
+ * The view weight blends the final pass. Uniform expressions can also use `n.camera_distance`.
  */
 @Registerable
 @Syncable
@@ -29,6 +42,7 @@ class VfxPostEffectSpec(
     var shader: String = "hollowengine:vfx/post/grayscale",
     var uniforms: List<VfxUniformSpec> = listOf(VfxUniformSpec("Strength", VfxUniformValue.Scalar(VfxValue.ONE))),
     var samplers: List<VfxSamplerSpec> = emptyList(),
+    var view: VfxViewSettings = VfxViewSettings(),
 ) : VfxNodeSpec() {
     override fun expressions(): List<String> = uniforms.flatMap { it.value.sources() }
 }
@@ -51,6 +65,7 @@ class VfxCameraShakeSpec(
     var frequency: VfxValue = VfxValue.Const(14f),
     /** The widest swing in degrees: pitch, yaw and roll. */
     var amplitude: Vec3f = Vec3f(1.5f, 1.5f, 0.75f),
+    var view: VfxViewSettings = VfxViewSettings(),
 ) : VfxNodeSpec() {
     override fun expressions(): List<String> = strength.sources() + frequency.sources()
 }

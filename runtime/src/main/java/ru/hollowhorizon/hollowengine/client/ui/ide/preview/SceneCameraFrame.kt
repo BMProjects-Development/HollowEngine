@@ -16,7 +16,9 @@ data class CameraLens(val fov: Float, val near: Float, val far: Float, val aspec
     }
 }
 
-internal data class SceneCameraFrame(val view: Matrix4f, val eye: Vec3f, val lens: CameraLens, val size: SurfaceResolution)
+internal data class SceneCameraFrame(
+    val view: Matrix4f, val eye: Vec3f, val lens: CameraLens, val size: SurfaceResolution, val camera: SceneCamera,
+)
 
 internal fun SceneCamera.capture(size: SurfaceResolution): SceneCameraFrame? {
     val node = sceneObject ?: return null
@@ -28,7 +30,7 @@ internal fun SceneCamera.capture(size: SurfaceResolution): SceneCameraFrame? {
         .translate(-eye.x, -eye.y, -eye.z)
     if (!view.isFinite) return null
     val lens = CameraLens(fov, near, far, width.toFloat() / height)
-    return SceneCameraFrame(view, eye, lens, size)
+    return SceneCameraFrame(view, eye, lens, size, this)
 }
 
 internal fun SceneCamera.worldFrame(frame: SceneCameraFrame): WorldCameraPreviewFrame {
@@ -44,5 +46,5 @@ internal fun SceneCamera.worldFrame(frame: SceneCameraFrame): WorldCameraPreview
         val time = it.timeOfDay.takeIf { time -> it.overrideTime && time.isFinite() }?.toLong()?.mod(Level.TICKS_PER_DAY.toLong())
         WorldPreviewEnvironment(time, weather)
     }
-    return WorldCameraPreviewFrame(pose, overrides, worldEye = absolute, lens = frame.lens)
+    return WorldCameraPreviewFrame(pose, overrides, worldEye = absolute, lens = frame.lens, camera = this)
 }

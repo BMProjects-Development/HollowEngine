@@ -72,6 +72,7 @@ import ru.hollowhorizon.hollowengine.bootstrap.runtime.PathObstacles
 import ru.hollowhorizon.hollowengine.bootstrap.runtime.RuntimeBridge
 import ru.hollowhorizon.hollowengine.bootstrap.runtime.RuntimePlatform
 import ru.hollowhorizon.hollowengine.client.camera.CameraDirector
+import ru.hollowhorizon.hollowengine.client.camera.PlayerCamera
 import ru.hollowhorizon.hollowengine.client.colliders.ClientColliderHooks
 import ru.hollowhorizon.hollowengine.client.colliders.ClientColliderPoses
 import ru.hollowhorizon.hollowengine.client.colliders.ColliderDebugRenderer
@@ -86,7 +87,6 @@ import ru.hollowhorizon.hollowengine.client.models.internal.manager.MaterialSour
 import ru.hollowhorizon.hollowengine.client.models.internal.rendering.InstanceBatchManager
 import ru.hollowhorizon.hollowengine.client.models.internal.rendering.ProceduralWorldMeshes
 import ru.hollowhorizon.hollowengine.client.render.CameraFovEvent
-import ru.hollowhorizon.hollowengine.client.render.CameraSetupEvent
 import ru.hollowhorizon.hollowengine.client.render.RenderManager
 import ru.hollowhorizon.hollowengine.client.render.WorldViews
 import ru.hollowhorizon.hollowengine.client.shadergraph.WorldPostInputs
@@ -107,6 +107,7 @@ import ru.hollowhorizon.hollowengine.client.ui.panels.SceneUiImages
 import ru.hollowhorizon.hollowengine.client.ui.scene.UiHudHost
 import ru.hollowhorizon.hollowengine.client.ui.screen.WorldRegistryWarningClient
 import ru.hollowhorizon.hollowengine.client.utils.HollowCoreLoader
+import ru.hollowhorizon.hollowengine.client.vfx.VfxScenes
 import ru.hollowhorizon.hollowengine.client.vfx.render.VfxWorldRenderer
 import ru.hollowhorizon.hollowengine.common.addons.HollowAddonRuntimeEnvironment
 import ru.hollowhorizon.hollowengine.common.attachments.api.AttachmentRegistry
@@ -557,6 +558,7 @@ class RuntimeBridgeEntrypoint : RuntimeBridge {
     override fun shouldForceAutoGuiScale(screen: Screen?): Boolean = screen is AutoScaled
 
     override fun onBeforeLevelFrame(minecraft: Minecraft, deltaTracker: DeltaTracker) {
+        VfxWorldRenderer.prepareFrame(minecraft, deltaTracker.getGameTimeDeltaPartialTick(true))
         WorldCameraPreviewRenderer.render(minecraft, deltaTracker)
     }
 
@@ -698,6 +700,7 @@ class RuntimeBridgeEntrypoint : RuntimeBridge {
     override fun onClientStopping(client: Minecraft) {
         HollowIdeOverlay.flushDocumentAutosaves()
         WorldCameraPreviewRenderer.release(client)
+        VfxScenes.release()
         WorldViews.release()
         ProceduralWorldMeshes.clear()
         HollowIdeOverlay.closeDetachedWindows()
@@ -727,6 +730,7 @@ class RuntimeBridgeEntrypoint : RuntimeBridge {
     override fun onLevelClosed(level: Level) {
         if (level.isClientSide) {
             WorldCameraPreviewRenderer.release(Minecraft.getInstance())
+            VfxScenes.release(level)
             WorldViews.release(level)
             ClientSounds.clear()
             SoundAttachments.clear()
@@ -927,35 +931,14 @@ class RuntimeBridgeEntrypoint : RuntimeBridge {
         pitch: Float,
         roll: Float,
         partialTick: Float,
+        positioned: Boolean,
     ): RuntimeBridge.CameraSetup {
-        if (WorldCameraPreviewRenderer.isRendering) return RuntimeBridge.CameraSetup(yaw, pitch, roll)
-        val pose = CameraDirector.currentPose.takeIf { shouldApplyCameraPose() }
-        val event = CameraSetupEvent(
-            gameRenderer = gameRenderer,
-            camera = camera,
-            partialTick = partialTick,
-            yaw = pose?.yaw ?: yaw,
-            pitch = pose?.pitch ?: pitch,
-            roll = pose?.roll ?: roll,
-        )
-        CameraSetupEvent.post(event)
-        return RuntimeBridge.CameraSetup(event.yaw, event.pitch, event.roll)
+        if (!shouldApplyCameraPose()) return RuntimeBridge.CameraSetup(yaw, pitch, roll)
+        return PlayerCamera.setup(gameRenderer, camera, yaw, pitch, roll, partialTick, positioned)
     }
 
-    override fun getCameraOverride(partialTick: Float): RuntimeBridge.CameraOverride {
-        if (!shouldApplyCameraPose()) return RuntimeBridge.CameraOverride.NONE
-        val pose = CameraDirector.currentPose ?: return RuntimeBridge.CameraOverride.NONE
-        return RuntimeBridge.CameraOverride(
-            true,
-            pose.position.x.toDouble(),
-            pose.position.y.toDouble(),
-            pose.position.z.toDouble(),
-            pose.yaw,
-            pose.pitch,
-            pose.roll,
-            pose.fov.toDouble(),
-        )
-    }
+    override fun getCameraOverride(camera: Camera): RuntimeBridge.CameraOverride =
+        if (shouldApplyCameraPose()) PlayerCamera.override(camera) else RuntimeBridge.CameraOverride.NONE
 
     override fun onCameraFov(
         gameRenderer: GameRenderer,
@@ -964,16 +947,18 @@ class RuntimeBridgeEntrypoint : RuntimeBridge {
         partialTick: Float,
         changingFov: Boolean,
     ): Double {
+        if (!shouldApplyCameraPose()) return fov
+        val resolved = PlayerCamera.fov(camera, fov, changingFov)
         CameraFovEvent.post {
             CameraFovEvent(
                 gameRenderer = gameRenderer,
                 camera = camera,
                 partialTick = partialTick,
                 changingFov = changingFov,
-                fov = CameraDirector.currentPose?.takeIf { shouldApplyCameraPose() }?.fov?.toDouble() ?: fov,
+                fov = resolved,
             )
         }?.let { return it.fov }
-        return fov
+        return resolved
     }
 
     private fun shouldApplyCameraPose(): Boolean {

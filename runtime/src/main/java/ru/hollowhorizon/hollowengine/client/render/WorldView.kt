@@ -3,6 +3,7 @@ package ru.hollowhorizon.hollowengine.client.render
 import androidx.compose.runtime.mutableStateListOf
 import net.minecraft.client.multiplayer.ClientLevel
 import net.minecraft.world.level.Level
+import java.util.UUID
 import ru.hollowhorizon.hollowengine.client.models.internal.rendering.StaticBatchKey
 import ru.hollowhorizon.hollowengine.client.models.internal.rendering.StaticInstance
 import ru.hollowhorizon.hollowengine.client.vfx.render.SceneTextureCopy
@@ -68,6 +69,7 @@ internal class WorldSceneConnection(val binding: WorldSceneBinding, private val 
 
 /** Reusable render-thread state. Multiple views can read one context, but never share pending draws. */
 internal class WorldView(val context: WorldViewContext) : AutoCloseable {
+    val id: UUID = UUID.randomUUID()
     val frame = RenderFrame()
     val entityFrame = RenderFrame(worldGeometry = true)
     val localFrame = RenderFrame(isPreview = true)

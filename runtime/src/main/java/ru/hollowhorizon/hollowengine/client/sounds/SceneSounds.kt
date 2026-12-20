@@ -25,8 +25,6 @@ internal class SceneSounds : SceneComponentSystem, WorldSceneSystem {
 
     val hasActive: Boolean get() = active.isNotEmpty()
 
-    override val mainPassOnly: Boolean get() = true
-
     override fun shouldRemove(): Boolean = !hasActive
 
     override fun updateWorld(scene: Scene, host: Entity, sceneToWorld: Matrix4dc, cameraPosition: Vec3) {

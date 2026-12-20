@@ -9,9 +9,11 @@ import ru.hollowhorizon.hollowengine.common.scene.*
 import ru.hollowhorizon.hollowengine.common.ui.panels.UiPanelRaycast
 import java.util.UUID
 
-internal fun ScreenProjection.accepts(owner: UUID, viewer: UUID): Boolean = when (val audience = audience) {
-    SurfaceAudience.Owner -> owner == viewer
-    is SurfaceAudience.Viewers -> viewer in audience.players
+internal fun ScreenProjection.accepts(owner: UUID, viewer: UUID): Boolean = audience.accepts(owner, viewer)
+
+internal fun SurfaceAudience.accepts(owner: UUID?, viewer: UUID?): Boolean = when (this) {
+    SurfaceAudience.Owner -> owner != null && owner == viewer
+    is SurfaceAudience.Viewers -> viewer != null && viewer in players
     SurfaceAudience.Spatial -> true
 }
 

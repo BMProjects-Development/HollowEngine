@@ -108,6 +108,17 @@ abstract class VfxBehaviorComponent<S : VfxNodeSpec>(
 
     protected var active: Boolean = false
         private set
+
+    private fun setActivity(host: SceneVfxEffects?) {
+        if (active && runtime === host) return
+        if (this is VfxViewEffect<*>) {
+            runtime?.viewEffects?.remove(this)
+            host?.viewEffects?.add(this)
+        }
+        if (host != null) runtime = host
+        active = host != null
+    }
+
     private var bound = false
     private var compiledSources: List<String> = emptyList()
 
@@ -142,8 +153,7 @@ abstract class VfxBehaviorComponent<S : VfxNodeSpec>(
             runtime?.unregister(this)
             bound = false
         }
-        active = true
-        runtime = host
+        setActivity(host)
         compileExpressions(spec)
         host.register(this)
         if (rendersDraws) SceneRenderables.register(owner, componentId, this)
@@ -174,14 +184,14 @@ abstract class VfxBehaviorComponent<S : VfxNodeSpec>(
     protected open fun onParametersChanged() = onBind()
 
     open fun suspend() {
-        active = false
+        setActivity(null)
         pause()
         if (rendersDraws) SceneRenderables.unregister(owner, componentId)
         runtime?.onBehaviorSuspended(this)
     }
 
     open fun remove() {
-        active = false
+        setActivity(null)
         if (rendersDraws) SceneRenderables.unregister(owner, componentId)
         runtime?.unregister(this)
         close()
@@ -203,8 +213,7 @@ abstract class VfxBehaviorComponent<S : VfxNodeSpec>(
 
     internal fun activateBlueprint(host: SceneVfxEffects, parent: VfxEmitter, childSeed: Int) {
         parentEmitter = parent
-        active = true
-        runtime = host
+        setActivity(host)
         seed = childSeed
         compileExpressions(spec)
         ensureBound()
@@ -216,9 +225,8 @@ abstract class VfxBehaviorComponent<S : VfxNodeSpec>(
 
     internal fun resumeBlueprint(host: SceneVfxEffects, parent: VfxEmitter) {
         parentEmitter = parent
-        runtime = host
-        if (!active) {
-            active = true
+        if (!active || runtime !== host) {
+            setActivity(host)
             compileExpressions(spec)
             ensureBound()
             if (host.isPaused) {
@@ -230,12 +238,12 @@ abstract class VfxBehaviorComponent<S : VfxNodeSpec>(
 
     internal fun suspendBlueprint() {
         if (!active) return
-        active = false
+        setActivity(null)
         pause()
     }
 
     internal fun removeBlueprint() {
-        active = false
+        setActivity(null)
         close()
         runtime = null
         parentEmitter = null

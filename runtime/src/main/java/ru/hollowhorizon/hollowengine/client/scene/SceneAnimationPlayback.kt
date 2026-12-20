@@ -8,10 +8,13 @@ import ru.hollowhorizon.hollowengine.client.vfx.vfxEffects
 import ru.hollowhorizon.hollowengine.common.animation.AnimationAsset
 import ru.hollowhorizon.hollowengine.common.animation.AnimationAssets
 import ru.hollowhorizon.hollowengine.common.animation.AnimationNla
+import ru.hollowhorizon.hollowengine.common.animation.ClipClock
 import ru.hollowhorizon.hollowengine.common.animation.NodeTrackProperty
 import ru.hollowhorizon.hollowengine.common.models.ComponentFields
 import ru.hollowhorizon.hollowengine.common.scene.Scene
 import ru.hollowhorizon.hollowengine.common.scene.SceneObject
+import ru.hollowhorizon.hollowengine.common.scene.extension
+import ru.hollowhorizon.hollowengine.common.scene.extensionOrNull
 import ru.hollowhorizon.hollowengine.common.scene.pose.SceneAnimationSample
 import ru.hollowhorizon.hollowengine.common.scene.pose.poseDriverOrNull
 import ru.hollowhorizon.hollowengine.common.ui.scene.UiSceneView
@@ -24,6 +27,8 @@ internal inline fun Scene.forEachSceneEffect(action: (SceneVfxEffects) -> Unit) 
         view.extensionOrNull(SceneVfxEffects::class)?.let(action)
     }
 }
+
+internal val Scene.presentationTime get() = extensionOrNull<ClipClock>()?.seconds
 
 /** One owner advances an isolated scene. Any number of views may draw its last frame. */
 class SceneAnimationPlayback : AutoCloseable {
@@ -47,6 +52,7 @@ class SceneAnimationPlayback : AutoCloseable {
         if (previous != null && !previous.isRemoved && !previous.scene.isClosed) {
             previous.poseDriverOrNull()?.reset()
         }
+        if (previous != null && !previous.scene.isClosed) previous.scene.extensionOrNull<ClipClock>()?.release(this)
     }
 
     /** Unrecorded edits at the playhead affect only the final pose, never the history of the simulation. */
@@ -69,6 +75,7 @@ class SceneAnimationPlayback : AutoCloseable {
         root = target
         val scene = target.scene
         val frame = SceneAnimationSample(target, displayed, seconds, data)
+        scene.extension(::ClipClock).sample(this, frame.seconds)
         val targetStep = (frame.seconds / DEFAULT_MAX_STEP + STEP_EPSILON).toInt()
         val reset = source !== animation || inputs !== data || targetStep < simulatedStep
         controlled.removeAll { it.isClosed }

@@ -5,6 +5,7 @@ import net.minecraft.client.multiplayer.ClientLevel
 import net.minecraft.nbt.CompoundTag
 import net.minecraft.resources.ResourceLocation
 import net.minecraft.world.entity.Entity
+import net.minecraft.world.level.Level
 import net.minecraft.world.phys.Vec3
 import org.joml.Matrix4f
 import ru.hollowhorizon.hollowengine.client.handlers.TickHandler
@@ -25,7 +26,7 @@ class VfxPlayback(
     val handle: Int,
     scene: Scene,
     root: SceneObject,
-    private val entity: Entity?,
+    internal val entity: Entity?,
     val asset: String = "",
     val assetId: ResourceLocation? = null,
 ) {
@@ -216,6 +217,13 @@ object VfxBudget {
 object VfxScenes {
     private var level: ClientLevel? = null
     private var scene: VfxScene? = null
+
+    internal fun release(unloaded: Level? = null) {
+        if (unloaded != null && unloaded !== level) return
+        scene?.clear()
+        scene = null
+        level = null
+    }
 
     fun current(): VfxScene? {
         val current = Minecraft.getInstance().level ?: return null
