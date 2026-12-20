@@ -79,7 +79,7 @@ class ComponentRef<T : Component> @PublishedApi internal constructor(
         }
         if (host.component(owner.componentId) !== owner) return null
         val target = host.resolveOwner(addr) ?: return null
-        val source = if (target is SceneObject && target.parent == null && ComponentRules.of(type.java).formerlyOnRoot)
+        val source = if (target is SceneObject && target.parent == null && ComponentRules.of(type.java).rootOnly)
             target.scene else target
         return source.components.values.firstOrNull { type.java.isInstance(it) } as? T
     }

@@ -314,7 +314,9 @@ class UiHierarchyTest : UiSceneFixture() {
         )
         Scene(SceneContext.SERVER).use { scene ->
             val root = scene.create("Panel")
-            prefab.applyTo(root)
+            assertFailsWith<IllegalArgumentException> { prefab.applyTo(root) }
+            assertNull(root.child("Label"))
+            PrefabOverrides.replace(root, prefab)
             val label = requireNotNull(root.child("Label"))
             val text = assertIs<UiText>(label.component(textId))
             assertFalse(text.isActive)

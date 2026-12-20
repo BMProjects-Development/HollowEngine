@@ -241,8 +241,8 @@ class AnimatorRuntimeTests {
         val saved = Scene(SceneContext.CLIENT_DATA).use { scene ->
             val root = scene.create("root")
             root.attach(expectedAnimator)
-            root.attach(HideVanillaEntityModelComponent(), id = hideId)
-            ScenePrefab.branch(root, ComponentProjection.TRANSFER)
+            scene.attach(HideVanillaEntityModelComponent(), id = hideId)
+            ScenePrefab.branch(root, ComponentProjection.TRANSFER, includeScene = true)
         }
 
         Scene(SceneContext.CLIENT_DATA).use { scene ->
@@ -251,7 +251,7 @@ class AnimatorRuntimeTests {
             val actualAnimator = assertNotNull(restored.componentOfType<AnimatorComponent>())
             assertEquals(expectedAnimator.animator, actualAnimator.animator)
             assertEquals(expectedAnimator.layers, actualAnimator.layers)
-            assertIs<HideVanillaEntityModelComponent>(restored.component(hideId))
+            assertIs<HideVanillaEntityModelComponent>(scene.component(hideId))
         }
     }
 

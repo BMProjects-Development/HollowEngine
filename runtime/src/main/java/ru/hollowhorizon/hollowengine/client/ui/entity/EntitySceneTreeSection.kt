@@ -10,6 +10,8 @@ import ru.hollowhorizon.hollowengine.client.ui.inspector.TextRow
 import ru.hollowhorizon.hollowengine.client.ui.inspector.Vec3Row
 import ru.hollowhorizon.hollowengine.client.utils.lang
 import ru.hollowhorizon.hollowengine.common.scene.ComponentHierarchy
+import ru.hollowhorizon.hollowengine.common.scene.SceneAddress
+import ru.hollowhorizon.hollowengine.common.scene.PrefabOwner
 import ru.hollowhorizon.hollowengine.common.scene.SceneObject
 import ru.hollowhorizon.hollowengine.common.scene.SceneSource
 import ru.hollowhorizon.hollowengine.common.utils.math.TrsTransformF
@@ -26,7 +28,6 @@ internal fun EntitySceneTreeSection(session: EntityEditorSession) {
     session.sceneRevision
     var expanded by remember(session.entityId) { mutableStateOf(true) }
     val selected = session.selectedNode
-    val root = session.sceneRoot
 
     Column(tags = listOf("ee-card")) {
         Row(
@@ -34,9 +35,9 @@ internal fun EntitySceneTreeSection(session: EntityEditorSession) {
             modifier = Modifier.input(hoverable = true, clickable = true).cursor(UiCursorShape.HAND)
                 .onClick { expanded = !expanded },
         ) {
-            Image(WorldObjectParts.nodeIcon(root), tags = listOf("ee-card-icon"))
+            Image(EntityEditorIcons.COMPONENT, tags = listOf("ee-card-icon"))
             Text(EntityEditorLang.sceneTree, tags = listOf("ee-card-title"), modifier = Modifier.grow(1f))
-            if (ComponentHierarchy.childProblem(selected) == null) {
+            if (selected == null || ComponentHierarchy.childProblem(selected) == null) {
                 InspectorIconButton(EntityEditorIcons.ADD, EntityEditorLang.addNode) {
                     session.addChildNode(selected)
                     expanded = true
@@ -48,9 +49,25 @@ internal fun EntitySceneTreeSection(session: EntityEditorSession) {
         if (!expanded) return@Column
 
         Column(tags = listOf("ee-tree-list")) {
-            SceneNodeRows(session, root, depth = 0)
+            Row(id = "ee-scene", tags = if (selected == null) listOf("ee-tree-row", "selected") else listOf("ee-tree-row"),
+                modifier = Modifier.input(hoverable = true, clickable = true).cursor(UiCursorShape.HAND)
+                    .onClick { session.selectNode(SceneAddress.scene()) }) {
+                Text("hollowengine.gui.prefab.scene".lang, tags = listOf("ee-tree-label"))
+            }
+            for (root in session.roots) SceneNodeRows(session, root, depth = 1)
         }
 
+        if (selected == null) {
+            SceneSourceSection(
+                id = "entity-${session.entityId}-scene-source",
+                title = "hollowengine.gui.ide.objects.scene_source".lang,
+                placeholder = "hollowengine.gui.ide.objects.scene_source_placeholder".lang,
+                clearTooltip = "hollowengine.gui.ide.objects.scene_source_clear".lang,
+                current = session.snapshot.sceneSource?.location.orEmpty(),
+                baseType = PrefabOwner.SCENE,
+            ) { next -> session.setOwnerSource(next?.let(::SceneSource)) }
+            return@Column
+        }
         if (!selected.isSynthetic) {
             SceneSourceSection(
                 id = "entity-${session.entityId}-${selected.address}-source",
@@ -64,7 +81,7 @@ internal fun EntitySceneTreeSection(session: EntityEditorSession) {
             }
         }
 
-        if (selected !== root) {
+        if (selected !== session.sceneRoot) {
             SelectedNodeProperties(session, selected)
         }
     }

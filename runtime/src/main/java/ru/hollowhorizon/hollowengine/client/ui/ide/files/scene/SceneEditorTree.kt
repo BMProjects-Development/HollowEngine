@@ -220,7 +220,7 @@ private fun addNodeItems(state: SceneEditorState, node: SceneObject): List<UiDro
         ),
     )
 
-    if (isRoot && !state.isVfxFile && node.componentOfType<UiWidget>(true) == null) {
+    if (isRoot && document.prefab.ownerType == PrefabOwner.SCENE) {
         val sceneChoices = sceneComponentChoices(node.scene, syncOnly = false)
         if (sceneChoices.isNotEmpty()) add(UiDropdownItem(
             "hollowengine.gui.rig_editor.attach_scene".lang,
@@ -234,6 +234,7 @@ private fun addNodeItems(state: SceneEditorState, node: SceneObject): List<UiDro
                 }
             },
         ))
+        return@buildList
     }
     val choices = sceneComponentChoices(node, syncOnly = false).filterNot { it is UiWidget || it is UiWidgetModifier }
     if (choices.isNotEmpty() || attachments.isNotEmpty()) {

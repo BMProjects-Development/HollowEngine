@@ -14,6 +14,7 @@ import ru.hollowhorizon.hollowengine.client.ui.widgets.UiKeyInput
 import ru.hollowhorizon.hollowengine.client.ui.widgets.UiTreeItem
 import ru.hollowhorizon.hollowengine.client.utils.lang
 import ru.hollowhorizon.hollowengine.common.attachments.api.AttachmentRegistry
+import ru.hollowhorizon.hollowengine.common.attachments.api.sceneOrNull
 import ru.hollowhorizon.hollowengine.common.entities.objects.LookupWorldObjectPacket
 import ru.hollowhorizon.hollowengine.common.entities.objects.WorldObjectEntity
 import ru.hollowhorizon.hollowengine.common.entities.objects.WorldObjectFavorite
@@ -185,7 +186,10 @@ internal object WorldObjectScene {
             components.values.firstOrNull()?.let(::componentIcon)
                 ?: WorldObjectEditing.EMPTY_ICON
         if (entity.uuid.toString() in expanded && root != null && WorldObjectParts.isModelLoading(root)) dirty = true
-        val hasParts = model != null || (root != null && WorldObjectParts.hasVisibleParts(root))
+        val hasParts = model != null || (root != null && WorldObjectParts.hasVisibleParts(root)) ||
+            entity.sceneOrNull?.let { scene ->
+                scene.children.any { it !== root } || WorldObjectParts.visibleComponents(scene).isNotEmpty()
+            } == true
         return WorldObjectRow(
             entity.id, entity.uuid, entity.name.string, icon, hasParts,
             inScope(entity), AttachmentRegistry.attachmentsOrNull(entity)?.sceneRevision ?: 0,
@@ -355,9 +359,11 @@ internal object WorldObjectScene {
                     selected = row.entityId == selected && WorldObjectParts.selected == null,
                 )
                 if (!open(id)) return@forEach
-                objectOf(id)?.sceneObjectOrNull?.let { root ->
-                    WorldObjectParts.appendRows(items, row.uuid, row.entityId, root, 2, ::open)
-                }
+                val entity = objectOf(id) ?: return@forEach
+                val scene = entity.sceneOrNull ?: return@forEach
+                val model = entity.sceneObjectOrNull
+                val owner = if (model != null && scene.children.size == 1) model else scene
+                WorldObjectParts.appendRows(items, row.uuid, row.entityId, owner, 2, ::open)
             }
         }
         return items

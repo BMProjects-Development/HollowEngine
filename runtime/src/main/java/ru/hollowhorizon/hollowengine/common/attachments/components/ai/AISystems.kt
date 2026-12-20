@@ -10,7 +10,7 @@ import net.minecraft.world.phys.Vec3
 import ru.hollowhorizon.hollowengine.common.attachments.api.removeComponent
 import ru.hollowhorizon.hollowengine.common.npcs.navigation.NpcPathNavigation
 import ru.hollowhorizon.hollowengine.common.npcs.navigation.faceTowards
-import ru.hollowhorizon.hollowengine.common.scene.SceneObject
+import ru.hollowhorizon.hollowengine.common.scene.Scene
 import ru.hollowhorizon.hollowengine.common.scene.componentOfType
 import java.util.*
 
@@ -25,17 +25,17 @@ object AIComponentSystems {
     /** How many points ahead a patrol plans its pace along. */
     private const val PATROL_LOOKAHEAD = 4
 
-    fun tickEntity(entity: Entity, root: SceneObject?) {
-        if (root == null) {
+    fun tickEntity(entity: Entity, scene: Scene?) {
+        if (scene == null) {
             cleanupMissing(entity.uuid, null, null, null)
             return
         }
-        val attack = root.scene.componentOfType<AttackTargetComponent>()
-        val follow = root.scene.componentOfType<FollowTargetComponent>()
-        val moveTo = root.scene.componentOfType<MoveToPositionComponent>()
-        val patrol = root.scene.componentOfType<PatrolPathComponent>()
-        val lookAt = root.scene.componentOfType<LookAtTargetComponent>()
-        val pickup = root.scene.componentOfType<PickupLootComponent>()
+        val attack = scene.componentOfType<AttackTargetComponent>()
+        val follow = scene.componentOfType<FollowTargetComponent>()
+        val moveTo = scene.componentOfType<MoveToPositionComponent>()
+        val patrol = scene.componentOfType<PatrolPathComponent>()
+        val lookAt = scene.componentOfType<LookAtTargetComponent>()
+        val pickup = scene.componentOfType<PickupLootComponent>()
 
         handleAttack(entity, attack)
         handleFollow(entity, follow, attack)

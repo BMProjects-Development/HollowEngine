@@ -2,6 +2,7 @@ package ru.hollowhorizon.hollowengine.common.scene
 
 import net.minecraft.resources.ResourceLocation
 import ru.hollowhorizon.hollowengine.common.models.modelSource
+import ru.hollowhorizon.hollowengine.common.scene.pose.poseDriverOrNull
 import ru.hollowhorizon.hollowengine.common.utils.math.TrsTransformF
 import java.util.UUID
 
@@ -11,6 +12,7 @@ import java.util.UUID
  */
 internal class SceneSourceMount {
     var source: SceneSource? = null
+    var problem: String? = null
     var definitions: List<ScenePrefab> = emptyList()
     var resolvedDependencies: Set<ResourceLocation> = emptySet()
     var unresolvedOps: List<PrefabOp>? = null
@@ -148,6 +150,7 @@ internal fun SceneObject.setSceneSourceState(source: SceneSource?, overridden: B
         if (!changed) hierarchyChanged(true)
     }
     if (!changed) return@mutate
+    sourceProblem = null
     setMountSource(source)
     if (!isImported) pendingSourceOps = null
     resolvedDependencies = emptySet()
@@ -188,11 +191,26 @@ internal fun SceneObject.unpackMountedSource() = scene.mutate {
     hierarchyChanged(true)
 }
 
+fun SceneObject.sourceProblem(source: SceneSource): String? {
+    if (source == sceneSource || source.location.isBlank()) return null
+    if (source.isModelAsset) return if (ComponentHierarchy.allowsModelSource(this)) null else "This branch does not allow model sources"
+    if (hasSourceCycle(source)) return "Cyclic scene source '${source.location}'"
+    val id = ScenePrefabs.parse(source.location) ?: return "Invalid scene source '${source.location}'"
+    val asset = ScenePrefabs.evaluate(id, collectAncestorDependencies(), scene.context.side) ?: return null
+    return PrefabPlacement.check(asset, this, replace = true)
+}
+
 internal fun SceneObject.mountSceneSource() {
     if (isRemoved || scene.isClosed) return
     val current = sceneSource ?: return
     val targetId = ScenePrefabs.parse(current.location) ?: return
     val evaluated = ScenePrefabs.evaluate(targetId, collectAncestorDependencies(), scene.context.side) ?: return
+    val problem = if (current.isModelAsset) null else PrefabPlacement.check(evaluated, this, replace = true)
+    if (sourceProblem != problem) {
+        sourceProblem = problem
+        hierarchyChanged(false)
+    }
+    if (problem != null) return
     scene.loadComponents {
         val reload = sourceReady
         if (reload) PrefabOverrides.retainSourceOverrides(this)
@@ -285,7 +303,12 @@ internal class PrefabPlacementIndex(ops: List<PrefabOp>) {
 private inline fun <T : Any> SceneObject.inherited(
     values: (PrefabPlacementIndex) -> Map<List<String>, T>,
 ): T? {
-    if (!isImported || isSynthetic) return null
+    if (isSynthetic) return null
+    if (this in scene.prefabMount.imported) {
+        val path = address.path
+        for (layer in scene.prefabMount.definitions) values(layer.placements)[path]?.let { return it }
+    }
+    if (!isImported) return null
     var node = this
     var result: T? = null
     while (node.isImported) {
@@ -320,3 +343,6 @@ internal fun SceneObject.baseTransform(): TrsTransformF = baseTransformOrNull() 
 
 internal fun SceneObject.poseOverride(): TrsTransformF? =
     SceneConstraintSolver.unconstrainedPose(this).takeUnless { it.hasSamePoseAs(baseTransform()) }
+
+internal fun SceneObject.restPose() =
+    poseDriverOrNull()?.activeTarget?.animatedRestPose(this) ?: SceneConstraintSolver.unconstrainedPose(this)

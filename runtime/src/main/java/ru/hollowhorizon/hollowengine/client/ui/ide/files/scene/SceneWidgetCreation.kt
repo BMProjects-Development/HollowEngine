@@ -55,6 +55,14 @@ internal fun canDropSceneAsset(target: SceneObject, file: HollowIdeFileDrag): Bo
     val widget = target.componentOfType<UiWidget>(true)
     if (widget is UiImage) return file.texture()
     if (widget is UiSceneView) return SceneAssetDrop.accepts(file, target)
+    if (file.path.endsWith(ScenePrefab.EXTENSION, true)) {
+        val id = SceneAssetDrop.assetReference(file) ?: return false
+        val asset = ScenePrefabs.get(id, target.scene.context.side) ?: return false
+        if (asset.ownerType != PrefabOwner.OBJECT) return false
+        val evaluated = ScenePrefabs.evaluate(asset, side = target.scene.context.side)
+        if (evaluated.root.components.values.any { SceneComponentData.readPrefab(it).data is UiWidget })
+            return asset.childProblem(target) == null
+    }
     return (widget is UiContainer || target.hasEnabledComponent<UiSurface>()) &&
         (SceneAssetDrop.accepts(file) || file.texture())
 }

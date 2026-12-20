@@ -42,7 +42,7 @@ internal object BuiltinComponentEditors {
 private fun BodyExtras(scope: ComponentEditorScope) {
     val session = LocalEntityEditorSession.current ?: return
     val body = scope.component as? BodyComponent ?: return
-    val root = session.entity?.sceneObjectOrNull ?: session.sceneRoot
+    val root = session.entity?.sceneObjectOrNull ?: session.sceneRoot ?: return
     val pose = root.localTransform
     val sceneChanges = root.scene.onChanged.observe()
     val fit = remember(root, sceneChanges, pose.modCount) {
@@ -67,7 +67,7 @@ private fun AnimatorExtras(scope: ComponentEditorScope) {
     val session = LocalEntityEditorSession.current ?: return
     val component = scope.component as? AnimatorComponent ?: return
     val modelPath =
-        session.selectedNode.sceneModels().firstOrNull()?.model ?: session.entity?.sceneObjectOrNull?.sceneModels()
+        session.selectedNode?.sceneModels()?.firstOrNull()?.model ?: session.entity?.sceneObjectOrNull?.sceneModels()
             ?.firstOrNull()?.model ?: return
     val location = remember(modelPath) { ResourceLocation.tryParse(modelPath) } ?: return
     val model by remember(location) { HollowModelManager.getOrCreate(location) }.collectAsState()

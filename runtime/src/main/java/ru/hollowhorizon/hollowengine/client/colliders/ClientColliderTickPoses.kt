@@ -8,16 +8,16 @@ import ru.hollowhorizon.hollowengine.client.models.internal.animator.AnimatorEva
 import ru.hollowhorizon.hollowengine.client.models.internal.animator.fillAnimationVariables
 import ru.hollowhorizon.hollowengine.client.scene.ensureModelsReady
 import ru.hollowhorizon.hollowengine.common.attachments.api.AttachmentRegistry
-import ru.hollowhorizon.hollowengine.common.attachments.api.sceneObjectOrNull
+import ru.hollowhorizon.hollowengine.common.attachments.api.sceneOrNull
 import ru.hollowhorizon.hollowengine.common.colliders.*
 import ru.hollowhorizon.hollowengine.common.entities.objects.WorldObjects
 import ru.hollowhorizon.hollowengine.common.models.hasActiveAnimators
 import ru.hollowhorizon.hollowengine.common.scene.SceneConstraintSolver
-import ru.hollowhorizon.hollowengine.common.scene.SceneObject
+import ru.hollowhorizon.hollowengine.common.scene.Scene
 import ru.hollowhorizon.hollowengine.common.scene.pose.evaluatePoses
 
 /**
- * The colliders of entities on this client, sampled tick by tick directly from the live [SceneObject] hierarchy.
+ * The colliders of entities on this client, sampled tick by tick directly from the live [Scene] hierarchy.
  */
 object ClientColliderTickPoses {
     /** This tick and the one before: what a collider's motion is measured between, and what a frame lies between. */
@@ -78,7 +78,7 @@ object ClientColliderTickPoses {
             (AttachmentRegistry.entitiesWithScene(it) + WorldObjects.all(it)).distinct()
         }.orEmpty()
         val posed = entities.filter {
-            EntityColliders.hasTargets(it) { true } || it.sceneObjectOrNull?.hasActiveAnimators() == true || it.sceneObjectOrNull?.let(
+            EntityColliders.hasTargets(it) { true } || it.sceneOrNull?.children?.any { root -> root.hasActiveAnimators() } == true || it.sceneOrNull?.let(
                 SceneConstraintSolver::hasActiveConstraints
             ) == true
         }.mapNotNull { entity -> tracks.track(entity, advance = true)?.let { entity to it } }
@@ -92,15 +92,14 @@ object ClientColliderTickPoses {
 
     private fun isPhysical(entity: Entity): Boolean = EntityColliders.hasTargets(entity, ColliderModes::isPhysical)
 
-    private fun poseClientModels(entity: Entity, root: SceneObject) {
+    private fun poseClientModels(entity: Entity, scene: Scene) {
         val gameTime = entity.level().gameTime
-        root.ensureModelsReady()
+        for (root in scene.children) root.ensureModelsReady()
         val worldTransform = resolveNodeWorldTransform(entity, 0f)
-        root.scene.evaluatePoses(
+        scene.evaluatePoses(
             frame = Long.MIN_VALUE,
             force = true,
             updateRenderFrame = false,
-            scopeRoot = root,
             shouldPose = { _, driver, _ -> !driver.hasPose || driver.posedTick != gameTime },
             beforePose = { _, driver, _ -> driver.posedTick = gameTime },
         ) {

@@ -16,7 +16,9 @@ import ru.hollowhorizon.hollowengine.common.attachments.components.ai.AIComponen
 import ru.hollowhorizon.hollowengine.common.attachments.sync.EntityStateSync
 import ru.hollowhorizon.hollowengine.common.data.NbtDataStore
 import ru.hollowhorizon.hollowengine.common.data.Sync
+import ru.hollowhorizon.hollowengine.common.scene.Scene
 import ru.hollowhorizon.hollowengine.common.scene.SceneObject
+import ru.hollowhorizon.hollowengine.common.scene.ComponentRegistry
 import ru.hollowhorizon.hollowengine.common.scene.SceneWorldData
 import ru.hollowhorizon.hollowengine.common.scripting.nodes.NodeScriptRuntime
 import java.util.*
@@ -83,7 +85,7 @@ object AttachmentRegistry {
                 return@forEach
             }
             if (entity.isInLevel) NodeScriptRuntime.activatePending(entity)
-            AIComponentSystems.tickEntity(entity, state.sceneObjectOrNull)
+            AIComponentSystems.tickEntity(entity, state.sceneOrNull)
             if (state.scenePending) EntityStateSync.markDirty(entity)
         }
     }
@@ -109,27 +111,30 @@ object AttachmentRegistry {
         return stateOrNull(entity.level(), entity.uuid)
     }
 
-    /** Returns all live entities in [level] that currently have a root [SceneObject]. */
+    /** Live entities with a scene, including owners with no model. */
     fun entitiesWithScene(level: Level): List<Entity> {
         val states = synchronized(levelStates) {
             levelStates[level]?.byUuid?.values?.toList().orEmpty()
         }
         return states.mapNotNull { state ->
             val entity = state.entity
-            if (entity.level() !== level || entity.isRemoved || state.sceneObjectOrNull == null) null else entity
+            if (entity.level() !== level || entity.isRemoved || state.sceneOrNull == null) null else entity
         }
     }
 
     /** Visits every entity in [level] that currently has an active root [SceneObject]. */
-    fun forEachSceneRoot(level: Level, action: (Entity, SceneObject) -> Unit) {
+    fun forEachSceneRoot(level: Level, action: (Entity, SceneObject) -> Unit) =
+        forEachScene(level) { entity, scene -> for (root in scene.children) action(entity, root) }
+
+    fun forEachScene(level: Level, action: (Entity, Scene) -> Unit) {
         val states = synchronized(levelStates) {
             levelStates[level]?.byUuid?.values?.toList().orEmpty()
         }
         for (state in states) {
             val entity = state.entity
             if (entity.level() !== level || entity.isRemoved) continue
-            val root = state.sceneObjectOrNull ?: continue
-            action(entity, root)
+            val scene = state.sceneOrNull ?: continue
+            action(entity, scene)
         }
     }
 
@@ -227,7 +232,7 @@ object AttachmentRegistry {
             state.data.load(data)
             state.data.loadSyncPolicies(readSyncPolicies(root.compoundOrNull(DATA_SYNC_NBT)))
         }
-        if (modelScene != null) SceneWorldData.apply(state.sceneObject, modelScene)
+        if (modelScene != null) state.loadScene(modelScene)
     }
 
     private fun writeSyncPolicies(root: CompoundTag, policies: Map<String, Sync>) {
@@ -275,7 +280,10 @@ object AttachmentRegistry {
 
         val target = state(new)
         target.acceptTransfer(scene)
-        if (dropLooseOnDeath) target.sceneObjectOrNull?.stripLooseOnDeath()
+        if (dropLooseOnDeath) target.sceneOrNull?.let { scene ->
+            for ((id, component) in scene.components) if (ComponentRegistry.isLooseOnDeath(component)) scene.detach(id)
+            for (root in scene.children) root.stripLooseOnDeath()
+        }
         data?.takeUnless { it.isEmpty() }?.let(target::adoptData)
     }
 

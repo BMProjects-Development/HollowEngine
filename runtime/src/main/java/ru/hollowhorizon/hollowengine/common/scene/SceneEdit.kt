@@ -73,9 +73,46 @@ sealed interface SceneEdit {
 }
 
 /**
- * Applies an editor operation under [root], returning false when its target has changed or gone away.
+ * Applies an editor operation using an explicit owner or an absolute node address.
  * A network edit can only write components allowed by the registry's sync policy.
  */
+fun SceneEdit.applyTo(scene: Scene, syncOnly: Boolean = false): Boolean {
+    if (scene.isClosed || target.isExternal) return false
+    if (!target.isScene) {
+        val root = scene.resolve(target)?.placementRoot() ?: return false
+        return applyTo(root, syncOnly)
+    }
+    return when (this) {
+        is SceneEdit.Component -> applyComponent(scene, syncOnly)
+        is SceneEdit.Source -> {
+            if (syncOnly || scene.sceneSource != before) return false
+            scene.setSceneSource(after)
+            true
+        }
+        is SceneEdit.Branch -> {
+            if (syncOnly || name.isBlank()) return false
+            val existing = scene.children.find { it.name == name }
+            if (existing in scene.prefabMount.imported || existing?.editBranchData(false) != before) return false
+            if (after == null) {
+                existing?.remove() ?: return false
+            } else {
+                if (existing != null || after.ownerType != PrefabOwner.OBJECT ||
+                    after.ops.any { it is PrefabOp.SetComponent && it.targetsScene || it is PrefabOp.RemoveComponent && it.isScene })
+                    return false
+                val node = scene.create(name)
+                try {
+                    after.applyTo(node)
+                } catch (failure: Exception) {
+                    node.remove()
+                    throw failure
+                }
+            }
+            true
+        }
+        else -> false
+    }
+}
+
 fun SceneEdit.applyTo(root: SceneObject, syncOnly: Boolean = false): Boolean {
     if (root.isRemoved || root.scene.isClosed) return false
     if (target.isScene) return this is SceneEdit.Component && applyComponent(root.resolveEditOwner(target) ?: return false, syncOnly)
@@ -83,7 +120,7 @@ fun SceneEdit.applyTo(root: SceneObject, syncOnly: Boolean = false): Boolean {
     return when (this) {
         is SceneEdit.Component -> applyComponent(node, syncOnly)
         is SceneEdit.Pose -> applyPose(node)
-        is SceneEdit.Rename -> if (node.isImported || node.name != before) false else {
+        is SceneEdit.Rename -> if (node.isImported || node in node.scene.prefabMount.imported || node.name != before) false else {
             node.rename(after)
             true
         }
@@ -106,6 +143,7 @@ fun SceneEdit.applyTo(root: SceneObject, syncOnly: Boolean = false): Boolean {
             (after != null && node.hasSourceCycle(after)) ||
             (after?.isModelAsset == true && !ComponentHierarchy.allowsModelSource(node))
         ) false else {
+            if (after != null && node.sourceProblem(after) != null) return false
             node.setSceneSource(after)
             true
         }
@@ -178,6 +216,7 @@ private fun SceneEdit.Branch.applyBranch(parent: SceneObject, syncOnly: Boolean)
         return true
     }
     if (child != null) return false
+    if (after.childProblem(parent) != null) return false
     ScenePrefab.insert(parent, name, after, syncOnly)
     return true
 }

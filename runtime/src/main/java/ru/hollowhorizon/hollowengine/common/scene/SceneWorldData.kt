@@ -6,7 +6,6 @@ import net.minecraft.resources.ResourceLocation
 import ru.hollowhorizon.hollowengine.HollowEngine
 import ru.hollowhorizon.hollowengine.api.schema.ComponentSchema
 import ru.hollowhorizon.hollowengine.api.schema.CustomPersistence
-import ru.hollowhorizon.hollowengine.common.scene.pose.poseDriverOrNull
 import java.util.IdentityHashMap
 import java.util.UUID
 
@@ -14,24 +13,72 @@ import java.util.UUID
 internal object SceneWorldData {
     private val keys = setOf("prefab", "variant", "pose", "enabled", "state")
 
-    fun write(root: SceneObject): CompoundTag? {
+    fun write(scene: Scene, primary: SceneObject? = null): CompoundTag? {
+        val world = scene.extensionOrNull<SceneWorldState>()
+        val state = world?.save(scene, scene.extensionOrNull())
+        val branches = CompoundTag()
+        val linked = world?.linkedOverrides?.copy() ?: CompoundTag()
+        for (root in scene.children) {
+            val record = write(root, includeScene = false)
+            if (root in scene.prefabMount.imported) {
+                if (record != null || root === primary) linked.put(root.name, record ?: CompoundTag())
+            } else if (record != null || root !== primary) branches.put(root.name, record ?: CompoundTag())
+        }
+        if (branches.isEmpty && (state == null || state.isEmpty) && scene.sceneSource == null && world?.ownerVariant == null) return null
+        return CompoundTag().apply {
+            if (primary != null) {
+                putString("primary", primary.name)
+                if (!branches.contains(primary.name) && !linked.contains(primary.name)) branches.put(primary.name, CompoundTag())
+            }
+            world?.ownerVariant?.let { putString("ownerVariant", it.id) }
+            put("roots", branches)
+            if (!linked.isEmpty) put("linked", linked)
+            if (state != null && !state.isEmpty) put("state", state)
+            scene.sceneSource?.let { putString("source", it.location) }
+        }
+    }
+
+    fun write(root: SceneObject, includeScene: Boolean = true): CompoundTag? {
         val variant = root.worldVariant
         val source = root.sceneSource
         val projection = root.scene.extensionOrNull<SceneProjection>()
-        val state = root.scene.extensionOrNull<SceneWorldState>()?.save(root, projection)
-        if (variant == null && source == null && (state == null || state.isEmpty)) return null
+        val state = root.scene.extensionOrNull<SceneWorldState>()?.save(root, projection, includeScene)
+        val pose = root.restPose()
+        val enabled = projection?.enabled(root) ?: root.enabled
+        if (variant == null && source == null && (state == null || state.isEmpty) &&
+            (includeScene || pose.hasSamePoseAs(root.baseTransform()) && enabled == root.defaultEnabled)) return null
         return CompoundTag().apply {
             if (variant != null) putString("variant", variant.id)
             else if (source != null) putString("prefab", source.location)
-            val pose = root.poseDriverOrNull()?.activeTarget?.animatedRestPose(root)
-                ?: SceneConstraintSolver.unconstrainedPose(root)
             if (!pose.hasIdentityPose()) put("pose", SceneTransformSerializer.writePose(pose))
-            if (!(projection?.enabled(root) ?: root.enabled)) putBoolean("enabled", false)
+            if (enabled != root.defaultEnabled) putBoolean("enabled", enabled)
             if (state != null && !state.isEmpty) put("state", state)
+            else if (variant == null && source == null) put("state", CompoundTag())
         }
     }
 
     fun validate(tag: CompoundTag) {
+        if (tag.contains("roots")) {
+            require(tag.allKeys.all { it in setOf("roots", "linked", "state", "primary", "source", "ownerVariant") })
+            require(tag.contains("roots", Tag.TAG_COMPOUND.toInt()))
+            val authored = tag.getCompound("roots")
+            if (tag.contains("linked")) require(tag.contains("source") && tag.contains("linked", Tag.TAG_COMPOUND.toInt()))
+            val linked = tag.getCompound("linked")
+            if (tag.contains("ownerVariant")) require(SceneWorldVariant.valid(tag.getString("ownerVariant")))
+            if (tag.contains("primary")) require(authored.contains(tag.getString("primary")) || linked.contains(tag.getString("primary")))
+            if (tag.contains("source")) require(ScenePrefabs.parse(tag.getString("source")) != null)
+            for (roots in listOf(authored, linked)) for (name in roots.allKeys) {
+                require(name.isNotBlank() && roots.contains(name, Tag.TAG_COMPOUND.toInt()))
+                val branch = roots.getCompound(name)
+                require(!branch.contains("roots"))
+                if (!branch.isEmpty) validate(branch)
+            }
+            if (tag.contains("state")) {
+                require(tag.contains("state", Tag.TAG_COMPOUND.toInt()))
+                validate(CompoundTag().apply { put("state", tag.getCompound("state")) })
+            }
+            return
+        }
         val validSource = if (tag.contains("variant")) {
             !tag.contains("prefab") && SceneWorldVariant.valid(tag.getString("variant"))
         } else if (tag.contains("prefab")) ScenePrefabs.parse(tag.getString("prefab")) != null
@@ -64,6 +111,32 @@ internal object SceneWorldData {
         }
     }
 
+    fun apply(scene: Scene, tag: CompoundTag) {
+        validate(tag)
+        require(tag.contains("roots"))
+        val roots = tag.getCompound("roots")
+        scene.loadComponents {
+            val source = tag.getString("source").takeIf(String::isNotEmpty)?.let(::SceneSource)
+            if (source == null) scene.setSceneSource(null)
+            else {
+                scene.prefabMount.source = source
+                scene.reloadSceneSource()
+            }
+            val state = scene.extension(::SceneWorldState)
+            state.linkedOverrides = tag.getCompound("linked").copy()
+            state.restoreLinked(scene)
+            state.ownerVariant = tag.getString("ownerVariant").takeIf(String::isNotEmpty)?.let(SceneWorldVariant::read)
+            state.ownerVariant?.mountOwner(scene)
+            state.load(scene, tag.getCompound("state"))
+            scene.extensionOrNull<ComponentLoad>()?.restoreWorld(scene)
+            for (name in roots.allKeys) {
+                val node = scene.children.find { it.name == name } ?: scene.create(name)
+                val data = roots.getCompound(name)
+                if (!data.isEmpty) apply(node, data)
+            }
+        }
+    }
+
     fun apply(root: SceneObject, tag: CompoundTag) {
         validate(tag)
         val variant = if (tag.contains("variant")) SceneWorldVariant.read(tag.getString("variant")) else null
@@ -72,8 +145,8 @@ internal object SceneWorldData {
         root.scene.loadComponents {
             state.load(root, tag.getCompound("state"))
             SceneConstraintSolver.restore(root)
-            root.applyAuthoredPose(pose ?: IDENTITY_TRANSFORM, replicate = false)
-            root.enabled = !tag.contains("enabled") || tag.getBoolean("enabled")
+            root.applyAuthoredPose(pose ?: root.baseTransform(), replicate = false)
+            root.enabled = if (tag.contains("enabled")) tag.getBoolean("enabled") else root.defaultEnabled
             root.worldVariant = variant
             if (variant == null) root.setSceneSource(tag.getString("prefab").takeIf { it.isNotEmpty() }?.let(::SceneSource))
             else variant.mount(root)
@@ -83,7 +156,12 @@ internal object SceneWorldData {
 
     fun duplicate(tag: CompoundTag) {
         validate(tag)
-        if (tag.contains("prefab") || tag.contains("variant")) tag.remove("state")
+        if (tag.contains("roots")) {
+            tag.remove("state")
+            for (roots in listOf(tag.getCompound("roots"), tag.getCompound("linked"))) {
+                for (name in roots.allKeys) roots.getCompound(name).takeUnless { it.isEmpty }?.let(::duplicate)
+            }
+        } else if (tag.contains("prefab") || tag.contains("variant")) tag.remove("state")
         else tag.put("state", CompoundTag())
     }
 }
@@ -97,7 +175,21 @@ internal class SceneWorldState {
 
     private val roots = IdentityHashMap<ComponentOwner, Index>()
     private fun ComponentOwner.indexOwner() = if (this is SceneObject) placementRoot() else this
-    private val pending = IdentityHashMap<SceneObject, CompoundTag>()
+    private val pending = IdentityHashMap<ComponentOwner, CompoundTag>()
+    var ownerVariant: SceneWorldVariant? = null
+    var linkedOverrides = CompoundTag()
+
+    /** Unavailable source branches have no local substitute. Retain their records until the asset returns. */
+    fun restoreLinked(scene: Scene) {
+        if (linkedOverrides.isEmpty) return
+        for (root in scene.children) {
+            if (root !in scene.prefabMount.imported || !linkedOverrides.contains(root.name)) continue
+            val record = linkedOverrides.getCompound(root.name)
+            if (!record.isEmpty) SceneWorldData.apply(root, record)
+            linkedOverrides.remove(root.name)
+        }
+    }
+
     val variants = IdentityHashMap<SceneObject, SceneWorldVariant>()
 
     fun forget(node: SceneObject) {
@@ -122,7 +214,8 @@ internal class SceneWorldState {
 
     fun removed(node: ComponentOwner, id: UUID, type: String) {
         val root = node.indexOwner()
-        if (!node.hasDefaultComponent(id) && (root as? SceneObject)?.worldVariant == null) return
+        val variant = if (root is SceneObject) root.worldVariant else ownerVariant
+        if (!node.hasDefaultComponent(id) && variant == null) return
         roots.getOrPut(root, ::Index).removed[node to id] = type
     }
 
@@ -142,20 +235,20 @@ internal class SceneWorldState {
         }
     }
 
-    fun load(root: SceneObject, state: CompoundTag) {
+    fun load(root: ComponentOwner, state: CompoundTag) {
         if (state.isEmpty) pending.remove(root) else pending[root] = state.copy()
     }
 
-    fun unresolved(root: SceneObject): CompoundTag? = pending[root]?.copy()
+    fun unresolved(root: ComponentOwner): CompoundTag? = pending[root]?.copy()
 
-    fun save(root: SceneObject, projection: SceneProjection?): CompoundTag {
+    fun save(root: ComponentOwner, projection: SceneProjection?, includeScene: Boolean = true): CompoundTag {
         val state = unresolved(root) ?: CompoundTag()
-        roots[root.scene]?.let { saveIndex(root, projection, it, state) }
+        if (includeScene && root is SceneObject) roots[root.scene]?.let { saveIndex(root, projection, it, state) }
         roots[root]?.let { saveIndex(root, projection, it, state) }
         return state
     }
 
-    private fun saveIndex(root: SceneObject, projection: SceneProjection?, index: Index, state: CompoundTag) {
+    private fun saveIndex(root: ComponentOwner, projection: SceneProjection?, index: Index, state: CompoundTag) {
         for ((address, type) in index.removed) {
             val (node, id) = address
             val path = path(root, node) ?: continue
@@ -192,8 +285,9 @@ internal class SceneWorldState {
         }
     }
 
-    private fun path(root: SceneObject, node: ComponentOwner): List<String>? {
+    private fun path(root: ComponentOwner, node: ComponentOwner): List<String>? {
         if (node !is SceneObject) return emptyList()
+        if (root !is SceneObject) return null
         var current: SceneObject = node
         while (current !== root) {
             if (!current.isImported) {
@@ -205,8 +299,9 @@ internal class SceneWorldState {
         return SceneAddressRewriter.relativePath(root, node)
     }
 
-    private fun authored(root: SceneObject, node: ComponentOwner, path: List<String>, id: UUID): Boolean {
-        return root.worldVariant?.componentPresence(path, id, node is Scene) ?: node.hasDefaultComponent(id)
+    private fun authored(root: ComponentOwner, node: ComponentOwner, path: List<String>, id: UUID): Boolean {
+        val variant = if (root is SceneObject) root.worldVariant else ownerVariant
+        return variant?.componentPresence(path, id, node is Scene) ?: node.hasDefaultComponent(id)
     }
 
     private fun key(owner: ComponentOwner, path: List<String>, id: UUID): String {
@@ -228,20 +323,20 @@ internal class SceneWorldState {
     }
 
     /** Apply removals before additions so a unique component can be replaced in the same load. */
-    fun restore(root: SceneObject, batch: ComponentLoad) {
+    fun restore(root: ComponentOwner, batch: ComponentLoad) {
         val state = pending[root] ?: return
         val (removals, updates) = state.allKeys.partition { state.getCompound(it).getBoolean("removed") }
         for (key in removals + updates) {
             val data = state.getCompound(key)
             val node = if (key.substringBeforeLast('#') == "%scene") root.scene
-                else root.resolveRelative(parsePath(key))?.placementOwner(data) ?: continue
+                else (root as? SceneObject)?.resolveRelative(parsePath(key))?.placementOwner(data) ?: continue
             val id = UUID.fromString(key.substringAfterLast('#'))
             val typeId = ResourceLocation.tryParse(data.getString("type")) ?: continue
             val type = ComponentRegistry.ofOrNull(typeId) ?: continue
             var value = node.component(id)
             if (value != null && SceneComponentData.isUnknown(value)) continue
             if (value != null && ComponentRegistry.ofOrNull(value::class) != type) {
-                HollowEngine.LOGGER.warn("Ignoring incompatible component state at {} in {}", key, root.sceneSource)
+                HollowEngine.LOGGER.warn("Ignoring incompatible component state at {} in {}", key, root.ownerAddress)
                 state.remove(key)
                 continue
             }

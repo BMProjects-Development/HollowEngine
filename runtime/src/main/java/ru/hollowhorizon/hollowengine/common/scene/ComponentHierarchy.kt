@@ -5,10 +5,11 @@ import ru.hollowhorizon.hollowengine.common.ui.scene.UiHierarchy
 import java.util.UUID
 
 /** A proposed branch can be checked before its owner, parent or component list is changed. */
-internal class ComponentPath private constructor(
+internal class ComponentPath(
     val scene: Scene,
     val parent: ComponentPath?,
     val members: List<Member>,
+    private val sceneMembers: List<Member>? = parent?.sceneMembers,
 ) {
     class Member(val type: Class<*>, val enabled: Boolean, val id: UUID? = null, val scope: SceneScope? = null) {
         var checking = false
@@ -20,7 +21,7 @@ internal class ComponentPath private constructor(
     val scope: SceneScope? get() = enclosing?.boundary?.scope
 
     fun childProblem(type: Class<*>? = null): String? {
-        if (type != null && ComponentRules.of(type).rootOnly) return "${type.simpleName} requires a root node"
+        if (type != null && ComponentRules.of(type).rootOnly) return "${type.simpleName} requires a scene owner"
         var current: ComponentPath? = this
         while (current != null) {
             for (member in current.members) {
@@ -38,7 +39,7 @@ internal class ComponentPath private constructor(
     /** Preview a new child with one initial component, without creating an object or running its lifecycle. */
     fun canCreateChild(type: Class<*>): Boolean {
         val rules = ComponentRules.of(type)
-        if (!rules.acceptsPrefabOwner(null) || !rules.acceptsExtensions(scene, boundary?.scope ?: scope) ||
+        if (!rules.acceptsType(SceneObject::class) || !rules.acceptsExtensions(scene, boundary?.scope ?: scope) ||
             childProblem(type) != null) return false
         val candidate = Member(type, true)
         return ComponentPath(scene, this, listOf(candidate)).violation(candidate) == null
@@ -58,10 +59,15 @@ internal class ComponentPath private constructor(
         return member.available
     }
 
-    private fun matches(rule: ComponentCondition, subject: Member, active: Boolean): Boolean {
+    fun matches(rule: ComponentCondition, subject: Member? = null, active: Boolean = false): Boolean {
         val enabledOnly = active && !rule.excluded
         fun found(type: Class<*>): Boolean {
             var current = when (rule.search) {
+                ComponentSearch.SCENE -> return sceneMembers?.any { other ->
+                    other !== subject && type.isAssignableFrom(other.type) && (!enabledOnly || other.enabled)
+                } ?: scene.components.any { (id, value) ->
+                    type.isInstance(value) && (!enabledOnly || scene.componentEnabled(id))
+                }
                 ComponentSearch.SCOPE -> {
                     val host = enclosing ?: return false
                     val provider = host.boundary ?: return false
@@ -114,7 +120,8 @@ internal class ComponentPath private constructor(
             val inherited = parent ?: UiHierarchy.previewParent(owner, members)?.let {
                 ComponentPath(owner.scene, null, listOf(Member(it, true)))
             }
-            return ComponentPath(inherited?.scene ?: owner.scene, inherited, members)
+            return if (owner is Scene) ComponentPath(owner, null, members, members)
+            else ComponentPath(inherited?.scene ?: owner.scene, inherited, members)
         }
     }
 }

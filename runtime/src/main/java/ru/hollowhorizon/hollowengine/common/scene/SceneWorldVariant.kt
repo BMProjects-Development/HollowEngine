@@ -33,6 +33,25 @@ internal class SceneWorldVariant private constructor(val id: String, val documen
 
     fun componentPresence(path: List<String>, id: UUID, isScene: Boolean = false): Boolean? = components[Slot(path, id, isScene)]
 
+    fun mountOwner(scene: Scene) {
+        val prefab = document ?: return
+        require(prefab.ownerType == PrefabOwner.SCENE)
+        for (op in prefab.ops) {
+            require(op.targetPath.isEmpty())
+            when (op) {
+                is PrefabOp.SetComponent -> {
+                    if (!op.component.getBoolean("patch") || scene.component(op.id) != null) {
+                        val tag = op.component.copy()
+                        if (!tag.contains("enabled")) tag.putBoolean("enabled", scene.componentEnabled(op.id))
+                        SceneComponentData.applyEntry(scene, op.id, tag, false)
+                    }
+                }
+                is PrefabOp.RemoveComponent -> scene.detach(op.id)
+                else -> error("Invalid scene override")
+            }
+        }
+    }
+
     fun mount(root: SceneObject) {
         val prefab = document ?: return
         root.setSceneSource(prefab.base?.let(::SceneSource))
@@ -110,8 +129,23 @@ internal class SceneWorldVariant private constructor(val id: String, val documen
         fun without(root: SceneObject, child: SceneObject): SceneWorldVariant? =
             publish(PrefabOpEditor.removeNode(authored(root), PrefabOpEditor.relativePath(root, child)))
 
+        fun spawn(scene: Scene, prefab: ScenePrefab) {
+            require(prefab.ownerType == PrefabOwner.SCENE && prefab.ops.all(::allowed)) { "Invalid network scene" }
+            prefab.placementProblem(scene)?.let { throw IllegalArgumentException(it) }
+            if (prefab.base != null && prefab.ops.isEmpty()) {
+                scene.setSceneSource(SceneSource(prefab.base))
+                return
+            }
+            prefab.applyTo(scene)
+            val snapshot = ScenePrefab.capture(scene)
+            val services = snapshot.ops.filter { it is PrefabOp.SetComponent && it.isScene }
+            if (services.isNotEmpty()) scene.extension(::SceneWorldState).ownerVariant = publish(snapshot.withOps(services))
+            for (root in scene.children) root.worldVariant = publish(ScenePrefab.capture(root))
+        }
+
         fun spawn(root: SceneObject, prefab: ScenePrefab) {
-            require(prefab.ops.all(::allowed)) { "Invalid network prefab" }
+            require(prefab.ownerType == PrefabOwner.OBJECT && prefab.ops.all(::allowed)) { "Invalid network prefab" }
+            prefab.placementProblem(root)?.let { throw IllegalArgumentException(it) }
             root.scene.loadComponents {
                 root.setSceneSource(prefab.base?.let(::SceneSource))
                 ScenePrefab.of(ops = prefab.ops).applyTo(root, syncOnly = true, preserveIds = true)
@@ -123,6 +157,31 @@ internal class SceneWorldVariant private constructor(val id: String, val documen
             is PrefabOp.SetComponent -> !op.component.contains("patch") && !op.component.contains("state") &&
                 SceneComponentData.forNetwork(op.component) == op.component
             else -> true
+        }
+
+        fun edit(scene: Scene, edit: SceneEdit, syncOnly: Boolean): Boolean {
+            if (edit.target.isExternal) return false
+            if (!edit.target.isScene) {
+                val root = scene.resolve(edit.target)?.placementRoot() ?: return false
+                return edit(root, edit, syncOnly) { edit.applyTo(root, syncOnly) }
+            }
+            if (edit !is SceneEdit.Component) return edit.applyTo(scene, syncOnly)
+            if (scene.editComponentData(edit.id, syncOnly) != edit.before) return false
+            val after = edit.after
+            if (after != null && (after.contains("patch") || after.contains("state") ||
+                    syncOnly && SceneComponentData.forNetwork(after) != after)) return false
+            val state = scene.extension(::SceneWorldState)
+            val prefab = state.ownerVariant?.let { checkNotNull(it.document) }
+                ?: ScenePrefab.of(ownerType = PrefabOwner.SCENE)
+            val next = when {
+                after == null -> PrefabOpEditor.removeComponent(prefab, scene, emptyList(), edit.id)
+                scene.component(edit.id) is Component -> patch(prefab, null, scene, edit)
+                else -> PrefabOpEditor.setComponent(prefab, emptyList(), edit.id, after, true)
+            }
+            val version = if (next.ops.isEmpty()) null else publish(next)
+            if (!edit.applyTo(scene, syncOnly)) return false
+            state.ownerVariant = version
+            return true
         }
 
         fun edit(root: SceneObject, edit: SceneEdit, syncOnly: Boolean, apply: () -> Boolean): Boolean {
@@ -153,8 +212,8 @@ internal class SceneWorldVariant private constructor(val id: String, val documen
             return true
         }
 
-        private fun patch(prefab: ScenePrefab, root: SceneObject, node: ComponentOwner, edit: SceneEdit.Component): ScenePrefab {
-            val path = if (node is SceneObject) PrefabOpEditor.relativePath(root, node) else emptyList()
+        private fun patch(prefab: ScenePrefab, root: SceneObject?, node: ComponentOwner, edit: SceneEdit.Component): ScenePrefab {
+            val path = if (node is SceneObject) PrefabOpEditor.relativePath(requireNotNull(root), node) else emptyList()
             val previous = prefab.ops.filterIsInstance<PrefabOp.SetComponent>().lastOrNull {
                 it.id == edit.id && it.path == path && it.targetsScene == edit.target.isScene
             }

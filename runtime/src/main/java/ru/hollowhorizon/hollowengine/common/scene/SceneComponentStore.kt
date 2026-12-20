@@ -66,7 +66,7 @@ internal class SceneComponentStore(private val owner: ComponentOwner) {
     private fun updateScope(value: Any, failures: SceneFailures) {
         if (!owner.scene.context.runsLifecycles && value !is SceneScope) return
         val dependencies = owner.scene.dependencies
-        val recursive = owner is SceneObject && dependencies.affectsChildren(value.javaClass)
+        val recursive = dependencies.affectsChildren(value.javaClass)
         if (!recursive && !dependencies.affectsOwner(value.javaClass)) return
         val batch = owner.scene.extensionOrNull<ComponentLoad>()
         if (batch != null && owner.scene.context.runsLifecycles) batch.scopeChanged(owner, recursive)
@@ -254,7 +254,10 @@ internal class SceneComponentStore(private val owner: ComponentOwner) {
 
 internal fun ComponentOwner.refreshComponentScope(failures: SceneFailures, recursive: Boolean = true) {
     when (this) {
-        is Scene -> componentSet.refresh(failures, isActive)
+        is Scene -> {
+            componentSet.refresh(failures, isActive)
+            if (recursive) for (child in children) child.refreshComponentScope(failures)
+        }
         is SceneObject -> {
             componentState?.refresh(failures, isActive)
             if (recursive) for (child in children) child.refreshComponentScope(failures)

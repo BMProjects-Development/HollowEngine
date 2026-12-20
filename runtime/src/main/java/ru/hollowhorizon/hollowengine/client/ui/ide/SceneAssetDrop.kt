@@ -28,7 +28,10 @@ internal object SceneAssetDrop {
     fun accepts(file: HollowIdeFileDrag, owner: SceneObject): Boolean {
         if (!accepts(file)) return false
         val type = if (isModelFile(file.path)) ModelArmature::class.java else null
-        return ComponentPath.of(owner).childProblem(type) == null
+        if (ComponentPath.of(owner).childProblem(type) != null) return false
+        if (!file.path.endsWith(ScenePrefab.EXTENSION, ignoreCase = true)) return true
+        val reference = assetReference(file) ?: return false
+        return ScenePrefabs.get(reference, owner.scene.context.side)?.childProblem(owner) == null
     }
 
     fun assetReference(file: HollowIdeFileDrag): String? = when {
@@ -105,9 +108,8 @@ internal object SceneAssetDrop {
     fun copyInsertion(file: HollowIdeFileDrag, owner: SceneObject): SceneEdit.Branch? {
         return runCatching {
             val prefab = read(file.path) ?: return null
-            val copy = if (file.path.endsWith(VfxFormat.EXTENSION, ignoreCase = true)) {
-                prefab.independentCopy(owner.scene.context.side)
-            } else prefab
+            prefab.childProblem(owner)?.let { throw IllegalArgumentException(it) }
+            val copy = prefab.independentCopy(owner.scene.context.side)
             copy.insertion(owner, baseName(file.path))
         }.getOrElse { failure ->
             HollowNotifications.info("hollowengine.gui.ide.objects.prefab_read_failed".lang(failure.message.orEmpty()))

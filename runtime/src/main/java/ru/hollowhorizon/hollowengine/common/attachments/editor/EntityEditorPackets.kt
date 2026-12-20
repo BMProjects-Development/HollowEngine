@@ -13,7 +13,8 @@ import net.minecraft.world.entity.Entity
 import net.minecraft.world.entity.LivingEntity
 import net.minecraft.world.entity.player.Player
 import ru.hollowhorizon.hollowengine.client.ui.entity.EntityEditorClient
-import ru.hollowhorizon.hollowengine.common.attachments.api.sceneObject
+import ru.hollowhorizon.hollowengine.common.attachments.api.scene
+import ru.hollowhorizon.hollowengine.common.attachments.api.sceneObjectOrNull
 import ru.hollowhorizon.hollowengine.common.attachments.sync.EntityStateSync
 import ru.hollowhorizon.hollowengine.common.entities.NpcEntity
 import ru.hollowhorizon.hollowengine.common.entities.objects.WorldObjectEntity
@@ -52,6 +53,8 @@ data class EntityEditorSnapshot(
     val availableScripts: List<String> = emptyList(),
     val scriptFiles: List<String> = emptyList(),
     val hasSlots: Boolean = false,
+    val primary: String? = null,
+    val sceneSource: SceneSource? = null,
 )
 
 fun Player.canEditEntities(): Boolean = hasPermissions(PlayerPermissions.GAMEMASTER)
@@ -59,8 +62,7 @@ fun Player.canEditEntities(): Boolean = hasPermissions(PlayerPermissions.GAMEMAS
 object EntityEditorService {
     fun snapshot(entity: Entity): EntityEditorSnapshot {
         val files = ScriptRegistry.list()
-        val root = entity.sceneObject
-        val sceneData = ScenePrefab.branch(root, includeScene = true)
+        val sceneData = ScenePrefab.capture(entity.scene)
 
         return EntityEditorSnapshot(
             entityId = entity.id,
@@ -69,6 +71,8 @@ object EntityEditorService {
             typeId = BuiltInRegistries.ENTITY_TYPE.getKey(entity.type).toString(),
             isPlayer = entity is Player,
             sceneData = sceneData,
+            primary = entity.sceneObjectOrNull?.name,
+            sceneSource = entity.scene.sceneSource,
             virtual = VirtualComponentRegistry.read(entity),
             attachedScripts = NodeScriptRuntime.editors(entity),
             availableScripts = files.filter {
@@ -87,9 +91,8 @@ object EntityEditorService {
     }
 
     fun applySceneEdit(entity: Entity, edit: SceneEdit): Boolean {
-        val root = entity.sceneObject
         val applied = runCatching {
-            SceneWorldVariant.edit(root, edit, syncOnly = false) { edit.applyTo(root) }
+            SceneWorldVariant.edit(entity.scene, edit, syncOnly = false)
         }.getOrDefault(false)
         if (!applied) return false
         EntityStateSync.markDirty(entity)

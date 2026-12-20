@@ -23,6 +23,8 @@ import ru.hollowhorizon.hollowengine.common.colliders.EntityColliders
 import ru.hollowhorizon.hollowengine.common.decals.Decal
 import ru.hollowhorizon.hollowengine.client.ui.notification.HollowNotifications
 import ru.hollowhorizon.hollowengine.client.utils.lang
+import ru.hollowhorizon.hollowengine.common.scene.PrefabOwner
+import ru.hollowhorizon.hollowengine.common.scene.ScenePrefabs
 import ru.hollowhorizon.hollowengine.common.scene.ScenePrefab
 import ru.hollowhorizon.hollowengine.common.sounds.*
 import ru.hollowhorizon.hollowengine.common.utils.PlayerPermissions
@@ -89,7 +91,12 @@ internal object GameViewportDrop {
             val id = requireNotNull(SceneAssetDrop.effectReference(path)) { "hollowengine.gui.ide.objects.effect_needs_asset_path".lang }
             return ScenePrefab.of(base = id.toString())
         }
-        SceneAssetDrop.read(path)?.let { return it }
+        SceneAssetDrop.read(path)?.let { prefab ->
+            val linked = ScenePrefabs.resourceLocationOf(path)
+            if (linked != null && prefab.ownerType == PrefabOwner.SCENE)
+                return ScenePrefab.of(base = linked.toString(), ownerType = PrefabOwner.SCENE)
+            return prefab
+        }
         val asset = projectPathReference(path)
         if (HollowModelManager.supports(asset)) return ScenePrefab.of(base = asset)
         return worldObjectPrefab {

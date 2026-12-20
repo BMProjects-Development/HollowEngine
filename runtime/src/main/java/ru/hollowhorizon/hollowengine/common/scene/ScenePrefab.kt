@@ -32,19 +32,28 @@ import java.util.UUID
 data class ScenePrefab private constructor(
     val base: String? = null,
     val ops: List<PrefabOp> = emptyList(),
+    val ownerType: PrefabOwner = PrefabOwner.OBJECT,
+    val conditions: List<PrefabCondition> = emptyList(),
     @Transient
     internal val pending: Boolean = false,
 ) {
     internal val placements by lazy { PrefabPlacementIndex(ops) }
 
     fun withBase(base: String?): ScenePrefab =
-        ScenePrefab(base?.takeIf(String::isNotBlank), ops, pending)
+        copy(base = base?.takeIf(String::isNotBlank))
 
     fun withOps(ops: List<PrefabOp>): ScenePrefab =
-        ScenePrefab(base, ops.toList(), pending)
+        copy(ops = ops.toList())
 
     fun withOp(op: PrefabOp): ScenePrefab =
-        ScenePrefab(base, ops + op, pending)
+        copy(ops = ops + op)
+
+    fun withConditions(conditions: List<PrefabCondition>) = copy(conditions = conditions.toList())
+
+    internal fun withOwnerType(ownerType: PrefabOwner, ops: List<PrefabOp>) =
+        copy(ownerType = ownerType, ops = ops.toList())
+
+    fun applyTo(scene: Scene) = ScenePrefabPlacement.apply(scene, this)
 
     fun write(output: OutputStream) {
         val text = SnbtPrinterTagVisitor("  ", 0, ArrayList()).visit(writeTag()) + "\n"
@@ -57,10 +66,15 @@ data class ScenePrefab private constructor(
 
     private fun writeTag(): CompoundTag = NBTFormat.omittingDefaults.serialize(serializer(), this) as CompoundTag
 
-    fun applyTo(owner: SceneObject) = applyTo(owner, syncOnly = false)
+    fun applyTo(owner: SceneObject) {
+        if (base?.let(::SceneSource)?.isModelAsset != true || conditions.isNotEmpty())
+            placementProblem(owner)?.let { throw IllegalArgumentException(it) }
+        applyTo(owner, syncOnly = false)
+    }
 
     internal fun independentCopy(side: LogicalSide): ScenePrefab {
         if (base == null) return this
+        require(ownerType == PrefabOwner.OBJECT) { "A scene cannot be inserted as a branch" }
         val evaluated = ScenePrefabs.evaluate(this, side = side)
         require(!evaluated.pending) { "Prefab '$base' is still loading" }
         require(evaluated.diagnostics.isEmpty()) { evaluated.diagnostics.joinToString { it.message } }
@@ -74,7 +88,7 @@ data class ScenePrefab private constructor(
                 evaluated.root.enabled?.let { add(PrefabOp.SetEnabled(emptyList(), it)) }
             }
             val contents = capture(root, includeScene = true)
-            contents.withOps(placement + contents.ops)
+            contents.withOps(placement + contents.ops).withConditions(evaluated.definitions.flatMap { it.conditions })
         }
     }
 
@@ -96,18 +110,15 @@ data class ScenePrefab private constructor(
 
     internal fun insertion(owner: SceneObject, preferredName: String): SceneEdit.Branch {
         val name = owner.uniqueChildName(preferredName)
-        val branch = Scene(SceneContext.data(owner.scene.context.side)).use { scene ->
-            val root = scene.create(name)
-            applyTo(root)
-            branch(root)
-        }
-        return SceneEdit.Branch(owner.address, name, null, branch)
+        childProblem(owner)?.let { throw IllegalArgumentException(it) }
+        return SceneEdit.Branch(owner.address, name, null, this)
     }
 
     internal fun applyTo(owner: SceneObject, syncOnly: Boolean, preserveIds: Boolean = false) =
         applyResource(owner, syncOnly, preserveIds)
 
     private fun applyResource(owner: SceneObject, syncOnly: Boolean, forEditor: Boolean) {
+        require(ownerType == PrefabOwner.OBJECT) { "A scene prefab requires a scene owner" }
         if (forEditor && base != null) {
             PrefabOpApplier.mountForEditing(owner, this)
             return
@@ -144,8 +155,10 @@ data class ScenePrefab private constructor(
 
         fun empty(): ScenePrefab = ScenePrefab()
 
-        fun of(base: String? = null, ops: List<PrefabOp> = emptyList()): ScenePrefab =
-            ScenePrefab(base?.takeIf(String::isNotBlank), ops.toList())
+        fun of(
+            base: String? = null, ops: List<PrefabOp> = emptyList(),
+            ownerType: PrefabOwner = PrefabOwner.OBJECT, conditions: List<PrefabCondition> = emptyList(),
+        ) = ScenePrefab(base?.takeIf(String::isNotBlank), ops.toList(), ownerType, conditions.toList())
 
         internal fun pendingModel(ops: List<PrefabOp>): ScenePrefab =
             ScenePrefab(base = null, ops = ops, pending = true)
@@ -166,9 +179,11 @@ data class ScenePrefab private constructor(
         }
 
         internal fun readTag(tag: CompoundTag): ScenePrefab {
-            require(tag.allKeys.all { it == "base" || it == "ops" }) { "Unsupported prefab format" }
+            require(tag.allKeys.all { it == "base" || it == "ops" || it == "ownerType" || it == "conditions" }) { "Unsupported prefab format" }
             return NBTFormat.deserialize(serializer(), tag).upgradeSceneViews()
         }
+
+        fun capture(scene: Scene) = ScenePrefabPlacement.capture(scene, ComponentProjection.CONFIGURATION)
 
         fun capture(owner: SceneObject, includeScene: Boolean = false): ScenePrefab {
             check(!owner.isRemoved && !owner.scene.isClosed) { "Cannot capture a removed scene object" }
@@ -179,11 +194,15 @@ data class ScenePrefab private constructor(
 
         internal fun branch(
             root: SceneObject, projection: ComponentProjection = ComponentProjection.CONFIGURATION, includeScene: Boolean = false,
+            projectScene: Boolean = false,
         ): ScenePrefab =
-            of(root.sceneSource?.location, PrefabOverrides.captureOps(root, projection, includeScene))
-                .placed(SceneConstraintSolver.unconstrainedPose(root), root.enabled)
+            of(root.sceneSource?.location, PrefabOverrides.captureOps(root, projection, includeScene, projectScene))
+                .placed(if (projection == ComponentProjection.TRANSFER) root.restPose() else SceneConstraintSolver.unconstrainedPose(root),
+                    if (projection == ComponentProjection.TRANSFER) root.scene.extensionOrNull<SceneProjection>()?.enabled(root) ?: root.enabled
+                    else root.enabled)
 
         internal fun insert(parent: SceneObject, name: String, prefab: ScenePrefab, syncOnly: Boolean) = parent.scene.loadComponents {
+            prefab.childProblem(parent)?.let { throw IllegalArgumentException(it) }
             requireUniqueName(parent.children, name)
             val ops = prefab.insertOps(emptyList(), name)
             Application(

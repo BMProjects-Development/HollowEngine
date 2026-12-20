@@ -47,19 +47,14 @@ class ChildOf(
     @EditorRange(0.0, 1.0, slider = true)
     var weight: Float = 1f,
 ) : Component(), ComponentValidation {
-    override fun configurationProblem(scene: Scene): String? {
+    override fun configurationProblem(owner: ComponentOwner): String? {
         val address = targetAddress ?: return null
         if (address.isScene) return "Child Of requires a node target"
-        if (!address.isExternal && address.relative) return "A scene constraint requires an explicit node path"
-        val target = scene.resolveTarget(address) as? SceneObject
-        return if (target?.spatialScope == null) null else "Child Of requires a target in the same coordinate space"
-    }
-
-    override fun configurationProblem(node: SceneObject): String? {
-        val address = targetAddress ?: return null
-        if (address.isScene) return "Child Of requires a node target"
-        val target = node.resolveAddress(address) ?: return null
-        return if (node.sharesSpaceWith(target)) null else "Child Of requires a target in the same coordinate space"
+        if (owner is Scene && !address.isExternal && address.relative)
+            return "A scene constraint requires an explicit node path"
+        val target = owner.resolveTarget(address) as? SceneObject ?: return null
+        return if ((owner as? SceneObject)?.spatialScope === target.spatialScope) null
+        else "Child Of requires a target in the same coordinate space"
     }
 
     @EditorName("$LANG.target")

@@ -41,7 +41,25 @@ data class SceneSyncUpdate(
     val fields: List<SceneFieldDelta> = emptyList(),
     val sceneComponents: CompoundTag = CompoundTag(),
     val removedSceneComponents: List<UUID> = emptyList(),
+    val primary: String? = null,
 ) {
+    internal fun applyTo(scene: Scene) {
+        if (nodes != null) {
+            val branches = nodes.groupBy { it.path.first() }
+            require(primary == null || primary in branches) { "Unknown model binding '$primary'" }
+            scene.extensionOrNull<ScriptFields>()?.values?.clear()
+            scene.loadComponents {
+                for (root in scene.children.toList()) if (root.name !in branches) root.remove()
+                for ((name, records) in branches) {
+                    val root = scene.children.find { it.name == name } ?: scene.create(name)
+                    reconcile(root, records)
+                }
+                SceneComponentData.apply(scene, sceneComponents, true, removedSceneComponents.toSet())
+            }
+        }
+        applyFields(scene)
+    }
+
     internal fun applyTo(root: SceneObject) {
         if (nodes != null) {
             root.scene.extensionOrNull<ScriptFields>()?.values?.clear()
@@ -50,7 +68,7 @@ data class SceneSyncUpdate(
                 SceneComponentData.apply(root.scene, sceneComponents, true, removedSceneComponents.toSet())
             }
         }
-        applyFields(root)
+        applyFields(root.scene, root)
     }
 
     private fun reconcile(root: SceneObject, incoming: List<SceneNodeSync>) {
@@ -115,18 +133,24 @@ data class SceneSyncUpdate(
         mount.unresolvedOps = pending.map { if (it === op) op.copy(component = updated) else it }
     }
 
-    private fun applyFields(root: SceneObject) {
+    private fun applyFields(scene: Scene, branch: SceneObject? = null) {
         for (delta in fields) {
-            if (delta.target.isExternal || !delta.target.isScene && delta.target.path.firstOrNull() != root.name) continue
+            if (delta.target.isExternal) continue
+            val root = if (delta.target.isScene) null else {
+                val name = delta.target.path.firstOrNull() ?: continue
+                if (branch != null && name != branch.name) continue
+                scene.children.find { it.name == name } ?: continue
+            }
             if (delta.type == NODE_SCRIPT_ID) {
-                val values = root.scene.extension(::ScriptFields).values
+                if (root == null) continue
+                val values = scene.extension(::ScriptFields).values
                 val target = values.getOrPut(delta.target to delta.id) { CompoundTag() }
                 for (key in delta.fields.allKeys) target.put(key, delta.fields.get(key)!!.copy())
                 continue
             }
-            val node = root.resolveOwner(delta.target)
+            val node = if (root == null) scene else root.resolveEditTarget(delta.target)
             if (node == null) {
-                mergePending(root, delta)
+                if (root != null) mergePending(root, delta)
                 continue
             }
             if (node.isLocal(delta.id)) continue
@@ -201,9 +225,11 @@ internal class SceneFieldSync {
         return SceneFieldDelta(owner.ownerAddress, ref.id, type.toString(), data)
     }
 
-    fun baseline(root: SceneObject): SceneSyncUpdate {
-        val projection = root.scene.extensionOrNull<SceneProjection>()
-        val poses = root.scene.poseEngineOrNull?.restPoses().orEmpty()
+    fun baseline(root: SceneObject) = baseline(root.scene, root, listOf(root))
+
+    fun baseline(scene: Scene, primary: SceneObject? = null, roots: List<SceneObject> = scene.children): SceneSyncUpdate {
+        val projection = scene.extensionOrNull<SceneProjection>()
+        val poses = scene.poseEngineOrNull?.restPoses().orEmpty()
         val nodes = linkedMapOf<List<String>, SceneNodeSync>()
         val fields = mutableListOf<SceneFieldDelta>()
         fun visit(node: SceneObject, path: List<String>) {
@@ -218,10 +244,11 @@ internal class SceneFieldSync {
                 }
             }
             val before = nodes.size
+            val fromScene = node in scene.prefabMount.imported
             val record = SceneNodeSync(
-                path, node.isImported, node.sceneSource?.location, node.isSceneSourceOverridden,
+                path, node.isImported && !fromScene, node.sceneSource?.location, node.isSceneSourceOverridden,
                 (poses[node] ?: SceneConstraintSolver.unconstrainedPose(node))
-                    .takeUnless { it.hasSamePoseAs(node.baseTransform()) }?.let(SceneTransformSerializer::writePose),
+                    .takeUnless { it.hasSamePoseAs(if (fromScene) IDENTITY_TRANSFORM else node.baseTransform()) }?.let(SceneTransformSerializer::writePose),
                 projection?.enabled(node) ?: node.enabled, components,
                 node.removedDefaults.orEmpty().filter { id ->
                     node.createDefaultComponent(id)?.data?.let(SceneComponentData::synced) != false
@@ -229,7 +256,7 @@ internal class SceneFieldSync {
             )
             nodes[path] = record
             for (child in node.children) visit(child, path + child.name)
-            if (node.isImported && nodes.size == before + 1 && components.isEmpty && record.removed.isEmpty() &&
+            if (record.imported && nodes.size == before + 1 && components.isEmpty && record.removed.isEmpty() &&
                 record.pose == null && record.enabled == node.defaultEnabled && !record.overrideSource && node.unresolvedOps.isNullOrEmpty()
             ) nodes.remove(path)
             for (op in node.unresolvedOps.orEmpty()) {
@@ -252,8 +279,8 @@ internal class SceneFieldSync {
                 }
             }
         }
-        visit(root, listOf(root.name))
-        val owner = root.scene
+        for (root in roots) visit(root, listOf(root.name))
+        val owner = scene
         val sceneComponents = CompoundTag()
         for (id in owner.components.keys) {
             SceneComponentData.network(owner, id, projection)?.let { sceneComponents.put(id.toString(), it) }
@@ -261,12 +288,14 @@ internal class SceneFieldSync {
         val removed = owner.removedDefaults.orEmpty().filter {
             owner.createDefaultComponent(it)?.data?.let(SceneComponentData::synced) != false
         }
-        return SceneSyncUpdate(nodes.values.toList(), fields, sceneComponents, removed)
+        return SceneSyncUpdate(nodes.values.toList(), fields, sceneComponents, removed, primary?.name)
     }
 
-    fun drain(root: SceneObject): SceneSyncUpdate? {
+    fun drain(root: SceneObject) = drain(root.scene, root, listOf(root))
+
+    fun drain(scene: Scene, primary: SceneObject? = null, roots: List<SceneObject> = scene.children): SceneSyncUpdate? {
         if (!pending) return null
-        val update = if (structural) baseline(root) else SceneSyncUpdate(
+        val update = if (structural) baseline(scene, primary, roots) else SceneSyncUpdate(
             fields = dirty.mapNotNull { (ref, keys) -> encode(ref, keys) }
         )
         structural = false

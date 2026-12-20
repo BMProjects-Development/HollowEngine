@@ -5,13 +5,14 @@ import net.minecraft.world.level.Level
 import ru.hollowhorizon.hollowengine.client.models.internal.animator.AnimatorEvaluationContext
 import ru.hollowhorizon.hollowengine.client.models.internal.animator.fillAnimationVariables
 import ru.hollowhorizon.hollowengine.common.attachments.api.AttachmentRegistry
-import ru.hollowhorizon.hollowengine.common.attachments.api.sceneObjectOrNull
+import ru.hollowhorizon.hollowengine.common.attachments.api.sceneOrNull
 import ru.hollowhorizon.hollowengine.common.colliders.ServerColliderPoses.HISTORY_TICKS
 import ru.hollowhorizon.hollowengine.common.events.SubscribeEvent
 import ru.hollowhorizon.hollowengine.common.events.level.LevelEvent
 import ru.hollowhorizon.hollowengine.common.events.tick.TickEvent
 import ru.hollowhorizon.hollowengine.common.models.hasActiveAnimators
 import ru.hollowhorizon.hollowengine.common.scene.SceneConstraintSolver
+import ru.hollowhorizon.hollowengine.common.scene.Scene
 import ru.hollowhorizon.hollowengine.common.scene.SceneObject
 import ru.hollowhorizon.hollowengine.common.scene.pose.evaluatePoses
 import ru.hollowhorizon.hollowengine.common.scene.sceneModels
@@ -36,14 +37,13 @@ object ServerColliderPoses {
         root.hasActiveColliders() || root.hasActiveAnimators() || SceneConstraintSolver.hasActiveConstraints(root) ||
                 entity.sceneModels().any { ServerColliderAssets.runsOnServer(it.model) }
 
-    private fun poseModels(entity: Entity, root: SceneObject) {
+    private fun poseModels(entity: Entity, scene: Scene) {
         val gameTime = entity.level().gameTime
         val worldTransform = resolveNodeWorldTransform(entity, 1f)
-        root.scene.evaluatePoses(
+        scene.evaluatePoses(
             frame = Long.MIN_VALUE,
             force = true,
             updateRenderFrame = false,
-            scopeRoot = root,
         ) {
             AnimatorEvaluationContext().also {
                 fillAnimationVariables(it, entity, 1f, gameTime)
@@ -64,7 +64,7 @@ object ServerColliderPoses {
 
     /** All collider specs across [entity]'s models and standalone scene objects. */
     fun specs(entity: Entity): List<Pair<String?, Collider>> =
-        entity.sceneObjectOrNull?.collectSceneColliderSpecs().orEmpty()
+        entity.sceneOrNull?.children?.flatMap { it.collectSceneColliderSpecs() }.orEmpty()
 
     internal fun hostsIn(level: Level): List<ColliderHost> = hosts[level].orEmpty()
 
@@ -89,7 +89,7 @@ object ServerColliderPoses {
 fun onColliderServerTick(event: TickEvent.Server) {
     event.server.allLevels.forEach { level ->
         val entities = ArrayList<Entity>()
-        AttachmentRegistry.forEachSceneRoot(level) { entity, _ -> entities += entity }
+        AttachmentRegistry.forEachScene(level) { entity, _ -> entities += entity }
         ServerColliderPoses.tick(level, entities)
         ColliderPathObstacles.update(level, entities)
     }

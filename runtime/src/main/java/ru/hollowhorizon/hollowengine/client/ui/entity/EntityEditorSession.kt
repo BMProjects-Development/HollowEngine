@@ -56,16 +56,19 @@ internal class EntityEditorSession(
         private set
 
     private val mirrorScene = Scene(sceneContext)
-    var sceneRoot: SceneObject = createRoot(initial)
-        private set
+    val sceneRoot: SceneObject? get() = roots.find { it.name == (snapshot.primary ?: ROOT_NAME) }
+    val roots: List<SceneObject> get() = mirrorScene.children
+    val sceneOwner: Scene get() = mirrorScene
+
+    init { restore(initial) }
 
     var sceneRevision by mutableIntStateOf(0)
         private set
 
-    var selectedAddress by mutableStateOf(sceneRoot.address)
+    var selectedAddress by mutableStateOf(SceneAddress.scene())
         private set
 
-    val expandedNodes = mutableStateSetOf<SceneAddress>(sceneRoot.address)
+    val expandedNodes = mutableStateSetOf<SceneAddress>().apply { addAll(roots.map { it.address }) }
 
     var tab by mutableStateOf(EntityEditorTab.COMPONENTS)
     var query by mutableStateOf("")
@@ -85,25 +88,25 @@ internal class EntityEditorSession(
     val entityId: Int get() = snapshot.entityId
     val entity: Entity? get() = runCatching { Minecraft.getInstance()?.level?.getEntity(entityId) }.getOrNull()
 
-    val selectedNode: SceneObject
+    val selectedNode: SceneObject?
         get() {
             sceneRevision
-            return resolveNode(selectedAddress) ?: sceneRoot
+            return resolveNode(selectedAddress)
         }
 
-    val isRootSelected: Boolean get() = selectedNode === sceneRoot
+    val isRootSelected: Boolean get() = selectedAddress.isScene
 
     val totalSceneNodes: Int
         get() {
             sceneRevision
-            return countPersistentNodes(sceneRoot)
+            return roots.sumOf(::countPersistentNodes)
         }
 
     /** Virtual entity fields first on the root node, followed by the selected [SceneObject]'s components. */
     val entries: List<ComponentEntry>
         get() {
             sceneRevision
-            val node = selectedNode
+            val node = selectedNode ?: mirrorScene
             fun entriesFor(node: ComponentOwner) = node.components.entries.mapNotNull { (instanceId, value) ->
                 if (value is NodeScriptComponent || VfxBranch.requiresOwnNode(value::class) || SceneComponentData.isUnknown(value)) {
                     return@mapNotNull null
@@ -117,8 +120,8 @@ internal class EntityEditorSession(
                     enabled = node.componentEnabled(instanceId),
                 )
             }
-            return if (node === sceneRoot) {
-                snapshot.virtual.mapNotNull { entryOf(it, virtual = true) } + entriesFor(mirrorScene) + entriesFor(node)
+            return if (node === mirrorScene) {
+                snapshot.virtual.mapNotNull { entryOf(it, virtual = true) } + entriesFor(mirrorScene)
             } else {
                 entriesFor(node)
             }
@@ -128,7 +131,7 @@ internal class EntityEditorSession(
     val addable: List<ComponentType<*>>
         get() {
             sceneRevision
-            val node = selectedNode
+            val node = selectedNode ?: mirrorScene
             val ownerType = entity?.javaClass ?: Entity::class.java
             return ComponentRegistry.map { it.value }.filter { descriptor ->
                 if (descriptor.type == NodeScriptComponent::class ||
@@ -139,7 +142,7 @@ internal class EntityEditorSession(
                 if (ComponentLabels.isHidden(descriptor.codec.descriptor)) return@filter false
                 if (descriptor.rules.extensions.any { !it.java.isAssignableFrom(ownerType) && node.extensionOrNull(it) == null })
                     return@filter false
-                node.canOfferInEditor(descriptor) || node === sceneRoot && mirrorScene.canOfferInEditor(descriptor)
+                node.canOfferInEditor(descriptor)
             }.sortedBy { it.id.toString() }
         }
 
@@ -152,7 +155,7 @@ internal class EntityEditorSession(
         }
 
     fun selectNode(address: SceneAddress) {
-        if (resolveNode(address) == null) return
+        if (!address.isScene && resolveNode(address) == null) return
         selectedAddress = address
     }
 
@@ -163,8 +166,8 @@ internal class EntityEditorSession(
     fun accept(next: EntityEditorSnapshot) {
         if (next.entityId != entityId) return
         snapshot = next
-        PrefabOverrides.replace(sceneRoot, next.sceneData, includeScene = true)
-        if (resolveNode(selectedAddress) == null) selectedAddress = sceneRoot.address
+        restore(next)
+        if (resolveNode(selectedAddress) == null) selectedAddress = SceneAddress.scene()
         sceneRevision++
         pending = 0
     }
@@ -202,7 +205,7 @@ internal class EntityEditorSession(
             return
         }
         val instanceId = entry.instanceId ?: return
-        val node = (entry.value as? Component)?.ownerOrNull ?: selectedNode
+        val node = (entry.value as? Component)?.ownerOrNull ?: selectedNode ?: mirrorScene
         if (node.isRemoved || node.component(instanceId) !== entry.value) return
         val before = node.editComponentData(instanceId, syncOnly = false) ?: return
         val after = SceneComponentData.encode(value, entry.enabled, syncOnly = false) ?: return
@@ -213,7 +216,7 @@ internal class EntityEditorSession(
     fun setComponentEnabled(entry: ComponentEntry, enabled: Boolean) {
         if (entry.virtual) return
         val instanceId = entry.instanceId ?: return
-        val node = (entry.value as? Component)?.ownerOrNull ?: selectedNode
+        val node = (entry.value as? Component)?.ownerOrNull ?: selectedNode ?: mirrorScene
         if (node.isRemoved || node.component(instanceId) !== entry.value) return
         val current = node.component(instanceId) ?: return
         val before = node.editComponentData(instanceId, syncOnly = false) ?: return
@@ -224,7 +227,7 @@ internal class EntityEditorSession(
 
     fun add(descriptor: ComponentType<*>) {
         val value = descriptor.create()
-        val node = if (selectedNode === sceneRoot && !sceneRoot.canOfferInEditor(descriptor)) mirrorScene else selectedNode
+        val node = selectedNode ?: mirrorScene
         val instanceId = UUID.randomUUID()
         val after = SceneComponentData.encode(value, enabled = true, syncOnly = false) ?: return
         applySceneEdit(SceneEdit.Component(node.ownerAddress, instanceId, before = null, after = after))
@@ -233,31 +236,32 @@ internal class EntityEditorSession(
     fun remove(entry: ComponentEntry) {
         if (entry.virtual) return
         val instanceId = entry.instanceId ?: return
-        val node = (entry.value as? Component)?.ownerOrNull ?: selectedNode
+        val node = (entry.value as? Component)?.ownerOrNull ?: selectedNode ?: mirrorScene
         if (node.isRemoved || node.component(instanceId) !== entry.value) return
         val before = node.editComponentData(instanceId, syncOnly = false) ?: return
         applySceneEdit(SceneEdit.Component(node.ownerAddress, instanceId, before = before, after = null))
     }
 
-    fun addChildNode(parent: SceneObject = selectedNode, baseName: String = "Node"): Boolean {
-        if (ComponentHierarchy.childProblem(parent) != null) return false
+    fun addChildNode(parent: SceneObject? = selectedNode, baseName: String = "Node"): Boolean {
+        if (parent != null && ComponentHierarchy.childProblem(parent) != null) return false
         val name = nextChildName(parent, baseName)
         val branch = ScenePrefab.empty()
-        val edit = SceneEdit.Branch(parent.address, name, before = null, after = branch)
+        val address = parent?.address ?: SceneAddress.scene()
+        val edit = SceneEdit.Branch(address, name, before = null, after = branch)
         if (!applySceneEdit(edit)) return false
-        expandedNodes += parent.address
-        selectedAddress = parent.address.child(name)
+        expandedNodes += address
+        selectedAddress = parent?.address?.child(name) ?: SceneAddress(listOf(name))
         return true
     }
 
     fun removeNode(node: SceneObject): Boolean {
         if (node === sceneRoot || node.isRemoved || node.isImported) return false
-        val parent = node.parent ?: return false
+        val parent = node.parent?.address ?: SceneAddress.scene()
         val currentSelected = resolveNode(selectedAddress)
         val deletingSelection = currentSelected != null && isInSubtree(currentSelected, node)
-        val edit = SceneEdit.Branch(parent.address, node.name, node.editBranchData(syncOnly = false), after = null)
+        val edit = SceneEdit.Branch(parent, node.name, node.editBranchData(syncOnly = false), after = null)
         if (!applySceneEdit(edit)) return false
-        if (deletingSelection) selectedAddress = parent.address
+        if (deletingSelection) selectedAddress = parent
         return true
     }
 
@@ -337,20 +341,30 @@ internal class EntityEditorSession(
     val hasSlots: Boolean get() = snapshot.hasSlots
 
     private fun applySceneEdit(edit: SceneEdit): Boolean {
-        val applied = runCatching { edit.applyTo(sceneRoot, syncOnly = false) }.getOrDefault(false)
+        val applied = runCatching { edit.applyTo(mirrorScene, syncOnly = false) }.getOrDefault(false)
         if (!applied) return false
         sceneRevision++
         sendPacket(EditEntityScenePacket(entityId, snapshot.entityUuid, edit))
         return true
     }
 
-    private fun createRoot(state: EntityEditorSnapshot): SceneObject =
-        mirrorScene.create(ROOT_NAME).also { root ->
+    fun setOwnerSource(source: SceneSource?) {
+        if (snapshot.sceneSource == source) return
+        sendPacket(EditEntityScenePacket(entityId, snapshot.entityUuid,
+            SceneEdit.Source(SceneAddress.scene(), snapshot.sceneSource, source)))
+    }
+
+    private fun restore(state: EntityEditorSnapshot) {
+        if (state.sceneData.ownerType == PrefabOwner.SCENE) {
+            ScenePrefabPlacement.replace(mirrorScene, state.sceneData)
+        } else {
+            val root = sceneRoot ?: mirrorScene.create(ROOT_NAME)
             PrefabOverrides.replace(root, state.sceneData, includeScene = true)
         }
+    }
 
     private fun resolveNode(address: SceneAddress): SceneObject? =
-        mirrorScene.resolve(address)?.takeUnless { it.isRemoved }?.takeIf { isInSubtree(it, sceneRoot) }
+        mirrorScene.resolve(address)?.takeUnless { it.isRemoved }
 
     private fun isInSubtree(node: SceneObject, ancestor: SceneObject): Boolean {
         var current: SceneObject? = node
@@ -361,8 +375,8 @@ internal class EntityEditorSession(
         return false
     }
 
-    private fun nextChildName(parent: SceneObject, baseName: String): String {
-        val taken = parent.children.mapTo(HashSet(), SceneObject::name)
+    private fun nextChildName(parent: SceneObject?, baseName: String): String {
+        val taken = (parent?.children ?: roots).mapTo(HashSet(), SceneObject::name)
         if (baseName !in taken) return baseName
         var suffix = 2
         while ("$baseName $suffix" in taken) suffix++

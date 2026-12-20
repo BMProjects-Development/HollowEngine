@@ -15,8 +15,7 @@ import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorIcon
 import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorRange
 import ru.hollowhorizon.hollowengine.common.scene.Component
 import ru.hollowhorizon.hollowengine.common.scene.RequiresExtension
-import ru.hollowhorizon.hollowengine.common.scene.FormerlyOnRoot
-import ru.hollowhorizon.hollowengine.common.scene.Scene
+import ru.hollowhorizon.hollowengine.common.scene.RootOnly
 import kotlin.math.floor
 import kotlin.math.min
 
@@ -27,8 +26,8 @@ private const val LANG = "hollowengine.component.hollowengine.entity.navigation"
  * the NPC move and needs nothing of this.
  */
 @Registerable
-@FormerlyOnRoot
-@RequiresExtension(Scene::class, Entity::class)
+@RootOnly
+@RequiresExtension(Entity::class)
 @SerialName("hollowengine:entity/navigation")
 @EditorIcon("hollowengine:textures/gui/icons/curve.svg")
 @EditorDescription("$LANG.hint")

@@ -39,7 +39,7 @@ internal data class AnimationComponentEntry(
 )
 
 private fun AnimationAttachment.componentKey() =
-    AnimationComponentKey(target.path, id, target.isScene || target.isSelfRoot && component.formerlyOnRoot())
+    AnimationComponentKey(target.path, id, target.isScene || target.isSelfRoot && component.requiresSceneOwner())
 
 /** Authored attachments, their active windows and the underlying scene components. */
 internal class AnimationAttachments(

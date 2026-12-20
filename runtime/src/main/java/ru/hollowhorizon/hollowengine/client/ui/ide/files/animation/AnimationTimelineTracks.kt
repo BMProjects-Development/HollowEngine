@@ -109,7 +109,7 @@ internal class AnimationTimelineTracks(
         if (key.isScene || key.path.isNotEmpty() || key in specs) return key
         val sceneKey = key.copy(isScene = true)
         val spec = specs[sceneKey] ?: return key
-        return if (ComponentRules.of(spec.javaClass).formerlyOnRoot) sceneKey else key
+        return if (ComponentRules.of(spec.javaClass).rootOnly) sceneKey else key
     }
 
     fun specOf(key: AnimationComponentKey) = specs[key]

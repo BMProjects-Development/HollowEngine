@@ -329,8 +329,9 @@ class WorldObjectSceneTreeTest {
                 override val isDirectory = directory
             }).map { it.id }
 
-        assertEquals(listOf("new_prefab"), actionsFor("prefabs", directory = true))
-        assertEquals(listOf("new_prefab"), actionsFor("prefabs/npcs", directory = true))
+        val templates = listOf("new_prefab", "new_scene", "new_widget", "new_particle")
+        assertEquals(templates, actionsFor("prefabs", directory = true))
+        assertEquals(templates, actionsFor("prefabs/npcs", directory = true))
         assertTrue(actionsFor("", directory = true).isEmpty())
         assertTrue(actionsFor("data/test", directory = true).isEmpty())
         assertTrue(actionsFor("scripts", directory = true).isEmpty())

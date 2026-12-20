@@ -150,6 +150,16 @@ internal class SceneAnimationHost(
         }
     }
 
+    fun linkedAnimations(): Map<String, AnimationAsset> = buildMap {
+        refreshOptions()
+        for (option in options) {
+            val current = if (option == activeOption) document?.animation else null
+            val asset = current ?: option.filePath?.let(rootDir::resolve)?.takeIf(Files::isRegularFile)
+                ?.let { AnimationFormat.read(Files.readAllBytes(it)) } ?: AnimationAssets.of(option.animId, client = true)
+            put(option.label, requireNotNull(asset) { "Cannot inspect animation '${option.label}'" })
+        }
+    }
+
     fun select(option: SceneAnimOption?) {
         saveIfModified()
         playbackPick = null
@@ -222,6 +232,7 @@ internal class SceneAnimationHost(
     }
 
     private fun initializeAnimator(first: SceneAnimOption) {
+        if (prefabDocument.prefab.ownerType == PrefabOwner.SCENE) return
         val root = prefabDocument.root
         val entries = root.components.entries.filter { it.value is AnimatorComponent }
         if (entries.size > 1) return

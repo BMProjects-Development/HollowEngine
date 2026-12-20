@@ -39,18 +39,19 @@ internal fun surfaceHint(text: String) = Text(text, tags = listOf("insp-hint"))
 
 @Composable
 internal fun SceneComponentMenu(state: SceneEditorState, node: SceneObject) {
+    val owner = if (node === state.root && state.prefabDocument.prefab.ownerType == PrefabOwner.SCENE) node.scene else node
     val ui = node.isUiNode()
     val widget = node.componentOfType<UiWidget>(true)
     val key = "components-${node.address}"
     var expanded by remember(key) { mutableStateOf(false) }
     val entries = if (expanded) buildList {
-        val existing = visibleTreeComponents(node, node === state.root)
+        val existing = if (owner is Scene) owner.components.entries.toList() else visibleTreeComponents(node, node === state.root)
         for ((id, spec) in existing) {
             add(UiDropdownItem(componentLabel(spec), mark = UiMenuParts.icon(componentIcon(spec))) {
-                state.selectComponent(node.address, id)
+                state.selectComponent(owner.ownerAddress, id)
             })
         }
-        val choices = sceneComponentChoices(node, false).filterNot {
+        val choices = sceneComponentChoices(owner, false).filterNot {
             widget is UiBox && it is UiGap || !ui && it is UiWidget
         }
         val additions = componentItems(choices, enabled = !state.prefabDocument.readOnly) { spec ->
@@ -66,8 +67,8 @@ internal fun SceneComponentMenu(state: SceneEditorState, node: SceneObject) {
                 is UiTextEffects -> SceneStyleModifiers.write(spec, UiProps.TextEffects, emptyList())
             }
             val encoded = SceneComponentData.encode(spec, true) ?: return@componentItems
-            if (state.prefabDocument.edit(SceneEdit.Component(node.address, id, null, encoded))) {
-                state.selectComponent(node.address, id)
+            if (state.prefabDocument.edit(SceneEdit.Component(owner.ownerAddress, id, null, encoded))) {
+                state.selectComponent(owner.ownerAddress, id)
             }
         }
         additions.forEachIndexed { index, item ->

@@ -3,7 +3,7 @@ package ru.hollowhorizon.hollowengine.client.colliders
 import net.minecraft.client.Minecraft
 import net.minecraft.world.entity.Entity
 import net.minecraft.world.phys.Vec3
-import ru.hollowhorizon.hollowengine.common.attachments.api.sceneObjectOrNull
+import ru.hollowhorizon.hollowengine.common.attachments.api.sceneOrNull
 import ru.hollowhorizon.hollowengine.common.colliders.*
 
 /**
@@ -13,11 +13,11 @@ import ru.hollowhorizon.hollowengine.common.colliders.*
  */
 object ClientColliderPoses {
     fun of(entity: Entity): List<EntityCollider> {
-        val root = entity.sceneObjectOrNull ?: return emptyList()
+        val scene = entity.sceneOrNull ?: return emptyList()
         val partialTick = Minecraft.getInstance().timer.getGameTimeDeltaPartialTick(false)
         val host = hostLinearMatrix(entity, partialTick)
         val origin = hostPosition(entity, partialTick)
-        val placed = root.placeSceneColliders(host, origin)
+        val placed = scene.children.flatMap { it.placeSceneColliders(host, origin) }
         if (placed.isEmpty()) return emptyList()
         return applyOverrides(entity, placed)
     }
@@ -36,5 +36,5 @@ object ClientColliderPoses {
 
     /** All collider specs across [entity]'s models and standalone scene objects. */
     fun specs(entity: Entity): List<Pair<String?, Collider>> =
-        entity.sceneObjectOrNull?.collectSceneColliderSpecs().orEmpty()
+        entity.sceneOrNull?.children?.flatMap { it.collectSceneColliderSpecs() }.orEmpty()
 }

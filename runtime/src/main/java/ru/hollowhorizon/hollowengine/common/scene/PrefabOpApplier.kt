@@ -70,7 +70,8 @@ internal object PrefabOpApplier {
                 mount(owner, evalBase)
             }
         }
-        PrefabOverrides.applyForEditor(owner, prefab.ops, basePending, diagnostics)
+        val ops = if (prefab.ownerType == PrefabOwner.SCENE) prefab.ops.map { it.forSceneOwner() } else prefab.ops
+        PrefabOverrides.applyForEditor(owner, ops, basePending, diagnostics)
     }
 
     private fun seedImportedChildren(sceneNode: SceneObject, evalNode: EvaluatedNode) {
@@ -109,8 +110,32 @@ internal object PrefabOpApplier {
         }
     }
 
+    fun mountScene(scene: Scene, evaluated: EvaluatedPrefab) {
+        val mount = scene.prefabMount
+        val staleNodes = mount.imported.toMutableSet()
+        val staleComponents = mount.defaults.toMutableSet()
+        for ((name, child) in evaluated.root.children) {
+            val root = scene.children.find { it.name == name } ?: scene.create(name)
+            mountNode(root, child, null, mount, staleNodes, staleComponents)
+        }
+        for ((id, tag) in evaluated.root.sceneComponents) {
+            if (scene.setDefaultComponent(id) { SceneComponentData.readSceneComponent(tag, scene) }) {
+                val ref = SceneComponentRef(scene, id)
+                staleComponents.remove(ref)
+                mount.defaults.add(ref)
+            }
+        }
+        for (old in staleNodes) if (!old.isRemoved) old.remove()
+        mount.imported.removeAll(staleNodes)
+        for ((owner, id) in staleComponents) if (!owner.isRemoved) owner.removeDefaultComponent(id)
+        mount.defaults.removeAll(staleComponents)
+        mount.definitions = evaluated.definitions
+        mount.resolvedDependencies = evaluated.dependencies
+        mount.sourceReady = !evaluated.pending
+    }
+
     private fun mountNode(
-        target: SceneObject, node: EvaluatedNode, selfRoot: SceneObject, mount: SceneSourceMount,
+        target: SceneObject, node: EvaluatedNode, selfRoot: SceneObject?, mount: SceneSourceMount,
         staleNodes: MutableSet<SceneObject>, staleComponents: MutableSet<SceneComponentRef<ComponentOwner>>,
     ) {
         if (target !== selfRoot) {
@@ -129,7 +154,10 @@ internal object PrefabOpApplier {
         }
 
         fun mountComponent(owner: ComponentOwner, id: UUID, rawTag: CompoundTag) {
-            val definition = ComponentDefinition { SceneComponentData.readPrefabResolvingSelf(rawTag, selfRoot) }
+            val definition = ComponentDefinition {
+                if (selfRoot == null) SceneComponentData.readSceneComponent(rawTag, target.scene)
+                else SceneComponentData.readPrefabResolvingSelf(rawTag, selfRoot)
+            }
             if (!owner.setDefaultComponent(id, definition)) return
             val ref = SceneComponentRef(owner, id)
             staleComponents.remove(ref)

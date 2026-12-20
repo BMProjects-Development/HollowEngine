@@ -18,18 +18,19 @@ internal fun registerBuiltinProjectActions() {
             if (!context.isDirectory || !ScenePrefabs.isPrefabDirectory(context.path)) {
                 return@HollowIdeProjectActionProvider emptyList()
             }
-            listOf(
+            PrefabTemplate.entries.map { template ->
+                val key = if (template == PrefabTemplate.OBJECT) "hollowengine.gui.ide.objects.new_prefab"
+                    else "hollowengine.gui.prefab.new_${template.name.lowercase()}"
                 HollowIdeProjectAction(
-                    id = "new_prefab",
-                    label = "hollowengine.gui.ide.objects.new_prefab",
+                    id = "new_${template.fileName}",
+                    label = key,
                     icon = PartIcons.BONE,
                 ) { action ->
-                    val title = "hollowengine.gui.ide.objects.new_prefab".lang
-                    action.ide.createFile(action.path, title, "prefab", ScenePrefab.EXTENSION) {
-                        ScenePrefab.empty().bytes()
+                    action.ide.createFile(action.path, key.lang, template.fileName, ScenePrefab.EXTENSION) {
+                        template.create().bytes()
                     }
-                },
-            )
+                }
+            }
         },
     )
 }
