@@ -148,9 +148,9 @@ fun resolveNodeWorldTransform(host: Entity, partialTick: Float, local: TrsTransf
     return TrsTransformF().setCompositionOf(worldTranslation, worldRotation, local.scale)
 }
 
-/** How the host turns what it carries: a world object turns in its [SceneObject], any other entity with its body's yaw. */
+/** How the host turns what it carries: world objects carry an orientation, other entities use body yaw. */
 internal fun hostRotation(host: Entity, partialTick: Float): QuatF {
-    if (host is WorldObjectEntity) return QuatF.IDENTITY
+    if (host is WorldObjectEntity) return host.rotationAt(partialTick)
     val yaw = when (host) {
         is LivingEntity -> Mth.rotLerp(partialTick, host.yBodyRotO, host.yBodyRot)
         else -> Mth.rotLerp(partialTick, host.yRotO, host.yRot)

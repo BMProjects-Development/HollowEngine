@@ -91,7 +91,7 @@ internal class AnimationTimelineTracks(
             if (selected.isNotEmpty()) nodes[index] = selected
         }
         for ((index, track) in animation.properties.withIndex()) {
-            val key = keyFor(track) ?: continue
+            val key = track.componentKey() ?: continue
             val spec = specs[key] ?: continue
             val id = fieldId(key, ComponentFields.fieldName(spec, track.property))
             val selected = channels(properties[id] ?: continue)
@@ -102,14 +102,6 @@ internal class AnimationTimelineTracks(
         }
         if (count != picked.size) return null
         return ClipSelection(picked.minOf { it.time }, picked.maxOf { it.time }, nodes, fields, types)
-    }
-
-    fun keyFor(track: PropertyAnimationTrack): AnimationComponentKey? {
-        val key = track.componentKey() ?: return null
-        if (key.isScene || key.path.isNotEmpty() || key in specs) return key
-        val sceneKey = key.copy(isScene = true)
-        val spec = specs[sceneKey] ?: return key
-        return if (ComponentRules.of(spec.javaClass).rootOnly) sceneKey else key
     }
 
     fun specOf(key: AnimationComponentKey) = specs[key]
@@ -131,7 +123,7 @@ internal class AnimationTimelineTracks(
         specs.clear()
 
         for (entry in entries) specs[entry.key] = entry.spec
-        val byComponent = animation.properties.groupBy(::keyFor)
+        val byComponent = animation.properties.groupBy(PropertyAnimationTrack::componentKey)
         for (entry in entries) {
             val key = entry.key
             val group = group(componentGroupPath(key, entry.spec), componentKey(key))
@@ -241,7 +233,8 @@ internal class AnimationTimelineTracks(
         boneGroups[address] ?: bindBone(address, boneTracks(address, stored), stored)
 
     private fun boneTracks(address: SceneAddress, stored: List<NodeAnimationTrack> = emptyList()) = NodeTrackProperty.entries
-        .filterNot { it == NodeTrackProperty.WEIGHTS }
+        .filter { if (address.isScene) it == NodeTrackProperty.POSITION || it == NodeTrackProperty.ROTATION
+            else it != NodeTrackProperty.WEIGHTS }
         .associateWith { property ->
             val rest = property.rest
             val id = boneId(address, property)
@@ -295,7 +288,7 @@ internal class AnimationTimelineTracks(
         val fields = fieldTargets.entries.associateTo(linkedMapOf()) { (id, target) -> target to properties.getValue(id) }
         val nextProperties = buildList {
             for (track in animation.properties) {
-                val key = keyFor(track)
+                val key = track.componentKey()
                 val spec = specs[key]
                 if (key == null || spec == null) {
                     add(track)
@@ -431,6 +424,7 @@ internal class AnimationTimelineTracks(
     }
 
     private fun nodeGroupPath(address: SceneAddress): List<String> {
+        if (address.isScene) return listOf(animationText("scene_motion"))
         val path = address.path
         val name = address.displayName()
         val parentActor = enclosingNestedActorName(path)

@@ -131,16 +131,14 @@ class AnimationController(initialSpec: AnimationControllerLayerSpec) {
 /** Plays one clip (virtual model clip or authored `.anim` asset) while the controller stays in the state. */
 class ClipState(private var spec: ClipStateSpec) : AnimationState {
     private val playback = ClipPlayback()
-    private var sectioned = 0f
-    private var entering = true
+    private val sections = SectionClock()
     private var currentTime = 0f
 
     override val time: Float get() = currentTime
 
     override fun enter(from: AnimationPose?) {
         playback.reset()
-        sectioned = 0f
-        entering = true
+        sections.reset()
         currentTime = 0f
     }
 
@@ -159,30 +157,18 @@ class ClipState(private var spec: ClipStateSpec) : AnimationState {
         context.stateTime = currentTime
         val speed = evaluator.float(spec.speed, context, 1f)
         val authored = animation.asset
+        val motion = context.playedMotion(authored, target)
         val sampleTime = if (authored != null && authored.hasRules) {
-            throughSections(authored, speed, context)
+            sections.advance(authored, context.deltaTime * speed, spec.playMode, motion) {
+                evaluator.condition(it, context)
+            }.coerceAtMost(authored.duration)
         } else {
-            playback.advance(animation.duration, spec.playMode, speed, context.deltaTime)
+            playback.advance(animation.duration, spec.playMode, speed, context.deltaTime).also { playback.collect(motion) }
         }
         currentTime = if (authored != null && authored.hasRules) sampleTime else playback.time
-        return animation.sampleAt(target, context, sampleTime, allowed, 1f)
-    }
-
-    private fun throughSections(animation: AnimationAsset, speed: Float, context: AnimatorEvaluationContext): Float {
-        val condition = { source: String -> evaluator.condition(source, context) }
-        val by = (context.deltaTime * speed).coerceAtLeast(0f)
-        var at = animation.advance(sectioned, by, entering, condition).time
-        entering = false
-        val duration = animation.duration
-        if (duration > 0f && at >= duration) {
-            at = if (spec.playMode == AnimationPlayMode.Loop) {
-                animation.advance(0f, (at - duration).coerceAtMost(duration), true, condition).time.coerceAtMost(
-                    duration
-                )
-            } else duration
+        return animation.sampleAt(target, context, sampleTime, allowed, 1f).also {
+            if (motion != null) it.motion = motion.delta
         }
-        sectioned = at
-        return at
     }
 }
 

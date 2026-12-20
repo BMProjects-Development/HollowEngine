@@ -139,9 +139,16 @@ data class ClipAnimationLayerSpec(
     ): PlaybackStep? {
         val origin = anchorGameTime ?: startGameTime ?: return null
         val elapsed = (((gameTime - origin).toFloat() + partialTick) / 20f).coerceAtLeast(0f)
+        return advanceFromAnchor(animation, elapsed * speed.coerceAtLeast(0.01f), condition) { _, _, _ -> }
+    }
+
+    internal fun advanceFromAnchor(
+        animation: AnimationAsset, elapsed: Float, condition: (String) -> Boolean,
+        onSpan: (Float, Float, Boolean) -> Unit,
+    ): PlaybackStep {
         val from = if (anchorGameTime != null) anchorTime else 0f
         val entering = if (anchorGameTime != null) anchorEntering else true
-        return animation.advance(from, elapsed * speed.coerceAtLeast(0.01f), entering, condition)
+        return animation.advance(from, elapsed, entering, condition, onSpan)
     }
 }
 
@@ -311,6 +318,8 @@ data class BoneMask(
     @EditorName("$LAYER_LANG.mask.excludes")
     @EditorBone
     val excludes: Set<String> = emptySet(),
+    @EditorName("$LAYER_LANG.mask.scene")
+    val includeScene: Boolean = true,
 ) {
     companion object {
         fun full() = BoneMask(emptySet(), emptySet())

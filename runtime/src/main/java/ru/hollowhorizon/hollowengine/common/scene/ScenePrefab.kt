@@ -53,7 +53,7 @@ data class ScenePrefab private constructor(
     internal fun withOwnerType(ownerType: PrefabOwner, ops: List<PrefabOp>) =
         copy(ownerType = ownerType, ops = ops.toList())
 
-    fun applyTo(scene: Scene) = ScenePrefabPlacement.apply(scene, this)
+    fun applyTo(scene: Scene) = PrefabPlacement.apply(scene, this)
 
     fun write(output: OutputStream) {
         val text = SnbtPrinterTagVisitor("  ", 0, ArrayList()).visit(writeTag()) + "\n"
@@ -183,7 +183,7 @@ data class ScenePrefab private constructor(
             return NBTFormat.deserialize(serializer(), tag).upgradeSceneViews()
         }
 
-        fun capture(scene: Scene) = ScenePrefabPlacement.capture(scene, ComponentProjection.CONFIGURATION)
+        fun capture(scene: Scene) = PrefabPlacement.capture(scene, ComponentProjection.CONFIGURATION)
 
         fun capture(owner: SceneObject, includeScene: Boolean = false): ScenePrefab {
             check(!owner.isRemoved && !owner.scene.isClosed) { "Cannot capture a removed scene object" }
@@ -334,7 +334,7 @@ data class ScenePrefab private constructor(
                             }
 
                             is PrefabOp.SetComponent -> {
-                                val node = lookupOverrideTarget(op.path, "SetComponent")?.placementOwner(op.component, op.isScene) ?: continue
+                                val node = lookupOverrideTarget(op.path, "SetComponent")?.componentOwner(op.isScene) ?: continue
                                 val entryTag = if (remapSelf || node is Scene) {
                                     op.component.copy().also { copy ->
                                         SceneAddressRewriter.remapSelfAddresses(copy, anchor)
@@ -353,7 +353,7 @@ data class ScenePrefab private constructor(
 
                             is PrefabOp.RemoveComponent -> {
                                 val target = lookupTarget(op.path) ?: continue
-                                val node = if (op.isScene) target.requireSceneOwner() else target.bindingOwner(op.id)
+                                val node = target.componentOwner(op.isScene)
                                 pendingComponentWrites.removeAll { it.node === node && it.id == op.id }
                                 val prev = node.component(op.id)?.let { SceneComponentData.Value(it, node.componentEnabled(op.id)) }
                                 val wasRemovedDefault = node.removedDefaults?.contains(op.id) == true

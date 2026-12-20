@@ -446,8 +446,8 @@ class ClipLayer(clip: ClipAnimationLayerSpec) : SpecLayer(clip) {
 
     /** Seconds since the start time that playback has already covered. */
     private var played = 0f
-    private var sectioned = 0f
-    private var entering = true
+    private val sections = SectionClock()
+    private val anchored = AnchoredClock()
     private var currentTime = 0f
     private var currentWeight = 0f
 
@@ -469,22 +469,26 @@ class ClipLayer(clip: ClipAnimationLayerSpec) : SpecLayer(clip) {
         val speed = evaluator.float(clip.speed, context, 1f)
         val authored = animation.asset
 
+        val motion = context.playedMotion(authored, target)
         val over = when {
             authored != null && (clip.startGameTime != null || clip.anchorGameTime != null) -> {
                 val pace = speed.coerceAtLeast(MIN_SPEED)
-                val stepped = clip.played(authored, context.gameTicks, context.partialTick, pace) {
+                val stepped = anchored.advance(clip, authored, context, pace, motion) {
                     evaluator.condition(it, context)
-                }?.time ?: (age * pace)
+                }
                 currentTime = stepped.coerceIn(0f, authored.duration)
                 (stepped - authored.duration) / pace
             }
             authored != null && authored.hasRules -> {
-                val stepped = throughSections(authored, speed, context)
+                val stepped = sections.advance(authored, step(context) * speed, clip.playMode, motion) {
+                    evaluator.condition(it, context)
+                }
                 currentTime = stepped.coerceAtMost(authored.duration)
                 (stepped - authored.duration) / speed.coerceAtLeast(MIN_SPEED)
             }
             else -> {
                 currentTime = playback.advance(animation.duration, clip.playMode, speed, step(context))
+                playback.collect(motion)
                 if (playback.ended) playback.endElapsed else null
             }
         }
@@ -493,6 +497,10 @@ class ClipLayer(clip: ClipAnimationLayerSpec) : SpecLayer(clip) {
             // Deliver the final authored keys once. A faded layer must not jump back to full weight.
             if (authored != null && !finished && clip.stopAtGameTime == null && clip.fadeOut <= 0f) {
                 AnimationNla.collectMoments(authored, currentTime, currentWeight, target, context.isClientSide, context.animations)
+                if (motion != null) {
+                    finished = true
+                    return LayerPose(AnimationPose().also { it.motion = motion.delta })
+                }
             }
             finished = true
             return null
@@ -500,27 +508,13 @@ class ClipLayer(clip: ClipAnimationLayerSpec) : SpecLayer(clip) {
         val sampleTime = currentTime
         val allowed = mask(target)
         return LayerPose(
-            pose = animation.sampleAt(target, context, sampleTime, allowed, currentWeight * fadeOut),
+            pose = animation.sampleAt(target, context, sampleTime, allowed, currentWeight * fadeOut).also {
+                if (motion != null) it.motion = motion.delta
+            },
             weightScale = fadeOut,
             reference = clip.referencePose?.let { target.resolveAnimation(it, context.isClientSide) }
                 ?.samplePose(target, 0f, allowed, context.molang),
         )
-    }
-
-    private fun throughSections(animation: AnimationAsset, speed: Float, context: AnimatorEvaluationContext): Float {
-        val condition = { source: String -> evaluator.condition(source, context) }
-        val by = (step(context) * speed).coerceAtLeast(0f)
-        var at = animation.advance(sectioned, by, entering, condition).time
-        entering = false
-        val duration = animation.duration
-        if (duration > 0f && at >= duration) {
-            at = if (clip.playMode == AnimationPlayMode.Loop) {
-                animation.advance(0f, (at - duration).coerceAtMost(duration), true, condition)
-                    .time.coerceAtMost(duration)
-            } else at
-        }
-        sectioned = at
-        return at
     }
 
     private fun step(context: AnimatorEvaluationContext): Float {
@@ -574,6 +568,16 @@ class ProceduralLayer(procedural: ProceduralLayerSpec) : SpecLayer(procedural) {
 
 /** Where playback of one clip currently is, and which way it is going. */
 class ClipPlayback {
+    private var spanStart = 0f
+    private var spanEnd = 0f
+    private var mode = AnimationPlayMode.Once
+
+    internal fun collect(motion: PlayedMotion?, scale: Float = 1f, backwards: Boolean = false) {
+        if (motion == null) return
+        fun sample(t: Float) = (if (backwards) 1f - t else t) * scale
+        motion.span(sample(spanStart), sample(spanEnd), mode)
+    }
+
     var time: Float = 0f
         private set
     var reversed: Boolean = false
@@ -587,6 +591,8 @@ class ClipPlayback {
 
     /** Back to the first frame, which is where a state starts every time it is entered. */
     fun reset() {
+        spanStart = 0f
+        spanEnd = 0f
         time = 0f
         reversed = false
         ended = false
@@ -594,6 +600,9 @@ class ClipPlayback {
     }
 
     fun advance(duration: Float, playMode: AnimationPlayMode, speed: Float, deltaTime: Float): Float {
+        mode = playMode
+        spanStart = if (reversed && mode == AnimationPlayMode.PingPong) 2f * duration - time else time
+        spanEnd = spanStart
         if (duration <= 0f) {
             ended = playMode == AnimationPlayMode.Once
             if (ended) endElapsed += deltaTime.coerceAtLeast(0f)
@@ -604,6 +613,7 @@ class ClipPlayback {
             return duration
         }
 
+        spanEnd += speed * deltaTime
         val rawTime = time + speed * deltaTime * if (reversed) -1f else 1f
         val result = wrapTime(rawTime, duration, playMode, reversed)
         time = result.time

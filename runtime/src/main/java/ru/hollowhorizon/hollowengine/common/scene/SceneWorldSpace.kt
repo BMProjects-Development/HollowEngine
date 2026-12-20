@@ -4,6 +4,8 @@ import net.minecraft.world.entity.Entity
 import org.joml.Quaterniond
 import org.joml.Vector3d
 import ru.hollowhorizon.hollowengine.client.utils.math.conjugate
+import ru.hollowhorizon.hollowengine.client.utils.math.rotateBy
+import ru.hollowhorizon.hollowengine.common.utils.math.TrsTransformF
 import ru.hollowhorizon.hollowengine.common.colliders.hostPosition
 import ru.hollowhorizon.hollowengine.common.colliders.hostRotation
 import ru.hollowhorizon.hollowengine.common.utils.math.MutableMat4f
@@ -66,3 +68,14 @@ data class SceneWorldSpace(
 /** Absolute coordinates of this node's origin, including the scene's placement. */
 fun SceneObject.worldPosition(out: Vector3d = Vector3d()): Vector3d =
     scene.context.worldSpace().toWorld(worldTransform.getTranslation(), out)
+
+/** Factor an explicitly placed root into its host turn and the original model transform. */
+internal fun SceneObject.extractPlacementRotation(): QuatF? {
+    val placed = poseOverride() ?: return null
+    val base = baseTransform().rotation
+    val turn = (placed.rotation * base.conjugate()).normed()
+    if (abs(turn.w) >= 1f) return null
+    val offset = placed.translation.rotateBy(turn.conjugate())
+    applyAuthoredPose(TrsTransformF().setCompositionOf(offset, base, placed.scale), replicate = false)
+    return turn
+}

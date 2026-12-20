@@ -25,7 +25,7 @@ internal class SceneWorldVariant private constructor(val id: String, val documen
     private data class Slot(val path: List<String>, val id: UUID, val isScene: Boolean)
     private val components = buildMap<Slot, Boolean> {
         for (op in document?.ops.orEmpty()) when (op) {
-            is PrefabOp.SetComponent -> if (!op.component.getBoolean("patch")) put(Slot(op.path, op.id, op.targetsScene), true)
+            is PrefabOp.SetComponent -> if (!op.component.getBoolean("patch")) put(Slot(op.path, op.id, op.isScene), true)
             is PrefabOp.RemoveComponent -> put(Slot(op.path, op.id, op.isScene), false)
             else -> Unit
         }
@@ -63,7 +63,7 @@ internal class SceneWorldVariant private constructor(val id: String, val documen
     fun applyPatches(root: SceneObject) {
         for (op in document?.ops.orEmpty()) {
             if (op !is PrefabOp.SetComponent || !op.component.getBoolean("patch")) continue
-            val node = root.resolveRelative(op.path)?.placementOwner(op.component, op.isScene) ?: continue
+            val node = root.resolveRelative(op.path)?.componentOwner(op.isScene) ?: continue
             if (node.component(op.id) !is Component) continue
             val data = op.component.copy()
             if (!data.contains("enabled")) data.putBoolean("enabled", node.componentEnabled(op.id))
@@ -131,8 +131,8 @@ internal class SceneWorldVariant private constructor(val id: String, val documen
 
         fun spawn(scene: Scene, prefab: ScenePrefab) {
             require(prefab.ownerType == PrefabOwner.SCENE && prefab.ops.all(::allowed)) { "Invalid network scene" }
-            prefab.placementProblem(scene)?.let { throw IllegalArgumentException(it) }
             if (prefab.base != null && prefab.ops.isEmpty()) {
+                prefab.conditionProblem(ComponentPath.of(scene))?.let { throw IllegalArgumentException(it) }
                 scene.setSceneSource(SceneSource(prefab.base))
                 return
             }
@@ -215,7 +215,7 @@ internal class SceneWorldVariant private constructor(val id: String, val documen
         private fun patch(prefab: ScenePrefab, root: SceneObject?, node: ComponentOwner, edit: SceneEdit.Component): ScenePrefab {
             val path = if (node is SceneObject) PrefabOpEditor.relativePath(requireNotNull(root), node) else emptyList()
             val previous = prefab.ops.filterIsInstance<PrefabOp.SetComponent>().lastOrNull {
-                it.id == edit.id && it.path == path && it.targetsScene == edit.target.isScene
+                it.id == edit.id && it.path == path && it.isScene == edit.target.isScene
             }
             val before = requireNotNull(edit.before)
             val after = requireNotNull(edit.after)

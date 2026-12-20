@@ -19,6 +19,7 @@ import ru.hollowhorizon.hollowengine.client.ui.ide.files.HollowIdePrefabDocument
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.HollowIdeVfxDocument
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.animator.AnimatorColors
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.animation.animationText
+import ru.hollowhorizon.hollowengine.client.ui.ide.files.animation.SceneMotionGizmoTarget
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.animator.AnimatorStylesheet
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.vfx.VfxPreviewState
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.vfx.vfxText
@@ -460,10 +461,15 @@ private fun SceneViewport(
     val inViewport = selected?.let(vfxDoc::node)?.spatialScope === state.ui.viewAddress?.let(vfxDoc::node)?.childScope
     val sceneHost = if (inViewport) state.gizmoHost(selected) else null
     val target: () -> GizmoTarget? = {
-        if (selected == null || !inViewport || preview.viewportWidth <= 1f) null
+        if (!inViewport || preview.viewportWidth <= 1f) null
         else {
             preview.captureProjector(session.projector)
-            state.gizmoTarget(selected)
+            when {
+                selected != null -> state.gizmoTarget(selected)
+                activeSession != null && !state.selectionCleared && state.selectedComponent == null &&
+                    state.animations.canMoveScene -> SceneMotionGizmoTarget(activeSession)
+                else -> null
+            }
         }
     }
 

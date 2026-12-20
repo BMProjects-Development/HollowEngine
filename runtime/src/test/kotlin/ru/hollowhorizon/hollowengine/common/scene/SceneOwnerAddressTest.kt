@@ -152,24 +152,21 @@ class SceneOwnerAddressTest {
     }
 
     @Test
-    fun legacyPlacementUpgradesOnceAndKeepsItsUuid() {
+    fun sceneOnlyComponentsRequireAnExplicitSceneAddress() {
         Scene(SceneContext.SERVER).use { scene ->
             val root = scene.create("actor")
-            val id = UUID.randomUUID()
-            val legacy = PrefabOp.SetComponent(emptyList(), id, assertNotNull(SceneComponentData.encode(NoAi(), true)))
-            ScenePrefab.of(ops = listOf(legacy)).applyTo(root)
-            assertNull(root.component(id))
+            val id = scene.attach(NoAi())
             val component = assertIs<NoAi>(scene.component(id))
-            assertSame(component, ComponentAddress(SceneAddress.self(), id).resolve<NoAi>(root))
-            assertEquals(listOf(scene), scene.activeBindings(NoAi::class).map { it.owner })
-            assertFalse(root.accepts(NoAi()))
-            val state = assertNotNull(SceneWorldData.write(root)).getCompound("state")
-            val key = state.allKeys.single()
-            val old = CompoundTag().apply { put("state", CompoundTag().apply { put("#$id", state.getCompound(key)) }) }
-            Scene(SceneContext.SERVER).use { restored ->
-                SceneWorldData.apply(restored.create("other"), old)
-                assertIs<NoAi>(restored.component(id))
-            }
+            assertNull(ComponentAddress(SceneAddress.self(), id).resolveComponent(root))
+            assertSame(component, ComponentAddress(SceneAddress.scene(), id).resolveComponent(root))
+            assertNull(SceneWorldData.write(root))
+            val saved = assertNotNull(SceneWorldData.write(scene, root))
+            val state = saved.getCompound("state")
+            assertEquals(setOf(id.toString()), state.allKeys)
+            val old = CompoundTag().apply { put("state", CompoundTag().apply { put("#$id", state.getCompound(id.toString())) }) }
+            assertFailsWith<IllegalArgumentException> { SceneWorldData.apply(scene, old) }
+            assertSame(component, scene.component(id))
+            assertSame(root, scene.children.single())
         }
     }
 
@@ -218,15 +215,15 @@ class SceneOwnerAddressTest {
                 fun add(owner: ComponentOwner, amount: Float) {
                     val tag = assertNotNull(SceneComponentData.encode(Link().apply { this.amount = amount }, true))
                     val edit = SceneEdit.Component(owner.ownerAddress, id, null, tag)
-                    assertTrue(SceneWorldVariant.edit(root, edit, true) { edit.applyTo(root, true) })
+                    assertTrue(SceneWorldVariant.edit(scene, edit, true))
                 }
                 add(root, 2f)
                 add(scene, 8f)
-                assertNotNull(SceneWorldData.write(root))
+                assertNotNull(SceneWorldData.write(scene, root))
             }
             Scene(SceneContext.SERVER).use { scene ->
-                val root = scene.create("another")
-                SceneWorldData.apply(root, saved)
+                SceneWorldData.apply(scene, saved)
+                val root = scene.children.single()
                 val node = assertIs<Link>(root.component(id))
                 assertEquals(2f, node.amount)
                 assertTrue(node.serviceActive)

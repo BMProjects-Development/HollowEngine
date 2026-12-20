@@ -92,7 +92,6 @@ class HollowAttachments internal constructor(entity: Entity) {
     internal fun savedScene() = sceneOrNull?.let { SceneWorldData.write(it, sceneObjectOrNull) }
 
     internal fun loadScene(data: CompoundTag) {
-        if (!data.contains("roots")) return SceneWorldData.apply(sceneObject, data)
         SceneWorldData.apply(scene, data)
         sceneRoot = scene.children.find { it.name == data.getString("primary") }
     }
@@ -100,7 +99,7 @@ class HollowAttachments internal constructor(entity: Entity) {
     internal fun transferScene() = sceneOrNull?.let { owner ->
         val state = owner.extensionOrNull<SceneWorldState>()
         SceneTransfer(
-            sceneObjectOrNull?.name, ScenePrefabPlacement.capture(owner, ComponentProjection.TRANSFER),
+            sceneObjectOrNull?.name, PrefabPlacement.capture(owner, ComponentProjection.TRANSFER),
             owner.sceneSource, state?.ownerVariant, state?.linkedOverrides?.copy(),
             owner.children.mapNotNull { root -> root.worldVariant?.let { root.name to it } }.toMap(),
             buildMap {
@@ -119,7 +118,7 @@ class HollowAttachments internal constructor(entity: Entity) {
                 owner.prefabMount.source = transfer.source
                 owner.reloadSceneSource()
             }
-            ScenePrefabPlacement.replace(owner, transfer?.prefab ?: ScenePrefab.of(ownerType = PrefabOwner.SCENE))
+            PrefabPlacement.replace(owner, transfer?.prefab ?: ScenePrefab.of(ownerType = PrefabOwner.SCENE))
             sceneRoot = owner.children.find { it.name == transfer?.primary }
             val state = owner.extension(::SceneWorldState)
             state.ownerVariant = transfer?.ownerVariant

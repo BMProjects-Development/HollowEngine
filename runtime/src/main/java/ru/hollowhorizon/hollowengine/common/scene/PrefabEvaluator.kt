@@ -245,7 +245,7 @@ internal object PrefabEvaluator {
             is PrefabOp.SetPose -> target.pose = op.pose.copy()
             is PrefabOp.SetEnabled -> target.enabled = op.enabled
             is PrefabOp.SetComponent -> {
-                if (op.targetsScene) {
+                if (op.isScene) {
                     target.removedSceneComponents.remove(op.id)
                     target.sceneComponents[op.id] = op.component
                 } else {
@@ -255,9 +255,8 @@ internal object PrefabEvaluator {
             }
 
             is PrefabOp.RemoveComponent -> {
-                val scene = op.isScene || (op.id !in target.components && target.sceneComponents[op.id]?.requiresSceneOwner() == true)
-                val removed = if (scene) target.removedSceneComponents else target.removedComponents
-                val components = if (scene) target.sceneComponents else target.components
+                val removed = if (op.isScene) target.removedSceneComponents else target.removedComponents
+                val components = if (op.isScene) target.sceneComponents else target.components
                 val inherited = removed.add(op.id) && op.id in target.inheritedComponents
                 if (components.remove(op.id) == null && !inherited && !allowDeferOnPending) {
                     diagnostics += PrefabDiagnostic(

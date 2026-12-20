@@ -1,5 +1,7 @@
 package ru.hollowhorizon.hollowengine.common.animation
 
+import org.joml.Quaterniond
+import org.joml.Vector3d
 import net.minecraft.world.entity.Entity
 import ru.hollowhorizon.hollowengine.common.attachments.api.sceneObjectOrNull
 import ru.hollowhorizon.hollowengine.common.entities.NpcEntity
@@ -48,7 +50,23 @@ internal data class AnimationChannel(val node: ComponentOwner, val component: UU
             property.startsWith(other.property + ".") || other.property.startsWith(property + "."))
 }
 
+internal fun Scene.unclaimedMotion(motion: SceneMotion): SceneMotion =
+    extensionOrNull<AnimationClaims>()?.filter(this, motion) ?: motion
+
 private class AnimationClaims {
+    fun filter(scene: Scene, motion: SceneMotion): SceneMotion {
+        val claims = byNode[scene]?.keys ?: return motion
+        fun claimed(property: NodeTrackProperty) = claims.any { it.component == null && it.property == property.name }
+        val translation = !claimed(NodeTrackProperty.POSITION)
+        val rotation = !claimed(NodeTrackProperty.ROTATION)
+        return SceneMotion(
+            if (translation) motion.offset else Vector3d(),
+            if (rotation) motion.turn else Quaterniond(),
+            if (translation) motion.axes else 0,
+            rotation && motion.rotates,
+        )
+    }
+
     private val byNode = mutableMapOf<ComponentOwner, MutableMap<AnimationChannel, AnimationRole>>()
 
     fun acquire(key: AnimationChannel, role: AnimationRole): () -> Unit {
@@ -72,23 +90,29 @@ internal class AnimationOwnership : AutoCloseable {
     val active get() = actions.all { it.isActive }
 
     fun acquire(roles: List<AnimationRole>, onLost: () -> Unit) {
-        val controllers = linkedSetOf<NpcActionController>()
+        val controllers = linkedMapOf<NpcActionController, MutableSet<NpcActionKey>>()
         for (role in roles) {
             for (key in role.claims) {
                 releases += key.node.scene.extension(::AnimationClaims).acquire(key, role)
             }
-            if (role.claims.isNotEmpty()) role.actor.actions?.let(controllers::add)
+            if (role.claims.isEmpty()) continue
+            val controller = role.actor.actions ?: continue
+            val channels = controllers.getOrPut(controller) { linkedSetOf(NpcActionKeys.ANIMATION) }
+            if (role.claims.any { it.node is Scene && it.component == null }) channels += NpcActionKeys.MOVEMENT
         }
-        val channel = NpcActionKeys.ANIMATION
-        for (controller in controllers) {
-            check(controller.holder(channel) != NpcActionPriority.CUTSCENE) { "NPC animation channel is already in use" }
+        for ((controller, channels) in controllers) {
+            for (key in channels) check(controller.holder(key) != NpcActionPriority.CUTSCENE) {
+                "NPC channel '${key.id}' is already in use"
+            }
         }
         val owner = NpcActionOwner(NpcActionPriority.CUTSCENE)
-        for (controller in controllers) {
+        for ((controller, channels) in controllers) {
             releases += { controller.release(owner) }
-            val action = controller.hold(channel, owner, onLost)
-            actions += action
-            check(action.isActive) { "NPC animation channel was refused" }
+            for (key in channels) {
+                val action = controller.hold(key, owner, onLost)
+                actions += action
+                check(action.isActive) { "NPC channel '${key.id}' was refused" }
+            }
         }
     }
 

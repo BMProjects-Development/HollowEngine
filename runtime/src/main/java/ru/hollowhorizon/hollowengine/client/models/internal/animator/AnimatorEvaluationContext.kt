@@ -69,6 +69,7 @@ class AnimatorEvaluationContext() : Query {
 
     /** Numeric entity data by path, refilled once per frame and read through `d.`. */
     var data: Map<String, Float> = emptyMap()
+    internal var motionFrame: SceneMotionFrame? = null
     val animations = ArrayList<AnimationMoment>()
     internal var sceneSample: SceneAnimationSample? = null
         private set

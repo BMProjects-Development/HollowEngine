@@ -155,7 +155,7 @@ internal object AnimationClipCatalog {
     fun clipBadge(placement: AnimationClipPlacement): String? {
         val parts = ArrayList<String>(3)
         if (placement.blendMode == LayerBlendMode.Additive) parts += "+"
-        if (placement.mask.includes.isNotEmpty() || placement.mask.excludes.isNotEmpty()) parts += "M"
+        if (!placement.mask.includeScene || placement.mask.includes.isNotEmpty() || placement.mask.excludes.isNotEmpty()) parts += "M"
         if (placement.weightCurve.isNotEmpty()) parts += "~"
         return parts.takeIf { it.isNotEmpty() }?.joinToString("")
     }

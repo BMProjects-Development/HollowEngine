@@ -3,6 +3,9 @@ package ru.hollowhorizon.hollowengine.common.colliders
 import net.minecraft.world.entity.Entity
 import net.minecraft.world.level.Level
 import ru.hollowhorizon.hollowengine.client.models.internal.animator.AnimatorEvaluationContext
+import ru.hollowhorizon.hollowengine.client.models.internal.animator.SceneMotionFrame
+import ru.hollowhorizon.hollowengine.common.scene.advance
+import ru.hollowhorizon.hollowengine.common.animation.unclaimedMotion
 import ru.hollowhorizon.hollowengine.client.models.internal.animator.fillAnimationVariables
 import ru.hollowhorizon.hollowengine.common.attachments.api.AttachmentRegistry
 import ru.hollowhorizon.hollowengine.common.attachments.api.sceneOrNull
@@ -31,6 +34,7 @@ object ServerColliderPoses {
         HISTORY_TICKS,
         shouldTrack = ::shouldTrackEntity,
         poseBeforeRead = ::poseModels,
+        poseOnRead = false,
     )
 
     private fun shouldTrackEntity(entity: Entity, root: SceneObject): Boolean =
@@ -39,6 +43,7 @@ object ServerColliderPoses {
 
     private fun poseModels(entity: Entity, scene: Scene) {
         val gameTime = entity.level().gameTime
+        val frame = scene.context.movement?.let { SceneMotionFrame() }
         val worldTransform = resolveNodeWorldTransform(entity, 1f)
         scene.evaluatePoses(
             frame = Long.MIN_VALUE,
@@ -47,9 +52,11 @@ object ServerColliderPoses {
         ) {
             AnimatorEvaluationContext().also {
                 fillAnimationVariables(it, entity, 1f, gameTime)
+                it.motionFrame = frame
                 it.modelToWorld = worldTransform
             }
         }
+        if (frame != null) scene.context.advance(scene.unclaimedMotion(frame.motion))
     }
 
     private val hosts = HashMap<Level, List<ColliderHost>>()

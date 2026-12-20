@@ -194,22 +194,26 @@ class WorldObjectPosePacket(
     val y: Double,
     val z: Double,
     val rotation: List<Float>,
+    val orientation: List<Float>,
     val scale: List<Float>,
     val translation: List<Float> = listOf(0f, 0f, 0f),
     val sequence: Int = 0,
 ) : HollowPacket {
     override fun handle(player: Player) {
         val serverPlayer = player as? ServerPlayer ?: return
-        if (!serverPlayer.canEditEntities() || rotation.size != 4 || scale.size != 3 || translation.size != 3) return
+        if (!serverPlayer.canEditEntities() || rotation.size != 4 || orientation.size != 4 || scale.size != 3 || translation.size != 3) return
         if (!x.isFinite() || !y.isFinite() || !z.isFinite()) return
         val target = serverPlayer.level().worldObject(entityId) ?: return
-        val lenSq =
-            rotation[0] * rotation[0] + rotation[1] * rotation[1] + rotation[2] * rotation[2] + rotation[3] * rotation[3]
-        if (!lenSq.isFinite() || lenSq <= 1.0e-12f) return
-        val quat = QuatF(rotation[0], rotation[1], rotation[2], rotation[3]).normed()
+        fun validated(values: List<Float>): QuatF? {
+            val q = QuatF(values[0], values[1], values[2], values[3])
+            return q.takeIf { it.sqrLength().isFinite() && it.sqrLength() > 1e-12f }?.normed()
+        }
+        val hostRotation = validated(orientation) ?: return
+        val quat = validated(rotation) ?: return
         val scl = Vec3f(scale[0], scale[1], scale[2])
         val tr = Vec3f(translation[0], translation[1], translation[2])
         val transform = TrsTransformF().setCompositionOf(tr, quat, scl).copyValidatedPoseTo(TrsTransformF()) ?: return
+        target.placementRotation = hostRotation
         target.snapPosition(x, y, z)
         target.sceneObjectOrNull?.localTransform?.set(transform)
         EntityStateSync.markDirty(target)

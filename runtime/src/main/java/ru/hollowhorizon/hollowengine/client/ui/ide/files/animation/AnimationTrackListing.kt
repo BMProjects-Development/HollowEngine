@@ -96,8 +96,9 @@ internal class AnimationTrackListing(
         path: List<String>,
         components: Collection<AnimationComponentKey>,
         selectedComponent: AnimationComponentKey? = null,
+        sceneMotion: Boolean = false,
     ) {
-        val nodeAddress = path.takeIf { it.isNotEmpty() }?.let { tracks.addressFor(it) }
+        val nodeAddress = if (sceneMotion) SceneAddress.scene() else path.takeIf { it.isNotEmpty() }?.let { tracks.addressFor(it) }
         pickedGroup = selectedComponent?.let(::componentKey) ?: nodeAddress?.let(::boneKey)
         selection = if (selectedComponent != null) setOf(componentKey(selectedComponent)) else buildSet {
             nodeAddress?.let { add(boneKey(it)) }
@@ -108,7 +109,12 @@ internal class AnimationTrackListing(
         applyListing()
     }
 
-    private fun sceneBones() = scenePaths().map { tracks.addressFor(it) }
+    private val movable get() = clips.currentSceneRoot()?.scene?.movement != null
+
+    private fun sceneBones() = buildList {
+        if (movable) add(SceneAddress.scene())
+        scenePaths().mapTo(this) { tracks.addressFor(it) }
+    }
 
     /** Imported model clips may address a bone by name alone. Only use that alias when it is unique. */
     fun resolvePasteTracks(ids: Set<String>): Map<String, PasteTrack> {
@@ -116,6 +122,13 @@ internal class AnimationTrackListing(
         val paths = scenePaths()
         val counts = paths.groupingBy { it.last() }.eachCount()
         val result = mutableMapOf<String, PasteTrack>()
+        if (movable) {
+            val scene = SceneAddress.scene()
+            for ((property, track) in tracks.pasteTracks(scene)) {
+                val id = boneId(scene, property)
+                if (id in ids) result[id] = track
+            }
+        }
         for (path in paths) {
             val full = SceneAddress.self(path)
             val short = if (path.size > 1 && counts[path.last()] == 1) SceneAddress.self(path.last()) else null

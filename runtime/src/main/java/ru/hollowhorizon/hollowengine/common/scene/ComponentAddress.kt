@@ -14,7 +14,7 @@ data class ComponentAddress(
 ) : SchemaCopyable {
     override fun copyForSchema() = copy(node = node.copyForSchema())
 
-    fun resolveComponent(from: ComponentOwner): Any? = from.resolveOwner(node)?.bindingOwner(id)?.component(id)
+    fun resolveComponent(from: ComponentOwner): Any? = from.resolveOwner(node)?.component(id)
 
     inline fun <reified T : Any> resolve(from: ComponentOwner): T? =
         resolveComponent(from) as? T

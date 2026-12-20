@@ -34,6 +34,16 @@ enum class BodyMode {
     BLOCKING,
 }
 
+@Serializable
+enum class BodyRotation {
+    @EditorName("$LANG.rotation.default")
+    DEFAULT,
+    @EditorName("$LANG.rotation.yaw")
+    YAW,
+    @EditorName("$LANG.rotation.locked")
+    LOCKED,
+}
+
 @Registerable
 @RootOnly
 @RequiresExtension(Entity::class)
@@ -52,6 +62,7 @@ class BodyComponent(
     @EditorDescription("$LANG.height.hint")
     @EditorRange(min = 0.0)
     var height: Float = 0f,
+    var rotation: BodyRotation = BodyRotation.DEFAULT,
 ) : Component() {
     val hasSize: Boolean get() = width > 0f && height > 0f
 

@@ -97,16 +97,14 @@ internal class BoundAnimationPlan(
         return external
     }
 
-    private fun project(asset: AnimationAsset, scope: Scope): Map<AnimationRole, AnimationAsset> {
+    private fun project(asset: AnimationAsset, scope: Scope, includeScene: Boolean = true): Map<AnimationRole, AnimationAsset> {
         require(stack.size < AnimationNla.MAX_NESTING_DEPTH && stack.add(asset)) {
             "Cyclic or too deeply nested animation at '${scope.path}'"
         }
         val parts = linkedMapOf<AnimationRole, Part>()
         fun part(role: AnimationRole) = parts.getOrPut(role, ::Part)
         for (binding in asset.attachments) {
-            val location = resolve(scope, binding.target)
-            val dest = if (!location.path.isScene && location.node.placementOwner(binding.component) is Scene)
-                Scope(location.role, SceneAddress.scene(), location.node) else location
+            val dest = resolve(scope, binding.target)
             val payload = binding.component.copy()
             SceneAddressRewriter.remapBindings(payload.getCompound("data")) { reference(scope, dest.role, it) }
             val decoded = SceneComponentData.readPrefabResolvingSelf(payload, scope.base(dest.role))?.data
@@ -122,11 +120,8 @@ internal class BoundAnimationPlan(
             part(dest.role).attachments += binding.copy(target = scope.relative(dest), component = payload)
         }
         for (track in asset.properties) {
-            val location = resolve(scope, track.target)
-            val id = requireNotNull(track.componentId) { "Missing component ID at '${location.path}'" }
-            val dest = if (!location.path.isScene && (location.node.bindingOwner(id) is Scene ||
-                    temporary[location.node.scene to id]?.let { ComponentRules.of(it.javaClass).rootOnly } == true))
-                Scope(location.role, SceneAddress.scene(), location.node) else location
+            val dest = resolve(scope, track.target)
+            val id = requireNotNull(track.componentId) { "Missing component ID at '${dest.path}'" }
             checks += { validateField(dest, id, track) }
             val steps = track.discrete.map { key ->
                 key.copy(value = key.value.remap { reference(scope, dest.role, it) })
@@ -134,7 +129,7 @@ internal class BoundAnimationPlan(
             part(dest.role).fields += track.copy(target = scope.relative(dest), discrete = steps)
         }
         for (track in asset.nodes) {
-            require(track.target?.isScene != true) { "A pose track requires a node" }
+            if (track.target?.isScene == true && !includeScene) continue
             val dest = when {
                 track.target != null || track.node.isBlank() -> resolve(scope, track.target)
                 else -> {
@@ -143,7 +138,8 @@ internal class BoundAnimationPlan(
                     resolve(scope, path)
                 }
             }
-            dest.role.claim(dest.node, track.property.name)
+            if (dest.path.isScene && track.curves.none { it.visible && it.keys.isNotEmpty() }) continue
+            dest.role.claim(dest.owner, track.property.name)
             part(dest.role).nodes += track.copy(target = scope.relative(dest), node = dest.node.name)
         }
         for (placement in asset.clips) {
@@ -158,7 +154,7 @@ internal class BoundAnimationPlan(
                 claimModelClip(dest, pose, placement, resolved)
                 part(dest.role).clips += placement.bound(scope.relative(dest).takeUnless { it.isSelfRoot }, resolved)
             } else {
-                for ((role, projected) in project(child, dest)) {
+                for ((role, projected) in project(child, dest, includeScene && placement.mask.includesScene)) {
                     val relative = if (role === dest.role) scope.relative(dest).takeUnless { it.isSelfRoot } else null
                     part(role).clips += placement.bound(relative, AuthoredAnimationClip(placement.clip, projected))
                 }

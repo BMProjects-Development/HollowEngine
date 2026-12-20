@@ -115,7 +115,7 @@ internal fun AnimationEditorPanel(file: HollowIdeOpenFile) {
         val path = state.selectedPath
         val components = session.componentEntries(path).map { it.key }
         val activeComponent = state.selectedComponent?.takeIf { key -> components.any { it == key } }
-        session.listing.select(path, components, selectedComponent = activeComponent)
+        session.listing.select(path, components, selectedComponent = activeComponent, sceneMotion = path.isEmpty() && activeComponent == null)
     }
 
     val bones = remember(model, document.revision) {
@@ -167,14 +167,14 @@ internal fun AnimationEditorPanel(file: HollowIdeOpenFile) {
     val gizmoHost = remember(state) { AnimationSceneGizmoHost(state) }
     val gizmoTarget: () -> GizmoTarget? = {
         val node = state.nodeAt(state.selectedPath)
-        if (readOnly || node == null || node === viewer.mount.sceneRoot || state.selectedPath.isEmpty() || SceneConstraintSolver.hasEffectiveConstraint(
-                node
-            ) || viewer.viewport.viewportWidth <= 1f
-        ) {
-            null
-        } else {
+        if (readOnly || node == null || viewer.viewport.viewportWidth <= 1f || state.sceneLane != null) null
+        else {
             viewer.viewport.captureProjector(gizmo.projector)
-            AnimationBoneGizmoTarget(session, node)
+            when {
+                state.selectedPath.isEmpty() && state.selectedComponent == null -> SceneMotionGizmoTarget(session)
+                node === viewer.mount.sceneRoot || SceneConstraintSolver.hasEffectiveConstraint(node) -> null
+                else -> AnimationBoneGizmoTarget(session, node)
+            }
         }
     }
     val currentPointer by rememberUpdatedState(LocalPointer.current)
@@ -340,7 +340,7 @@ internal fun AnimationEditorPanel(file: HollowIdeOpenFile) {
             if (!readOnly) {
                 KeyInsertMenu(
                     state.keyMenu,
-                    onPick = { parts -> session.keyPicked(state.selectedPath, state.selectedComponent, parts) },
+                    onPick = { parts -> session.keyPicked(state.selectedPath, state.selectedComponent, parts, state.selectedPath.isEmpty()) },
                 ) {
                     state.keyMenu = null
                 }
@@ -387,7 +387,7 @@ private fun Toolbar(state: AnimationEditorState) {
         IconButton(PREVIEW_RESET_ICON, playbackText("preview_reset"), iconSize = 12f) { state.preview.reset() }
         if (!readOnly) {
             IconButton(KeyIcon, HollowKeys.INSERT_KEY.hint(animationText("key_picked")), iconSize = 12f) {
-                state.session.keyPicked(state.selectedPath, state.selectedComponent)
+                state.session.keyPicked(state.selectedPath, state.selectedComponent, sceneMotion = state.selectedPath.isEmpty())
             }
             IconButton(
                 icon = ImportIcon,
@@ -543,7 +543,7 @@ internal class AnimationEditorState(val document: HollowIdeAnimationDocument, va
         AnimationAssets.put(animationId(path), document.animation)
     }
 
-    private fun viewerFor(model: String) = ModelViewerState(model).apply { playsSounds = true }
+    private fun viewerFor(model: String) = ModelViewerState(model, previewMotion = true).apply { playsSounds = true }
 
     fun evaluatePreview() {
         viewer.mount.ensureReady()

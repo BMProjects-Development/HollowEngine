@@ -104,3 +104,28 @@ internal class AnimationSceneGizmoHost(
         state.session.editComponentSpec(key, entry, next, mergeKey = mergeKey)
     }
 }
+
+internal class SceneMotionGizmoTarget(private val session: AnimationTimelineSession) : GizmoTarget {
+    private val address = SceneAddress.scene()
+    override val values = session.bonePose(address).let { GizmoTransformValues(it.position, it.rotation, Vec3f.ONES) }
+    override val canReset get() = true
+    override fun canEdit(mode: GizmoEditMode) = mode != GizmoEditMode.SCALE
+    override fun beginEdit() = session.beginEditGesture()
+    override fun endEdit() = session.endEditGesture()
+    override fun restore() = session.restartEditGesture()
+
+    override fun place(values: GizmoTransformValues, mode: GizmoEditMode) {
+        when (mode) {
+            GizmoEditMode.TRANSLATE -> session.editBone(address, NodeTrackProperty.POSITION, values.translation)
+            GizmoEditMode.ROTATE -> session.editBone(address, NodeTrackProperty.ROTATION,
+                values.rotation.eulerDegreesXyz(session.boneValue(address, NodeTrackProperty.ROTATION)))
+            GizmoEditMode.SCALE -> Unit
+        }
+    }
+
+    override fun reset(mode: GizmoEditMode): Boolean {
+        if (!canEdit(mode)) return false
+        place(GizmoTransformValues(Vec3f.ZERO, QuatF.IDENTITY, Vec3f.ONES), mode)
+        return true
+    }
+}

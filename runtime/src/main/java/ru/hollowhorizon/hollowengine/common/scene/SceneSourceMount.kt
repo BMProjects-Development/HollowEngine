@@ -1,5 +1,6 @@
 package ru.hollowhorizon.hollowengine.common.scene
 
+import net.minecraft.nbt.CompoundTag
 import net.minecraft.resources.ResourceLocation
 import ru.hollowhorizon.hollowengine.common.models.modelSource
 import ru.hollowhorizon.hollowengine.common.scene.pose.poseDriverOrNull
@@ -346,3 +347,40 @@ internal fun SceneObject.poseOverride(): TrsTransformF? =
 
 internal fun SceneObject.restPose() =
     poseDriverOrNull()?.activeTarget?.animatedRestPose(this) ?: SceneConstraintSolver.unconstrainedPose(this)
+
+/** One live source per scene. A failed reload leaves the last valid instance in place. */
+fun Scene.setSceneSource(source: SceneSource?) {
+    if (source == sceneSource && sourceProblem == null) return
+    val next = source?.let {
+        val id = requireNotNull(ScenePrefabs.parse(it.location)) { "Invalid source '${it.location}'" }
+        requireNotNull(ScenePrefabs.evaluate(id, side = context.side)) { "Missing scene prefab '$id'" }
+    }
+    if (next != null) PrefabPlacement.check(next, this, replace = true)?.let { throw IllegalArgumentException(it) }
+    loadComponents {
+        PrefabOpApplier.mountScene(this, next ?: EvaluatedPrefab(EvaluatedNode(), emptyList(), emptySet(), false))
+        if (source != sceneSource) extensionOrNull<SceneWorldState>()?.linkedOverrides = CompoundTag()
+        prefabMount.source = source
+        if (source != null) extensionOrNull<SceneWorldState>()?.ownerVariant?.mountOwner(this)
+        prefabMount.problem = null
+        hierarchyChanged(true)
+    }
+}
+
+internal fun Scene.reloadSceneSource() {
+    val source = sceneSource ?: return
+    val id = ScenePrefabs.parse(source.location) ?: return
+    val asset = ScenePrefabs.evaluate(id, side = context.side)
+    val problem = if (asset == null) "Missing scene prefab '$id'" else PrefabPlacement.check(asset, this, replace = true)
+    if (prefabMount.problem != problem) {
+        prefabMount.problem = problem
+        hierarchyChanged(false)
+    }
+    if (problem == null && asset != null) loadComponents {
+        PrefabOpApplier.mountScene(this, asset)
+        extensionOrNull<SceneWorldState>()?.let { state ->
+            state.restoreLinked(this)
+            state.ownerVariant?.mountOwner(this)
+            extensionOrNull<ComponentLoad>()?.restoreWorld(this)
+        }
+    }
+}

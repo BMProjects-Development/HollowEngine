@@ -97,7 +97,7 @@ fun SceneEdit.applyTo(scene: Scene, syncOnly: Boolean = false): Boolean {
                 existing?.remove() ?: return false
             } else {
                 if (existing != null || after.ownerType != PrefabOwner.OBJECT ||
-                    after.ops.any { it is PrefabOp.SetComponent && it.targetsScene || it is PrefabOp.RemoveComponent && it.isScene })
+                    after.ops.any { it is PrefabOp.SetComponent && it.isScene || it is PrefabOp.RemoveComponent && it.isScene })
                     return false
                 val node = scene.create(name)
                 try {

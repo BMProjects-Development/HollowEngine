@@ -99,7 +99,7 @@ internal object PrefabOverrides {
             for (op in changes) when (op) {
                 is PrefabOp.AddNode -> children[op.name] = op
                 is PrefabOp.SetComponent -> {
-                    if (node.placementOwner(op.component, op.isScene) is Scene) {
+                    if (op.isScene) {
                         sceneRemovals.remove(op.id)
                         sceneData.put(op.id.toString(), op.component)
                     } else {
@@ -108,7 +108,7 @@ internal object PrefabOverrides {
                     }
                 }
                 is PrefabOp.RemoveComponent -> {
-                    if (op.isScene || node.bindingOwner(op.id) is Scene) {
+                    if (op.isScene) {
                         sceneData.remove(op.id.toString())
                         sceneRemovals += op.id
                     } else {
@@ -172,7 +172,7 @@ internal object PrefabOverrides {
                 }
                 is TargetResolution.Found -> {
                     val node = target.node
-                    if (op is PrefabOp.RemoveComponent && (if (op.isScene) node.scene else node.bindingOwner(op.id)).component(op.id) == null &&
+                    if (op is PrefabOp.RemoveComponent && node.componentOwner(op.isScene).component(op.id) == null &&
                         !basePending && !target.pendingSource) {
                         diagnostics += PrefabDiagnostic(
                             "<editor>", index, original, PrefabDiagnosticKind.MISSING_COMPONENT, "Missing component ${op.id}",
@@ -251,9 +251,9 @@ internal object PrefabOverrides {
                     target.setSceneSourceOverride(src)
                 }
             }
-            is PrefabOp.SetComponent -> SceneComponentData.applyEntry(target.placementOwner(op.component, op.isScene), op.id, op.component, syncOnly)
+            is PrefabOp.SetComponent -> SceneComponentData.applyEntry(target.componentOwner(op.isScene), op.id, op.component, syncOnly)
             is PrefabOp.RemoveComponent -> {
-                val owner = if (op.isScene) target.requireSceneOwner() else target.bindingOwner(op.id)
+                val owner = target.componentOwner(op.isScene)
                 if (!syncOnly || !owner.isLocal(op.id) && owner.component(op.id)?.let(SceneComponentData::synced) == true) {
                     owner.detach(op.id)
                 }

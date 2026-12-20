@@ -211,9 +211,9 @@ class PrefabPlacementTest {
                 delta.applyTo(client)
                 assertEquals(6f, client.children.last().componentOfType<Value>()?.amount)
                 assertEquals(4f, client.children.first().componentOfType<Value>()?.amount)
-                val snapshot = ScenePrefabPlacement.capture(scene, ComponentProjection.TRANSFER)
+                val snapshot = PrefabPlacement.capture(scene, ComponentProjection.TRANSFER)
                 Scene(SceneContext.SERVER).use { copy ->
-                    ScenePrefabPlacement.replace(copy, snapshot)
+                    PrefabPlacement.replace(copy, snapshot)
                     assertSame(copy.children.last(), copy.componentOfType<Value>()?.target)
                     assertEquals(6f, copy.children.last().componentOfType<Value>()?.amount)
                 }
@@ -245,9 +245,9 @@ class PrefabPlacementTest {
             assertEquals(9f, live.amount)
             assertNotNull(scene.component(attachment))
             assertEquals(before, SceneWorldData.write(scene, model))
-            val transfer = ScenePrefabPlacement.capture(scene, ComponentProjection.TRANSFER)
+            val transfer = PrefabPlacement.capture(scene, ComponentProjection.TRANSFER)
             Scene(SceneContext.SERVER).use { copy ->
-                ScenePrefabPlacement.replace(copy, transfer)
+                PrefabPlacement.replace(copy, transfer)
                 assertEquals(2f, copy.componentOfType<Value>()?.amount)
                 assertNull(copy.component(attachment))
                 val root = copy.children.single()
@@ -323,34 +323,87 @@ class PrefabPlacementTest {
                 verify(client)
             }
             Scene(SceneContext.CLIENT_DATA).use { mirror ->
-                ScenePrefabPlacement.replace(mirror, ScenePrefab.capture(server))
+                PrefabPlacement.replace(mirror, ScenePrefab.capture(server))
                 verify(mirror)
             }
             Scene(SceneContext.SERVER).use { moved ->
                 moved.setSceneSource(server.sceneSource)
-                ScenePrefabPlacement.replace(moved, ScenePrefabPlacement.capture(server, ComponentProjection.TRANSFER))
+                PrefabPlacement.replace(moved, PrefabPlacement.capture(server, ComponentProjection.TRANSFER))
                 verify(moved)
             }
         }
     }
 
     @Test
-    fun derivedLegacyAssetMigratesOnlyAtTheEntityBoundary() {
+    fun sceneAndBranchStateWithTheSameIdRoundTripIndependently() {
+        val saved = Scene(SceneContext.SERVER).use { scene ->
+            val actor = scene.create("actor")
+            val prop = scene.create("prop")
+            scene.attach(Value().apply { amount = 9f }, id)
+            actor.attach(Value().apply { amount = 4f }, id)
+            prop.attach(Value().apply { amount = 2f }, id)
+            assertNotNull(SceneWorldData.write(scene, actor))
+        }
+        Scene(SceneContext.SERVER).use { scene ->
+            SceneWorldData.apply(scene, saved)
+            assertEquals(9f, assertIs<Value>(scene.component(id)).amount)
+            val values = scene.children.associate { it.name to assertIs<Value>(it.component(id)).amount }
+            assertEquals(mapOf("actor" to 4f, "prop" to 2f), values)
+        }
+        SceneWorldData.duplicate(saved)
+        Scene(SceneContext.SERVER).use { copy ->
+            SceneWorldData.apply(copy, saved)
+            assertNull(copy.component(id))
+            assertEquals(setOf("actor", "prop"), copy.children.map { it.name }.toSet())
+            assertTrue(copy.children.all { it.component(id) == null })
+        }
+    }
+
+    @Test
+    fun linkedSceneChecksTheReferringDocumentBeforeTheSourceProvidesComponents() {
+        source.files[path] = ScenePrefab.of(ownerType = PrefabOwner.SCENE, ops = listOf(op(Value())))
+        val link = ScenePrefab.of(path.toString(), ownerType = PrefabOwner.SCENE,
+            conditions = listOf(PrefabCondition(listOf("place:value"))))
+        Scene(SceneContext.SERVER).use { scene ->
+            val problem = assertNotNull(link.placementProblem(scene))
+            assertEquals(problem, assertFailsWith<IllegalArgumentException> { SceneWorldVariant.spawn(scene, link) }.message)
+            assertNull(scene.sceneSource)
+            assertNull(scene.component(id))
+        }
+    }
+
+    @Test
+    fun sceneRootCollisionHasTheSameDiagnosticBeforeAndDuringPlacement() {
+        val prefab = ScenePrefab.of(ownerType = PrefabOwner.SCENE, ops = listOf(
+            PrefabOp.AddNode(name = "Hand"), PrefabOp.AddNode(name = "Model"), op(NoAi()),
+        ))
+        Scene(SceneContext.SERVER).use { scene ->
+            val model = scene.create("Model")
+            val problem = assertNotNull(prefab.placementProblem(scene))
+            assertEquals(problem, assertFailsWith<IllegalArgumentException> { prefab.applyTo(scene) }.message)
+            assertSame(model, scene.children.single())
+            assertNull(scene.component(id))
+        }
+    }
+
+    @Test
+    fun derivedNodePrefabCannotPromoteSceneOnlyComponents() {
         source.files[path] = ScenePrefab.of(ops = listOf(op(NoAi())))
         val derived = ScenePrefab.of(base = path.toString(), ops = listOf(PrefabOp.AddNode(name = "Hand")))
         source.files[other] = derived
         Scene(SceneContext.SERVER).use { scene ->
             val actor = scene.create("actor")
-            actor.setSceneSource(SceneSource(other.toString()))
-            assertIs<NoAi>(scene.component(id))
-            assertNull(actor.component(id))
-            assertNotNull(actor.child("Hand"))
+            assertNotNull(derived.placementProblem(actor))
+            assertFailsWith<IllegalArgumentException> { actor.setSceneSource(SceneSource(other.toString())) }
+            assertNull(actor.sceneSource)
+            assertNull(actor.child("Hand"))
+            assertNull(scene.component(id))
             val sibling = scene.create("fixture")
             val nested = sibling.create("prop")
             assertNotNull(derived.placementProblem(nested))
             assertFailsWith<IllegalArgumentException> { derived.applyTo(nested) }
             assertNull(nested.sceneSource)
-            assertEquals(1, scene.activeBindings(NoAi::class).size)
+            assertTrue(scene.activeBindings(NoAi::class).isEmpty())
         }
     }
 

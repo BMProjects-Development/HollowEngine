@@ -356,7 +356,7 @@ internal class EntityEditorSession(
 
     private fun restore(state: EntityEditorSnapshot) {
         if (state.sceneData.ownerType == PrefabOwner.SCENE) {
-            ScenePrefabPlacement.replace(mirrorScene, state.sceneData)
+            PrefabPlacement.replace(mirrorScene, state.sceneData)
         } else {
             val root = sceneRoot ?: mirrorScene.create(ROOT_NAME)
             PrefabOverrides.replace(root, state.sceneData, includeScene = true)

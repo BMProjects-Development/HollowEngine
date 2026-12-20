@@ -82,7 +82,7 @@ internal fun AnimationAsset.unresolvedTargets(root: SceneObject): Set<String> = 
     for (track in properties) {
         val node = owner(track) ?: continue
         val id = track.componentId
-        if (id == null || node.bindingOwner(id).component(id) == null && ComponentAddress(node.ownerAddress, id) !in temporary) {
+        if (id == null || node.component(id) == null && ComponentAddress(node.ownerAddress, id) !in temporary) {
             add("${node.ownerAddress.path.joinToString("/")}: ${track.property} ($id)")
         }
     }

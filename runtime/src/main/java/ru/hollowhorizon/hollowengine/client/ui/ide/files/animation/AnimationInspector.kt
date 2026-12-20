@@ -19,6 +19,7 @@ import ru.hollowhorizon.hollowengine.client.ui.inspector.*
 import ru.hollowhorizon.hollowengine.client.utils.lang
 import ru.hollowhorizon.hollowengine.common.animation.NodeTrackProperty
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.scene.ImageSourceField
+import ru.hollowhorizon.hollowengine.client.ui.ide.files.scene.SceneMotionFields
 import ru.hollowhorizon.hollowengine.common.ui.scene.UiImage
 import ru.hollowhorizon.hollowengine.common.models.ComponentFields
 import ru.hollowhorizon.hollowengine.common.scene.ChildOf
@@ -95,7 +96,10 @@ internal fun animationInspectorTarget(
             LocalEditorBones provides bones,
             LocalInspectorSceneOwner provides (state.nodeAt(path) ?: state.viewer.mount.sceneRoot),
         ) {
-            if (bone == null) AnimationFields(document, state.preview) else BoneFields(state, path)
+            if (bone == null) {
+                AnimationFields(document, state.preview)
+                Section(animationText("scene_motion")) { SceneMotionFields(state.session) }
+            } else BoneFields(state, path)
             NodeComponentsSection(state, path)
         }
     }

@@ -54,6 +54,7 @@ interface SceneContext {
     val enforcesExtensions: Boolean get() = false
     val preserveUnresolvedBindings: Boolean get() = !runsLifecycles
     fun <T : Any> extensionOrNull(type: KClass<T>): T? = null
+    val movement: SceneMovement? get() = null
     fun worldSpace(): SceneWorldSpace = SceneWorldSpace.IDENTITY
     fun resolveExternalScene(ownerId: UUID): SceneObject? = null
     fun resolveExternalOwner(ownerId: UUID): Scene? = resolveExternalScene(ownerId)?.scene
@@ -68,6 +69,8 @@ interface SceneContext {
         override val side = LogicalSide.SERVER
         override fun <T : Any> extensionOrNull(type: KClass<T>): T? =
             entityExtension(type, hostEntity, hostScope)
+
+        override val movement = hostEntity?.let(::EntitySceneMovement)
 
         override fun worldSpace(): SceneWorldSpace {
             val entity = hostEntity?.takeUnless { it.isRemoved } ?: return SceneWorldSpace.IDENTITY
@@ -193,6 +196,7 @@ data class SceneAddress(
  */
 class Scene(val context: SceneContext, internal val transformParent: SceneTransformParent? = null) : ComponentOwner,
     AutoCloseable {
+    val movement: SceneMovement? get() = transformParent as? SceneMovement ?: context.movement
     internal val prefabMount = SceneSourceMount()
     val sceneSource: SceneSource? get() = prefabMount.source
     val sourceProblem: String? get() = prefabMount.problem

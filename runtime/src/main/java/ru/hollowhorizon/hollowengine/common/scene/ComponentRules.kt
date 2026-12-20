@@ -18,7 +18,7 @@ internal interface ComponentValidation {
 @Target(AnnotationTarget.CLASS)
 annotation class AllowMultiple
 
-/** This component belongs to the scene itself, including when upgrading a legacy entity prefab. */
+/** Only the [Scene] itself can own this component. */
 @Inherited
 @Retention(AnnotationRetention.RUNTIME)
 @Target(AnnotationTarget.CLASS)

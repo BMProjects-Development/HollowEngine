@@ -138,11 +138,12 @@ internal object SceneComponentData {
         }
     }
 
-    fun readSceneComponent(raw: CompoundTag, scene: Scene): Value {
-        val tag = raw.copy()
-        SceneAddressRewriter.remapSelfAddresses(tag, SceneAddress())
-        return readPrefab(tag, copyPayload = false, side = scene.context.side)
+    fun absolute(raw: CompoundTag) = raw.copy().also {
+        SceneAddressRewriter.remapSelfAddresses(it, SceneAddress())
     }
+
+    fun readSceneComponent(raw: CompoundTag, scene: Scene): Value =
+        readPrefab(absolute(raw), copyPayload = false, side = scene.context.side)
 
     fun readPrefabResolvingSelf(rawTag: CompoundTag, selfRoot: SceneObject): Value? {
         val tag = resolveSelf(rawTag, selfRoot)

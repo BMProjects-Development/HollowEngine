@@ -161,6 +161,9 @@ data class NodeAnimationTrack(
     val editing: TrackEditing = TrackEditing(),
 ) : AnimationTarget {
     init {
+        require(target?.isScene != true || property == NodeTrackProperty.POSITION || property == NodeTrackProperty.ROTATION) {
+            "Only position and rotation can drive a scene"
+        }
         require(rotationChannels == RotationChannels.XYZ || property == NodeTrackProperty.ROTATION && !absoluteOrigin)
     }
 

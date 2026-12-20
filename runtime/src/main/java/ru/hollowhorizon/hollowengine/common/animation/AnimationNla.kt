@@ -211,7 +211,7 @@ object AnimationNla {
             val nestedTracks = LinkedHashMap<ScenePoseModel, MutableList<Pair<SceneObject, NodeAnimationTrack>>>()
             val tracks = if (includeChannels) asset.channelView(time, client, target, depth).nodes else emptyList()
             for (track in tracks) {
-                if (track.target?.isExternal == true) continue
+                if (track.target?.isExternal == true || track.target?.isScene == true) continue
                 val nestedTarget = resolveTrackNestedModel(target.root, track)
                 if (nestedTarget != null) {
                     nestedTracks.getOrPut(nestedTarget.first) { ArrayList() } += nestedTarget.second to track

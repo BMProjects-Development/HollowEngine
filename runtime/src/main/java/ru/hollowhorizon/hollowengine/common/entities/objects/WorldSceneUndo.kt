@@ -151,6 +151,7 @@ internal class WorldSceneUndo {
         }
         val extractedName = result.sourceName.takeIf(String::isNotBlank)
         val placement = result.extractedPlacement
+        created.placeExtracted(placement.localTransform)
         created.snapPosition(placement.position.x, placement.position.y, placement.position.z)
         extractedName?.let { created.customName = it.literal }
         if (!level.addFreshEntity(created)) {
@@ -265,7 +266,7 @@ internal class WorldSceneUndo {
         }
         val placement = saved.extractedPlacement
         recreated.snapPosition(placement.position.x, placement.position.y, placement.position.z)
-        recreated.sceneObject.localTransform.set(placement.localTransform)
+        recreated.placeExtracted(placement.localTransform)
         saved.extractedName?.let { recreated.customName = it.literal }
         if (!level.addFreshEntity(recreated)) {
             SceneBranchTransfer.restoreExtractedBranch(

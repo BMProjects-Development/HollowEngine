@@ -31,7 +31,7 @@ class ComponentPersistenceTest {
             server.onChanged.register { queue.record(it) }
             server.attach(NoAi(), frozen)
             server.attach(HideVanillaEntityModelComponent(), hidden, enabled = false)
-            val snapshot = assertNotNull(SceneWorldData.write(owner))
+            val snapshot = assertNotNull(SceneWorldData.write(server, owner))
             Scene(SceneContext.CLIENT_DATA).use { client ->
                 val mirror = client.create("entity")
                 assertNotNull(queue.drain(owner)).applyTo(mirror)
@@ -48,13 +48,13 @@ class ComponentPersistenceTest {
             snapshot
         }
         Scene(SceneContext.SERVER).use { scene ->
-            val restored = scene.create("entity")
-            SceneWorldData.apply(restored, saved)
+            SceneWorldData.apply(scene, saved)
+            val restored = scene.children.single()
             assertIs<NoAi>(scene.component(frozen))
             assertNull(restored.component(frozen))
             assertIs<HideVanillaEntityModelComponent>(scene.component(hidden))
             assertFalse(scene.componentEnabled(hidden))
-            assertEquals(saved, SceneWorldData.write(restored))
+            assertEquals(saved, SceneWorldData.write(scene, restored))
         }
     }
 
@@ -132,15 +132,13 @@ class ComponentPersistenceTest {
         types.register(CollidersComponent::class)
         val overrides = mapOf("arm" to ColliderOverride(hit = false, force = 2f))
         val saved = Scene(SceneContext.SERVER).use { scene ->
-            val owner = scene.create("player")
             scene.attach(PlayerSkinComponent("skin", "cape", "elytra", PlayerArms.SLIM))
             scene.attach(NameplateComponent(NameplateMode.SHOW_ON_HOVER))
             scene.attach(CollidersComponent(overrides))
-            assertNotNull(SceneWorldData.write(owner))
+            assertNotNull(SceneWorldData.write(scene))
         }
         Scene(SceneContext.SERVER).use { scene ->
-            val owner = scene.create("player")
-            SceneWorldData.apply(owner, saved)
+            SceneWorldData.apply(scene, saved)
             val skin = assertNotNull(scene.componentOfType<PlayerSkinComponent>())
             assertEquals(listOf("skin", "cape", "elytra"), listOf(skin.skin, skin.cape, skin.elytra))
             assertEquals(PlayerArms.SLIM, skin.arms)
