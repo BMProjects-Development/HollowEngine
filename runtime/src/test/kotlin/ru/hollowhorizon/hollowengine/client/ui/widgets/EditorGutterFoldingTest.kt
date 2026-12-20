@@ -2,6 +2,7 @@ package ru.hollowhorizon.hollowengine.client.ui.widgets
 
 import org.lwjgl.glfw.GLFW
 import ru.hollowhorizon.hollowengine.client.ui.*
+import ru.hollowhorizon.hollowengine.client.ui.layout.UiRect
 import ru.hollowhorizon.hollowengine.client.ui.style.compileHss
 import ru.hollowhorizon.hollowengine.client.ui.style.fontSize
 import ru.hollowhorizon.hollowengine.client.ui.style.opacity
@@ -139,6 +140,60 @@ class EditorGutterFoldingTest {
         val inside = edited.replace("call()", "changed()")
         state.folding.update(inside, shiftCodeFoldsThroughEdit(edited, inside, shifted))
         assertTrue(state.folding.projection().hiddenLines.isEmpty())
+    }
+
+    @Test
+    fun `fold state restores by header after offsets shift`() {
+        val state = TextFieldState(text, multiline = true)
+        state.folding.update(text, folds)
+        state.folding.toggle(folds.first())
+        val saved = state.folding.collapsedKeys()
+
+        val edited = "// file header\n$text"
+        val shiftedFolds = shiftCodeFoldsThroughEdit(text, edited, folds)
+        val restored = TextFieldFolding().apply {
+            restoreCollapsed(edited, shiftedFolds, saved)
+        }
+
+        assertTrue(restored.isCollapsed(shiftedFolds.first()))
+        assertFalse(restored.isCollapsed(shiftedFolds.last()))
+    }
+
+    @Test
+    fun `folding above the viewport keeps the visible document anchor in place`() {
+        val text = "fun outer() {\n" +
+            (1..18).joinToString("\n") { "    call$it()" } +
+            "\n}\n" +
+            (1..18).joinToString("\n") { "after$it()" }
+        val fold = CodeFold(text.indexOf('{'), text.indexOf("\n}"))
+        val anchor = text.indexOf("after10")
+        val state = TextFieldState(text, initialCaret = anchor, multiline = true, fontSize = 12f)
+        state.folding.update(text, listOf(fold))
+        val scroll = state.scroll
+        scroll.viewport = UiRect(0f, 0f, 320f, 60f)
+        val before = computeEditableFieldLayout(text, state.fontSize, null, false, 320f)
+        val beforeY = before.caretAt(anchor).y
+        scroll.jumpTo(y = beforeY - 24f)
+        state.autoScroll.follow(state, before, scroll, 0f)
+        val anchorScreenY = before.caretAt(before.documentOffsetAtY(scroll.offsetY)).y - scroll.offsetY
+
+        state.folding.toggle(fold)
+        val projection = state.folding.projection()
+        val after = computeEditableFieldLayout(
+            text,
+            state.fontSize,
+            null,
+            false,
+            320f,
+            hiddenLines = projection.hiddenLines,
+            projectedLines = projection.lines,
+            inlayHints = projection.placeholders,
+        )
+        state.autoScroll.follow(state, after, scroll, 0f)
+        val afterAnchor = after.documentOffsetAtY(scroll.offsetY)
+        val afterScreenY = after.caretAt(afterAnchor).y - scroll.offsetY
+
+        assertEquals(anchorScreenY, afterScreenY, 0.01f)
     }
 
     @Test

@@ -277,6 +277,7 @@ object HollowIdeOverlay {
             multiline = true,
             pasteTransformer = KotlinStringPasteTransformer.takeIf { (file.remoteLanguagePath ?: file.path).isKotlinSource() },
         ).also { state ->
+            state.folding.onStateChanged = { HollowIdeFoldingStore.save(file.path, state.folding) }
             // An undo made away from the text editor, from a preview or the history window, still reaches the file.
             state.onHistoryRestored = { text ->
                 model.updateText(file.path, text)
@@ -1382,6 +1383,14 @@ object HollowIdeOverlay {
         val diagnostics = editorSession.diagnostics(file.text)
         val structure = editorSession.structure(file.text)
         val preserveGutterCapacity = editorSession.isAnalysisPending(file.text)
+        var foldStateRestored by remember(file.path) { mutableStateOf(false) }
+        LaunchedEffect(file.path, preserveGutterCapacity) {
+            if (!preserveGutterCapacity && !foldStateRestored) {
+                editorState.folding.update(file.text, structure.folds)
+                HollowIdeFoldingStore.restore(file.path, file.text, structure.folds, editorState.folding)
+                foldStateRestored = true
+            }
+        }
         val gutterMarkers = ideGutterMarkers(file, structure, { model.save(file.path) }) { offset ->
             editorSession.resolveGutterTargets(file.text, offset) { targets ->
                 if (targets.size == 1) openDefinition(targets.single().location, file)
