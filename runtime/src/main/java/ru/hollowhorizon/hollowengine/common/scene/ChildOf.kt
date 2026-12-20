@@ -16,13 +16,7 @@ import ru.hollowhorizon.hollowengine.common.utils.math.eulerRotationXyz
 
 private const val LANG = "hollowengine.component.hollowengine.constraint.child_of"
 
-/**
- * Constrains a [SceneObject] to follow [target]'s world transform with a local offset, without reparenting the scene
- * hierarchy.
- *
- * Evaluated as a [ru.hollowhorizon.hollowengine.client.models.internal.animator.PoseContributor] at
- * `PosePriorities.CONSTRAINT`: `animator -> .anim/overrides -> Child Of -> authored constraints -> IK`.
- */
+/** A node follows visually. A scene moves its owner once after the target has finished posing. */
 @Registerable
 @RequiresExtension(ComponentOwner::class)
 @AllowMultiple
@@ -46,6 +40,9 @@ class ChildOf(
     @EditorName("$LANG.weight")
     @EditorRange(0.0, 1.0, slider = true)
     var weight: Float = 1f,
+    @EditorName("$LANG.collision")
+    @EditorDescription("$LANG.collision.hint")
+    var collision: SceneCollision = SceneCollision.RESPECT,
 ) : Component(), ComponentValidation {
     override fun configurationProblem(owner: ComponentOwner): String? {
         val address = targetAddress ?: return null

@@ -17,7 +17,6 @@ import ru.hollowhorizon.hollowengine.common.attachments.components.BodyComponent
 import ru.hollowhorizon.hollowengine.common.colliders.CollidersComponent
 import ru.hollowhorizon.hollowengine.common.colliders.EntityColliders
 import ru.hollowhorizon.hollowengine.common.entities.EntityBodies
-import ru.hollowhorizon.hollowengine.common.entities.objects.WorldObjectEntity
 import ru.hollowhorizon.hollowengine.common.events.LogicalSide
 import ru.hollowhorizon.hollowengine.common.events.factory.EventHandler
 import ru.hollowhorizon.hollowengine.common.utils.math.Mat4f
@@ -31,7 +30,6 @@ internal fun Entity.onSceneComponentChanged(type: KClass<*>) {
     when (type) {
         BodyComponent::class -> EntityBodies.onComponentsChanged(this)
         CollidersComponent::class -> EntityColliders.forget(this)
-        ChildOf::class -> if (this is WorldObjectEntity) onConstraintChanged()
     }
 }
 

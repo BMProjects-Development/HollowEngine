@@ -12,7 +12,7 @@ import ru.hollowhorizon.hollowengine.common.scene.SceneObject
  */
 internal class EntityColliderTrack(
     private val historyTicks: Int,
-    private val poseBeforeRead: (Entity, Scene) -> Unit,
+    private val poseBeforeRead: ((Entity, Scene) -> Unit)?,
 ) : AutoCloseable {
     private var posedAt = Long.MIN_VALUE
 
@@ -29,7 +29,7 @@ internal class EntityColliderTrack(
         if (pose) posedAt = now
 
         val scene = entity.sceneOrNull ?: return
-        if (pose) poseBeforeRead(entity, scene)
+        if (pose) poseBeforeRead?.invoke(entity, scene)
         val matrix = hostLinearMatrix(entity, 1f)
         val origin = hostPosition(entity, 1f)
         val combined = scene.children.flatMap { it.placeSceneColliders(matrix, origin) }
@@ -51,8 +51,7 @@ internal class EntityColliderTrack(
 internal class ColliderPoseTracks(
     private val historyTicks: Int,
     private val shouldTrack: (entity: Entity, root: SceneObject) -> Boolean,
-    private val poseBeforeRead: (Entity, Scene) -> Unit,
-    private val poseOnRead: Boolean = true,
+    private val poseBeforeRead: ((Entity, Scene) -> Unit)?,
 ) {
     /**
      * The track of [entity], or null when nothing in its scene needs posing or collision history.
@@ -71,7 +70,7 @@ internal class ColliderPoseTracks(
             EntityColliderTrack(historyTicks, poseBeforeRead)
         }
         if (advance || track.history.isEmpty()) {
-            track.advance(entity, advance || poseOnRead)
+            track.advance(entity, advance || poseBeforeRead != null)
         }
         return track
     }

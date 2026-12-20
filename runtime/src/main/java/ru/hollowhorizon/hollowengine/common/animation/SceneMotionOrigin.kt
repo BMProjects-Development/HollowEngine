@@ -2,7 +2,8 @@ package ru.hollowhorizon.hollowengine.common.animation
 
 import org.joml.Vector3d
 import ru.hollowhorizon.hollowengine.common.scene.SceneCollision
-import ru.hollowhorizon.hollowengine.common.scene.SceneContext
+import ru.hollowhorizon.hollowengine.common.scene.SceneSimulationStep
+import ru.hollowhorizon.hollowengine.common.scene.Scene
 import ru.hollowhorizon.hollowengine.common.scene.SceneWorldSpace
 import ru.hollowhorizon.hollowengine.common.utils.math.QuatF
 import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
@@ -32,15 +33,14 @@ class SceneMotionOrigin(space: SceneWorldSpace, val collision: SceneCollision = 
     }
 
     internal fun advance(
-        context: SceneContext, start: SceneMotion, delta: SceneMotion, initial: Boolean,
-    ): SceneWorldSpace? {
-        val mover = context.movement ?: return null
-        if (delta.empty && (!initial || start.empty)) return null
-        val current = context.worldSpace()
+        step: SceneSimulationStep, scene: Scene, start: SceneMotion, delta: SceneMotion, initial: Boolean,
+    ) {
+        if (delta.empty && (!initial || start.empty)) return
+        val current = step.base(scene)
         val origin = if (initial) place(start, current) else current
         val frame = start.from(base)
         val displacement = delta.from(frame).position.sub(frame.position)
         val rotation = if (delta.rotates) origin.rotation.orientation().mul(delta.turn).rotation() else origin.rotation
-        return mover.move(SceneWorldSpace(displacement.add(origin.position), rotation, current.scale), collision)
+        step.propose(scene, SceneWorldSpace(displacement.add(origin.position), rotation, current.scale), collision)
     }
 }

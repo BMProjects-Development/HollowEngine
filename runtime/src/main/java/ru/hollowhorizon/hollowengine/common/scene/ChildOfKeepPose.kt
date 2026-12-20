@@ -1,6 +1,7 @@
 package ru.hollowhorizon.hollowengine.common.scene
 
 import ru.hollowhorizon.hollowengine.common.models.modelRestPose
+import ru.hollowhorizon.hollowengine.client.utils.math.conjugate
 import ru.hollowhorizon.hollowengine.common.scene.pose.poseEngineOrNull
 import ru.hollowhorizon.hollowengine.common.utils.math.*
 import java.util.*
@@ -116,16 +117,41 @@ object ChildOfKeepPose {
         return computed
     }
 
-    /**
-     * Splits a root-level [baked] transform into the physical world translation offset (`baked.translation`)
-     * and the remaining local root transform (`translation = Vec3f.ZERO`, preserving `rotation` and `scale`).
-     */
-    fun splitRootWorldRelocation(baked: TrsTransformF): Pair<Vec3f, TrsTransformF> {
-        val delta = Vec3f(baked.translation)
-        val localRemaining = TrsTransformF().apply {
-            setCompositionOf(Vec3f.ZERO, QuatF(baked.rotation), Vec3f(baked.scale))
-        }
-        return delta to localRemaining
+    /** Rigid host offset. Target scale affects the grip position but never resizes the body. */
+    fun computeAttachOffsets(scene: Scene, targetAddress: SceneAddress): ChildOf? {
+        val target = scene.resolveOwner(targetAddress) as? SceneObject ?: return null
+        if (target.scene === scene || !target.isActive || target.spatialScope != null) return null
+        val current = scene.context.worldSpace()
+        val space = target.scene.context.worldSpace()
+        val inverse = MutableMat4f()
+        if (!target.worldTransform.invert(inverse)) return null
+        val position = inverse.mul(space.matrixFrom(current)).getTranslation()
+        if (!position.x.isFinite() || !position.y.isFinite() || !position.z.isFinite()) return null
+        val turn = (space.rotation * target.worldTransform.getRotation()).normed()
+        return ChildOf(targetAddress, position, (turn.conjugate() * current.rotation).normed().eulerDegreesXyz())
+    }
+
+    /** Replacing a target samples the actual accepted pose, including any previous constraint. */
+    fun applyAttachKeepingPose(
+        scene: Scene, componentId: UUID, targetAddress: SceneAddress, collision: SceneCollision? = null,
+    ): ChildOf? {
+        val previous = scene.component(componentId)
+        if (previous != null && previous !is ChildOf) return null
+        val computed = computeAttachOffsets(scene, targetAddress) ?: return null
+        computed.collision = collision ?: (previous as? ChildOf)?.collision ?: SceneCollision.RESPECT
+        if (previous is ChildOf) {
+            scene.setComponent(componentId, computed)
+            scene.setComponentEnabled(componentId, true)
+        } else scene.attach(computed, componentId)
+        return computed
+    }
+
+    /** The body is already at its accepted placement. Releasing it must not apply the offset twice. */
+    fun applyDetachKeepingPose(scene: Scene, componentId: UUID, remove: Boolean = false): Boolean {
+        if (scene.isClosed || scene.component(componentId) !is ChildOf) return false
+        if (remove) scene.detach(componentId) else scene.setComponentEnabled(componentId, false)
+        scene.keepPlacement(componentId)
+        return true
     }
 
     /**
@@ -138,32 +164,6 @@ object ChildOfKeepPose {
         node.localTransform.set(baked)
         SceneConstraintSolver.evaluate(node)
         return baked
-    }
-
-    /**
-     * Detaches [ChildOf] component [componentId] on a root host node (`WorldObjectEntity.sceneObject`) by moving
-     * the physical host entity via [relocateHost] by the baked translation delta and keeping only rotation/scale
-     * on `root.localTransform`.
-     */
-    fun applyRootDetachRelocatingHost(
-        root: SceneObject,
-        componentId: UUID,
-        remove: Boolean = false,
-        relocateHost: (Vec3f) -> Unit,
-    ): TrsTransformF? {
-        val baked = computeDetachLocalTransform(root) ?: return null
-        val (translationDelta, localRemaining) = splitRootWorldRelocation(baked)
-        if (remove) {
-            root.detach(componentId)
-        } else {
-            root.setComponentEnabled(componentId, false)
-        }
-        root.localTransform.set(localRemaining)
-        relocateHost(translationDelta)
-        if (!root.isRemoved && !root.scene.isClosed) {
-            SceneConstraintSolver.evaluate(root)
-        }
-        return localRemaining
     }
 
     private fun safeDivide(numerator: Float, denominator: Float): Float =

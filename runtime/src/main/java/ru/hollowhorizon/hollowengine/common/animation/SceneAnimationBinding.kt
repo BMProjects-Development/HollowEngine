@@ -42,9 +42,10 @@ class SceneAnimationBinding private constructor(
         check(isActive) { "Animation binding has lost an owner" }
         val entering = time.isNaN()
         val at = if (entering) 0f else time
+        val simulation = if (preview || seconds == 0f) null else SceneSimulationStep(playback = true)
         var firstSpan = entering
         val step = animation.advance(at, seconds, entering, condition) { from, to, _ ->
-            if (!preview && to > from && from < animation.duration) {
+            if (simulation != null && to > from && from < animation.duration) {
                 for ((root, assets) in layers) {
                     val context = root.scene.context
                     if (context.movement == null || !isActive) continue
@@ -52,14 +53,14 @@ class SceneAnimationBinding private constructor(
                     val origin = basis
                     for (asset in assets) {
                         val delta = trajectory.between(asset, from, to)
-                        if (origin == null) context.advance(delta)
-                        else origin.advance(context, trajectory.sample(asset, from), delta, firstSpan)
+                        if (origin == null) simulation.advance(root.scene, delta)
+                        else origin.advance(simulation, root.scene, trajectory.sample(asset, from), delta, firstSpan)
                     }
                 }
                 firstSpan = false
             }
         }
-        evaluate(step.time, values)
+        sample(step.time, values, simulation)
         return time
     }
     private var data = emptyMap<String, Float>()
@@ -95,7 +96,9 @@ class SceneAnimationBinding private constructor(
     }
 
     /** Updates all owners before solving cross-scene constraints. Repeating a time never advances a layer. */
-    fun evaluate(seconds: Float, values: Map<String, Float> = emptyMap()) {
+    fun evaluate(seconds: Float, values: Map<String, Float> = emptyMap()) = sample(seconds, values, null)
+
+    private fun sample(seconds: Float, values: Map<String, Float>, simulation: SceneSimulationStep?) {
         require(seconds.isFinite())
         if (!isActive) {
             close()
@@ -104,18 +107,18 @@ class SceneAnimationBinding private constructor(
         time = seconds.coerceIn(0f, animation.duration)
         data = values
         try {
-            refresh()
+            refresh(simulation)
         } catch (failure: Exception) {
             runCatching { close() }.exceptionOrNull()?.let(failure::addSuppressed)
             throw failure
         }
     }
 
-    private fun refresh() {
+    private fun refresh(simulation: SceneSimulationStep?) {
         val released = if (closed) {
             roles.asSequence().flatMap { it.claims }.filter { it.component == null }.mapNotNullTo(hashSetOf()) { it.node as? SceneObject }
         } else emptySet()
-        ScenePoseEngine.evaluateAll(scenes, shouldPose = { _, node, _, _ ->
+        ScenePoseEngine.evaluateAll(scenes, simulation = simulation, shouldPose = { _, node, _, _ ->
             roots.any { !it.isRemoved && node.isInBranch(it) }
         }, beforePose = { _, _, driver, _ ->
             if (released.isNotEmpty()) driver.activeTarget?.releaseFrozen(released)
@@ -139,7 +142,13 @@ class SceneAnimationBinding private constructor(
                 failures.capture { root.poseDriverOrNull()?.pipeline?.unregister(this) }
             }
         }
-        if (time.isFinite()) failures.capture(::refresh)
+        if (time.isFinite()) failures.capture {
+            val release = roles.any { role ->
+                val state = role.root.scene.extensionOrNull<SceneFollowState>()
+                state?.drivingId?.let { it in role.placementConstraints } == true
+            }
+            refresh(if (release && !preview) SceneSimulationStep(playback = true) else null)
+        }
         registrations.asReversed().forEach { failures.capture(it::close) }
         registrations.clear()
         failures.capture(ownership::close)

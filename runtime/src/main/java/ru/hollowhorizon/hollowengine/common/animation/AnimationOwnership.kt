@@ -36,6 +36,7 @@ internal class AnimationRole(val address: SceneAddress, val actor: AnimationActo
     val root get() = actor.root
     val label get() = address.owner?.toString() ?: address.path.joinToString("/").ifEmpty { "<stage>" }
     val claims = linkedSetOf<AnimationChannel>()
+    val placementConstraints = linkedSetOf<UUID>()
 
     fun claim(node: ComponentOwner, property: String, component: UUID? = null) {
         claims += AnimationChannel(node, component, property)
@@ -98,7 +99,9 @@ internal class AnimationOwnership : AutoCloseable {
             if (role.claims.isEmpty()) continue
             val controller = role.actor.actions ?: continue
             val channels = controllers.getOrPut(controller) { linkedSetOf(NpcActionKeys.ANIMATION) }
-            if (role.claims.any { it.node is Scene && it.component == null }) channels += NpcActionKeys.MOVEMENT
+            if (role.placementConstraints.isNotEmpty() || role.claims.any { it.node is Scene && it.component == null }) {
+                channels += NpcActionKeys.MOVEMENT
+            }
         }
         for ((controller, channels) in controllers) {
             for (key in channels) check(controller.holder(key) != NpcActionPriority.CUTSCENE) {

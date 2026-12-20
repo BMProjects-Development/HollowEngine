@@ -15,8 +15,8 @@ import java.util.IdentityHashMap
 import java.util.UUID
 
 /** One explicit cycle detected among [ChildOf] and hierarchy dependencies. */
-data class ChildOfCycle(val nodes: List<SceneObject>) {
-    fun describe(): String = nodes.joinToString(" -> ") { node ->
+data class ChildOfCycle(val nodes: List<SceneObject>, val placements: List<Scene> = emptyList()) {
+    fun describe(): String = (if (placements.isEmpty()) "" else "Scene placement: ") + nodes.joinToString(" -> ") { node ->
         if (node.isRemoved) node.name else node.address.path.joinToString("/").ifEmpty { node.name }
     }
 }
@@ -77,6 +77,14 @@ object SceneConstraintSolver {
     /** True when [node] has at least one active, enabled [ChildOf] resolving to an active target. */
     fun hasEffectiveConstraint(node: SceneObject): Boolean = collectResolvedConstraints(node).isNotEmpty()
 
+    fun hasEffectiveConstraint(scene: Scene): Boolean =
+        !scene.isClosed && scene.activeBindings(ChildOf::class).any { (owner, id) ->
+            if (owner !== scene) return@any false
+            val link = scene.component(id) as? ChildOf ?: return@any false
+            val target = link.target ?: return@any false
+            target.scene !== scene && target.isActive && link.weight.isFinite() && link.weight > 0f
+        }
+
     /** Check both ends, including disabled constraints and data-only editor components. */
     internal fun splitProblem(branch: SceneObject, descendantsOnly: Boolean): String? {
         if (!branch.scene.dependencies.hasConstraints || descendantsOnly && branch.children.isEmpty()) return null
@@ -133,7 +141,36 @@ object SceneConstraintSolver {
      * Evaluates all active [ChildOf] constraints across one or more linked [scenes] in a single unified
      * topological dependency graph (supporting cross-scene edges and detecting cross-scene cycles via Tarjan SCC).
      */
-    fun evaluateScenes(scenes: Collection<Scene>): SceneConstraintReport {
+    fun evaluateScenes(scenes: Collection<Scene>): SceneConstraintReport =
+        solve(scenes.filterNot { it.isClosed }.distinct(), null, ::evaluateNodes)
+
+    /** Only a simulation step may commit physical movement. Preview parents live in isolated scenes. */
+    internal fun solve(
+        scenes: List<Scene>, simulation: SceneSimulationStep?, finish: (List<Scene>) -> SceneConstraintReport,
+    ): SceneConstraintReport {
+        val hasPlacement = scenes.any { scene -> scene.activeBindings(ChildOf::class).any { it.owner === scene } }
+        val report = if (hasPlacement) {
+            val plan = ScenePlacementPlan(scenes)
+            val reports = mutableListOf(plan.report())
+            plan.finish(simulation) { reports += finish(it) }
+            SceneConstraintReport(reports.sumOf { it.evaluatedCount }, reports.flatMap { it.cycles })
+        } else {
+            for (scene in scenes) {
+                simulation?.commit(scene, null)
+                (scene.transformParent as? SceneMotionPreview)?.constrain(null)
+            }
+            finish(scenes)
+        }
+        for (scene in scenes) {
+            if (scene.isClosed || !hasActiveConstraints(scene)) continue
+            val state = scene.extension(::SceneConstraintState)
+            logNewCycles(state, report.cycles)
+            state.lastReport = report
+        }
+        return report
+    }
+
+    internal fun evaluateNodes(scenes: Collection<Scene>): SceneConstraintReport {
         val liveScenes = scenes.filter { !it.isClosed && hasActiveConstraints(it) }.distinct()
         if (liveScenes.isEmpty()) return SceneConstraintReport.EMPTY
 
@@ -151,10 +188,7 @@ object SceneConstraintSolver {
             } else restore(node)
         }
 
-        if (activeNodes.isEmpty()) {
-            for (scene in liveScenes) scene.extension(::SceneConstraintState).lastReport = SceneConstraintReport.EMPTY
-            return SceneConstraintReport.EMPTY
-        }
+        if (activeNodes.isEmpty()) return SceneConstraintReport.EMPTY
 
         val activeSet = Collections.newSetFromMap(IdentityHashMap<SceneObject, Boolean>())
         activeSet.addAll(activeNodes)
@@ -218,13 +252,7 @@ object SceneConstraintSolver {
             }
         }
 
-        val report = SceneConstraintReport(evaluatedCount = evaluatedCount, cycles = detectedCycles)
-        for (scene in liveScenes) {
-            val state = scene.extension(::SceneConstraintState)
-            logNewCycles(state, detectedCycles)
-            state.lastReport = report
-        }
-        return report
+        return SceneConstraintReport(evaluatedCount, detectedCycles)
     }
 
     private fun collectOrderedConstrainedNodes(scene: Scene): List<SceneObject> {

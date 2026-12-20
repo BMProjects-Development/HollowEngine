@@ -5,7 +5,10 @@ import net.minecraft.server.level.ServerLevel
 import net.minecraft.world.entity.Entity
 import net.minecraft.world.phys.Vec3
 import ru.hollowhorizon.hollowengine.client.utils.math.rotateBy
+import ru.hollowhorizon.hollowengine.common.attachments.api.scene
+import ru.hollowhorizon.hollowengine.common.attachments.api.sceneOrNull
 import ru.hollowhorizon.hollowengine.common.attachments.api.sceneObject
+import ru.hollowhorizon.hollowengine.common.attachments.api.sceneObjectOrNull
 import ru.hollowhorizon.hollowengine.common.entities.objects.WorldObjectEntity
 import ru.hollowhorizon.hollowengine.common.entities.objects.registry.worldObjects
 import ru.hollowhorizon.hollowengine.common.entities.objects.registry.worldObjectsOrNull
@@ -62,8 +65,9 @@ fun WorldObjectEntity.despawn() {
  * Finds a [SceneObject] inside this entity's scene by relative path (`"Body/BodyUp/RightHandItem"`)
  * or by bone/node name (`"RightHandItem"`). Blank returns the scene root.
  */
-fun Entity.node(pathOrName: String = ""): SceneObject? {
-    val root = sceneObject
+fun Entity.node(pathOrName: String = ""): SceneObject? = findNode(sceneObject, pathOrName)
+
+private fun findNode(root: SceneObject, pathOrName: String): SceneObject? {
     val trimmed = pathOrName.trim()
     if (trimmed.isEmpty()) return root
     if ('/' in trimmed) {
@@ -105,7 +109,54 @@ fun Entity.nodeWorldPosition(pathOrName: String = "", evaluatePose: Boolean = fa
 }
 
 /**
- * Constrains this entity (or its child node [nodePath]) to follow [targetEntity]'s [targetNode] via [ChildOf].
+ * Follows a bone with the physical owner, moving all its roots together.
+ * Use [attachTo] for a purely visual node constraint.
+ */
+fun Entity.attachSceneTo(
+    targetEntity: Entity,
+    targetNode: String = "",
+    positionOffset: Vec3f = Vec3f.ZERO,
+    rotationOffset: Vec3f = Vec3f.ZERO,
+    keepPose: Boolean = false,
+    collision: SceneCollision = SceneCollision.RESPECT,
+    id: UUID = DEFAULT_SCRIPT_CHILD_OF_ID,
+): UUID {
+    require(!level().isClientSide && level() === targetEntity.level() && this !== targetEntity)
+    require(!isRemoved && !targetEntity.isRemoved)
+    val targetRoot = requireNotNull(targetEntity.sceneObjectOrNull) { "Target has no scene root" }
+    val target = requireNotNull(findNode(targetRoot, targetNode)) { "Missing target node '$targetNode'" }
+    val address = targetRoot.targetAddressOf(target).withOwner(targetEntity.uuid)
+    val holder = scene
+    val previous = holder.component(id)
+    require(previous == null || previous is ChildOf) { "Component $id is not a Child Of constraint" }
+    if (keepPose) {
+        requireNotNull(ChildOfKeepPose.applyAttachKeepingPose(holder, id, address, collision)) {
+            "Cannot capture target '$address'"
+        }
+        return id
+    }
+    val link = ChildOf(address, positionOffset, rotationOffset, collision = collision)
+    if (previous == null) holder.attach(link, id) else {
+        holder.setComponent(id, link)
+        holder.setComponentEnabled(id, true)
+    }
+    return id
+}
+
+fun Entity.detachSceneConstraint(
+    id: UUID = DEFAULT_SCRIPT_CHILD_OF_ID,
+    keepPose: Boolean = false,
+    remove: Boolean = false,
+): Boolean {
+    val owner = sceneOrNull ?: return false
+    if (level().isClientSide || owner.component(id) !is ChildOf) return false
+    if (keepPose) return ChildOfKeepPose.applyDetachKeepingPose(owner, id, remove)
+    if (remove) owner.detach(id) else owner.setComponentEnabled(id, false)
+    return true
+}
+
+/**
+ * Constrains a visual node to follow [targetEntity]'s [targetNode] via [ChildOf].
  *
  * When [keepPose] is `true`, both scenes are evaluated first and offsets are computed via [ChildOfKeepPose]
  * so the world transform stays visually continuous across the attach frame.
@@ -164,11 +215,7 @@ fun Entity.attachTo(
 /**
  * Disables (or removes when [remove] is `true`) a script [ChildOf] constraint on [nodePath].
  *
- * When [keepPose] is `true`, the linked scenes are evaluated first so the world transform stays continuous:
- * - For a root [WorldObjectEntity] (`nodePath` is blank / targets the root), the physical entity is relocated
- *   to the final world position and only rotation/scale remain in [SceneObject.localTransform].
- * - For child nodes inside a scene (e.g. a hat inside a character prefab) or non-[WorldObjectEntity] hosts,
- *   the full transform is baked into [SceneObject.localTransform].
+ * Keeping the pose bakes the local transform without moving the entity.
  */
 fun Entity.detachConstraint(
     nodePath: String = "",
@@ -183,15 +230,8 @@ fun Entity.detachConstraint(
         existing.target?.scene?.let { scenes += it }
         scenes += holder.scene
         ScenePoseEngine.evaluateAll(scenes, force = true)
-        if (this is WorldObjectEntity && holder === sceneObject) {
-            val origin = position()
-            ChildOfKeepPose.applyRootDetachRelocatingHost(holder, id, remove = remove) { delta ->
-                relocateAndSync(origin.add(delta.x.toDouble(), delta.y.toDouble(), delta.z.toDouble()))
-            }
-        } else {
-            ChildOfKeepPose.applyDetachKeepingPose(holder, id)
-            if (remove) holder.detach(id)
-        }
+        if (ChildOfKeepPose.applyDetachKeepingPose(holder, id) == null) return false
+        if (remove) holder.detach(id)
         return true
     }
     if (remove) {
