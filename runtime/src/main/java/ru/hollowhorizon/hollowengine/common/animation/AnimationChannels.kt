@@ -35,7 +35,9 @@ private fun AnimationAsset.channelView(
                 ?: AnimationAssets.of(placement.clip, client) ?: return@mapNotNull null
             if (asset in stack) return@mapNotNull null
             val local = placement.localTimeAt(time, asset.duration) ?: return@mapNotNull null
-            Contribution(asset.channelView(local, client, target, depth + 1, stack), local, weight, placement.start,
+            val frame = asset.channelView(local, client, target, depth + 1, stack)
+            val masked = if (placement.mask.includesScene) frame else frame.copy(nodes = frame.nodes.filterNot { it.target?.isScene == true })
+            Contribution(masked, local, weight, placement.start,
                 row.indexOfFirst { it === placement })
         }
         if (samples.isNotEmpty()) result = result.mixRow(samples, time)

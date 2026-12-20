@@ -105,6 +105,9 @@ internal object SceneBranchTransfer {
         )
     }
 
+    private fun SceneObject.orientedTransform(): Mat4f =
+        MutableMat4f().rotate(scene.context.worldSpace().rotation).mul(worldTransform, MutableMat4f())
+
     /** Moves authored branch [branchAddress] from [sourceRoot] under [targetParentAddress] of [targetRoot]. */
     fun transferBranch(
         sourceRoot: SceneObject,
@@ -129,9 +132,9 @@ internal object SceneBranchTransfer {
         val sourceLocalPose = TrsTransformF().set(branch.localTransform)
         val targetLocalPose = explicitLocalPose?.let { TrsTransformF().set(it) } ?: computeLocalPoseInTarget(
             sourcePosition,
-            branch.worldTransform,
+            branch.orientedTransform(),
             targetPosition,
-            targetParent.worldTransform,
+            targetParent.orientedTransform(),
         )
         val targetName = uniqueSiblingName(targetParent, preferredName ?: sourceName)
         val targetPath = targetParent.address.path + targetName
@@ -174,7 +177,7 @@ internal object SceneBranchTransfer {
         val sourcePath = branch.address.path
         val extractedPath = extractedRoot.address.path
         val sourceLocalPose = TrsTransformF().set(branch.localTransform)
-        val extractedPlacement = computeExtractedPlacement(sourcePosition, branch.worldTransform)
+        val extractedPlacement = computeExtractedPlacement(sourcePosition, branch.orientedTransform())
         val full = ScenePrefab.branch(branch, ComponentProjection.TRANSFER)
         val rootPayload = full.placed(extractedPlacement.localTransform, branch.enabled).remap(sourcePath, extractedPath)
 

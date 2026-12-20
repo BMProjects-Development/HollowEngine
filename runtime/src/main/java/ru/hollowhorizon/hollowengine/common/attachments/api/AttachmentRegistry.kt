@@ -16,6 +16,7 @@ import ru.hollowhorizon.hollowengine.common.attachments.components.ai.AIComponen
 import ru.hollowhorizon.hollowengine.common.attachments.sync.EntityStateSync
 import ru.hollowhorizon.hollowengine.common.data.NbtDataStore
 import ru.hollowhorizon.hollowengine.common.data.Sync
+import ru.hollowhorizon.hollowengine.common.entities.objects.WorldObjectEntity
 import ru.hollowhorizon.hollowengine.common.scene.Scene
 import ru.hollowhorizon.hollowengine.common.scene.SceneObject
 import ru.hollowhorizon.hollowengine.common.scene.ComponentRegistry
@@ -55,7 +56,7 @@ object AttachmentRegistry {
     private const val MODEL_SCENE_NBT = "scene"
 
     /** Bump when the layout under [ROOT_NBT] changes. */
-    private const val CURRENT_VERSION = 2
+    private const val CURRENT_VERSION = 3
 
     private val levelStates = Collections.synchronizedMap(WeakHashMap<Level, LevelEntityState>())
     private val sideTransferState = Collections.synchronizedMap(linkedMapOf<Boolean, SideTransferState>())
@@ -232,7 +233,10 @@ object AttachmentRegistry {
             state.data.load(data)
             state.data.loadSyncPolicies(readSyncPolicies(root.compoundOrNull(DATA_SYNC_NBT)))
         }
-        if (modelScene != null) state.loadScene(modelScene)
+        if (modelScene != null) {
+            state.loadScene(modelScene)
+            if (entity is WorldObjectEntity) entity.restorePlacement(tag, state.sceneObjectOrNull)
+        }
     }
 
     private fun writeSyncPolicies(root: CompoundTag, policies: Map<String, Sync>) {

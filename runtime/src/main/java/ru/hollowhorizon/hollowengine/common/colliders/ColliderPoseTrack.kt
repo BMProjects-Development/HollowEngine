@@ -22,13 +22,14 @@ internal class EntityColliderTrack(
     var bounds: AABB? = null
         private set
 
-    fun advance(entity: Entity) {
+    fun advance(entity: Entity, pose: Boolean) {
         val now = entity.level().gameTime
         if (posedAt == now && history.isNotEmpty()) return
-        posedAt = now
+        if (posedAt == Long.MIN_VALUE) history.clear()
+        if (pose) posedAt = now
 
         val scene = entity.sceneOrNull ?: return
-        poseBeforeRead(entity, scene)
+        if (pose) poseBeforeRead(entity, scene)
         val matrix = hostLinearMatrix(entity, 1f)
         val origin = hostPosition(entity, 1f)
         val combined = scene.children.flatMap { it.placeSceneColliders(matrix, origin) }
@@ -51,6 +52,7 @@ internal class ColliderPoseTracks(
     private val historyTicks: Int,
     private val shouldTrack: (entity: Entity, root: SceneObject) -> Boolean,
     private val poseBeforeRead: (Entity, Scene) -> Unit,
+    private val poseOnRead: Boolean = true,
 ) {
     /**
      * The track of [entity], or null when nothing in its scene needs posing or collision history.
@@ -69,7 +71,7 @@ internal class ColliderPoseTracks(
             EntityColliderTrack(historyTicks, poseBeforeRead)
         }
         if (advance || track.history.isEmpty()) {
-            track.advance(entity)
+            track.advance(entity, advance || poseOnRead)
         }
         return track
     }

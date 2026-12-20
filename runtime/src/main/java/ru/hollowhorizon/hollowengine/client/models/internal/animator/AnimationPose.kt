@@ -1,12 +1,14 @@
 package ru.hollowhorizon.hollowengine.client.models.internal.animator
 
 import ru.hollowhorizon.hollowengine.client.models.internal.animator.AnimationPose.Companion.mix
+import ru.hollowhorizon.hollowengine.common.animation.SceneMotion
 import ru.hollowhorizon.hollowengine.common.models.LayerBlendMode
 import ru.hollowhorizon.hollowengine.common.scene.SceneConstraintSolver
 import ru.hollowhorizon.hollowengine.common.scene.pose.ScenePoseModel
 import ru.hollowhorizon.hollowengine.common.utils.math.*
 
 class AnimationPose {
+    internal var motion = SceneMotion.NONE
     private val bones = linkedMapOf<Int, BonePose>()
     private var nested: MutableMap<ScenePoseModel, AnimationPose>? = null
 
@@ -25,6 +27,7 @@ class AnimationPose {
     internal fun nestedPoseOrNull(model: ScenePoseModel): AnimationPose? = nested?.get(model)
 
     fun clear() {
+        motion = SceneMotion.NONE
         bones.clear()
         nested?.clear()
     }
@@ -39,6 +42,7 @@ class AnimationPose {
         fun mix(first: AnimationPose, second: AnimationPose, factor: Float): AnimationPose {
             val result = AnimationPose()
             val clamped = factor.coerceIn(0f, 1f)
+            result.motion = first.motion.blend(second.motion, clamped, crossfade = true)
             val nodeIds = first.entries.map { it.key }.toMutableSet().also { ids ->
                 ids += second.entries.map { it.key }
             }
@@ -101,6 +105,12 @@ class AnimationPose {
             val result = AnimationPose()
             val total = weights.sum()
             if (total <= 0f) return result
+            var accumulated = 0f
+            for ((i, pose) in poses.withIndex()) {
+                if (weights[i] <= 0f) continue
+                accumulated += weights[i]
+                result.motion = result.motion.blend(pose.motion, weights[i] / accumulated, crossfade = true)
+            }
 
             val nodes = LinkedHashSet<Int>()
             poses.forEach { pose -> pose.entries.forEach { nodes += it.key } }

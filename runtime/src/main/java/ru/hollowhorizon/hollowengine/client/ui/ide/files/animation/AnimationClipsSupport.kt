@@ -352,6 +352,9 @@ private fun BoneMaskEditor(
     onChange: (BoneMask) -> Unit,
 ) {
     FieldLabel(animationText("mask"), animationText("mask_hint"))
+    if (mask.includes.isEmpty()) ToggleRow(animationText("scene_motion"), mask.includeScene) {
+        onChange(mask.copy(includeScene = it))
+    }
     val serialized = formatBoneMask(mask)
     TextField(
         value = serialized,
@@ -360,7 +363,7 @@ private fun BoneMaskEditor(
         placeholder = animationText("import_nodes_filter_placeholder"),
         tags = listOf("insp-input", "insp-inline-input"),
         modifier = Modifier.size(100.percent, 22.px),
-        onChange = { typed -> onChange(parseBoneMask(typed)) },
+        onChange = { typed -> onChange(parseBoneMask(typed).copy(includeScene = mask.includeScene)) },
     )
     if (bones.isNotEmpty() && bones.size <= 36) {
         PillFlow(id = "nla-clip-mask-pills-$clipId") {

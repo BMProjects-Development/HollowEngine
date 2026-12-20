@@ -36,50 +36,140 @@ internal fun ComponentCondition.description(): String {
     return "$verb ${components.joinToString(join) { it.java.simpleName }} ($search)"
 }
 
+internal fun ScenePrefab.conditionProblem(path: ComponentPath): String? =
+    conditions.firstNotNullOfOrNull { it.problem(path, ownerType) }
+
 fun ScenePrefab.placementProblem(owner: ComponentOwner): String? =
     PrefabPlacement.check(ScenePrefabs.evaluate(this, side = owner.scene.context.side), owner)
 
 fun ScenePrefab.childProblem(parent: SceneObject): String? =
     PrefabPlacement.child(ScenePrefabs.evaluate(this, side = parent.scene.context.side), parent)
 
-/** Checks the destination before mounting, then the combined hierarchy without running any callbacks. */
-internal class PrefabPlacement private constructor(private val scene: Scene) {
-    private var projectedScene: List<ComponentPath.Member>? = null
-    private var previous: SceneSourceMount? = null
-    companion object {
-        fun child(asset: EvaluatedPrefab, parent: SceneObject) =
-            PrefabPlacement(parent.scene).validate(asset, null, ComponentPath.of(parent), false)
+internal object PrefabPlacement {
+    fun child(asset: EvaluatedPrefab, parent: SceneObject) =
+        PlacementValidation(parent.scene).validate(asset, null, ComponentPath.of(parent))
 
-        fun check(asset: EvaluatedPrefab, owner: ComponentOwner, replace: Boolean = false): String? {
-            val parent = (owner as? SceneObject)?.parent?.let { ComponentPath.of(it) }
-            return PrefabPlacement(owner.scene).validate(asset, owner, parent, replace)
+    fun check(asset: EvaluatedPrefab, owner: ComponentOwner, replace: Boolean = false): String? {
+        val parent = (owner as? SceneObject)?.parent?.let { ComponentPath.of(it) }
+        val previous = if (!replace) null else when (owner) {
+            is Scene -> owner.prefabMount
+            is SceneObject -> owner.sourceMount
+            else -> null
+        }
+        return PlacementValidation(owner.scene, previous).validate(asset, owner, parent)
+    }
+
+    fun apply(scene: Scene, document: ScenePrefab) {
+        val asset = ScenePrefabs.evaluate(document, side = scene.context.side)
+        check(asset, scene)?.let { throw IllegalArgumentException(it) }
+        val root = asset.root
+        val components = root.sceneComponents.mapValues { (_, tag) -> SceneComponentData.readSceneComponent(tag, scene) }
+        val branches = root.children.mapValues { (_, node) -> branch(node) }
+        scene.loadComponents {
+            val created = mutableListOf<SceneObject>()
+            try {
+                for ((name, prefab) in branches) {
+                    val node = scene.create(name)
+                    created.add(node)
+                    prefab.applyTo(node, syncOnly = false, preserveIds = true)
+                }
+                for ((id, data) in components) SceneComponentData.put(scene, id, data)
+            } catch (failure: Exception) {
+                for (node in created.asReversed()) node.remove()
+                throw failure
+            }
         }
     }
 
-    private fun validate(
-        asset: EvaluatedPrefab, owner: ComponentOwner?, parent: ComponentPath?, replace: Boolean,
+    private fun branch(node: EvaluatedNode): ScenePrefab {
+        val ops = mutableListOf<PrefabOp>()
+        fun emit(current: EvaluatedNode, path: List<String>) {
+            require(current.sceneComponents.isEmpty() && current.removedSceneComponents.isEmpty()) {
+                "Scene components must be placed directly on the scene"
+            }
+            for ((id, tag) in current.components) ops += PrefabOp.SetComponent(path, id, SceneComponentData.absolute(tag))
+            for (id in current.removedComponents) ops += PrefabOp.RemoveComponent(path, id)
+            for (op in current.mountedOps) ops += op.reroot(path + op.targetPath)
+            for ((name, child) in current.children) {
+                ops += PrefabOp.AddNode(path, name, child.pose, child.enabled ?: true, child.source)
+                emit(child, path + name)
+            }
+        }
+        node.pose?.let { ops += PrefabOp.SetPose(emptyList(), it) }
+        node.enabled?.let { ops += PrefabOp.SetEnabled(emptyList(), it) }
+        emit(node, emptyList())
+        return ScenePrefab.of(node.source, ops)
+    }
+
+    fun capture(scene: Scene, projection: ComponentProjection): ScenePrefab {
+        val ops = mutableListOf<PrefabOp>()
+        val snapshot = scene.extensionOrNull<SceneProjection>()
+        for ((id, value) in scene.components) {
+            val entry = scene.componentSet.entry(id) ?: continue
+            if (snapshot?.includes(entry) == false) continue
+            val tag = if (projection == ComponentProjection.NETWORK) SceneComponentData.network(scene, id)
+                else SceneComponentData.encode(value, snapshot?.enabled(entry) ?: entry.enabled, projection, snapshot?.fields(entry))
+            if (tag != null) ops += PrefabOp.SetComponent(emptyList(), id, tag, isScene = true)
+        }
+        for (node in scene.children) {
+            val branch = ScenePrefab.branch(node, projection, projectScene = true)
+            val addresses = branch.ops.map { op ->
+                if (op !is PrefabOp.SetComponent) return@map op
+                val scope = node.resolveRelative(op.path)?.enclosingSourceRoot() ?: node
+                val raw = op.component.copy()
+                SceneAddressRewriter.remapSelfAddresses(raw, scope.address)
+                op.copy(component = raw)
+            }
+            ops += branch.withOps(addresses).insertOps(emptyList(), node.name)
+        }
+        return ScenePrefab.of(ops = ops, ownerType = PrefabOwner.SCENE)
+    }
+
+    /** Restoring a snapshot replaces its destination, so placement conditions no longer apply. */
+    fun replace(scene: Scene, document: ScenePrefab) = scene.loadComponents {
+        require(document.ownerType == PrefabOwner.SCENE)
+        val asset = ScenePrefabs.evaluate(document, side = scene.context.side)
+        require(asset.diagnostics.isEmpty()) { asset.diagnostics.joinToString { it.message } }
+        val root = asset.root
+        val data = CompoundTag()
+        for ((id, tag) in root.sceneComponents) data.put(id.toString(), SceneComponentData.absolute(tag))
+        SceneComponentData.apply(scene, data, false, root.removedSceneComponents)
+        for (old in scene.children.toList()) if (old.name !in root.children) old.remove()
+        for ((name, child) in root.children) {
+            val node = scene.children.find { it.name == name } ?: scene.create(name)
+            PrefabOverrides.replace(node, branch(child))
+        }
+    }
+}
+
+/** Simulates one placement without mutating the destination or invoking lifecycle callbacks. */
+private class PlacementValidation(private val scene: Scene, private val previous: SceneSourceMount? = null) {
+    private var projectedScene: List<ComponentPath.Member>? = null
+
+    fun validate(
+        asset: EvaluatedPrefab, owner: ComponentOwner?, parent: ComponentPath?,
     ): String? {
         val sceneOwner = owner is Scene
-        if (replace) previous = if (owner is Scene) owner.prefabMount else (owner as? SceneObject)?.sourceMount
         if (sceneOwner != (asset.ownerType == PrefabOwner.SCENE))
             return "Expected a ${asset.ownerType} destination"
-        asset.diagnostics.firstOrNull { it.kind == PrefabDiagnosticKind.INVALID_DATA }?.let { return it.message }
+        asset.diagnostics.firstOrNull { sceneOwner || it.kind == PrefabDiagnosticKind.INVALID_DATA }?.let { return it.message }
         val root = asset.root
         if (sceneOwner && (root.pose != null || root.enabled != null || root.source != null))
             return "A scene has no local node transform, switch or node source"
+        if (owner is Scene) {
+            val conflict = owner.children.firstOrNull { it.name in root.children && previous?.imported?.contains(it) != true }
+            if (conflict != null) return "Root '${conflict.name}' already exists"
+        }
         if (!sceneOwner && parent != null && (root.sceneComponents.isNotEmpty() || root.removedSceneComponents.isNotEmpty()))
             return "An embedded prefab cannot change components of the containing scene"
-        val before = members(owner, replace)
-        val destination = ComponentPath(scene, parent, before, if (sceneOwner) before else members(scene, replace))
-        for (definition in asset.definitions) {
-            for (condition in definition.conditions) condition.problem(destination, asset.ownerType)?.let { return it }
-        }
+        val before = members(owner)
+        val services = if (sceneOwner) before else members(scene)
+        val destination = ComponentPath(scene, parent, before, services)
+        for (definition in asset.definitions) definition.conditionProblem(destination)?.let { return it }
         if (asset.pending) return null
         if (sceneOwner && root.components.isNotEmpty()) return "A scene cannot contain node components on its owner"
-        if (!sceneOwner && root.sceneComponents.isNotEmpty()) {
-            val services = members(scene, replace)
+        if (!sceneOwner && (root.sceneComponents.isNotEmpty() || root.removedSceneComponents.isNotEmpty())) {
             combine(services, root.sceneComponents, root.removedSceneComponents)?.let { return it }
-            projectedScene = services
             verify(ComponentPath(scene, null, services, services), true)?.let { return it }
         }
         val tags = if (sceneOwner) root.sceneComponents else root.components
@@ -88,13 +178,13 @@ internal class PrefabPlacement private constructor(private val scene: Scene) {
         val inherited = parent ?: owner?.let { UiHierarchy.previewParent(it, before) }?.let {
             ComponentPath(scene, null, listOf(ComponentPath.Member(it, true)))
         }
-        if (sceneOwner) projectedScene = before
+        projectedScene = services
         val path = ComponentPath(scene, inherited, before, projectedScene)
         verify(path, sceneOwner)?.let { return it }
         return children(root, owner, if (sceneOwner) null else path, asset.dependencies)
     }
 
-    private fun members(owner: ComponentOwner?, replace: Boolean): MutableList<ComponentPath.Member> {
+    private fun members(owner: ComponentOwner?, replace: Boolean = true): MutableList<ComponentPath.Member> {
         val result = mutableListOf<ComponentPath.Member>()
         if (owner == null) return result
         for ((id, value) in owner.components) {
@@ -151,31 +241,29 @@ internal class PrefabPlacement private constructor(private val scene: Scene) {
         }
         for ((name, child) in root.children) {
             val current = live.find { it.name == name }
-            if (previous != null && current != null && !current.isImported && current !in previous!!.imported)
+            if (previous != null && current != null && !current.isImported && current !in previous.imported)
                 return "A local child named '$name' already exists"
-            val combined = members(current, true)
-            if (child.sceneComponents.isNotEmpty()) return "$name cannot contain scene components"
-            if (child.source != null) {
-                val id = ScenePrefabs.parse(child.source!!) ?: return "Invalid source on $name"
-                if (id in ancestors || SceneSource(child.source!!).isModelAsset) continue
+            val combined = members(current)
+            if (child.sceneComponents.isNotEmpty() || child.removedSceneComponents.isNotEmpty()) return "$name cannot contain scene components"
+            val source = child.source
+            val nested = if (source != null) {
+                val id = ScenePrefabs.parse(source) ?: return "Invalid source on $name"
+                if (id in ancestors || SceneSource(source).isModelAsset) continue
                 val nested = ScenePrefabs.evaluate(ScenePrefab.of(id.toString(), child.mountedOps), ancestorIds = ancestors,
                     side = scene.context.side)
                 nested.diagnostics.firstOrNull { it.kind == PrefabDiagnosticKind.INVALID_DATA }?.let { return it.message }
-                if (nested.ownerType == PrefabOwner.SCENE || nested.root.sceneComponents.isNotEmpty())
+                if (nested.ownerType == PrefabOwner.SCENE || nested.root.sceneComponents.isNotEmpty() || nested.root.removedSceneComponents.isNotEmpty())
                     return "$name requires a node prefab"
-                for (layer in nested.definitions) for (rule in layer.conditions)
-                    rule.problem(ComponentPath(scene, parent, combined, projectedScene), PrefabOwner.OBJECT)?.let { return "$name: $it" }
+                val destination = ComponentPath(scene, parent, combined, projectedScene)
+                for (layer in nested.definitions) layer.conditionProblem(destination)?.let { return "$name: $it" }
                 combine(combined, nested.root.components, nested.root.removedComponents)?.let { return "$name: $it" }
-                combine(combined, child.components, child.removedComponents)?.let { return "$name: $it" }
-                val path = ComponentPath(scene, parent, combined, projectedScene)
-                verify(path, false)?.let { return "$name: $it" }
-                children(nested.root, current, path, ancestors + nested.dependencies)?.let { return "$name/$it" }
-            } else {
-                combine(combined, child.components, child.removedComponents)?.let { return "$name: $it" }
-                val path = ComponentPath(scene, parent, combined, projectedScene)
-                verify(path, false)?.let { return "$name: $it" }
-                children(child, current, path, ancestors)?.let { return "$name/$it" }
-            }
+                nested
+            } else null
+            combine(combined, child.components, child.removedComponents)?.let { return "$name: $it" }
+            val path = ComponentPath(scene, parent, combined, projectedScene)
+            verify(path, false)?.let { return "$name: $it" }
+            val dependencies = if (nested == null) ancestors else ancestors + nested.dependencies
+            children(nested?.root ?: child, current, path, dependencies)?.let { return "$name/$it" }
         }
         for (child in live) {
             if (child.isImported || child.name in root.children) continue

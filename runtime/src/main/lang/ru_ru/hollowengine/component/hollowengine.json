@@ -1,4 +1,9 @@
 {
+  "animator.layer.mask.scene": "Включать движение сцены",
+  "entity.body.rotation": "Поворот тела",
+  "entity.body.rotation.default": "По типу владельца",
+  "entity.body.rotation.yaw": "Только по горизонтали",
+  "entity.body.rotation.locked": "Заблокирован",
   "camera": "Камера",
   "camera.fov": "Вертикальный FOV",
   "camera.near": "Ближняя плоскость",

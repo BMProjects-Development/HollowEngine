@@ -157,13 +157,13 @@ internal class AnimationTimelineSession(
 
     private fun keyedSpec(key: AnimationComponentKey, base: Any): Any {
         timeline.observeKeys()
-        return ComponentFields.driveAll(base, sampled().properties.filter { tracks.keyFor(it) == key }, time, 1f)
+        return ComponentFields.driveAll(base, sampled().properties.filter { it.componentKey() == key }, time, 1f)
     }
 
     fun shownSpec(key: AnimationComponentKey, base: Any): Any {
         if (!preview.hasComponent(key)) return keyedSpec(key, base)
         timeline.observeKeys()
-        val tracks = sampled().properties.filter { tracks.keyFor(it) == key }
+        val tracks = sampled().properties.filter { it.componentKey() == key }
         return ComponentFields.driveAll(base, preview.properties(tracks, key), time, 1f)
     }
 
@@ -182,7 +182,7 @@ internal class AnimationTimelineSession(
     private fun keyedComponentEnabled(key: AnimationComponentKey, baseEnabled: Boolean): Boolean {
         timeline.observeKeys()
         val track = sampled().properties.firstOrNull {
-            tracks.keyFor(it) == key && it.property == ComponentFields.ENABLED_PROPERTY
+            it.componentKey() == key && it.property == ComponentFields.ENABLED_PROPERTY
         } ?: return baseEnabled
         return ComponentFields.evaluateEnabled(track, timeline.currentTime, baseEnabled)
     }
@@ -469,7 +469,7 @@ internal class AnimationTimelineSession(
             if (abs(turned.dot(pose.rotation)) < SAME_TURN) {
                 keyBone(address, NodeTrackProperty.ROTATION, pose.rotation.eulerDegreesXyz(keyedRotation))
             }
-            keyBone(address, NodeTrackProperty.SCALE, pose.scale)
+            if (!address.isScene) keyBone(address, NodeTrackProperty.SCALE, pose.scale)
         }
         if (!hasHeldBone(address)) preview.releaseBone(address)
     }
@@ -500,9 +500,14 @@ internal class AnimationTimelineSession(
         recorder.record(track.id, track.channelsFor(value, time), track.channelsFor(keyedValue(address, property), time))
     }
 
-    fun keyPicked(path: List<String>, picked: AnimationComponentKey?, parts: KeyParts = KeyParts.ALL) {
+    fun keyPicked(path: List<String>, picked: AnimationComponentKey?, parts: KeyParts = KeyParts.ALL, sceneMotion: Boolean = false) {
         val entry = picked?.let { componentEntry(it) }
-        val nodeAddress = if (entry == null && path.isNotEmpty()) addressFor(path) else null
+        val nodeAddress = when {
+            entry != null -> null
+            sceneMotion -> SceneAddress.scene()
+            path.isNotEmpty() -> addressFor(path)
+            else -> null
+        }
         val steps = mutableMapOf<String, DiscreteValue>()
         val keys: List<Pair<AnimProperty<*>, FloatArray?>> = when {
             entry != null -> {

@@ -13,6 +13,7 @@ import ru.hollowhorizon.hollowengine.common.animation.NodeTrackProperty
 import ru.hollowhorizon.hollowengine.common.models.ComponentFields
 import ru.hollowhorizon.hollowengine.common.scene.Scene
 import ru.hollowhorizon.hollowengine.common.scene.SceneObject
+import ru.hollowhorizon.hollowengine.common.scene.SceneMotionPreview
 import ru.hollowhorizon.hollowengine.common.scene.extension
 import ru.hollowhorizon.hollowengine.common.scene.extensionOrNull
 import ru.hollowhorizon.hollowengine.common.scene.pose.SceneAnimationSample
@@ -50,6 +51,7 @@ class SceneAnimationPlayback : AutoCloseable {
         source = null
         inputs = null
         if (previous != null && !previous.isRemoved && !previous.scene.isClosed) {
+            (previous.scene.transformParent as? SceneMotionPreview)?.reset()
             previous.poseDriverOrNull()?.reset()
         }
         if (previous != null && !previous.scene.isClosed) previous.scene.extensionOrNull<ClipClock>()?.release(this)

@@ -1,4 +1,9 @@
 {
+  "animator.layer.mask.scene": "Include scene motion",
+  "entity.body.rotation": "Body rotation",
+  "entity.body.rotation.default": "Host axes",
+  "entity.body.rotation.yaw": "Yaw only",
+  "entity.body.rotation.locked": "Locked",
   "camera": "Camera",
   "camera.fov": "Vertical FOV",
   "camera.near": "Near plane",

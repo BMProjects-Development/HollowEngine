@@ -124,10 +124,10 @@ internal class AnimationPreviewEdits(private val timeline: TimelineController) {
         var result = asset
         if (heldBones.isNotEmpty() || heldVisibility.isNotEmpty()) {
             val held = heldBones.flatMap { (address, pose) ->
-                listOf(
+                listOfNotNull(
                     fixedTrack(address, NodeTrackProperty.POSITION, pose.position),
                     fixedTrack(address, NodeTrackProperty.ROTATION, pose.rotation.eulerDegreesXyz()),
-                    fixedTrack(address, NodeTrackProperty.SCALE, pose.scale),
+                    if (address.isScene) null else fixedTrack(address, NodeTrackProperty.SCALE, pose.scale),
                 )
             } + heldVisibility.map { (address, shown) ->
                 val flag = if (shown) 1f else 0f

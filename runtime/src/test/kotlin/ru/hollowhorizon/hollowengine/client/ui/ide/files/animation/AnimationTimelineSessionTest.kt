@@ -202,4 +202,33 @@ class AnimationTimelineSessionTest {
         session.timeline.applyCurrentTime(1f)
         assertSame(stored, session.withHeldAnimation(doc.animation))
     }
+
+    @Test
+    fun sceneKeysSurviveRecordingHoldAndReopeningWithoutChangingTheRoot() {
+        Scene(SceneContext.SERVER_DATA, SceneMotionPreview()).use { scene ->
+            val root = scene.create("rig")
+            val local = NodeAnimationTrack(property = position, curves = curves)
+            val doc = document(AnimationAsset(nodes = listOf(local)))
+            val session = AnimationTimelineSession(doc) { root }
+            val owner = SceneAddress.scene()
+            session.sync()
+            session.listing.select(emptyList(), emptyList(), sceneMotion = true)
+            session.editBone(owner, position, Vec3f(3f, 0f, 0f))
+            assertEquals(listOf(local), doc.animation.nodes)
+            assertTrue(session.withHeldAnimation(doc.animation).nodes.none { it.property == NodeTrackProperty.SCALE })
+            session.keyPicked(emptyList(), null, sceneMotion = true)
+            session.timeline.isRecording = true
+            session.editBone(owner, NodeTrackProperty.ROTATION, Vec3f(0f, 30f, 0f))
+            val saved = AnimationFormat.read(doc.encode())
+            assertEquals(local, saved.nodes.single { it.target == null })
+            val tracks = saved.nodes.filter { it.target == owner }
+            assertEquals(setOf(position, NodeTrackProperty.ROTATION), tracks.map { it.property }.toSet())
+            assertEquals(3f, tracks.single { it.property == position }.valueAt(0f).x, 1e-5f)
+            assertEquals(30f, tracks.single { it.property == NodeTrackProperty.ROTATION }.valueAt(0f).y, 1e-4f)
+            val reopened = AnimationTimelineSession(document(saved)) { root }
+            reopened.sync()
+            val paste = reopened.listing.resolvePasteTracks(setOf(boneId(owner, position), boneId(owner, NodeTrackProperty.SCALE)))
+            assertEquals(setOf(boneId(owner, position)), paste.keys)
+        }
+    }
 }

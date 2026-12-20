@@ -19,6 +19,9 @@ import ru.hollowhorizon.hollowengine.client.scene.ClientModelMount
 import ru.hollowhorizon.hollowengine.client.scene.update
 import ru.hollowhorizon.hollowengine.common.scene.pose.NodePoseDriver
 import ru.hollowhorizon.hollowengine.client.scene.mountModelAsset
+import ru.hollowhorizon.hollowengine.client.scene.ClientSceneContext
+import ru.hollowhorizon.hollowengine.common.scene.Scene
+import ru.hollowhorizon.hollowengine.common.scene.SceneMotionPreview
 import ru.hollowhorizon.hollowengine.client.ui.*
 import ru.hollowhorizon.hollowengine.common.models.AnimationExpression
 import ru.hollowhorizon.hollowengine.common.models.AnimationPlayMode
@@ -43,6 +46,7 @@ class ModelViewerState(
         initialPitch = INITIAL_PITCH,
         initialTargetY = INITIAL_TARGET_Y,
     ),
+    private val previewMotion: Boolean = false,
 ) : OrbitCamera by viewport {
     var model: String by mutableStateOf(model)
         private set
@@ -294,11 +298,23 @@ class ModelViewerState(
         )
     }
 
-    private fun loadModel(model: String): ClientModelMount = try {
-        require(model.isValidRL()) { "Invalid model id: $model" }
-        mountModelAsset(model)
-    } catch (_: Exception) {
-        mountModelAsset(ModelLoader.FALLBACK_MODEL)
+    private fun loadModel(model: String): ClientModelMount {
+        fun mount(location: String): ClientModelMount {
+            if (!previewMotion) return mountModelAsset(location)
+            val scene = Scene(ClientSceneContext(), SceneMotionPreview())
+            try {
+                return mountModelAsset(location, scene.create("model")).also { it.attachOwnedScene(scene) }
+            } catch (failure: Exception) {
+                scene.close()
+                throw failure
+            }
+        }
+        return try {
+            require(model.isValidRL()) { "Invalid model id: $model" }
+            mount(model)
+        } catch (_: Exception) {
+            mount(ModelLoader.FALLBACK_MODEL.toString())
+        }
     }
 
     companion object {

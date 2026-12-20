@@ -14,7 +14,8 @@ import ru.hollowhorizon.hollowengine.common.scene.pose.*
  * The caller resolves the cast, advances playback and dispatches events. Times are in seconds.
  */
 class SceneAnimationBinding private constructor(
-    private val duration: Float,
+    private val animation: AnimationAsset,
+    private val preview: Boolean,
     private val roles: List<AnimationRole>,
     plan: Map<AnimationRole, AnimationAsset>,
 ) : AutoCloseable {
@@ -25,6 +26,42 @@ class SceneAnimationBinding private constructor(
     private val roots = layers.keys
     private val scenes = roots.map { it.scene }.distinct()
     private var time = Float.NaN
+    private var basis: SceneMotionOrigin? = null
+
+    /** Select a fixed staging frame before playback. Ordinary clips start at the owner's current pose. */
+    fun stageAt(origin: SceneMotionOrigin) {
+        check(!closed && time.isNaN()) { "Capture the staging origin before playback" }
+        basis = origin
+    }
+
+    /** Advance by played seconds. Only this operation can move physical owners. */
+    fun advance(
+        seconds: Float, values: Map<String, Float> = emptyMap(), condition: (String) -> Boolean = { false },
+    ): Float {
+        require(seconds.isFinite() && seconds >= 0f)
+        check(isActive) { "Animation binding has lost an owner" }
+        val entering = time.isNaN()
+        val at = if (entering) 0f else time
+        var firstSpan = entering
+        val step = animation.advance(at, seconds, entering, condition) { from, to, _ ->
+            if (!preview && to > from && from < animation.duration) {
+                for ((root, assets) in layers) {
+                    val context = root.scene.context
+                    if (context.movement == null || !isActive) continue
+                    val trajectory = SceneTrajectory(client = context.side == LogicalSide.CLIENT)
+                    val origin = basis
+                    for (asset in assets) {
+                        val delta = trajectory.between(asset, from, to)
+                        if (origin == null) context.advance(delta)
+                        else origin.advance(context, trajectory.sample(asset, from), delta, firstSpan)
+                    }
+                }
+                firstSpan = false
+            }
+        }
+        evaluate(step.time, values)
+        return time
+    }
     private var data = emptyMap<String, Float>()
     private var closed = false
 
@@ -45,6 +82,10 @@ class SceneAnimationBinding private constructor(
                     val frame = AnimatorEvaluationContext()
                     frame.sampleAt(time, root.scene.context.side, data)
                     frame.variableDefaults = target.molangDefaults
+                    (root.scene.transformParent as? SceneMotionPreview)?.let { display ->
+                        val motion = SceneTrajectory(sceneTarget, frame.isClientSide).sample(asset, time)
+                        if (!motion.empty) display.show(motion)
+                    }
                     val pose = asset.sampleAt(sceneTarget, frame, time, sceneTarget.poseNodesByIndex.keys, 1f)
                     sceneTarget.apply(pose, LayerBlendMode.Override, 1f)
                     context.animations.addAll(frame.animations)
@@ -60,7 +101,7 @@ class SceneAnimationBinding private constructor(
             close()
             error("Animation binding is closed or has lost an owner")
         }
-        time = seconds.coerceIn(0f, duration)
+        time = seconds.coerceIn(0f, animation.duration)
         data = values
         try {
             refresh()
@@ -94,6 +135,7 @@ class SceneAnimationBinding private constructor(
         listeners.clear()
         for (root in roots) {
             if (!root.isRemoved && !root.scene.isClosed) {
+                (root.scene.transformParent as? SceneMotionPreview)?.reset()
                 failures.capture { root.poseDriverOrNull()?.pipeline?.unregister(this) }
             }
         }
@@ -153,7 +195,7 @@ class SceneAnimationBinding private constructor(
             }
             require(actors.values.mapNotNull { it.level }.distinct().size <= 1) { "Animation owners belong to different levels" }
             val plan = BoundAnimationPlan(stage, roles).compile(animation)
-            val binding = SceneAnimationBinding(animation.duration, roles, plan)
+            val binding = SceneAnimationBinding(animation, preview, roles, plan)
             try {
                 binding.install()
                 return binding

@@ -439,6 +439,7 @@ private fun unifiedRootInspector(state: SceneEditorState, title: String): Inspec
         document.revision
         val diagnostics = document.diagnostics
         state.animations.embedded?.RootInspector()
+        if (state.animations.canMoveScene) SceneMotionInspector(state, checkNotNull(state.animations.session))
         if (!state.isVfxFile && !state.animations.hasPrimary) PrefabPlacementInspector(state)
         if (document.root.isUiNode()) {
             SurfaceNodeSection(state, document.root)

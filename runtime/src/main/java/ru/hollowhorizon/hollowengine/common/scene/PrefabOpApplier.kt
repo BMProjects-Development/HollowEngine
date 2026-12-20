@@ -88,14 +88,14 @@ internal object PrefabOpApplier {
 
     private fun applyOverlayToScene(target: SceneObject, node: EvaluatedNode, selfRoot: SceneObject) {
         for (removedId in node.removedComponents) {
-            target.bindingOwner(removedId).removeDefaultComponent(removedId)
+            target.removeDefaultComponent(removedId)
         }
         for (id in node.removedSceneComponents) target.requireSceneOwner().removeDefaultComponent(id)
         for ((id, rawTag) in node.sceneComponents) {
             target.requireSceneOwner().setDefaultComponent(id) { SceneComponentData.readPrefabResolvingSelf(rawTag, selfRoot) }
         }
         for ((id, rawTag) in node.components) {
-            target.placementOwner(rawTag).setDefaultComponent(id) { SceneComponentData.readPrefabResolvingSelf(rawTag, selfRoot) }
+            target.setDefaultComponent(id) { SceneComponentData.readPrefabResolvingSelf(rawTag, selfRoot) }
         }
         for ((name, childEval) in node.children) {
             val child = target.child(name)?.takeIf { it.isImported } ?: target.importChild(name)
@@ -163,7 +163,7 @@ internal object PrefabOpApplier {
             staleComponents.remove(ref)
             mount.defaults.add(ref)
         }
-        for ((id, tag) in node.components) mountComponent(target.placementOwner(tag), id, tag)
+        for ((id, tag) in node.components) mountComponent(target, id, tag)
         for ((id, tag) in node.sceneComponents) mountComponent(target.requireSceneOwner(), id, tag)
     }
 }

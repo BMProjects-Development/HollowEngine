@@ -11,13 +11,15 @@ import ru.hollowhorizon.hollowengine.common.entities.objects.WorldObjectEntity
 import ru.hollowhorizon.hollowengine.common.events.ClientOnly
 import ru.hollowhorizon.hollowengine.common.scene.hasSamePoseAs
 import ru.hollowhorizon.hollowengine.common.utils.math.TrsTransformF
+import ru.hollowhorizon.hollowengine.common.utils.math.QuatF
 import java.util.UUID
 
 internal data class WorldObjectTransform(
     val position: Vector3d,
     val localTransform: TrsTransformF,
+    val orientation: QuatF = QuatF.IDENTITY,
 ) {
-    fun copyOf(): WorldObjectTransform = WorldObjectTransform(Vector3d(position), TrsTransformF().set(localTransform))
+    fun copyOf(): WorldObjectTransform = WorldObjectTransform(Vector3d(position), TrsTransformF().set(localTransform), orientation)
 }
 
 /** The steps world objects themselves leave in [WorldHistory]: moving them or transferring/extracting branches. */
@@ -96,11 +98,12 @@ internal object WorldObjectHistory {
 
     fun capture(target: WorldObjectEntity): WorldObjectTransform = WorldObjectTransform(
         position = target.positionAt(1f),
+        orientation = target.placementRotation,
         localTransform = TrsTransformF().also { targetTransform ->
             target.sceneObjectOrNull?.localTransform?.let(targetTransform::set)
         },
     )
 
     private fun same(a: WorldObjectTransform, b: WorldObjectTransform): Boolean =
-        a.position == b.position && a.localTransform.hasSamePoseAs(b.localTransform)
+        a.position == b.position && a.orientation == b.orientation && a.localTransform.hasSamePoseAs(b.localTransform)
 }

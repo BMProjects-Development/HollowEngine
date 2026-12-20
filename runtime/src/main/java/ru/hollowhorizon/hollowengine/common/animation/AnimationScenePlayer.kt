@@ -125,8 +125,7 @@ internal class AnimationScenePlayer {
             val scopedRoot = root.resolveRelative(moment.scopePath) ?: continue
             for (attachment in moment.animation.attachments) {
                 if (!attachment.isActive(moment.time)) continue
-                val target = resolveTarget(scopedRoot, attachment.target) ?: continue
-                val node = if (target is SceneObject) target.placementOwner(attachment.component) else target
+                val node = resolveTarget(scopedRoot, attachment.target) ?: continue
                 val entry = node.componentSet.entry(attachment.id)
                 if (entry != null && attached[entry] === attachment) {
                     active += entry
@@ -183,7 +182,7 @@ internal class AnimationScenePlayer {
                 if (track.valueType.isNotEmpty() && AnimationValueTypes.byId(track.valueType) == null) continue
                 val targetNode = resolveTarget(scopedRoot, track.target) ?: continue
                 if (targetNode.isRemoved) continue
-                val entry = targetNode.bindingOwner(componentId).componentSet.entry(componentId) ?: continue
+                val entry = targetNode.componentSet.entry(componentId) ?: continue
                 if (track.discrete.isNotEmpty()) {
                     if (moment.additive || moment.weight <= 0f) continue
                     val value = track.discreteAt(moment.time) ?: continue

@@ -9,6 +9,8 @@ import net.minecraft.world.phys.AABB
 import net.minecraft.world.phys.HitResult
 import net.minecraft.world.phys.Vec3
 import org.joml.Vector3d
+import ru.hollowhorizon.hollowengine.client.utils.math.rotateBy
+import ru.hollowhorizon.hollowengine.client.utils.math.conjugate
 import ru.hollowhorizon.hollowengine.client.keymap.HollowKeys
 import ru.hollowhorizon.hollowengine.client.render.buildNodeRenderBounds
 import ru.hollowhorizon.hollowengine.client.scene.ensureModelsReady
@@ -198,9 +200,10 @@ object WorldObjectEditing {
         val player = minecraft.player ?: return
         val current = WorldObjectHistory.capture(target)
         val local = current.localTransform
-        val worldX = current.position.x + local.translation.x
-        val worldY = current.position.y + local.translation.y
-        val worldZ = current.position.z + local.translation.z
+        val offset = local.translation.rotateBy(current.orientation)
+        val worldX = current.position.x + offset.x
+        val worldY = current.position.y + offset.y
+        val worldZ = current.position.z + offset.z
         val from = Vec3(worldX, worldY + GROUND_PROBE_LIFT, worldZ)
         val hit = level.clip(
             ClipContext(
@@ -214,6 +217,7 @@ object WorldObjectEditing {
         if (hit.type == HitResult.Type.MISS) return
         val next = WorldObjectTransform(
             position = Vector3d(worldX, hit.location.y, worldZ),
+            orientation = current.orientation,
             localTransform = TrsTransformF().setCompositionOf(Vec3f.ZERO, local.rotation, local.scale),
         )
         place(target, next)
@@ -270,14 +274,7 @@ object WorldObjectEditing {
 
     /** World pose that gizmo handles. */
     internal fun gizmoTransform(target: WorldObjectEntity, partialTick: Float): TrsTransformF {
-        val pos = target.positionAt(partialTick)
-        val local = target.sceneObjectOrNull?.localTransform
-        val offset = local?.translation ?: Vec3f.ZERO
-        return TrsTransformF().setCompositionOf(
-            Vec3f((pos.x + offset.x).toFloat(), (pos.y + offset.y).toFloat(), (pos.z + offset.z).toFloat()),
-            local?.rotation ?: QuatF.IDENTITY,
-            local?.scale ?: Vec3f.ONES,
-        )
+        return resolveNodeWorldTransform(target, partialTick, target.sceneObjectOrNull?.localTransform)
     }
 
     /**
@@ -300,13 +297,17 @@ object WorldObjectEditing {
     /** Moves the object to where the gizmo left it. */
     internal fun applyGizmo(target: WorldObjectEntity, values: GizmoTransformValues) {
         if (target.sceneObjectOrNull?.let(SceneConstraintSolver::hasEffectiveConstraint) == true) return
+        val root = target.sceneObjectOrNull?.localTransform ?: TrsTransformF()
+        val orientation = (values.rotation * root.rotation.conjugate()).normed()
+        val offset = root.translation.rotateBy(orientation)
         val next = WorldObjectTransform(
             position = Vector3d(
-                values.translation.x.toDouble(),
-                values.translation.y.toDouble(),
-                values.translation.z.toDouble(),
+                values.translation.x.toDouble() - offset.x,
+                values.translation.y.toDouble() - offset.y,
+                values.translation.z.toDouble() - offset.z,
             ),
-            localTransform = TrsTransformF().setCompositionOf(Vec3f.ZERO, values.rotation, values.scale),
+            orientation = orientation,
+            localTransform = TrsTransformF().setCompositionOf(root.translation, root.rotation, values.scale),
         )
         place(target, next)
     }
@@ -315,7 +316,7 @@ object WorldObjectEditing {
     internal fun resetRotationAndScale(target: WorldObjectEntity) {
         if (target.sceneObjectOrNull?.let(SceneConstraintSolver::hasEffectiveConstraint) == true) return
         val before = WorldObjectHistory.capture(target)
-        val offset = before.localTransform.translation
+        val offset = before.localTransform.translation.rotateBy(before.orientation)
         val worldOrigin = Vector3d(
             before.position.x + offset.x,
             before.position.y + offset.y,
@@ -338,6 +339,7 @@ object WorldObjectEditing {
     }
 
     internal fun place(target: WorldObjectEntity, transform: WorldObjectTransform) {
+        target.placementRotation = transform.orientation
         target.snapPosition(transform.position.x, transform.position.y, transform.position.z)
         val validated = transform.localTransform.copyValidatedPoseTo(TrsTransformF()) ?: TrsTransformF()
         target.sceneObjectOrNull?.localTransform?.set(validated)
@@ -348,6 +350,7 @@ object WorldObjectEditing {
             x = transform.position.x,
             y = transform.position.y,
             z = transform.position.z,
+            orientation = transform.orientation.let { listOf(it.x, it.y, it.z, it.w) },
             rotation = listOf(validated.rotation.x, validated.rotation.y, validated.rotation.z, validated.rotation.w),
             scale = listOf(validated.scale.x, validated.scale.y, validated.scale.z),
             translation = listOf(validated.translation.x, validated.translation.y, validated.translation.z),

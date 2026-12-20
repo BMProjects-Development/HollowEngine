@@ -1,6 +1,8 @@
 package ru.hollowhorizon.hollowengine.common.entities.objects
 
 import net.minecraft.nbt.CompoundTag
+import net.minecraft.nbt.Tag
+import net.minecraft.network.syncher.EntityDataSerializers
 import net.minecraft.network.syncher.EntityDataAccessor
 import net.minecraft.network.syncher.SynchedEntityData
 import net.minecraft.server.level.ServerLevel
@@ -12,6 +14,7 @@ import net.minecraft.world.level.Explosion
 import net.minecraft.world.level.Level
 import net.minecraft.world.level.entity.EntityInLevelCallback
 import net.minecraft.world.phys.Vec3
+import org.joml.Quaternionf
 import org.joml.Vector3d
 import ru.hollowhorizon.hollowengine.common.attachments.api.AttachmentRegistry
 import ru.hollowhorizon.hollowengine.common.attachments.components.bodyComponent
@@ -21,11 +24,12 @@ import ru.hollowhorizon.hollowengine.common.network.sendTrackingEntity
 import ru.hollowhorizon.hollowengine.common.registry.ModEntities
 import ru.hollowhorizon.hollowengine.common.scene.ChildOf
 import ru.hollowhorizon.hollowengine.common.scene.SceneObject
+import ru.hollowhorizon.hollowengine.common.scene.extractPlacementRotation
 import ru.hollowhorizon.hollowengine.common.utils.math.*
 
 /**
  * A thing placed in the world: a decoration, a lamp, a lever. It has no health, AI, gravity or physics and
- * never despawns; its orientation, scale, hierarchy, and behaviors live on its [SceneObject] tree.
+ * never despawns. Its local transforms, hierarchy, and behaviors live on its [SceneObject] tree.
  */
 class WorldObjectEntity(type: EntityType<WorldObjectEntity>, level: Level) : Entity(type, level) {
     constructor(level: Level) : this(ModEntities.OBJECT, level)
@@ -44,6 +48,19 @@ class WorldObjectEntity(type: EntityType<WorldObjectEntity>, level: Level) : Ent
      */
     private var predictedUntil = -1
 
+    private var previousRotation = QuatF.IDENTITY
+    internal var placementRotation: QuatF
+        get() = entityData.get(ROTATION).let { QuatF(it.x, it.y, it.z, it.w) }
+        set(value) {
+            entityData.set(ROTATION, Quaternionf(value.x, value.y, value.z, value.w))
+        }
+
+    internal fun rotationAt(partialTick: Float): QuatF {
+        val rotation = placementRotation
+        return if (firstTick || partialTick >= 1f || tickCount < predictedUntil) rotation
+            else previousRotation.mix(rotation, partialTick)
+    }
+
     private var shownName: String? = null
 
     val sceneObjectOrNull: SceneObject?
@@ -54,6 +71,17 @@ class WorldObjectEntity(type: EntityType<WorldObjectEntity>, level: Level) : Ent
 
     init {
         noPhysics = true
+    }
+
+    /** Convert a standalone placement once, leaving authored model transforms alone. */
+    internal fun restorePlacement(tag: CompoundTag, root: SceneObject?) {
+        if (tag.contains(ORIENTATION) || root == null || root.scene.children.singleOrNull() !== root) return
+        root.extractPlacementRotation()?.let { placementRotation = it }
+    }
+
+    internal fun placeExtracted(transform: TrsTransformF) {
+        placementRotation = transform.rotation
+        sceneObject.localTransform.setCompositionOf(transform.translation, QuatF.IDENTITY, transform.scale)
     }
 
     /** World-space position interpolated [partialTick] of the way into the current tick. */
@@ -96,6 +124,7 @@ class WorldObjectEntity(type: EntityType<WorldObjectEntity>, level: Level) : Ent
     }
 
     override fun tick() {
+        previousRotation = placementRotation
         if (level().isClientSide) {
             easePosition()
         } else {
@@ -204,7 +233,9 @@ class WorldObjectEntity(type: EntityType<WorldObjectEntity>, level: Level) : Ent
         }
     }
 
-    override fun defineSynchedData(builder: SynchedEntityData.Builder) = Unit
+    override fun defineSynchedData(builder: SynchedEntityData.Builder) {
+        builder.define(ROTATION, Quaternionf())
+    }
 
     /** Met by its colliders, or by its box when the body gives it a size; otherwise the crosshair passes through. */
     override fun isPickable(): Boolean = EntityColliders.hasTargets(this) || bodyComponent?.hasSize == true
@@ -220,9 +251,16 @@ class WorldObjectEntity(type: EntityType<WorldObjectEntity>, level: Level) : Ent
 
     override fun canChangeDimensions(from: Level, to: Level): Boolean = false
 
-    override fun readAdditionalSaveData(tag: CompoundTag) = Unit
+    override fun readAdditionalSaveData(tag: CompoundTag) {
+        val values = tag.getList(ORIENTATION, Tag.TAG_FLOAT.toInt())
+        if (values.size != 4) return
+        val q = QuatF(values.getFloat(0), values.getFloat(1), values.getFloat(2), values.getFloat(3))
+        if (q.sqrLength().isFinite() && q.sqrLength() > 1e-12f) placementRotation = q.normed()
+    }
 
     override fun addAdditionalSaveData(tag: CompoundTag) {
+        val q = placementRotation
+        tag.put(ORIENTATION, newFloatList(q.x, q.y, q.z, q.w))
         if (!level().isClientSide) {
             beforeFollow?.let { tag.put("Pos", newDoubleList(it.x, it.y, it.z)) }
             WorldObjectFavorites.refresh(this)
@@ -240,6 +278,9 @@ class WorldObjectEntity(type: EntityType<WorldObjectEntity>, level: Level) : Ent
     }
 
     companion object {
+        private const val ORIENTATION = "SceneOrientation"
+        private val ROTATION = SynchedEntityData.defineId(WorldObjectEntity::class.java, EntityDataSerializers.QUATERNION)
+
         /** How long the client trusts its own editor over the server: a second covers the answer even on a slow connection. */
         private const val PREDICTION_TICKS = 20
 

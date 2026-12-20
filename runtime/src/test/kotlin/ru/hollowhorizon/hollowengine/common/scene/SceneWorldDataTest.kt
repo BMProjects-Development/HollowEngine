@@ -129,11 +129,12 @@ class SceneWorldDataTest {
             assertFalse(left.isActive)
             assertEquals("new", left.label)
             assertEquals(9, root.children[1].counter().observed)
-            val duplicate = saved.copy()
+            val duplicate = assertNotNull(SceneWorldData.write(scene, root))
             SceneWorldData.duplicate(duplicate)
-            val copy = scene.create("copy")
-            SceneWorldData.apply(copy, duplicate)
-            assertEquals(0, copy.children.first().counter().observed)
+            Scene(SceneContext.SERVER).use { copy ->
+                SceneWorldData.apply(copy, duplicate)
+                assertEquals(0, copy.children.single().children.first().counter().observed)
+            }
         }
     }
 

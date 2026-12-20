@@ -277,21 +277,22 @@ internal class SceneAnimationHost(
         return true
     }
 
+    val canMoveScene: Boolean get() = session != null && document?.readOnly == false &&
+        preview.previewRoot?.scene?.movement != null
+
     fun syncSelection(selectedAddress: SceneAddress?, selectedComponent: UUID?) {
         val activeSession = session ?: return
         val (path, entries, pickedKey) = resolveSelection(selectedAddress, selectedComponent)
-        activeSession.listing.select(path, entries, selectedComponent = pickedKey)
+        activeSession.listing.select(path, entries, selectedComponent = pickedKey,
+            sceneMotion = selectedAddress == null && selectedComponent == null && canMoveScene)
         activeSession.timeline.clearSelection()
     }
 
     fun keyPicked(selectedAddress: SceneAddress?, selectedComponent: UUID?, parts: KeyParts? = null) {
         val activeSession = session ?: return
         val (path, _, pickedKey) = resolveSelection(selectedAddress, selectedComponent)
-        if (parts != null) {
-            activeSession.keyPicked(path, pickedKey, parts)
-        } else {
-            activeSession.keyPicked(path, pickedKey)
-        }
+        activeSession.keyPicked(path, pickedKey, parts ?: KeyParts.ALL,
+            sceneMotion = selectedAddress == null && selectedComponent == null && canMoveScene)
     }
 
     private fun resolveSelection(

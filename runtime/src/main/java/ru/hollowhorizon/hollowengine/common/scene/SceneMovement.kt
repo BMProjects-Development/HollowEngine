@@ -1,0 +1,77 @@
+package ru.hollowhorizon.hollowengine.common.scene
+
+import net.minecraft.server.level.ServerPlayer
+import net.minecraft.util.Mth
+import net.minecraft.world.entity.Entity
+import net.minecraft.world.entity.LivingEntity
+import net.minecraft.world.entity.MoverType
+import net.minecraft.world.phys.Vec3
+import ru.hollowhorizon.hollowengine.client.models.internal.hostYawDegrees
+import ru.hollowhorizon.hollowengine.client.utils.math.rotateBy
+import ru.hollowhorizon.hollowengine.common.animation.SceneMotion
+import ru.hollowhorizon.hollowengine.common.attachments.components.BodyRotation
+import ru.hollowhorizon.hollowengine.common.colliders.hostRotation
+import ru.hollowhorizon.hollowengine.common.attachments.components.bodyComponent
+import ru.hollowhorizon.hollowengine.common.entities.objects.WorldObjectEntity
+import ru.hollowhorizon.hollowengine.common.entities.objects.registry.worldObjectsOrNull
+import ru.hollowhorizon.hollowengine.common.utils.math.*
+import kotlin.math.atan2
+
+enum class SceneCollision { RESPECT, IGNORE }
+
+/** Returns the actual world placement after collision resolution and axis constraints. */
+fun interface SceneMovement {
+    fun move(desired: SceneWorldSpace, collision: SceneCollision): SceneWorldSpace
+}
+
+internal fun SceneContext.advance(motion: SceneMotion, collision: SceneCollision = SceneCollision.RESPECT): SceneWorldSpace? {
+    if (motion.empty) return null
+    val mover = movement ?: return null
+    return mover.move(motion.from(worldSpace()), collision)
+}
+
+internal fun bodyYaw(rotation: QuatF, previous: Float): Float {
+    val forward = Vec3f.Z_AXIS.rotateBy(rotation)
+    if (forward.x * forward.x + forward.z * forward.z < 1e-10f) return previous
+    val target = hostYawDegrees(Math.toDegrees(atan2(forward.x, forward.z).toDouble()).toFloat())
+    return previous + Mth.wrapDegrees(target - previous)
+}
+
+internal class EntitySceneMovement(private val entity: Entity) : SceneMovement {
+    override fun move(desired: SceneWorldSpace, collision: SceneCollision): SceneWorldSpace {
+        val level = entity.level()
+        check(!level.isClientSide && level.server?.isSameThread == true) { "Scene motion requires the server thread" }
+        val point = desired.position
+        require(point.isFinite && desired.rotation.sqrLength().isFinite() && desired.rotation.sqrLength() > 0f)
+        if (!entity.isAlive || entity.isPassenger) return SceneWorldSpace.ofEntity(entity)
+        val delta = Vec3(point.x - entity.x, point.y - entity.y, point.z - entity.z)
+        if (delta.lengthSqr() > 0.0) {
+            val previous = entity.noPhysics
+            try {
+                entity.noPhysics = collision == SceneCollision.IGNORE
+                entity.move(MoverType.SELF, delta)
+            } finally {
+                entity.noPhysics = previous
+            }
+            when (entity) {
+                is ServerPlayer -> entity.connection.teleport(entity.x, entity.y, entity.z, entity.yRot, entity.xRot)
+                is WorldObjectEntity -> entity.server?.worldObjectsOrNull?.onUpdated(entity)
+            }
+        }
+        val mode = entity.bodyComponent?.rotation ?: BodyRotation.DEFAULT
+        if (mode != BodyRotation.LOCKED && desired.rotation != hostRotation(entity, 1f)) {
+            val rotation = desired.rotation.normed()
+            when (entity) {
+                is WorldObjectEntity -> entity.placementRotation = if (mode == BodyRotation.YAW)
+                    QuatF(rotation.toEulers(order = EulerOrder.YXZ).y.deg, Vec3f.Y_AXIS) else rotation
+                is LivingEntity -> {
+                    val yaw = bodyYaw(rotation, entity.yBodyRot)
+                    entity.yBodyRot = yaw
+                    if (entity !is ServerPlayer) entity.yRot = yaw
+                }
+                else -> entity.yRot = bodyYaw(rotation, entity.yRot)
+            }
+        }
+        return SceneWorldSpace.ofEntity(entity)
+    }
+}
