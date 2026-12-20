@@ -198,6 +198,41 @@ class ScenePlacementConstraintTest {
     }
 
     @Test
+    fun holdingAnAngleKeepsBodyControlUntilOnlyTranslationRemains() {
+        var pose = SceneWorldSpace(Vector3d())
+        val turns = mutableListOf<Boolean>()
+        val body = object : TickSceneMovement() {
+            override fun apply(request: SceneMove): SceneWorldSpace {
+                turns += request.rotates
+                return super.apply(request)
+            }
+
+            override fun move(desired: SceneWorldSpace, collision: SceneCollision) = desired.also { pose = it }
+        }
+        Scene(object : SceneContext by world.context({ pose }) {
+            override val movement = body
+        }).use { scene ->
+            val owner = scene.create("obj")
+            val hold = TrackCurve(channel = 1, keys = listOf(CurveKey(0f, 90f), CurveKey(1f, 90f)))
+            val track = NodeAnimationTrack(property = NodeTrackProperty.ROTATION, curves = listOf(hold), target = SceneAddress.scene())
+            val walk = SceneMotion(offset = Vector3d(1.0, 0.0, 0.0), axes = 1)
+            SceneAnimationBinding.bind(owner, AnimationAsset(nodes = listOf(track)), emptyMap()).use { binding ->
+                binding.advance(0.25f)
+                SceneSimulationStep().apply {
+                    advance(scene, walk)
+                    commit(scene, null)
+                }
+            }
+            SceneSimulationStep().apply {
+                advance(scene, walk)
+                commit(scene, null)
+            }
+            assertEquals(listOf(true, false), turns)
+            assertEquals(2.0, pose.position.x)
+        }
+    }
+
+    @Test
     fun boundMotionAndFollowingShareTheSamePhysicalTick() {
         val actor = Host(8.0)
         var pose = SceneWorldSpace(Vector3d(2.0, 0.0, 0.0))

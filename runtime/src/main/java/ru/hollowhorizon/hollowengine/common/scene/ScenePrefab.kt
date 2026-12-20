@@ -48,7 +48,7 @@ data class ScenePrefab private constructor(
     fun withOp(op: PrefabOp): ScenePrefab =
         copy(ops = ops + op)
 
-    fun withConditions(conditions: List<PrefabCondition>) = copy(conditions = conditions.toList())
+    fun withConditions(conditions: List<PrefabCondition>) = copy(conditions = conditions.distinctConditions())
 
     internal fun withOwnerType(ownerType: PrefabOwner, ops: List<PrefabOp>) =
         copy(ownerType = ownerType, ops = ops.toList())
@@ -158,7 +158,7 @@ data class ScenePrefab private constructor(
         fun of(
             base: String? = null, ops: List<PrefabOp> = emptyList(),
             ownerType: PrefabOwner = PrefabOwner.OBJECT, conditions: List<PrefabCondition> = emptyList(),
-        ) = ScenePrefab(base?.takeIf(String::isNotBlank), ops.toList(), ownerType, conditions.toList())
+        ) = ScenePrefab(base?.takeIf(String::isNotBlank), ops.toList(), ownerType, conditions.distinctConditions())
 
         internal fun pendingModel(ops: List<PrefabOp>): ScenePrefab =
             ScenePrefab(base = null, ops = ops, pending = true)
@@ -180,7 +180,8 @@ data class ScenePrefab private constructor(
 
         internal fun readTag(tag: CompoundTag): ScenePrefab {
             require(tag.allKeys.all { it == "base" || it == "ops" || it == "ownerType" || it == "conditions" }) { "Unsupported prefab format" }
-            return NBTFormat.deserialize(serializer(), tag).upgradeSceneViews()
+            val prefab = NBTFormat.deserialize(serializer(), tag).upgradeSceneViews()
+            return prefab.withConditions(prefab.conditions)
         }
 
         fun capture(scene: Scene) = PrefabPlacement.capture(scene, ComponentProjection.CONFIGURATION)

@@ -1,10 +1,13 @@
 package ru.hollowhorizon.hollowengine.client.models.internal.v2
 
+import org.joml.Vector3d
 import ru.hollowhorizon.hollowengine.client.models.internal.animator.AnimatorEvaluationContext
 import ru.hollowhorizon.hollowengine.client.models.internal.animator.AnimatorExpressionEvaluator
 import ru.hollowhorizon.hollowengine.common.models.*
 import ru.hollowhorizon.hollowengine.common.scene.SceneAddress
 import ru.hollowhorizon.hollowengine.common.scene.SceneObject
+import ru.hollowhorizon.hollowengine.common.scene.SceneWorldSpace
+import ru.hollowhorizon.hollowengine.common.scene.spatialScope
 import ru.hollowhorizon.hollowengine.common.utils.math.*
 import java.util.*
 import kotlin.math.abs
@@ -20,14 +23,17 @@ fun applyRigConstraintsToPose(
     scaleMeshes: ((SceneObject, Vec3f) -> Unit)? = null,
 ) {
     val chains = collectSceneIkChains(pose)
-    if (chains.isEmpty()) return
+    if (chains.isEmpty()) {
+        grounding?.pruneWeights(emptySet())
+        return
+    }
     val nodes = HashMap<String, SceneObject>()
     pose.forEach { nodes.putIfAbsent(it.poseName, it) }
     val stretch: (List<SceneObject>, Float) -> Unit = { links, factor ->
         if (factor != 1f || scaleMeshes != null) stretchBranches(links, factor, scaleMeshes)
     }
     val grounded = chains.filter { it.chain.ground }
-    val planted = grounding?.takeIf { grounded.isNotEmpty() }
+    val planted = grounding?.takeIf { it.plantFeet && grounded.isNotEmpty() }
         ?.let { plantFeet(grounded, nodes, context, it) } ?: emptyMap()
 
     val activeKeys = if (grounding != null) HashSet<String>(chains.size) else null
@@ -70,17 +76,40 @@ fun IkChain.links(end: SceneObject): List<SceneObject> {
     return links.asReversed()
 }
 
-/**
- * Resolves any scene node addressed by [address] into the model space of [reference].
- */
+private fun SceneObject.ikModelRoot(): SceneObject? {
+    var top = this
+    while (true) top = top.poseParent ?: return top.parent
+}
+
+internal fun IkChain.targetMatrix(
+    reference: SceneObject, state: RigGroundingState?, key: String, seconds: Float,
+): Mat4f? {
+    val point = targetPoint
+    if (targetAddress != null || point == null) {
+        state?.forgetPoint(key)
+        return resolveIkNodeMatrix(targetAddress, reference)
+    }
+    if (!point.x.isFinite() || !point.y.isFinite() || !point.z.isFinite() || reference.spatialScope != null) return null
+    val host = reference.scene.context.worldSpace()
+    val world = when (pointSpace) {
+        IkPointSpace.WORLD -> SceneWorldSpace(Vector3d(point.x, point.y, point.z))
+        IkPointSpace.SCENE -> SceneWorldSpace(host.toWorld(point.toVec3f()), host.rotation)
+    }
+    val placement = state?.easePoint(key, point, pointSpace, world, seconds, blend) ?: world
+    val local = host.matrixFrom(placement)
+    val root = reference.ikModelRoot() ?: return local
+    val inverse = MutableMat4f()
+    if (!root.worldTransform.invert(inverse)) return null
+    return inverse.mul(local)
+}
+
+/** Resolves a node into the model space of [reference]. */
 fun resolveIkNodeMatrix(
     address: SceneAddress?,
     reference: SceneObject,
 ): Mat4f? {
     if (address == null) return null
-    var top = reference
-    while (true) top = top.poseParent ?: break
-    val modelRoot = top.parent
+    val modelRoot = reference.ikModelRoot()
     val (target, targetWorld) = reference.resolveAddressInOwnSpace(address) ?: return null
     if (target === modelRoot) return Mat4f.IDENTITY
 
@@ -113,15 +142,16 @@ private fun solveChain(
     goal: Vec3f?,
     steps: Boolean,
     stretchGeometry: (List<SceneObject>, Float) -> Unit,
-    grounding: RigGroundingState? = null,
-    stateKey: String? = null,
+    grounding: RigGroundingState?,
+    stateKey: String,
 ) {
     val links = chain.links(end)
     if (links.size < 2 || links.any { !it.acceptsPose }) return
 
     val targetWeight = AnimatorExpressionEvaluator.float(chain.weight, context, 0f).coerceIn(0f, 1f)
-    val weight = if (grounding != null && stateKey != null && !chain.ground && chain.blend > 0f) {
-        grounding.easeWeight(stateKey, targetWeight, context.deltaTime, chain.blend, initial = 0f)
+    val state = grounding?.takeIf { context.entity != null || context.deltaTime > 0f }
+    val weight = if (state != null && !chain.ground) {
+        state.easeWeight(stateKey, targetWeight, context.deltaTime, chain.blend, initial = 0f)
     } else {
         targetWeight
     }
@@ -131,7 +161,7 @@ private fun solveChain(
     }
 
     val joints = links.map { it.modelMatrix().getTranslation() }
-    val target = resolveIkNodeMatrix(chain.targetAddress, end)
+    val target = chain.targetMatrix(end, state, stateKey, if (chain.ground) 0f else context.deltaTime)
     val reached = goal ?: target?.getTranslation() ?: joints.last()
     if (reached.distance(joints.last()) < UNMOVED && (chain.end != IkEndRotation.TARGET || target == null)) {
         if (chain.stretch > 1f) stretchGeometry(links, 1f)

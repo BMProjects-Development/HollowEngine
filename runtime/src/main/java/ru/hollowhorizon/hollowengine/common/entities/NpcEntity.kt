@@ -3,6 +3,8 @@ package ru.hollowhorizon.hollowengine.common.entities
 import com.mojang.authlib.GameProfile
 import net.minecraft.core.registries.BuiltInRegistries
 import net.minecraft.nbt.CompoundTag
+import net.minecraft.network.syncher.EntityDataSerializers
+import net.minecraft.network.syncher.SynchedEntityData
 import net.minecraft.resources.ResourceLocation
 import net.minecraft.server.level.ServerLevel
 import net.minecraft.server.level.ServerPlayer
@@ -33,6 +35,32 @@ class NpcEntity : PathfinderMob {
 
     init {
         moveControl = NpcMoveControl(this)
+    }
+
+    private var sceneTurnTick = -1
+
+    override fun defineSynchedData(builder: SynchedEntityData.Builder) {
+        super.defineSynchedData(builder)
+        builder.define(SCENE_TURN, false)
+    }
+
+    /** Vanilla synchronizes body yaw through yRot and head yaw separately. */
+    internal fun applySceneTurn(yaw: Float) {
+        yRot = yaw
+        yBodyRot = yaw
+        sceneTurnTick = tickCount
+        entityData.set(SCENE_TURN, true)
+    }
+
+    override fun tickHeadTurn(bodyRotation: Float, distance: Float): Float {
+        if (entityData.get(SCENE_TURN)) {
+            if (level().isClientSide || tickCount - sceneTurnTick <= 1) {
+                yBodyRot = yRot
+                return distance
+            }
+            entityData.set(SCENE_TURN, false)
+        }
+        return super.tickHeadTurn(bodyRotation, distance)
     }
 
     val goals: GoalSelector get() = goalSelector
@@ -166,6 +194,7 @@ class NpcEntity : PathfinderMob {
 
 
     companion object {
+        private val SCENE_TURN = SynchedEntityData.defineId(NpcEntity::class.java, EntityDataSerializers.BOOLEAN)
         private const val INVENTORY_KEY = "NpcInventory"
         private const val FLYING_KEY = "NpcFlying"
         private const val FORCE_LOADED_KEY = "NpcForceLoaded"

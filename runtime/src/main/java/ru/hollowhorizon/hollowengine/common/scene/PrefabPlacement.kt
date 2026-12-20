@@ -17,6 +17,12 @@ data class PrefabCondition(
     val match: ComponentMatch = ComponentMatch.ALL,
     val excluded: Boolean = false,
 ) {
+    internal fun equivalentTo(other: PrefabCondition): Boolean {
+        if (search != other.search || excluded != other.excluded) return false
+        val types = components.toSet()
+        return (types.size <= 1 || match == other.match) && types == other.components.toSet()
+    }
+
     internal fun problem(path: ComponentPath, owner: PrefabOwner): String? {
         if (components.isEmpty()) return "Select at least one component"
         if (owner == PrefabOwner.SCENE && search != ComponentSearch.SELF)
@@ -27,6 +33,14 @@ data class PrefabCondition(
         }
         val rule = ComponentCondition(types, search, match, excluded)
         return if (path.matches(rule) == excluded) rule.description() else null
+    }
+}
+
+internal fun List<PrefabCondition>.distinctConditions(): List<PrefabCondition> = buildList {
+    for (condition in this@distinctConditions) {
+        val types = condition.components.distinct()
+        val rule = condition.copy(components = types, match = if (types.size < 2) ComponentMatch.ALL else condition.match)
+        if (none(rule::equivalentTo)) add(rule)
     }
 }
 

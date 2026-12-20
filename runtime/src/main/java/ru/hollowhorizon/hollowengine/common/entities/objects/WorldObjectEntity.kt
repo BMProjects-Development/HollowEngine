@@ -29,6 +29,8 @@ import ru.hollowhorizon.hollowengine.common.scene.keepPlacement
 import ru.hollowhorizon.hollowengine.common.scene.SceneObject
 import ru.hollowhorizon.hollowengine.common.scene.extractPlacementRotation
 import ru.hollowhorizon.hollowengine.common.utils.math.*
+import java.util.Optional
+import java.util.UUID
 
 /**
  * A thing placed in the world: a decoration, a lamp, a lever. It has no health, AI, gravity or physics and
@@ -53,6 +55,7 @@ class WorldObjectEntity(type: EntityType<WorldObjectEntity>, level: Level) : Ent
         }
 
     internal fun placementChanged() {
+        updateFollowLink(null)
         server?.worldObjectsOrNull?.onUpdated(this)
         WorldObjectFavorites.refresh(this)
     }
@@ -62,6 +65,20 @@ class WorldObjectEntity(type: EntityType<WorldObjectEntity>, level: Level) : Ent
      * they are older than what is shown, and easing toward them would pull the object back mid-drag.
      */
     private var predictedUntil = -1
+
+    /** Only an unobstructed full-weight constraint can replace network interpolation on screen. */
+    internal val acceptedLink: UUID?
+        get() = if (tickCount < predictedUntil) null else entityData.get(ACCEPTED_LINK).orElse(null)
+
+    /** Resume network motion at the accepted position, without replaying the last few ticks of the hand. */
+    internal fun updateFollowLink(link: UUID?) {
+        val previous = entityData.get(ACCEPTED_LINK).orElse(null)
+        if (previous == link) return
+        entityData.set(ACCEPTED_LINK, Optional.ofNullable(link))
+        if (previous != null && !isRemoved) syncPosition()
+    }
+
+    private fun syncPosition() = WorldObjectSnapPositionPacket(id, x, y, z).sendTrackingEntity(this)
 
     private var previousRotation = QuatF.IDENTITY
     internal var placementRotation: QuatF
@@ -108,6 +125,7 @@ class WorldObjectEntity(type: EntityType<WorldObjectEntity>, level: Level) : Ent
 
     /** Places this entity directly at ([x], [y], [z]) without client position interpolation. */
     fun snapPosition(x: Double, y: Double, z: Double) {
+        if (!level().isClientSide) entityData.set(ACCEPTED_LINK, Optional.empty())
         AttachmentRegistry.attachmentsOrNull(this)?.sceneOrNull?.let { scene ->
             scene.keepPlacement()
             (scene.context.movement as? TickSceneMovement)?.pending = null
@@ -132,12 +150,10 @@ class WorldObjectEntity(type: EntityType<WorldObjectEntity>, level: Level) : Ent
         if (serverLevel != null && registry != null && registry[uuid] != null) {
             val live = registry.teleport(uuid, serverLevel, position) ?: return
             if (!registry.isLoaded(uuid)) return
-            WorldObjectSnapPositionPacket(live.id, live.x, live.y, live.z).sendTrackingEntity(live)
+            live.syncPosition()
         } else {
             snapPosition(position.x, position.y, position.z)
-            if (serverLevel != null) {
-                WorldObjectSnapPositionPacket(id, x, y, z).sendTrackingEntity(this)
-            }
+            if (serverLevel != null) syncPosition()
         }
     }
 
@@ -212,6 +228,7 @@ class WorldObjectEntity(type: EntityType<WorldObjectEntity>, level: Level) : Ent
 
     override fun defineSynchedData(builder: SynchedEntityData.Builder) {
         builder.define(ROTATION, Quaternionf())
+        builder.define(ACCEPTED_LINK, Optional.empty())
     }
 
     /** Met by its colliders, or by its box when the body gives it a size; otherwise the crosshair passes through. */
@@ -258,6 +275,7 @@ class WorldObjectEntity(type: EntityType<WorldObjectEntity>, level: Level) : Ent
     companion object {
         private const val ORIENTATION = "SceneOrientation"
         private val ROTATION = SynchedEntityData.defineId(WorldObjectEntity::class.java, EntityDataSerializers.QUATERNION)
+        private val ACCEPTED_LINK = SynchedEntityData.defineId(WorldObjectEntity::class.java, EntityDataSerializers.OPTIONAL_UUID)
 
         /** How long the client trusts its own editor over the server: a second covers the answer even on a slow connection. */
         private const val PREDICTION_TICKS = 20

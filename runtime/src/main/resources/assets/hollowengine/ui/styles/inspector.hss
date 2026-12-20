@@ -663,3 +663,40 @@
 
 .insp-arrow[expanded="false"] { rotate: 0px 0px 0px; }
 .insp-arrow[expanded="true"] { rotate: 0px 0px 90px; }
+
+.placement-condition {
+    size: 100% fit;
+    gap: 3px;
+    padding: 5px;
+    margin: 0px 0px 3px 0px;
+    background: $bg-field;
+    border-radius: $radius;
+}
+
+.placement-condition .insp-divider {
+    margin: 1px 3px;
+}
+
+.placement-where {
+    margin: 0px 0px 0px 6px;
+    font-size: $font-size-small;
+    foreground: $text-muted;
+}
+
+.dropdown-button.placement-picker {
+    width: 100%;
+    height: 21px;
+    padding: 0px 6px;
+}
+
+.dropdown-button.placement-picker .dropdown-button-label {
+    size: 0px fit;
+    text-overflow: dots;
+}
+
+.placement-member {
+    background: alpha($white, 0.04);
+    border-radius: $radius;
+}
+
+.button.placement-add { width: 100%; }

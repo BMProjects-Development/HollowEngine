@@ -1,5 +1,8 @@
 package ru.hollowhorizon.hollowengine.common.scene
 
+import ru.hollowhorizon.hollowengine.client.models.internal.Model
+import ru.hollowhorizon.hollowengine.client.models.internal.NodeDefinition
+import ru.hollowhorizon.hollowengine.common.utils.math.TrsTransformF
 import ru.hollowhorizon.hollowengine.common.models.IkChain
 import ru.hollowhorizon.hollowengine.common.models.ModelArmature
 import ru.hollowhorizon.hollowengine.common.utils.math.Mat4f
@@ -38,4 +41,13 @@ internal fun assertMatrixNear(expected: Mat4f, actual: Mat4f) {
     for (row in 0 until 4) for (col in 0 until 4) {
         assertEquals(expected[row, col], actual[row, col], 1e-3f, "Matrix entry [$row,$col]")
     }
+}
+
+internal fun testArmModel(): Model {
+    val tip = NodeDefinition(2, "tip", mutableListOf(), TrsTransformF().translate(0f, 1f, 0f))
+    val lower = NodeDefinition(1, "lower", mutableListOf(tip), TrsTransformF().translate(0f, 1f, 0f))
+    val upper = NodeDefinition(0, "upper", mutableListOf(lower), TrsTransformF())
+    tip.parent = lower
+    lower.parent = upper
+    return buildModel(upper)
 }

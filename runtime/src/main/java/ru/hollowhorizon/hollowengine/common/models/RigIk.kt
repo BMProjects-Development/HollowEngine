@@ -6,8 +6,12 @@ import ru.hollowhorizon.hollowengine.api.Registerable
 import ru.hollowhorizon.hollowengine.api.Syncable
 import ru.hollowhorizon.hollowengine.common.attachments.editor.*
 import ru.hollowhorizon.hollowengine.common.scene.*
+import ru.hollowhorizon.hollowengine.common.utils.math.Vec3d
 
 private const val LANG = "hollowengine.gui.rig_editor.ik"
+
+@Serializable
+enum class IkPointSpace { WORLD, SCENE }
 
 @Registerable
 @AllowMultiple
@@ -47,6 +51,13 @@ class IkChain(
     @EditorName("$LANG.end")
     @EditorDescription("$LANG.end.hint")
     var end: IkEndRotation = IkEndRotation.KEEP,
+    /** A bound node takes precedence over a point, even while unloaded. */
+    @EditorHidden
+    @EditorNotAnimated
+    var targetPoint: Vec3d? = null,
+    @EditorHidden
+    @EditorNotAnimated
+    var pointSpace: IkPointSpace = IkPointSpace.WORLD,
 ) : Component() {
     @EditorName("$LANG.target")
     @EditorDescription("$LANG.target.hint")

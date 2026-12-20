@@ -18,6 +18,7 @@ import ru.hollowhorizon.hollowengine.common.scene.pose.ScenePoseEngine
 import ru.hollowhorizon.hollowengine.common.scene.pose.evaluatePoses
 import ru.hollowhorizon.hollowengine.common.utils.literal
 import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
+import ru.hollowhorizon.hollowengine.common.utils.math.Vec3d
 import java.nio.charset.StandardCharsets
 import java.util.*
 import kotlin.time.Duration
@@ -83,7 +84,6 @@ private fun findNode(root: SceneObject, pathOrName: String): SceneObject? {
  */
 fun Entity.nodeAddress(pathOrName: String = ""): SceneAddress {
     val trimmed = pathOrName.trim()
-    if (trimmed.isEmpty()) return SceneAddress.external(uuid)
     val resolved = node(trimmed)
     if (resolved != null) {
         return sceneObject.targetAddressOf(resolved).withOwner(uuid)
@@ -123,7 +123,8 @@ fun Entity.attachSceneTo(
 ): UUID {
     require(!level().isClientSide && level() === targetEntity.level() && this !== targetEntity)
     require(!isRemoved && !targetEntity.isRemoved)
-    val targetRoot = requireNotNull(targetEntity.sceneObjectOrNull) { "Target has no scene root" }
+    val targetRoot = if (targetNode.isBlank()) targetEntity.sceneObject
+        else requireNotNull(targetEntity.sceneObjectOrNull) { "Target has no scene root" }
     val target = requireNotNull(findNode(targetRoot, targetNode)) { "Missing target node '$targetNode'" }
     val address = targetRoot.targetAddressOf(target).withOwner(targetEntity.uuid)
     val holder = scene
@@ -303,6 +304,48 @@ fun Entity.setIk(
     end: IkEndRotation = IkEndRotation.KEEP,
     pole: SceneAddress? = null,
     id: UUID = defaultIkId(bone),
+): UUID = installIk(bone, id, bones, weight, blend, stretch, end, pole, target = target)
+
+/** Reaches a point in world or owner coordinates. TARGET aligns the tip with the chosen axes. */
+fun Entity.setIk(
+    bone: String,
+    target: Vec3,
+    space: IkPointSpace = IkPointSpace.WORLD,
+    bones: Int = 2,
+    weight: Float = 1f,
+    blend: Float = 0.25f,
+    stretch: Float = 1f,
+    end: IkEndRotation = IkEndRotation.KEEP,
+    pole: SceneAddress? = null,
+    id: UUID = defaultIkId(bone),
+): UUID {
+    return installIk(bone, id, bones, weight, blend, stretch, end, pole, point = target.ikPoint(), space = space)
+}
+
+private fun Vec3.ikPoint(): Vec3d {
+    require(x.isFinite() && y.isFinite() && z.isFinite()) { "Expected a finite IK target" }
+    return Vec3d(x, y, z)
+}
+
+/** Moves a point target without replacing its chain. The server and renderer interpolate independently. */
+suspend fun Entity.moveIkTarget(
+    bone: String, target: Vec3, duration: Duration,
+    space: IkPointSpace = IkPointSpace.WORLD, id: UUID = defaultIkId(bone),
+) {
+    val chain = requireNotNull(node(bone)?.component(id) as? IkChain) { "Missing IK chain on '$bone'" }
+    require(chain.targetPoint != null && chain.targetAddress == null) { "Expected a point target on '$bone'" }
+    require(duration.isFinite() && !duration.isNegative()) { "Expected a finite nonnegative duration" }
+    val point = target.ikPoint()
+    chain.blend = duration.inWholeMilliseconds / 1000f
+    chain.pointSpace = space
+    chain.targetPoint = point
+    if (duration.isPositive()) delay(duration)
+}
+
+private fun Entity.installIk(
+    bone: String, id: UUID, bones: Int, weight: Float, blend: Float, stretch: Float, end: IkEndRotation,
+    pole: SceneAddress?, target: SceneAddress? = null, point: Vec3d? = null,
+    space: IkPointSpace = IkPointSpace.WORLD,
 ): UUID {
     val holder = requireNotNull(node(bone)) {
         "Bone or scene node '$bone' not found on entity '${name.string}'"
@@ -310,6 +353,8 @@ fun Entity.setIk(
     val chain = IkChain(
         bones = bones.coerceIn(1, IkChain.MAX_BONES),
         target = target,
+        targetPoint = point,
+        pointSpace = space,
         pole = pole,
         blend = blend.coerceIn(0f, 2f),
         weight = weightExpression(weight),
@@ -325,7 +370,7 @@ fun Entity.setIk(
     return id
 }
 
-/** Updates the target [weight] (`0f..1f`) and optional client-side [blend] duration of an existing [IkChain] on [bone]. */
+/** Updates the target weight and optional blend duration in seconds. */
 fun Entity.setIkWeight(
     bone: String,
     weight: Float,
@@ -340,8 +385,7 @@ fun Entity.setIkWeight(
 }
 
 /**
- * Smoothly blends an existing [IkChain] on [bone] toward [to] over [duration] using client-side per-frame easing
- * (one state sync instead of 20 Hz server stepping), then suspends until the transition finishes.
+ * Both sides ease the same weight after a single change. Suspends for the requested duration.
  */
 suspend fun Entity.blendIkWeight(
     bone: String,
@@ -354,7 +398,7 @@ suspend fun Entity.blendIkWeight(
     if (duration.isPositive()) delay(duration)
 }
 
-/** Overload accepting an explicit [from] weight for compatibility; delegates to client-side per-frame blending. */
+/** Kept for scripts that supply [from]. Blending starts at the current weight. */
 suspend fun Entity.blendIkWeight(
     bone: String,
     @Suppress("UNUSED_PARAMETER") from: Float,

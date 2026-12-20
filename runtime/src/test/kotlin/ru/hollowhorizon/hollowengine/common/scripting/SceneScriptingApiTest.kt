@@ -24,6 +24,7 @@ class SceneScriptingApiTest {
 
         val wMid = state.easeWeight(key, wanted = 1f, seconds = 0.15f, duration = 0.5f, initial = 0f)
         assertEquals(0.5f, wMid, 0.02f)
+        assertEquals(wMid, state.easeWeight(key, wanted = 1f, seconds = 0f, duration = 0.5f))
 
         val wEnd = state.easeWeight(key, wanted = 1f, seconds = 0.25f, duration = 0.5f, initial = 0f)
         assertEquals(1f, wEnd, 1e-4f)

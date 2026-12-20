@@ -44,12 +44,16 @@ internal class SceneSimulationStep(private val playback: Boolean = false) {
         ?: scene.freePlacement ?: scene.context.worldSpace()
 
     fun advance(scene: Scene, motion: SceneMotion) {
-        if (!motion.empty) propose(scene, motion.from(base(scene)), desired[scene]?.collision ?: SceneCollision.RESPECT)
+        if (motion.empty) return
+        val previous = desired[scene] ?: (scene.context.movement as? TickSceneMovement)?.pending
+        propose(scene, motion.from(base(scene)), previous?.collision ?: SceneCollision.RESPECT, motion.rotates || previous?.rotates == true)
     }
 
-    fun propose(scene: Scene, pose: SceneWorldSpace, collision: SceneCollision = SceneCollision.RESPECT) {
+    fun propose(
+        scene: Scene, pose: SceneWorldSpace, collision: SceneCollision = SceneCollision.RESPECT, rotates: Boolean = true,
+    ) {
         check(scene !in committed)
-        desired[scene] = SceneMove(pose, collision)
+        desired[scene] = SceneMove(pose, collision, rotates)
     }
 
     internal fun moved(scene: Scene) = committed[scene]
@@ -80,7 +84,11 @@ internal class SceneSimulationStep(private val playback: Boolean = false) {
             state.drivingId = link.constraint.componentId
             state.collision = collision
         } else previous?.release()
-        val actual = mover.move(resolved ?: free, collision)
+        val actual = if (mover is TickSceneMovement) {
+            val rotates = resolved != null || releasing || desired[scene]?.rotates == true
+            val rigidLink = if (resolved != null && link.constraint.weight == 1f) link.constraint.componentId else null
+            mover.apply(SceneMove(resolved ?: free, collision, rotates, rigidLink))
+        } else mover.move(resolved ?: free, collision)
         committed[scene] = actual
         if (releasing) mover.placementChanged()
     }
@@ -165,7 +173,7 @@ internal class ScenePlacementPlan(private val scenes: List<Scene>) {
             for (scene in group) {
                 val link = links[scene]
                 step?.commit(scene, link)
-                val display = scene.transformParent as? SceneMotionPreview ?: continue
+                val display = scene.transformParent as? ScenePlacementParent ?: continue
                 display.constrain(link)
             }
             solve(group)

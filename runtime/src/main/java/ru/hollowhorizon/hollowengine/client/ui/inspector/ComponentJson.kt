@@ -13,6 +13,7 @@ import ru.hollowhorizon.hollowengine.common.scene.ComponentRegistry
 import ru.hollowhorizon.hollowengine.common.ui.scene.SceneStyleModifiers
 import ru.hollowhorizon.hollowengine.common.ui.scene.UiStyleModifier
 import ru.hollowhorizon.hollowengine.common.utils.math.VectorDescriptors
+import ru.hollowhorizon.hollowengine.common.utils.nbt.ContextualTagModule
 import ru.hollowhorizon.hollowengine.common.utils.nbt.TagModuleRevision
 import kotlin.reflect.KClass
 
@@ -35,7 +36,10 @@ internal object ComponentJson {
                 ignoreUnknownKeys = true
                 explicitNulls = true
                 allowSpecialFloatingPointValues = true
-                serializersModule = SerializersModule { ComponentRegistry.registerFieldTypes(this) }
+                serializersModule = SerializersModule {
+                    include(ContextualTagModule)
+                    ComponentRegistry.registerFieldTypes(this)
+                }
             }.also {
                 cached = it
                 cachedRevision = revision

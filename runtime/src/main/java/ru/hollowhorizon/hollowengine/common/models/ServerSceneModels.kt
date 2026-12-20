@@ -5,6 +5,8 @@ import ru.hollowhorizon.hollowengine.HollowEngine
 import ru.hollowhorizon.hollowengine.api.schema.SchemaPath
 import ru.hollowhorizon.hollowengine.client.models.internal.Model
 import ru.hollowhorizon.hollowengine.client.models.internal.ModelSceneInstance
+import ru.hollowhorizon.hollowengine.client.models.internal.animator.AnimatorEvaluationContext
+import ru.hollowhorizon.hollowengine.client.models.internal.v2.RigGroundingState
 import ru.hollowhorizon.hollowengine.client.models.internal.animator.ModelAnimator
 import ru.hollowhorizon.hollowengine.client.models.internal.animator.PosePriorities
 import ru.hollowhorizon.hollowengine.common.colliders.ServerColliderAssets
@@ -27,6 +29,7 @@ internal fun assetMeshComponentId(primitiveIndex: Int): UUID =
  * registers this model directly into the scene's [ru.hollowhorizon.hollowengine.common.scene.pose.ScenePoseEngine].
  */
 internal class ServerModelArmature : ModelArmature(), ScenePoseModel {
+    private val ik = RigGroundingState(plantFeet = false)
     private var removed = false
     private var instance: ModelSceneInstance? = null
 
@@ -66,6 +69,10 @@ internal class ServerModelArmature : ModelArmature(), ScenePoseModel {
     }
 
     override fun prepareInstance(): ModelSceneInstance? = ensureMounted()
+
+    override fun applyRigConstraints(instance: ModelSceneInstance, context: AnimatorEvaluationContext) {
+        instance.applyRigConstraints(context, ik)
+    }
 
     override fun prepareDefaultAnimator(driver: NodePoseDriver) {
         driver.animator.configure(ServerColliderAssets.animatorOf(model))
