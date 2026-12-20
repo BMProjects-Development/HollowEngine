@@ -1,6 +1,5 @@
 import com.github.jengelman.gradle.plugins.shadow.tasks.ShadowJar
 import org.gradle.jvm.tasks.Jar
-import java.security.MessageDigest
 
 plugins {
     id("architectury-plugin")
@@ -24,8 +23,6 @@ version = modVersion
 base.archivesName.set("$modName-fabric-$minecraftVersion")
 
 val sourceSets = extensions.getByType<SourceSetContainer>()
-val embeddedRuntimeDir = layout.buildDirectory.dir("generated/embedded-runtime")
-val runtimePayloadNotice = rootProject.file("bootstrap/runtime-payload/README.MD")
 val embeddedRemapTableDir = layout.buildDirectory.dir("generated/embedded-remap-table")
 val generatedMetadataDir = layout.buildDirectory.dir("generated/mod-metadata")
 val mergedRuntimeLangDir = rootProject.layout.projectDirectory.dir("build/runtime/generated/lang/")
@@ -128,42 +125,22 @@ dependencies {
     "shadowBundle"(project(path = ":bridge", configuration = "transformProductionFabric")) { isTransitive = false }
 }
 
-val embedRuntimeJar = tasks.register("embedRuntimeJar") {
-    group = "build"
-    description = "Embeds the isolated runtime jar into bootstrap resources."
-
-    inputs.files(embeddedRuntime)
-    inputs.file(runtimePayloadNotice)
-    outputs.dir(embeddedRuntimeDir)
-
-    doLast {
-        val outputDir = embeddedRuntimeDir.get().dir("META-INF/hollowengine/runtime").asFile
-        outputDir.mkdirs()
-
-        val runtimeJar = embeddedRuntime.singleFile
-        val targetJar = outputDir.resolve("HollowEngineRuntime.jar")
-        runtimeJar.copyTo(targetJar, overwrite = true)
-
-        val sha256 = MessageDigest.getInstance("SHA-256")
-            .digest(targetJar.readBytes())
-            .joinToString("") { "%02x".format(it) }
-        outputDir.resolve("HollowEngineRuntime.sha256").writeText(sha256)
-
-        runtimePayloadNotice.copyTo(outputDir.resolve("README.MD"), overwrite = true)
-    }
-}
+apply(from = rootProject.file("gradle/embed-runtime.gradle.kts"))
+val embedRuntimeJar = tasks.named("embedRuntimeJar")
 
 val embedRemapTable = tasks.register("embedRemapTable") {
     group = "build"
     description = "Embeds Fabric remap table next to the runtime payload."
 
-    inputs.files(payloadRemapTable)
+    val table = files(payloadRemapTable)
+    val destination = embeddedRemapTableDir
+    inputs.files(table)
     outputs.dir(embeddedRemapTableDir)
 
     doLast {
-        val outputDir = embeddedRemapTableDir.get().dir("META-INF/hollowengine/runtime").asFile
+        val outputDir = destination.get().dir("META-INF/hollowengine/runtime").asFile
         outputDir.mkdirs()
-        payloadRemapTable.singleFile.copyTo(outputDir.resolve("payload-remap-fabric.tbl.gz"), overwrite = true)
+        table.singleFile.copyTo(outputDir.resolve("payload-remap-fabric.tbl.gz"), overwrite = true)
     }
 }
 
@@ -203,26 +180,26 @@ sourceSets.named("main").configure {
             rootProject.file("runtime/src/main/resources"),
             generatedMetadataDir,
             mergedRuntimeLangDir,
-            embeddedRuntimeDir,
+            embedRuntimeJar,
         )
     )
 }
 
 tasks.named<ProcessResources>("processResources") {
     dependsOn(embedRuntimeJar, generateFabricModMetadata, ":runtime:mergeLang")
+    val tokens = mapOf(
+        "mod_id" to modId,
+        "mod_name" to modName,
+        "mod_version" to modVersion,
+        "mod_author" to modAuthor,
+        "license" to license,
+        "minecraft_version" to minecraftVersion,
+        "fabric_loader_version" to fabricLoaderVersion,
+        "refmap" to bootstrapRefmap,
+    )
+    inputs.properties(tokens)
     filesMatching(listOf("*.mixins.json", "pack.mcmeta")) {
-        expand(
-            mapOf(
-                "mod_id" to modId,
-                "mod_name" to modName,
-                "mod_version" to modVersion,
-                "mod_author" to modAuthor,
-                "license" to license,
-                "minecraft_version" to minecraftVersion,
-                "fabric_loader_version" to fabricLoaderVersion,
-                "refmap" to bootstrapRefmap,
-            )
-        )
+        expand(tokens)
     }
     exclude("META-INF/neoforge.mods.toml")
 }

@@ -1,5 +1,5 @@
-
 import dev.architectury.plugin.ArchitectPluginExtension
+import dev.architectury.plugin.PrepareArchitecturyTransformer
 import me.modmuss50.mpp.ReleaseType
 import net.fabricmc.loom.api.LoomGradleExtensionAPI
 import net.fabricmc.loom.task.GenerateSourcesTask
@@ -258,6 +258,9 @@ apply(from = rootProject.file("gradle/development-jar.gradle.kts"))
 apply(from = rootProject.file("gradle/ide-sources.gradle.kts"))
 
 subprojects {
+    tasks.withType<PrepareArchitecturyTransformer>().configureEach {
+        notCompatibleWithConfigurationCache("Architectury resolves transformer settings from Task.project during execution.")
+    }
     plugins.withId("dev.architectury.loom") {
         val sourceGeneration = tasks.withType<GenerateSourcesTask>()
         // Loom also updates the game's line numbers in the binary JAR while generating sources.

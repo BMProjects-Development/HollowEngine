@@ -1,4 +1,3 @@
-import java.security.MessageDigest
 
 plugins {
     id("architectury-plugin")
@@ -21,8 +20,6 @@ version = modVersion
 base.archivesName.set("$modName-neoforge-$minecraftVersion")
 
 val sourceSets = extensions.getByType<SourceSetContainer>()
-val embeddedRuntimeDir = layout.buildDirectory.dir("generated/embedded-runtime")
-val runtimePayloadNotice = rootProject.file("bootstrap/runtime-payload/README.MD")
 val generatedMetadataDir = layout.buildDirectory.dir("generated/mod-metadata")
 val mergedRuntimeLangDir = rootProject.layout.projectDirectory.dir("build/runtime/generated/lang/")
 val runtimeMappingAttribute = Attribute.of("hollowengine.runtime.mapping", String::class.java)
@@ -31,9 +28,11 @@ val runtimeMappingAttribute = Attribute.of("hollowengine.runtime.mapping", Strin
  * NeoForge runs on Mojang names in development and in production alike, so its mixin configs have no
  * reference map. The config templates shared with Fabric name one; the line is dropped here.
  */
-fun withoutRefmap(line: String): String? = line.takeUnless { it.trimStart().startsWith("\"refmap\"") }
+object MixinFilter {
+    fun withoutRefmap(line: String): String? = line.takeUnless { it.trimStart().startsWith("\"refmap\"") }
+}
 
-/** Filters are not task inputs; this stands in for [withoutRefmap], so changing both reruns the tasks. */
+/** Filters are not task inputs; this stands in for [MixinFilter.withoutRefmap], so changing both reruns the tasks. */
 val mixinRefmapRule = "without-refmap"
 
 architectury {
@@ -123,30 +122,8 @@ dependencies {
     "shadowBundle"(project(path = ":bridge", configuration = "transformProductionNeoForge")) { isTransitive = false }
 }
 
-val embedRuntimeJar = tasks.register("embedRuntimeJar") {
-    group = "build"
-    description = "Embeds the isolated runtime jar into bootstrap resources."
-
-    inputs.files(embeddedRuntime)
-    inputs.file(runtimePayloadNotice)
-    outputs.dir(embeddedRuntimeDir)
-
-    doLast {
-        val outputDir = embeddedRuntimeDir.get().dir("META-INF/hollowengine/runtime").asFile
-        outputDir.mkdirs()
-
-        val runtimeJar = embeddedRuntime.singleFile
-        val targetJar = outputDir.resolve("HollowEngineRuntime.jar")
-        runtimeJar.copyTo(targetJar, overwrite = true)
-
-        val sha256 = MessageDigest.getInstance("SHA-256")
-            .digest(targetJar.readBytes())
-            .joinToString("") { "%02x".format(it) }
-        outputDir.resolve("HollowEngineRuntime.sha256").writeText(sha256)
-
-        runtimePayloadNotice.copyTo(outputDir.resolve("README.MD"), overwrite = true)
-    }
-}
+apply(from = rootProject.file("gradle/embed-runtime.gradle.kts"))
+val embedRuntimeJar = tasks.named("embedRuntimeJar")
 
 val generateNeoForgeModMetadata = tasks.register<ProcessResources>("generateNeoForgeModMetadata") {
     group = "build"
@@ -173,7 +150,7 @@ val generateNeoForgeModMetadata = tasks.register<ProcessResources>("generateNeoF
         expand(properties)
     }
     filesMatching("hollowengine-neoforge.bridge.mixins.json") {
-        filter(::withoutRefmap)
+        filter(MixinFilter::withoutRefmap)
     }
 }
 
@@ -196,7 +173,7 @@ sourceSets.named("main").configure {
             rootProject.file("runtime/src/main/resources"),
             generatedMetadataDir,
             mergedRuntimeLangDir,
-            embeddedRuntimeDir,
+            embedRuntimeJar,
         )
     )
 }
@@ -204,19 +181,19 @@ sourceSets.named("main").configure {
 tasks.named<ProcessResources>("processResources") {
     dependsOn(embedRuntimeJar, generateNeoForgeModMetadata, ":runtime:mergeLang")
     inputs.property("mixinRefmap", mixinRefmapRule)
+    val tokens = mapOf(
+        "mod_id" to modId,
+        "mod_name" to modName,
+        "mod_version" to modVersion,
+        "mod_author" to modAuthor,
+        "license" to license,
+        "minecraft_version" to minecraftVersion,
+        "neo_version" to neoForgeVersion,
+    )
+    inputs.properties(tokens)
     filesMatching(listOf("*.mixins.json", "pack.mcmeta")) {
-        filter(::withoutRefmap)
-        expand(
-            mapOf(
-                "mod_id" to modId,
-                "mod_name" to modName,
-                "mod_version" to modVersion,
-                "mod_author" to modAuthor,
-                "license" to license,
-                "minecraft_version" to minecraftVersion,
-                "neo_version" to neoForgeVersion,
-            )
-        )
+        filter(MixinFilter::withoutRefmap)
+        expand(tokens)
     }
 }
 

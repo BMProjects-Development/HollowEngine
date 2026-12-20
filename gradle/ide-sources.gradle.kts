@@ -16,24 +16,29 @@ subprojects {
             description = "Records this module's sources and available dependency source artifacts."
             outputs.file(manifest)
             outputs.upToDateWhen { false }
-            doLast {
-                val directories = sourceProject.extensions.getByType<SourceSetContainer>()
-                    .getByName("main").allSource.srcDirs.filter { it.isDirectory }
-                val classpath = sourceProject.configurations.getByName("compileClasspath")
-                val components = classpath.incoming.resolutionResult.allComponents
+            val sourceDirs = sourceProject.extensions.getByType<SourceSetContainer>()
+                .getByName("main").allSource.srcDirs
+            val compileClasspath = sourceProject.configurations.getByName("compileClasspath")
+            val binaries = sourceProject.files(compileClasspath)
+            val sources = sourceProject.providers.provider {
+                val components = compileClasspath.incoming.resolutionResult.allComponents
                     .mapNotNull { it.id as? ModuleComponentIdentifier }
-                val sources = sourceProject.dependencies.createArtifactResolutionQuery().forComponents(components)
+                sourceProject.dependencies.createArtifactResolutionQuery().forComponents(components)
                     .withArtifacts(JvmLibrary::class.java, SourcesArtifact::class.java).execute()
                     .resolvedComponents.flatMap { component ->
                         component.getArtifacts(SourcesArtifact::class.java).filterIsInstance<ResolvedArtifactResult>().map { it.file }
                     }
+            }
+            val gameOutputs = sourceProject.tasks.matching { it.name.startsWith("genSourcesWith") }
+                .map { it.outputs.files }
+            doLast {
+                val directories = sourceDirs.filter { it.isDirectory }
                 val output = manifest.get().asFile
                 output.parentFile.mkdirs()
-                val mappedSources = classpath.files.map { it.resolveSibling("${it.nameWithoutExtension}-sources.jar") }
+                val mappedSources = binaries.files.map { it.resolveSibling("${it.nameWithoutExtension}-sources.jar") }
                     .filter { it.isFile }
-                val gameSources = sourceProject.tasks.matching { it.name.startsWith("genSourcesWith") }
-                    .flatMap { it.outputs.files.files }.filter { it.isFile && it.name.endsWith("-sources.jar") }
-                output.writeText((directories + mappedSources + gameSources + sources).map { it.absolutePath }.distinct().joinToString("\n"))
+                val gameSources = gameOutputs.flatMap { it.files }.filter { it.isFile && it.name.endsWith("-sources.jar") }
+                output.writeText((directories + mappedSources + gameSources + sources.get()).map { it.absolutePath }.distinct().joinToString("\n"))
             }
         }
         sourceManifests.from(collect)
@@ -57,12 +62,14 @@ subprojects {
 tasks.register("writeIdeSourceRoots") {
     group = "ide"
     description = "Collects source roots for the in-game IDE's development launches."
-    inputs.files(sourceManifests)
-    outputs.file(sourceRootsFile)
+    val manifests = sourceManifests
+    val destination = sourceRootsFile
+    inputs.files(manifests)
+    outputs.file(destination)
     outputs.upToDateWhen { false }
     doLast {
-        val roots = sourceManifests.files.flatMap { it.readLines() }
-        val output = sourceRootsFile.get().asFile
+        val roots = manifests.files.flatMap { it.readLines() }
+        val output = destination.get().asFile
         output.parentFile.mkdirs()
         output.writeText(roots.filter(String::isNotBlank).distinct().joinToString("\n"))
     }
