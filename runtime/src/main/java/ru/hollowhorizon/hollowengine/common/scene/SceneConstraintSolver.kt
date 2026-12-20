@@ -248,6 +248,7 @@ object SceneConstraintSolver {
         var result: ArrayList<BoundConstraint>? = null
         for ((id, component) in node.components) {
             if (component !is ChildOf || !node.componentEnabled(id)) continue
+            if (!component.weight.isFinite() || component.weight <= 0f) continue
             val address = component.targetAddress ?: continue
             val target = component.target ?: continue
             if (target.isRemoved || target.scene.isClosed || !target.isActive || !node.sharesSpaceWith(target)) continue
@@ -303,7 +304,15 @@ object SceneConstraintSolver {
         val targetR = MutableQuatF()
         val targetS = MutableVec3f()
         desiredLocal.decompose(targetT, targetR, targetS)
-        node.scene.extension(::SceneConstraintState).returnPoses.getOrPut(node) { TrsTransformF().set(node.localTransform) }
+        val source = node.scene.extension(::SceneConstraintState).returnPoses.getOrPut(node) {
+            TrsTransformF().set(node.localTransform)
+        }
+        val weight = bound.constraint.weight
+        if (weight < 1f) {
+            source.translation.mix(targetT, weight, targetT)
+            source.rotation.mix(targetR, weight, targetR).norm()
+            source.scale.mix(targetS, weight, targetS)
+        }
         node.localTransform.setCompositionOf(targetT, targetR, targetS)
         return true
     }

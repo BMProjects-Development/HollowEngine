@@ -1,7 +1,6 @@
 package ru.hollowhorizon.hollowengine.addons.narrative.client
 
 import net.minecraft.client.Minecraft
-import ru.hollowhorizon.hollowengine.addons.narrative.cutscene.CutsceneCameraSystem
 import ru.hollowhorizon.hollowengine.addons.narrative.cutscene.CutscenePlayer
 import ru.hollowhorizon.hollowengine.addons.narrative.cutscene.CutsceneStorage
 import ru.hollowhorizon.hollowengine.addons.narrative.cutscene.editor.CutsceneFileType
@@ -18,18 +17,10 @@ import ru.hollowhorizon.hollowengine.common.events.ClientOnly
 import ru.hollowhorizon.hollowengine.common.scripting.ide.JsonScriptingAnalyzer
 import ru.hollowhorizon.hollowengine.common.ui.UiDefinitionRegistry
 
-/**
- * What the addon adds to the client: the cutscene and dialogue cameras, the cutscene
- * and story editors in the IDE.
- */
 @ClientOnly
 internal object NarrativeClient {
-    /** A cutscene is the more specific instruction, so it holds the camera over a dialogue's own. */
-    private const val CUTSCENE_CAMERA_PRIORITY = 10
-
     fun register(extensions: HollowAddonExtensions) {
         extensions.onUnload { Minecraft.getInstance().execute(CutscenePlayer::unload) }
-        extensions.register(CameraDirector.sources, "cutscene", CutsceneCameraSystem, CUTSCENE_CAMERA_PRIORITY)
         extensions.register(CameraDirector.sources, "story", StoryCameraSystem)
         extensions.registerIdeFileType(CutsceneFileType)
         extensions.register(HollowIdeExtensionPoints.WORLD_SCENE_ACTIONS, "cutscene", WorldSceneAction(::createCutsceneItem))

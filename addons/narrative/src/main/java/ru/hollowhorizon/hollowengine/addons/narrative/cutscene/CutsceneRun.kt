@@ -1,5 +1,6 @@
 package ru.hollowhorizon.hollowengine.addons.narrative.cutscene
 
+import net.minecraft.client.Minecraft
 import ru.hollowhorizon.hollowengine.client.models.internal.animator.AnimatorEvaluationContext
 import ru.hollowhorizon.hollowengine.client.models.internal.animator.AnimatorExpressionEvaluator
 import ru.hollowhorizon.hollowengine.client.scene.ClientSceneContext
@@ -22,8 +23,10 @@ class CutsceneRun(
     serverPlacement: CutsceneBasis? = null,
 ) : AutoCloseable {
     val id: UUID = UUID.randomUUID()
-    val placement: CutsceneBasis = serverPlacement ?: resolvePlacement(asset.placement, location, anchor, path)
-    private val space = placement.space
+    internal val follows = asset.placement.reference == null && CutsceneAnchors.follows(anchor)
+    var placement: CutsceneBasis = serverPlacement ?: resolvePlacement(asset.placement, location, anchor, path)
+        private set
+    private var space = placement.space
     private val scene = Scene(when (context) {
         null -> ClientSceneContext(placement = { space })
         is ClientSceneContext -> ClientSceneContext(context.hostEntity, context.preserveUnresolvedBindings) { space }
@@ -55,6 +58,15 @@ class CutsceneRun(
         } catch (failure: Exception) {
             runCatching { finish(CutsceneResult.FAILED) }.exceptionOrNull()?.let(failure::addSuppressed)
             throw failure
+        }
+    }
+
+    internal fun follow(target: CutsceneBasis?) {
+        if (!follows || result != null) return
+        val next = CutsceneAnchors.place(asset.placement.offset, anchor, target)
+        if (next != placement) {
+            placement = next
+            space = next.space
         }
     }
 
@@ -120,6 +132,10 @@ private fun resolvePlacement(
     val authored = requireNotNull(result.basis) {
         "Cannot place $path: ${result.problem} (${placement.reference?.uuid ?: placement.dimension})"
     }
-    return if (placement.reference != null || anchor.kind == CutsceneAnchorKind.WORLD) authored
-        else CutsceneBasis.from(CutsceneAnchors.resolve(CutsceneOrigin(), anchor))
+    if (placement.reference != null) return authored
+    val target = when (anchor.kind) {
+        CutsceneAnchorKind.PLAYER, CutsceneAnchorKind.ENTITY -> CutsceneAnchors.target(anchor, Minecraft.getInstance().player)
+        else -> null
+    }
+    return CutsceneAnchors.place(authored, anchor, target)
 }

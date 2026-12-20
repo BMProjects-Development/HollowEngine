@@ -13,7 +13,8 @@ import ru.hollowhorizon.hollowengine.common.ui.scene.*
 internal class CutsceneChunkPlan(
     asset: CutsceneAsset, basis: CutsceneBasis, private val loop: Boolean,
 ) : AutoCloseable {
-    private val space = basis.space
+    private var placement = basis
+    private var space = basis.space
     private val scene = Scene(object : SceneContext by SceneContext.SERVER_DATA {
         override val mountsSources = true
         override fun worldSpace() = space
@@ -75,8 +76,13 @@ internal class CutsceneChunkPlan(
     }
 
     /** Current shots take precedence over the next second of camera movement and cuts. */
-    fun centers(seconds: Float): Set<ChunkPos> {
+    fun centers(seconds: Float, basis: CutsceneBasis = placement): Set<ChunkPos> {
         require(seconds in 0f..clip.duration)
+        if (placement != basis) {
+            placement = basis
+            space = basis.space
+            sampledTime = Float.NaN
+        }
         if (sampledTime == seconds) return sampledCenters
         val result = linkedSetOf<ChunkPos>()
         sample(seconds, result)

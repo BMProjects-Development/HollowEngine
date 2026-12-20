@@ -597,7 +597,7 @@ object AnimationNla {
                     val absEuler = sampleAbsoluteVec3(track, time, rest.rotation.eulerDegreesXyz())
                     rest.rotation.conjugate() * eulerRotationXyz(absEuler)
                 } else {
-                    eulerRotationXyz(track.valueAt(time))
+                    track.rotationAt(time)
                 }
                 bone.rotation = MutableQuatF(bone.rotation ?: QuatF.IDENTITY).mul(rotation).norm()
             }

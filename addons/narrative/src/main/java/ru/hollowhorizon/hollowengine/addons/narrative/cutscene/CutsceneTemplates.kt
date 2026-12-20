@@ -7,6 +7,7 @@ import ru.hollowhorizon.hollowengine.client.ui.style.UiProps
 import ru.hollowhorizon.hollowengine.common.ui.scene.*
 import ru.hollowhorizon.hollowengine.common.utils.math.QuatF
 import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
+import java.util.UUID
 
 /** Templates are copied into a new document so every component and key stays editable. */
 internal object CutsceneTemplates {
@@ -19,13 +20,17 @@ internal object CutsceneTemplates {
         val camera = node.addComponent<SceneCamera>()
         val environment = root.create("Environment").addComponent<SceneEnvironment>()
         camera.environment = environment
-        val image = surface.create("View")
-        image.attach(UiImage(provider = image.textureSource(camera)))
-        val size = image.addComponent<UiSize>()
-        SceneStyleModifiers.write(size, UiProps.Width, 100.percent)
-        SceneStyleModifiers.write(size, UiProps.Height, 100.percent)
+        cameraOutput(surface, camera)
         AnimationAsset(duration = 5f)
     }.copy(playerBackground = false)
+
+    internal fun cameraOutput(surface: SceneObject, camera: SceneCamera, id: (String) -> UUID = { UUID.randomUUID() }) {
+        val image = surface.create("View")
+        image.attach(UiImage(provider = image.textureSource(camera)), id("image"))
+        val size = image.addComponent<UiSize>(id("size"))
+        SceneStyleModifiers.write(size, UiProps.Width, 100.percent)
+        SceneStyleModifiers.write(size, UiProps.Height, 100.percent)
+    }
 
     fun example() = create { surface ->
         val fade = surface.create("Fade")

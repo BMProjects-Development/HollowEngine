@@ -16,7 +16,5 @@
   "hollowengine.gui.history.story.edit": "Edit card",
   "hollowengine.gui.history.story.link": "Link change",
   "hollowengine.gui.history.story.move": "Move card",
-  "hollowengine.gui.history.story.remove": "Remove card",
-  "hollowengine.gui.history.timeline.move_cutscene": "Move cutscene",
-  "hollowengine.gui.history.timeline.reanchor_cutscene": "Re-anchor cutscene"
+  "hollowengine.gui.history.story.remove": "Remove card"
 }

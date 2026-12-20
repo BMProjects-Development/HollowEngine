@@ -17,13 +17,16 @@ import ru.hollowhorizon.hollowengine.common.events.client.render.PlayerViewEvent
 import ru.hollowhorizon.hollowengine.common.events.client.render.RenderHudEvent
 import ru.hollowhorizon.hollowengine.common.events.client.render.RenderTickEvent
 import ru.hollowhorizon.hollowengine.common.events.level.LevelEvent
+import java.util.UUID
 
-/** Local game presentation. The legacy camera source is only acquired for camera documents. */
+/** Local presentation of a scene and its camera outputs. */
 @ClientOnly
 object CutscenePlayer {
     private class Showing(
         val level: Level, val run: CutsceneRun, val view: CutsceneView, val chunks: CutsceneChunkWatch?,
+        val stream: CutsceneStream?,
     ) {
+        var fallback = stream?.basis
         var frame: HollowUiFrame? = null
         val renderer = lazy { MinecraftUiRenderer() }
 
@@ -46,39 +49,32 @@ object CutscenePlayer {
     fun play(path: String, loop: Boolean, anchor: CutsceneAnchor, stream: CutsceneStream? = null) {
         val level = Minecraft.getInstance().level ?: return
         require(stream == null || stream.dimension == level.dimension().location().toString())
-        when (val asset = CutsceneStorage.load(path)) {
-            is CutsceneData -> {
-                require(stream == null) { "The server expects a v5 cutscene" }
-                release(CutsceneResult.REPLACED)
-                CutsceneCameraSystem.play(asset, loop, anchor)
-            }
-            is CutsceneAsset -> {
-                val ref = asset.placement.reference
-                val location = if (ref != null && stream == null) CutsceneLandmarks.capture(level, ref.uuid)
-                    else CutsceneLocation(level.dimension().location().toString(), emptyMap())
-                val run = CutsceneRun(path, asset, loop, anchor, location = location, serverPlacement = stream?.basis)
-                try {
-                    val view = run.openView(gameHud = true)
-                    release(CutsceneResult.REPLACED)
-                    CutsceneCameraSystem.stop()
-                    WorldSceneBinding.of(run.root.scene).attach(WorldViews.game(level))
-                    showing = Showing(level, run, view, stream?.let { CutsceneChunkWatch(level, it) })
-                } catch (failure: Exception) {
-                    run.finish(CutsceneResult.FAILED)
-                    throw failure
-                }
-            }
+        val asset = CutsceneStorage.load(path)
+        val ref = asset.placement.reference
+        val location = if (ref != null && stream == null) CutsceneLandmarks.capture(level, ref.uuid)
+            else CutsceneLocation(level.dimension().location().toString(), emptyMap())
+        val run = CutsceneRun(path, asset, loop, anchor, location = location, serverPlacement = stream?.basis)
+        try {
+            val view = run.openView(gameHud = true)
+            release(CutsceneResult.REPLACED)
+            WorldSceneBinding.of(run.root.scene).attach(WorldViews.game(level))
+            showing = Showing(level, run, view, stream?.let { CutsceneChunkWatch(level, it) }, stream)
+        } catch (failure: Exception) {
+            run.finish(CutsceneResult.FAILED)
+            throw failure
         }
+    }
+
+    internal fun anchorUpdate(id: UUID, basis: CutsceneBasis) {
+        showing?.takeIf { it.stream?.id == id }?.fallback = basis
     }
 
     fun stop() {
         release(CutsceneResult.CANCELLED)
-        CutsceneCameraSystem.stop()
     }
 
     internal fun unload() {
         release(CutsceneResult.CANCELLED, notifyServer = false)
-        CutsceneCameraSystem.stop()
     }
 
     private fun release(reason: CutsceneResult, notifyServer: Boolean = true) {
@@ -111,6 +107,7 @@ object CutscenePlayer {
             release(CutsceneResult.CANCELLED)
             return@present
         }
+        if (active.run.follows) active.run.follow(CutsceneAnchors.target(active.run.anchor, player) ?: active.fallback)
         if (!client.isPaused && active.chunks?.waiting != true) active.run.advance(client.timer.realtimeDeltaTicks / 20f)
         active.run.result?.let {
             release(it)

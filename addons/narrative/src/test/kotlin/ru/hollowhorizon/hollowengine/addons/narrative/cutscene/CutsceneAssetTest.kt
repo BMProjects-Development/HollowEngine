@@ -124,7 +124,6 @@ class CutsceneAssetTest {
         tag.putInt("version", CutsceneStorage.VERSION + 1)
         val bytes = ByteArrayOutputStream().also { NbtIo.write(tag, DataOutputStream(it)) }.toByteArray()
         assertFailsWith<IllegalStateException> { CutsceneStorage.read(bytes, path) }
-        assertFailsWith<IllegalStateException> { CutsceneStorage.decode(CutsceneStorage.encode(asset), path) }
     }
 
     private fun CutsceneRun.state(): Triple<Boolean, String, Float?> {

@@ -27,13 +27,15 @@ internal object PropertyTrackSerializer : KSerializer<PropertyAnimationTrack> {
         val discrete: List<Key> = emptyList(),
         val discreteVisible: Boolean = true,
         val valueType: String = "",
+        val editing: TrackEditing = TrackEditing(),
     )
 
     override val descriptor = Track.serializer().descriptor
 
     override fun serialize(encoder: Encoder, value: PropertyAnimationTrack) {
         val keys = value.discrete.map { Key(it.time, it.value.payload) }
-        val track = Track(value.target, value.componentId, value.property, value.curves, keys, value.discreteVisible, value.valueType)
+        val track = Track(value.target, value.componentId, value.property, value.curves, keys, value.discreteVisible,
+            value.valueType, value.editing)
         encoder.encodeSerializableValue(Track.serializer(), track)
     }
 
@@ -45,7 +47,7 @@ internal object PropertyTrackSerializer : KSerializer<PropertyAnimationTrack> {
         }
         return PropertyAnimationTrack(
             track.target, track.componentId, track.property, track.curves, keys, track.discreteVisible,
-            keys.firstOrNull()?.value?.typeId ?: track.valueType,
+            keys.firstOrNull()?.value?.typeId ?: track.valueType, track.editing,
         )
     }
 

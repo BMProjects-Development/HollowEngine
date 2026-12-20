@@ -1,14 +1,13 @@
-package ru.hollowhorizon.hollowengine.addons.narrative.cutscene
+package ru.hollowhorizon.hollowengine.client.ui.ide.timeline
 
 import org.junit.jupiter.api.Test
-import ru.hollowhorizon.hollowengine.client.ui.ide.timeline.*
 import ru.hollowhorizon.hollowengine.common.animation.CurveInterpolation
 import kotlin.math.abs
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
-class CutsceneCurveTest {
+class TimelineCurveTest {
 
     @Test
     fun `bezier segment passes through both keys`() {

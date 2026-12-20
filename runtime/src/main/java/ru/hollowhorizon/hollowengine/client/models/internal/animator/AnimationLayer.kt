@@ -142,7 +142,7 @@ class PoseTarget private constructor(
     }
 
     fun restTransformOf(node: SceneObject): TrsTransformF =
-        node.modelRestPose() ?: initialPoses.getOrPut(node) { TrsTransformF().set(node.localTransform) }
+        node.modelRestPose() ?: initialPoses.getOrPut(node) { TrsTransformF().set(SceneConstraintSolver.unconstrainedPose(node)) }
 
     /** Resolves a clip by local model name, virtual `model#clip` reference, or authored `.anim` asset id. */
     fun resolveAnimation(id: String, client: Boolean = true): AnimationClip? {

@@ -145,6 +145,7 @@ internal class AnimationTimelineTracks(
                     }
                 }
                 valueTypes[property.id] = type?.id.orEmpty()
+                track?.editing?.let { property.restoreEditing(it) }
                 fieldTargets[property.id] = key to name
                 group.properties += property
                 if (steps == null) return fill(property, track?.curves)
@@ -228,9 +229,9 @@ internal class AnimationTimelineTracks(
     }
 
     fun addBone(address: SceneAddress, stored: List<NodeAnimationTrack> = emptyList()): TrackGroup =
-        boneGroups[address] ?: bindBone(address, boneTracks(address), stored)
+        boneGroups[address] ?: bindBone(address, boneTracks(address, stored), stored)
 
-    private fun boneTracks(address: SceneAddress) = NodeTrackProperty.entries
+    private fun boneTracks(address: SceneAddress, stored: List<NodeAnimationTrack> = emptyList()) = NodeTrackProperty.entries
         .filterNot { it == NodeTrackProperty.WEIGHTS }
         .associateWith { property ->
             val rest = property.rest
@@ -238,7 +239,11 @@ internal class AnimationTimelineTracks(
             val name = animationText("bone_${property.name.lowercase()}")
             when (property) {
                 NodeTrackProperty.ENABLED -> AnimProperty(id, name, TogglePropertyType, rest)
-                NodeTrackProperty.ROTATION -> AnimProperty(id, name, RotationPropertyType(), Vec3f(rest, rest, rest))
+                NodeTrackProperty.ROTATION -> {
+                    val format = stored.firstOrNull { it.property == property }?.rotationChannels ?: RotationChannels.XYZ
+                    val type = if (format == RotationChannels.XYZ) RotationPropertyType() else ViewRotationType(format)
+                    AnimProperty(id, name, type, Vec3f.ZERO)
+                }
                 else -> AnimProperty(id, name, TranslationPropertyType(), Vec3f(rest, rest, rest))
             }
         }
@@ -251,7 +256,9 @@ internal class AnimationTimelineTracks(
         for ((property, track) in entries) {
             group.properties += track
             bones[address to property] = track
-            fill(track, stored.firstOrNull { it.property == property }?.curves)
+            val source = stored.firstOrNull { it.property == property }
+            source?.editing?.let(track::restoreEditing)
+            fill(track, source?.curves)
         }
         return group
     }
@@ -299,12 +306,13 @@ internal class AnimationTimelineTracks(
             for (track in animation.nodes) {
                 val bound = pending.remove(track.targetAddress() to track.property)
                 if (bound == null) add(track)
-                else bound.stored(track.curves)?.let { add(track.copy(curves = it)) }
+                else bound.stored(track.curves)?.let { add(track.copy(curves = it, editing = bound.editing())) }
             }
             for ((target, bound) in pending) {
                 val curves = bound.stored() ?: continue
                 val (address, property) = target
-                add(NodeAnimationTrack(address.displayName(), property, curves, target = address.takeUnless { it.isSelfRoot }))
+                add(NodeAnimationTrack(address.displayName(), property, curves, target = address.takeUnless { it.isSelfRoot },
+                    editing = bound.editing(), rotationChannels = (bound.type as? ViewRotationType)?.format ?: RotationChannels.XYZ))
             }
         }
         val nextClips = clips.collectUpdatedClips(::propertyOf)
@@ -375,12 +383,15 @@ internal class AnimationTimelineTracks(
 
     private fun AnimProperty<*>.storedField(track: PropertyAnimationTrack): PropertyAnimationTrack? {
         val typeId = valueTypes.getValue(id)
-        if (type !is DiscretePropertyType) return stored(track.curves)?.let { track.copy(curves = it, valueType = typeId) }
+        if (type !is DiscretePropertyType) return stored(track.curves)?.let {
+            track.copy(curves = it, valueType = typeId, editing = editing())
+        }
         val curve = curves.single()
         if (curve.keyframes.isEmpty()) return null
         return track.copy(
             discrete = curve.keyframes.map { DiscreteKey(it.time, checkNotNull(it.discrete)) },
             discreteVisible = curve.isVisible,
+            editing = editing(),
             valueType = typeId,
         )
     }
