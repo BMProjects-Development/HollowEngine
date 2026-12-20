@@ -15,6 +15,7 @@ import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorWidget
 import ru.hollowhorizon.hollowengine.common.scene.SceneAddress
 import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
 import ru.hollowhorizon.hollowengine.common.utils.math.Vec3d
+import java.util.UUID
 import kotlin.reflect.KType
 
 /** The descriptor supplies labels and the visible projection. Generated indices belong to the full schema. */
@@ -93,6 +94,9 @@ internal fun SchemaControl(
     if (widget == null) when {
         value is Boolean -> return BooleanField(label, description, value, onChange)
         value is String -> return StringField(label, description, hints, value, path, onChange)
+        value is UUID -> return StringField(label, description, hints, value.toString(), path) { text ->
+            runCatching { UUID.fromString(text) }.getOrNull()?.takeIf { it.toString().equals(text, true) }?.let(onChange)
+        }
         value is Char -> return StringField(label, description, hints, value.toString(), path) {
             it.singleOrNull()?.let(onChange)
         }

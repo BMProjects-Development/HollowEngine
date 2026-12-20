@@ -220,15 +220,17 @@ internal class HollowIdePrefabDocument(
         changePlacement { it.convertOwner(next, root, animations()) }
 
     fun setConditions(next: List<PrefabCondition>): Boolean {
-        if (readOnly || next == prefab.conditions) return false
+        if (readOnly) return false
         if (prefab.ownerType == PrefabOwner.SCENE && next.any { it.search != ComponentSearch.SELF }) return false
         val before = prefab
+        val after = before.withConditions(next)
+        if (after.conditions == before.conditions || after.conditions.size != next.size) return false
         fun apply(value: ScenePrefab) {
             placementIssue = null
             prefab = value
             changes.mark(SOURCE)
         }
-        apply(prefab.withConditions(next))
+        apply(after)
         history.record(SnapshotStep(this, UndoLabel.EDIT, before, { prefab }, ::apply), null)
         return true
     }

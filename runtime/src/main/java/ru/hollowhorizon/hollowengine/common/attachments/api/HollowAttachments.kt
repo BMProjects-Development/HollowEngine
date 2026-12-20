@@ -74,7 +74,11 @@ class HollowAttachments internal constructor(entity: Entity) {
                 hostEntity = entity,
                 hostScope = scope,
             )
-            val created = Scene(context)
+            val host = entity
+            val view = if (host is WorldObjectEntity && context.side == LogicalSide.CLIENT) {
+                SceneFollowView(context::worldSpace) { host.acceptedLink }
+            } else null
+            val created = Scene(context, view)
             if (context.side == LogicalSide.SERVER) {
                 val sync = created.extension(SceneFieldSync::class, ::SceneFieldSync)
                 created.onChanged.register { event ->

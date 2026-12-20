@@ -148,7 +148,6 @@ data class SceneAddress(
     val owner: @Serializable(ForUuid::class) UUID? = null,
     @EncodeDefault(EncodeDefault.Mode.ALWAYS)
     val relative: Boolean = false,
-    @EncodeDefault(EncodeDefault.Mode.NEVER)
     val isScene: Boolean = false,
 ) : SchemaCopyable {
     init {

@@ -14,9 +14,11 @@ import ru.hollowhorizon.hollowengine.common.animation.SceneMotion
 import ru.hollowhorizon.hollowengine.common.attachments.components.BodyRotation
 import ru.hollowhorizon.hollowengine.common.colliders.hostRotation
 import ru.hollowhorizon.hollowengine.common.attachments.components.bodyComponent
+import ru.hollowhorizon.hollowengine.common.entities.NpcEntity
 import ru.hollowhorizon.hollowengine.common.entities.objects.WorldObjectEntity
 import ru.hollowhorizon.hollowengine.common.entities.objects.registry.worldObjectsOrNull
 import ru.hollowhorizon.hollowengine.common.utils.math.*
+import java.util.UUID
 import kotlin.math.atan2
 
 @Serializable
@@ -36,9 +38,15 @@ fun interface SceneMovement {
 /** Hosts with their own tick combine bound playback and Animator layers before moving. */
 internal abstract class TickSceneMovement : SceneMovement {
     var pending: SceneMove? = null
+    open fun apply(request: SceneMove) = move(request.pose, request.collision)
 }
 
-internal data class SceneMove(val pose: SceneWorldSpace, val collision: SceneCollision)
+internal data class SceneMove(
+    val pose: SceneWorldSpace,
+    val collision: SceneCollision,
+    val rotates: Boolean,
+    val rigidLink: UUID? = null,
+)
 
 internal fun SceneContext.advance(motion: SceneMotion, collision: SceneCollision = SceneCollision.RESPECT): SceneWorldSpace? {
     if (motion.empty) return null
@@ -58,12 +66,19 @@ internal class EntitySceneMovement(private val entity: Entity) : TickSceneMoveme
         if (entity is WorldObjectEntity) entity.placementChanged()
     }
 
-    override fun move(desired: SceneWorldSpace, collision: SceneCollision): SceneWorldSpace {
+    override fun move(desired: SceneWorldSpace, collision: SceneCollision) =
+        apply(SceneMove(desired, collision, desired.rotation != hostRotation(entity, 1f)))
+
+    override fun apply(request: SceneMove): SceneWorldSpace {
+        val (desired, collision, rotates) = request
         val level = entity.level()
         check(!level.isClientSide && level.server?.isSameThread == true) { "Scene motion requires the server thread" }
         val point = desired.position
         require(point.isFinite && desired.rotation.sqrLength().isFinite() && desired.rotation.sqrLength() > 0f)
-        if (!entity.isAlive || entity.isPassenger) return SceneWorldSpace.ofEntity(entity)
+        if (!entity.isAlive || entity.isPassenger) {
+            if (entity is WorldObjectEntity) entity.updateFollowLink(null)
+            return SceneWorldSpace.ofEntity(entity)
+        }
         val delta = Vec3(point.x - entity.x, point.y - entity.y, point.z - entity.z)
         if (delta.lengthSqr() > 0.0) {
             val previous = entity.noPhysics
@@ -79,11 +94,12 @@ internal class EntitySceneMovement(private val entity: Entity) : TickSceneMoveme
             }
         }
         val mode = entity.bodyComponent?.rotation ?: BodyRotation.DEFAULT
-        if (mode != BodyRotation.LOCKED && desired.rotation != hostRotation(entity, 1f)) {
+        if (mode != BodyRotation.LOCKED && rotates) {
             val rotation = desired.rotation.normed()
             when (entity) {
                 is WorldObjectEntity -> entity.placementRotation = if (mode == BodyRotation.YAW)
                     QuatF(rotation.toEulers(order = EulerOrder.YXZ).y.deg, Vec3f.Y_AXIS) else rotation
+                is NpcEntity -> entity.applySceneTurn(bodyYaw(rotation, entity.yBodyRot))
                 is LivingEntity -> {
                     val yaw = bodyYaw(rotation, entity.yBodyRot)
                     entity.yBodyRot = yaw
@@ -92,6 +108,13 @@ internal class EntitySceneMovement(private val entity: Entity) : TickSceneMoveme
                 else -> entity.yRot = bodyYaw(rotation, entity.yRot)
             }
         }
-        return SceneWorldSpace.ofEntity(entity)
+        val actual = SceneWorldSpace.ofEntity(entity)
+        if (entity is WorldObjectEntity) {
+            val link = request.rigidLink?.takeIf {
+                mode == BodyRotation.DEFAULT && actual.position.distanceSquared(point) < 1e-12
+            }
+            entity.updateFollowLink(link)
+        }
+        return actual
     }
 }

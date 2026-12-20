@@ -3,8 +3,6 @@ package ru.hollowhorizon.hollowengine.common.scene
 import org.joml.Vector3d
 import org.junit.jupiter.api.Test
 import ru.hollowhorizon.hollowengine.client.models.bedrock.BedrockContext
-import ru.hollowhorizon.hollowengine.client.models.internal.Model
-import ru.hollowhorizon.hollowengine.client.models.internal.NodeDefinition
 import ru.hollowhorizon.hollowengine.client.models.internal.animator.*
 import ru.hollowhorizon.hollowengine.client.models.internal.v2.applyRigConstraintsToPose
 import ru.hollowhorizon.hollowengine.common.animation.*
@@ -26,15 +24,6 @@ class CrossSceneConstraintTest {
     fun tearDown() {
         types.close()
         ModelPrefabImporter.invalidate()
-    }
-
-    private fun armModel(): Model {
-        val tip = NodeDefinition(2, "tip", mutableListOf(), TrsTransformF().translate(0f, 1f, 0f))
-        val lower = NodeDefinition(1, "lower", mutableListOf(tip), TrsTransformF().translate(0f, 1f, 0f))
-        val upper = NodeDefinition(0, "upper", mutableListOf(lower), TrsTransformF())
-        tip.parent = lower
-        lower.parent = upper
-        return buildModel(upper)
     }
 
     @Test
@@ -99,7 +88,7 @@ class CrossSceneConstraintTest {
     fun `cross-scene IkChain reaches a target in another scene and skips gracefully when unloaded`() {
         val world = TestSceneWorld()
 
-        ModelPrefabImporter.setProvider { armModel() }.use {
+        ModelPrefabImporter.setProvider { testArmModel() }.use {
             Scene(world.context()).use { armScene ->
                 Scene(world.context { SceneWorldSpace(Vector3d(1.2, 0.8, 0.0)) }).use { propScene ->
                     val armRoot = armScene.create("arm").apply {
@@ -216,7 +205,7 @@ class CrossSceneConstraintTest {
         val cupContext = object : SceneContext by world.context({ actual }) {
             override val movement = SceneMovement { desired, _ -> desired.also { writes++; actual = it } }
         }
-        ModelPrefabImporter.setProvider { armModel() }.use {
+        ModelPrefabImporter.setProvider { testArmModel() }.use {
             Scene(world.context()).use { actor ->
                 Scene(cupContext).use { cup ->
                     Scene(world.context { SceneWorldSpace(Vector3d(1.2, 1.0, 0.0)) }).use { goal ->
@@ -239,7 +228,7 @@ class CrossSceneConstraintTest {
     fun `ScenePoseEngine evaluateAll updates ChildOf attached to an IK-driven hand in post-IK pass`() {
         val world = TestSceneWorld()
 
-        ModelPrefabImporter.setProvider { armModel() }.use {
+        ModelPrefabImporter.setProvider { testArmModel() }.use {
             Scene(world.context()).use { actorScene ->
                 Scene(world.context()).use { mugScene ->
                     Scene(world.context { SceneWorldSpace(Vector3d(1.2, 1.0, 0.0)) }).use { spotScene ->

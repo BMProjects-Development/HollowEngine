@@ -4,10 +4,12 @@ import net.minecraft.world.entity.Entity
 import net.minecraft.world.level.ClipContext
 import net.minecraft.world.phys.HitResult
 import net.minecraft.world.phys.Vec3
+import org.joml.Vector3d
 import ru.hollowhorizon.hollowengine.client.models.internal.animator.AnimatorEvaluationContext
 import ru.hollowhorizon.hollowengine.client.models.internal.animator.AnimatorExpressionEvaluator
 import ru.hollowhorizon.hollowengine.common.models.*
 import ru.hollowhorizon.hollowengine.common.scene.SceneObject
+import ru.hollowhorizon.hollowengine.common.scene.SceneWorldSpace
 import ru.hollowhorizon.hollowengine.common.utils.math.*
 import java.util.*
 import kotlin.math.abs
@@ -16,12 +18,42 @@ import kotlin.math.abs
  * What one drawn model keeps between frames for the chains that stand on the ground: the ground each foot is
  * on, eased toward where it now is, so a foot does not jump at the edge of a block.
  */
-class RigGroundingState {
+class RigGroundingState(internal val plantFeet: Boolean = true) {
     private class Eased(var value: Float, var velocity: Float = 0f, var feet: Float = 0f, var floating: Boolean = false)
     private class WeightBlend(var from: Float, var to: Float, var progress: Float, var current: Float)
 
     private val values = HashMap<String, Eased>()
     private val weights = HashMap<String, WeightBlend>()
+    private val points = HashMap<String, PointBlend>()
+
+    private class PointBlend(
+        var goal: Vec3d, var space: IkPointSpace, var current: SceneWorldSpace,
+        var from: SceneWorldSpace = current, var progress: Float = 1f,
+    )
+
+    /** A change of basis starts at the last displayed point. Movement of the owner itself never restarts a blend. */
+    internal fun easePoint(
+        key: String, goal: Vec3d, space: IkPointSpace, world: SceneWorldSpace, seconds: Float, duration: Float,
+    ): SceneWorldSpace {
+        val state = points.getOrPut(key) { PointBlend(goal, space, world) }
+        if (state.goal != goal || state.space != space) {
+            state.from = state.current
+            state.goal = goal
+            state.space = space
+            state.progress = 0f
+        }
+        state.progress = if (duration <= 0f) 1f else (state.progress + seconds / duration).coerceIn(0f, 1f)
+        state.current = if (state.progress >= 1f) world else {
+            val alpha = Easing.smoothStep(0f, 1f, state.progress)
+            SceneWorldSpace(
+                state.from.position.lerp(world.position, alpha.toDouble(), Vector3d()),
+                state.from.rotation.mix(world.rotation, alpha).normed(),
+            )
+        }
+        return state.current
+    }
+
+    internal fun forgetPoint(key: String) { points.remove(key) }
 
     /**
      * Smoothly eases an IK chain's weight toward [wanted] over [duration] seconds at full render frame rate,
@@ -35,7 +67,7 @@ class RigGroundingState {
         initial: Float = 0f,
     ): Float {
         val clampedWanted = wanted.coerceIn(0f, 1f)
-        if (duration <= 0f || seconds <= 0f) {
+        if (duration <= 0f) {
             weights[key] = WeightBlend(clampedWanted, clampedWanted, 1f, clampedWanted)
             return clampedWanted
         }
@@ -43,6 +75,7 @@ class RigGroundingState {
             val start = initial.coerceIn(0f, 1f)
             WeightBlend(start, clampedWanted, if (abs(start - clampedWanted) < 1e-4f) 1f else 0f, start)
         }
+        if (seconds <= 0f) return state.current
         if (abs(state.to - clampedWanted) > 1e-4f) {
             state.from = state.current
             state.to = clampedWanted
@@ -60,6 +93,7 @@ class RigGroundingState {
 
     internal fun pruneWeights(activeKeys: Set<String>) {
         if (weights.isNotEmpty()) weights.keys.retainAll(activeKeys)
+        if (points.isNotEmpty()) points.keys.retainAll(activeKeys)
     }
 
     internal fun easeGround(key: String, ground: Float?, feet: Float, seconds: Float, duration: Float): Float {
@@ -140,7 +174,8 @@ internal fun plantFeet(
         val links = chain.links(end)
         if (links.size < 2 || links.any { !it.acceptsPose }) return@forEach
 
-        val goal = resolveIkNodeMatrix(chain.targetAddress, end)?.getTranslation() ?: end.modelMatrix().getTranslation()
+        val goal = chain.targetMatrix(end, state, groundKey(bone, bindingId), context.deltaTime)?.getTranslation()
+            ?: end.modelMatrix().getTranslation()
         val reach = links.map { it.modelMatrix().getTranslation() }.zipWithNext { a, b -> a.distance(b) }.sum()
         val rest = end.restModelMatrix().getTranslation().y
         val footing =

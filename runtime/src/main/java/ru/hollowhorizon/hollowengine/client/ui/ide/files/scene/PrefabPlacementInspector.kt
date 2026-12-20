@@ -16,7 +16,7 @@ private fun Enum<*>.title() = label(name.lowercase())
 @Composable
 private fun Picker(id: String, text: String, icon: String? = null, entries: () -> List<UiDropdownItem>) {
     var open by remember(id) { mutableStateOf(false) }
-    UiDropdown(id, text, open, { open = it }, if (open) entries() else emptyList(), icon = icon)
+    UiDropdown(id, text, open, { open = it }, if (open) entries() else emptyList(), icon = icon, tags = listOf("placement-picker"))
 }
 
 @Composable
@@ -26,7 +26,7 @@ internal fun PrefabPlacementInspector(state: SceneEditorState) {
     val owner = prefab.ownerType
     val root = document.root
     val conditions = prefab.conditions
-    val requirements = remember(document.configurationRevision, root) {
+    val requirements = remember(document.configurationRevision, root, owner) {
         val subject = if (owner == PrefabOwner.SCENE) root.scene else root
         val members = subject.components.map { (id, value) ->
             ComponentPath.Member(value.javaClass, subject.componentEnabled(id), id, value as? SceneScope)
@@ -55,73 +55,109 @@ internal fun PrefabPlacementInspector(state: SceneEditorState) {
         }
         document.placementIssue?.let { Hint(it) }
         if (requirements.isNotEmpty()) {
-            Hint(label("inferred"))
-            for (requirement in requirements) Hint(requirement)
-        }
-        fun addComponent(rule: PrefabCondition?, submit: (PrefabCondition) -> Unit): List<UiDropdownItem> {
-            val choices = ComponentRegistry.map { it.value }.filter {
-                val onScene = owner == PrefabOwner.SCENE || rule?.search == ComponentSearch.SCENE
-                (rule == null || it.id.toString() !in rule.components) &&
-                    (rule == null && !onScene || it.rules.acceptsType(if (onScene) Scene::class else SceneObject::class)) &&
-                    (rule?.search != ComponentSearch.SCOPE || SceneScope::class.java.isAssignableFrom(it.type.java))
-            }
-            return componentTypeItems(choices) { type ->
-                val ids = rule?.components.orEmpty() + type.id.toString()
-                val search = if (owner != PrefabOwner.SCENE && !type.rules.acceptsType(SceneObject::class)) ComponentSearch.SCENE else ComponentSearch.SELF
-                submit(rule?.copy(components = ids) ?: PrefabCondition(ids, search))
+            Section(label("inferred"), boxed = true) {
+                for (requirement in requirements) Hint(requirement)
             }
         }
-        for ((index, rule) in conditions.withIndex()) key(index, rule) {
-            val id = "prefab-condition-$index"
-            fun change(next: PrefabCondition?) {
+    }
+    Section(label("conditions"), id = "prefab-conditions", help = label("conditions.hint")) {
+        var draft by remember(document, owner) { mutableStateOf<PrefabCondition?>(null) }
+        for ((index, rule) in conditions.withIndex()) key(rule) {
+            ConditionCard("prefab-condition-$index", owner, rule, conditions - rule, draft = false) { next ->
+                if (document.prefab.conditions != conditions) return@ConditionCard
                 document.setConditions(conditions.toMutableList().apply {
                     if (next == null) removeAt(index) else set(index, next)
                 })
             }
-            Box(tags = listOf("insp-divider"))
-            Row(tags = listOf("insp-input-row")) {
+        }
+        val pending = draft
+        if (pending == null) {
+            Button(label("add"), id = "prefab-condition-add", icon = PartIcons.ADD, tags = listOf("placement-add")) {
+                draft = PrefabCondition(emptyList())
+            }
+        } else {
+            ConditionCard("prefab-condition-new", owner, pending, conditions, draft = true) { next ->
+                if (next == null || next.components.isEmpty()) draft = next
+                else if (document.setConditions(document.prefab.conditions + next)) draft = null
+            }
+        }
+    }
+}
+
+private fun String.componentType() = ResourceLocation.tryParse(this)?.let { ComponentRegistry.ofOrNull(it) }
+
+private fun ComponentType<*>.availableAt(search: ComponentSearch, owner: PrefabOwner): Boolean = when {
+    owner == PrefabOwner.SCENE || search == ComponentSearch.SCENE -> rules.acceptsType(Scene::class)
+    search == ComponentSearch.SCOPE -> SceneScope::class.java.isAssignableFrom(type.java)
+    else -> rules.acceptsType(SceneObject::class)
+}
+
+@Composable
+private fun ConditionCard(
+    id: String, owner: PrefabOwner, rule: PrefabCondition, others: List<PrefabCondition>,
+    draft: Boolean, change: (PrefabCondition?) -> Unit,
+) {
+    fun unique(next: PrefabCondition) = others.none(next::equivalentTo)
+
+    fun option(title: String, next: PrefabCondition) =
+        UiDropdownItem(title, enabled = rule != next && unique(next)) { change(next) }
+
+    fun choices(replace: String? = null): List<UiDropdownItem> {
+        fun candidate(type: ComponentType<*>): PrefabCondition {
+            val name = type.id.toString()
+            val names = if (replace == null) rule.components + name
+                else rule.components.map { if (it == replace) name else it }
+            return rule.copy(components = names)
+        }
+        val available = ComponentRegistry.map { it.value }.filter {
+            it.availableAt(rule.search, owner) && it.id.toString() !in rule.components && unique(candidate(it))
+        }
+        return componentTypeItems(available) { change(candidate(it)) }
+    }
+
+    Column(id = id, tags = listOf("placement-condition")) {
+        Row(tags = listOf("insp-input-row")) {
+            Box(modifier = Modifier.size(0.px, UiLength.Fit).grow(1f)) {
                 Picker("$id-kind", label(if (rule.excluded) "excluded" else "required")) {
-                    listOf(false, true).map { excluded ->
-                        UiDropdownItem(label(if (excluded) "excluded" else "required")) {
-                            change(rule.copy(excluded = excluded))
-                        }
-                    }
-                }
-                if (rule.components.size > 1) Picker("$id-match", rule.match.title()) {
-                    ComponentMatch.entries.map { match ->
-                        UiDropdownItem(match.title()) { change(rule.copy(match = match)) }
-                    }
-                }
-                InspectorIconButton(InspectorIcons.REMOVE, label("remove"), id = "$id-clear") { change(null) }
-            }
-            if (owner == PrefabOwner.OBJECT) Picker("$id-search", rule.search.title()) {
-                ComponentSearch.entries.mapNotNull { search ->
-                    val valid = rule.components.all { raw ->
-                        val type = ResourceLocation.tryParse(raw)?.let { ComponentRegistry.ofOrNull(it) } ?: return@all true
-                        when (search) {
-                            ComponentSearch.SCENE -> type.rules.acceptsType(Scene::class)
-                            ComponentSearch.SCOPE -> SceneScope::class.java.isAssignableFrom(type.type.java)
-                            else -> type.rules.acceptsType(SceneObject::class)
-                        }
-                    }
-                    if (!valid) null else UiDropdownItem(search.title()) { change(rule.copy(search = search)) }
+                    listOf(option(label("required"), rule.copy(excluded = false)),
+                        option(label("excluded"), rule.copy(excluded = true)))
                 }
             }
-            for (raw in rule.components) {
-                val type = ResourceLocation.tryParse(raw)?.let { ComponentRegistry.ofOrNull(it) }
-                val name = type?.let { ComponentLabels.componentName(it.id, it.codec.descriptor) } ?: raw
-                Row(tags = listOf("insp-input-row")) {
-                    Box(modifier = Modifier.size(0.px, UiLength.Fit).grow(1f)) { Hint(name) }
-                    InspectorIconButton(InspectorIcons.REMOVE, name, id = "$id-$raw") {
-                        val left = rule.components - raw
-                        change(if (left.isEmpty()) null else rule.copy(components = left))
-                    }
+            if (rule.components.size > 1) Box(modifier = Modifier.size(0.px, UiLength.Fit).grow(1f)) {
+                Picker("$id-match", rule.match.title()) {
+                    ComponentMatch.entries.map { option(it.title(), rule.copy(match = it)) }
                 }
             }
-            Picker("$id-more", label("add_type"), PartIcons.ADD) { addComponent(rule, ::change) }
+            val action = if (draft) InspectorIcons.CLOSE else InspectorIcons.REMOVE
+            InspectorIconButton(action, label(if (draft) "cancel" else "remove"), id = "$id-clear") { change(null) }
         }
-        Picker("prefab-condition-add", label("add"), PartIcons.ADD) {
-            addComponent(null) { document.setConditions(conditions + it) }
+        if (owner == PrefabOwner.OBJECT) Row(tags = listOf("insp-input-row")) {
+            Text(label("where"), tags = listOf("placement-where"))
+            Box(modifier = Modifier.size(0.px, UiLength.Fit).grow(1f)) {
+                Picker("$id-search", rule.search.title()) {
+                    ComponentSearch.entries.filter { search ->
+                        rule.components.all { it.componentType()?.availableAt(search, owner) != false }
+                    }.map { option(it.title(), rule.copy(search = it)) }
+                }
+            }
         }
+        Box(tags = listOf("insp-divider"))
+        for (raw in rule.components) key(raw) {
+            val type = raw.componentType()
+            val name = type?.let { ComponentLabels.componentName(it.id, it.codec.descriptor) } ?: raw
+            val icon = type?.let { ComponentLabels.componentIcon(it.codec.descriptor) } ?: PartIcons.ATTACHMENT
+            Row(tags = listOf("insp-input-row", "placement-member")) {
+                Box(modifier = Modifier.size(0.px, UiLength.Fit).grow(1f)) {
+                    Picker("$id-type-$raw", name, icon) { choices(raw) }
+                }
+                if (rule.components.size > 1) {
+                    val remaining = rule.copy(components = rule.components - raw)
+                    InspectorIconButton(InspectorIcons.CLOSE, "hollowengine.gui.prefab.remove_type".lang(name), id = "$id-remove-$raw") {
+                        change(remaining.takeIf(::unique))
+                    }
+                }
+            }
+        }
+        Picker("$id-more", label(if (draft) "select" else "add_type"), PartIcons.ADD) { choices() }
     }
 }

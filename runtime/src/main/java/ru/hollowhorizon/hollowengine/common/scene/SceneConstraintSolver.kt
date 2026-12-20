@@ -157,7 +157,7 @@ object SceneConstraintSolver {
         } else {
             for (scene in scenes) {
                 simulation?.commit(scene, null)
-                (scene.transformParent as? SceneMotionPreview)?.constrain(null)
+                (scene.transformParent as? ScenePlacementParent)?.constrain(null)
             }
             finish(scenes)
         }

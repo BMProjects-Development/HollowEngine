@@ -41,6 +41,7 @@ class SceneMotionOrigin(space: SceneWorldSpace, val collision: SceneCollision = 
         val frame = start.from(base)
         val displacement = delta.from(frame).position.sub(frame.position)
         val rotation = if (delta.rotates) origin.rotation.orientation().mul(delta.turn).rotation() else origin.rotation
-        step.propose(scene, SceneWorldSpace(displacement.add(origin.position), rotation, current.scale), collision)
+        step.propose(scene, SceneWorldSpace(displacement.add(origin.position), rotation, current.scale), collision,
+            rotates = delta.rotates || initial && start.rotates)
     }
 }
