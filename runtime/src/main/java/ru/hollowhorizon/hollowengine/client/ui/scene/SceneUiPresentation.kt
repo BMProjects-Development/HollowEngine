@@ -51,6 +51,7 @@ class SceneUiPresentation internal constructor(
 ) : AutoCloseable {
     private val root = requireNotNull(source.sceneObject)
     internal val rootId = "surface/${id.length}/$id"
+    private val contentId = "$rootId/content"
     private val nodes = mutableMapOf<SceneObject, PresentedNode>()
     private var nextId = 0L
     private var rebuild = true
@@ -94,7 +95,7 @@ class SceneUiPresentation internal constructor(
         host.invalidate(this)
     }
 
-    fun nodeId(node: SceneObject): String? = if (node === root) "$rootId/content" else nodes[node]?.id
+    fun nodeId(node: SceneObject): String? = if (node === root) contentId else nodes[node]?.id
 
     /** Geometry from this presentation, including its surface fit, clipping and anchor diagnostics. */
     fun layoutOf(frame: HollowUiFrame, node: SceneObject): UiLayoutNode? {
@@ -257,7 +258,7 @@ class SceneUiPresentation internal constructor(
 
     internal fun prepareImages(requests: MutableMap<String, () -> ResourceLocation?>?) {
         if (placement == null) return
-        for ((node, inputs) in images) nodes[node]?.let { it.frame = inputs.resolve(host, requests, it.id) }
+        for ((node, inputs) in images) nodes[node]?.let { it.frame = inputs.resolve(host, requests, it.id, contentId) }
     }
 
     private class ImageInputs(
@@ -289,7 +290,9 @@ class SceneUiPresentation internal constructor(
         var frame = build()
             private set
 
-        fun resolve(host: SceneUiHost, requests: MutableMap<String, () -> ResourceLocation?>?, nodeId: String): WidgetFrame {
+        fun resolve(
+            host: SceneUiHost, requests: MutableMap<String, () -> ResourceLocation?>?, nodeId: String, contentId: String,
+        ): WidgetFrame {
             fun request(read: () -> ResourceLocation?): String {
                 if (requests == null) return (read() ?: SceneUiImages.missing).toString()
                 val slot = "hollowengine:ui_frame_image/${requests.size}"
@@ -305,7 +308,7 @@ class SceneUiPresentation internal constructor(
                 override fun camera(camera: SceneCamera) = SceneCameraImages.image(camera)
             }
             fun cameraRequest(camera: SceneCamera?, displayed: Boolean) =
-                CameraImageRequest(camera, nodeId, host.editorPreview, context, displayed)
+                CameraImageRequest(camera, nodeId, contentId, host.editorPreview, context, displayed)
             var changed = false
             if (cameraView != null) {
                 val camera = cameraView.localCamera()
