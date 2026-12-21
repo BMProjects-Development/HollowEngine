@@ -1,6 +1,7 @@
 package ru.hollowhorizon.hollowengine.client.render
 
 import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.derivedStateOf
 import net.minecraft.client.multiplayer.ClientLevel
 import net.minecraft.client.player.LocalPlayer
 import net.minecraft.world.entity.Entity
@@ -19,6 +20,7 @@ import java.util.UUID
 /** Membership is shared by cameras showing the same presentation. Neither side owns the other. */
 class WorldViewContext : AutoCloseable {
     private val connections = mutableStateListOf<WorldSceneConnection>()
+    private val replaced = derivedStateOf { connections.mapNotNullTo(mutableSetOf()) { it.replaces } }
     private var closed = false
 
     internal fun connect(connection: WorldSceneConnection) {
@@ -33,6 +35,8 @@ class WorldViewContext : AutoCloseable {
 
     internal fun snapshot() = connections.toList()
 
+    internal fun replacements(): Set<UUID> = replaced.value
+
     override fun close() {
         closed = true
         snapshot().forEach(WorldSceneConnection::close)
@@ -41,12 +45,21 @@ class WorldViewContext : AutoCloseable {
 
 class WorldSceneBinding private constructor(val scene: Scene) : AutoCloseable {
     private val connections = mutableStateListOf<WorldSceneConnection>()
+    private var replacements = emptyMap<UUID, Scene>()
 
-    fun attach(context: WorldViewContext): AutoCloseable {
+    internal fun replaceEntities(next: Map<UUID, Scene>) {
+        replacements = next
+        connections.forEach { it.replaceEntities(next) }
+    }
+
+    fun attach(context: WorldViewContext): AutoCloseable = attach(context, null)
+
+    internal fun attach(context: WorldViewContext, replaces: UUID?): AutoCloseable {
         check(!scene.isClosed) { "Scene is closed" }
-        val connection = WorldSceneConnection(this, context)
+        val connection = WorldSceneConnection(this, context, replaces)
         context.connect(connection)
         connections.add(connection)
+        if (replaces == null) connection.replaceEntities(replacements)
         return connection
     }
 
@@ -64,8 +77,19 @@ class WorldSceneBinding private constructor(val scene: Scene) : AutoCloseable {
     }
 }
 
-internal class WorldSceneConnection(val binding: WorldSceneBinding, private val context: WorldViewContext) : AutoCloseable {
+internal class WorldSceneConnection(
+    val binding: WorldSceneBinding, private val context: WorldViewContext, val replaces: UUID?,
+) : AutoCloseable {
+    private var children = emptyList<AutoCloseable>()
+
+    fun replaceEntities(next: Map<UUID, Scene>) {
+        children.forEach(AutoCloseable::close)
+        children = next.map { (id, scene) -> WorldSceneBinding.of(scene).attach(context, id) }
+    }
+
     override fun close() {
+        children.forEach(AutoCloseable::close)
+        children = emptyList()
         context.disconnect(this)
         binding.disconnect(this)
     }
@@ -78,9 +102,11 @@ data class WorldViewVisibility(
     val npcs: Boolean = true,
     val otherEntities: Boolean = true,
     val sceneObjects: Boolean = true,
+    val excludedEntities: Set<UUID> = emptySet(),
 ) {
     fun shows(entity: Entity?): Boolean = when {
         this === ALL || entity == null -> true
+        entity.uuid in excludedEntities -> false
         entity is LocalPlayer -> viewer
         entity is Player -> otherPlayers
         entity is NpcEntity -> npcs
@@ -138,7 +164,12 @@ object WorldViews {
     ): T {
         val previous = auxiliary
         val previousVisibility = view.visibility
-        view.visibility = visibility
+        val replaced = if (visibility.sceneObjects) view.context.replacements() else emptySet()
+        view.visibility = when {
+            replaced.isEmpty() -> visibility
+            visibility.excludedEntities.isEmpty() -> visibility.copy(excludedEntities = replaced)
+            else -> visibility.copy(excludedEntities = visibility.excludedEntities + replaced)
+        }
         auxiliary = view
         try {
             return draw()

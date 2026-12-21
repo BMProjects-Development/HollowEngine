@@ -88,6 +88,7 @@ internal fun sceneEditorInspectorTarget(state: SceneEditorState, title: String):
 
     if (state.selectionCleared) return null
     val selectedAddress = state.selectedAddress
+    if (selectedAddress?.isExternal == true) return participantInspector(state, selectedAddress)
     val selectedComponent = state.selectedComponent
     if (selectedComponent != null) {
         val owner = if (selectedAddress == null) document.root else document.root.resolveEditOwner(selectedAddress) ?: return null

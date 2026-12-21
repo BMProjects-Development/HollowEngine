@@ -5,6 +5,7 @@ import net.minecraft.client.Minecraft
 import net.minecraft.client.multiplayer.ClientLevel
 import ru.hollowhorizon.hollowengine.addons.narrative.cutscene.*
 import ru.hollowhorizon.hollowengine.client.history.UndoLabel
+import ru.hollowhorizon.hollowengine.client.ui.entity.EntityEditorClient
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.EmbeddedSceneDocument
 import ru.hollowhorizon.hollowengine.client.utils.lang
 import ru.hollowhorizon.hollowengine.common.events.entity.EntityEvent
@@ -44,6 +45,12 @@ internal class CutsceneSceneDocument(
         changeContent(Content(next.scene, next.animation, next.settings()), UndoLabel(BINDINGS + "title"))
     }
 
+    fun withCopy(asset: CutsceneAsset, row: BindingEntry): CutsceneAsset? {
+        val origin = asset.placement.resolve(location).basis ?: return null
+        val pose = row.basis?.relativeTo(origin)?.space ?: return null
+        return asset.copy(scene = withVisualCopy(asset.scene, row.source ?: return null, row.rootName ?: return null, pose))
+    }
+
     override fun autosaveSnapshot() = if (bindings.blocked) null else super.autosaveSnapshot()
 
     var location by mutableStateOf<CutsceneLocation?>(null)
@@ -51,6 +58,18 @@ internal class CutsceneSceneDocument(
     var trial by mutableStateOf<CutscenePlacement?>(null)
         private set
     val placement get() = settings.placement
+    override val participantGroup get() = (BINDINGS + "actors").lang
+    override fun configureParticipants() = bindings.open()
+    override val participants by derivedStateOf {
+        val base = resolution.basis
+        if (base == null) emptyList() else settings.participants.mapNotNull { key ->
+            val row = bindings.entry(key) ?: return@mapNotNull null
+            val name = row.rootName ?: return@mapNotNull null
+            Participant(key.uuid, row.name.ifBlank { name }, name,
+                row.source ?: return@mapNotNull null, row.body?.relativeTo(base)?.space ?: return@mapNotNull null,
+                row.state == BodyState.LIVE)
+        }
+    }
     override val previewWorldBackground get() = settings.playerBackground
     val shown get() = trial ?: placement
 
@@ -124,6 +143,9 @@ internal class CutsceneSceneDocument(
         var previous: ClientLevel? = null
         var dirty = true
         var refreshRegistry = false
+        val edits = EntityEditorClient.snapshots.register { event ->
+            if (bindings.uses(event.state.entityUuid)) bindings.refresh()
+        }
         val loaded = EntityLoadedEvent.register { event ->
             if (event.entity.level().isClientSide && CutsceneLandmarks.supports(event.entity)) {
                 dirty = true
@@ -150,6 +172,7 @@ internal class CutsceneSceneDocument(
         }
         return AutoCloseable {
             bindings.leave()
+            edits.close()
             tick.close()
             loaded.close()
             removed.close()

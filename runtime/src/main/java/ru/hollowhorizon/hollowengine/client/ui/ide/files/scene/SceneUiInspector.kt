@@ -107,7 +107,7 @@ internal fun SurfaceNodeSection(state: SceneEditorState, node: SceneObject) {
         val title = if (spec is UiFilter) {
             val label = surfaceText(if (spec.backdrop) "backdrop_chain" else "content_chain")
             val number = if (chain.size > 1) " ${index + 1}" else ""
-            "$label$number · ${spec.effect.displayName()}"
+            "[$label$number]: ${spec.effect.displayName()}"
         } else componentLabel(spec)
         var expanded by remember { mutableStateOf(rank(spec) == 0 || selected == id || spec is UiTextStyle) }
         LaunchedEffect(selected) { if (selected == id) expanded = true }

@@ -121,7 +121,7 @@ object WorldInspector {
     internal fun accept(state: EntityEditorSnapshot) {
         listen()
         val current = session
-        val shown = if (current != null && current.entityId == state.entityId) {
+        val shown = if (current != null && current.entityId == state.entityId && current.snapshot.entityUuid == state.entityUuid) {
             current.accept(state)
             current
         } else {
@@ -167,6 +167,7 @@ object WorldInspector {
     /** The entity's components and scripts, ready for whichever panel ends up drawing them. */
     private fun entityInspectorTarget(session: EntityEditorSession) = InspectorTarget(
         id = "entity-${session.entityId}",
+        history = session.history,
         title = session.snapshot.title,
         subtitle = session.snapshot.typeId,
         styles = listOf(WidgetStylesheet, EntityEditorStylesheet),

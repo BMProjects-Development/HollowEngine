@@ -3,6 +3,8 @@ package ru.hollowhorizon.hollowengine.client.ui.ide.files.animation
 import ru.hollowhorizon.hollowengine.client.history.UndoLabel
 import ru.hollowhorizon.hollowengine.client.scene.SceneAnimationPlayback
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.EditableAnimation
+import ru.hollowhorizon.hollowengine.client.ui.ide.files.scene.ParticipantPreview
+import ru.hollowhorizon.hollowengine.client.ui.ide.files.scene.initial
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.vfx.VfxDrivenValue
 import ru.hollowhorizon.hollowengine.client.ui.ide.timeline.*
 import ru.hollowhorizon.hollowengine.client.ui.ide.timeline.playback.PlaybackLanes
@@ -94,6 +96,16 @@ internal class AnimationTimelineSession(
         timeline.advance = playback::advance
     }
 
+    fun setParticipants(actors: Map<UUID, ParticipantPreview>) {
+        attachments.actors = actors.mapValues { it.value.rest }
+        attachments.actorLabels = actors.mapValues { it.value.label }
+        tracks.restValue = { address, property ->
+            if (address.isScene) actors[address.owner]?.source?.initial(property) else null
+        }
+        listing.reload(componentEntries())
+        refreshSegments()
+    }
+
     fun sync(sceneKey: Any? = builtScene) {
         if (builtFor == document.revision && builtScene == sceneKey) return
         val asset = animation
@@ -167,8 +179,8 @@ internal class AnimationTimelineSession(
         return ComponentFields.driveAll(base, preview.properties(tracks, key), time, 1f)
     }
 
-    fun addComponent(path: List<String>, spec: Any, isScene: Boolean = false): AnimationComponentKey? {
-        val key = AnimationComponentKey(path, UUID.randomUUID(), isScene)
+    fun addComponent(path: List<String>, spec: Any, isScene: Boolean = false, owner: UUID? = null): AnimationComponentKey? {
+        val key = AnimationComponentKey(path, UUID.randomUUID(), isScene, owner)
         if (!attachments.write(key, spec, true, label = UndoLabel("hollowengine.gui.rig_editor.attach"))) return null
         listing.touchComponent(key)
         return key
@@ -429,11 +441,14 @@ internal class AnimationTimelineSession(
         return keyedValue(address, property)
     }
 
+    fun rest(address: SceneAddress, property: NodeTrackProperty) =
+        tracks.restValue(address, property) ?: Vec3f(property.rest, property.rest, property.rest)
+
     /** What the keys of [property] of [address] say at the playhead, or rest, whatever is held over them. */
     private fun keyedValue(address: SceneAddress, property: NodeTrackProperty): Vec3f {
         timeline.observeKeys()
         val time = timeline.currentTime
-        val rest = Vec3f(property.rest, property.rest, property.rest)
+        val rest = rest(address, property)
         val frame = sampled()
         if (frame !== animation) return frame.nodes.firstOrNull { it.targetAddress() == address && it.property == property }
             ?.valueAt(time) ?: rest
@@ -500,10 +515,12 @@ internal class AnimationTimelineSession(
         recorder.record(track.id, track.channelsFor(value, time), track.channelsFor(keyedValue(address, property), time))
     }
 
-    fun keyPicked(path: List<String>, picked: AnimationComponentKey?, parts: KeyParts = KeyParts.ALL, sceneMotion: Boolean = false) {
+    fun keyPicked(path: List<String>, picked: AnimationComponentKey?, parts: KeyParts = KeyParts.ALL,
+                  sceneMotion: Boolean = false, external: SceneAddress? = null) {
         val entry = picked?.let { componentEntry(it) }
         val nodeAddress = when {
             entry != null -> null
+            external != null -> external
             sceneMotion -> SceneAddress.scene()
             path.isNotEmpty() -> addressFor(path)
             else -> null

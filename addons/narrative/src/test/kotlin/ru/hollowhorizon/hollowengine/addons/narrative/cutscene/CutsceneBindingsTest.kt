@@ -28,6 +28,31 @@ class CutsceneBindingsTest {
     )
 
     @Test
+    fun `copy uses the map origin and omits the body scripts and external constraints`() {
+        val original = CutsceneAsset(placement = CutscenePlacement("test:map", offset = CutsceneBasis(90.0, 0.0, 0.0)))
+        val data = CompoundTag().apply { put("target", NBTFormat.serialize(SceneAddress.serializer(), path)) }
+        val source = ScenePrefab.of(ops = listOf(
+            PrefabOp.AddNode(name = "Hand"),
+            PrefabOp.SetComponent(id = UUID.randomUUID(), component = CompoundTag(), isScene = true),
+            PrefabOp.SetComponent(id = UUID.randomUUID(), component = CompoundTag().apply { put("data", data) }),
+            PrefabOp.SetComponent(id = UUID.randomUUID(), component = CompoundTag().apply { putString("type", "hollowengine:node_script") }),
+        ))
+        val row = entry(first).copy(source = source, rootName = "Model", basis = CutsceneBasis(92.0, 3.0, 0.0))
+        val file = "cutscenes/room.dat"
+        CutsceneSceneDocument(file, original, CutsceneStorage.encode(original)).use { doc ->
+            doc.refresh(CutsceneLocation("test:map", emptyMap()))
+            val copied = assertNotNull(doc.withCopy(original, row))
+            assertTrue(copied.participants.isEmpty())
+            assertTrue(copied.scene.ops.none { it is PrefabOp.SetComponent })
+            assertEquals(listOf("Model", "Hand"), copied.scene.ops.filterIsInstance<PrefabOp.AddNode>().map { it.name })
+            doc.applyBindings(copied)
+            assertEquals(copied, CutsceneStorage.read(doc.encode(), file))
+            assertTrue(doc.history.undo())
+            assertEquals(original, doc.asset)
+        }
+    }
+
+    @Test
     fun `registry identity is independent of names and distinguishes unavailable bodies`() {
         val row = entry(first)
         assertNull(row.problem(first, "test:map"))

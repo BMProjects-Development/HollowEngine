@@ -20,6 +20,7 @@ import ru.hollowhorizon.hollowengine.common.vfx.*
 import java.util.*
 
 internal const val SceneRootId = "scene-root"
+internal const val ParticipantsId = "scene-participants"
 
 /**
  * Builds the hierarchical [SceneTarget] for both `.prefab` and `.vfx` documents:
@@ -41,7 +42,12 @@ internal fun sceneEditorTreeTarget(state: SceneEditorState, title: String): Scen
             when (id) {
                 null -> state.clearSelection()
                 SceneRootId -> state.selectNode(null)
+                ParticipantsId -> state.animations.embedded?.configureParticipants()
                 else -> {
+                    rows().participants[id]?.let { (address, component) ->
+                        if (component == null) state.selectNode(address) else state.selectComponent(address, component)
+                        return@SceneTarget
+                    }
                     val comp = rows().components[id]
                     if (comp != null) {
                         val (owner, compId) = comp
@@ -55,12 +61,15 @@ internal fun sceneEditorTreeTarget(state: SceneEditorState, title: String): Scen
         onToggle = { id ->
             when {
                 id == SceneRootId -> state.rootExpanded = !state.rootExpanded
-                id in rows().nodes -> if (!state.expanded.add(id)) state.expanded.remove(id)
+                id == ParticipantsId || id in rows().participants || id in rows().nodes ->
+                    if (!state.expanded.add(id)) state.expanded.remove(id)
             }
         },
         menu = { id ->
             when (id) {
                 null, SceneRootId -> nodeMenu(state, document.root)
+                ParticipantsId -> participantMenu(state, null)
+                in rows().participants -> participantMenu(state, rows().participants[id]?.first)
                 else -> {
                     val comp = rows().components[id]
                     if (comp != null) componentMenu(state, comp.first, comp.second)
@@ -97,6 +106,7 @@ internal fun sceneEditorTreeTarget(state: SceneEditorState, title: String): Scen
             }
         },
         addMenu = {
+            if (state.selectedAddress?.isExternal == true) return@SceneTarget participantMenu(state, state.selectedAddress)
             val selected = state.selectedAddress?.let(state.vfxDocument::node) ?: document.root
             if (ComponentHierarchy.childProblem(selected) != null) {
                 selected.parent?.let { addNodeItems(state, it) }.orEmpty()
@@ -388,6 +398,7 @@ private fun moveNode(state: SceneEditorState, node: SceneObject, targetParent: S
 
 private fun handleKey(state: SceneEditorState, key: Int, modifiers: Int, repeat: Boolean): Boolean {
     if (!repeat && UndoKeys.handle(state.prefabDocument.history, key, modifiers)) return true
+    if (state.selectedAddress?.isExternal == true) return false
     if (state.branchShortcut(key, modifiers, repeat)) return true
     val selectedAddress = state.selectedAddress ?: return false
     if (selectedAddress.isScene) {
