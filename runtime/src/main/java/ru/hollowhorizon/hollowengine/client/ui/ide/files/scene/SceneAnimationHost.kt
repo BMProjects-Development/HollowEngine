@@ -81,9 +81,13 @@ internal class SceneAnimationHost(
 
     private val evalContext = AnimatorEvaluationContext()
     private val playback = SceneAnimationPlayback()
+    val participants = SceneParticipants()
 
     init {
-        preview.onSourceChanged = playback::invalidate
+        preview.onSourceChanged = {
+            playback.invalidate()
+            participants.invalidate()
+        }
     }
 
     var embedded by mutableStateOf<EmbeddedSceneDocument<*>?>(null)
@@ -161,6 +165,7 @@ internal class SceneAnimationHost(
     }
 
     fun select(option: SceneAnimOption?) {
+        participants.close()
         saveIfModified()
         playbackPick = null
         clipPickId = null
@@ -282,6 +287,12 @@ internal class SceneAnimationHost(
 
     fun syncSelection(selectedAddress: SceneAddress?, selectedComponent: UUID?) {
         val activeSession = session ?: return
+        if (selectedAddress?.isExternal == true) {
+            val keys = activeSession.componentEntries().map { it.key }.filter { it.target == selectedAddress }
+            activeSession.listing.select(selectedAddress.path, keys, keys.find { it.id == selectedComponent }, external = selectedAddress)
+            activeSession.timeline.clearSelection()
+            return
+        }
         val (path, entries, pickedKey) = resolveSelection(selectedAddress, selectedComponent)
         activeSession.listing.select(path, entries, selectedComponent = pickedKey,
             sceneMotion = selectedAddress == null && selectedComponent == null && canMoveScene)
@@ -290,6 +301,11 @@ internal class SceneAnimationHost(
 
     fun keyPicked(selectedAddress: SceneAddress?, selectedComponent: UUID?, parts: KeyParts? = null) {
         val activeSession = session ?: return
+        if (selectedAddress?.isExternal == true) {
+            val key = selectedComponent?.let { AnimationComponentKey(selectedAddress.path, it, selectedAddress.isScene, selectedAddress.owner) }
+            activeSession.keyPicked(selectedAddress.path, key, parts ?: KeyParts.ALL, external = selectedAddress)
+            return
+        }
         val (path, _, pickedKey) = resolveSelection(selectedAddress, selectedComponent)
         activeSession.keyPicked(path, pickedKey, parts ?: KeyParts.ALL,
             sceneMotion = selectedAddress == null && selectedComponent == null && canMoveScene)
@@ -323,7 +339,9 @@ internal class SceneAnimationHost(
         }
         val displayRoot = preview.previewRoot ?: return
         if (displayRoot.isRemoved || displayRoot.scene.isClosed) return
-        activeSession.evaluate(playback, displayRoot, preview.data)
+        val actors = embedded?.takeIf { activeOption?.embedded == true }?.participants.orEmpty()
+        participants.sync(displayRoot, actors, activeSession)
+        participants.evaluate(playback, displayRoot, activeSession, preview.data)
         preview.timelineAdvanced(activeSession.time)
     }
 
@@ -378,6 +396,7 @@ internal class SceneAnimationHost(
     }
 
     fun close() {
+        participants.close()
         saveIfModified()
         playback.close()
     }

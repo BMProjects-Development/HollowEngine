@@ -122,7 +122,7 @@ data class AnimationAttachment(
     val windows: List<AnimationWindow> = listOf(AnimationWindow()),
 ) : AnimationTarget {
     init {
-        require(target.relative && !target.isExternal) { "Attachment targets must be relative to the clip root" }
+        require(target.relative) { "Attachment targets must be relative to their animation owner" }
     }
 
     fun isActive(time: Float): Boolean = windows.any { it.contains(time) }

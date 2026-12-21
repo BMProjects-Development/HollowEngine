@@ -37,9 +37,12 @@ internal data class BindingNode(val address: SceneAddress, val components: List<
 internal data class BindingEntry(
     val key: CutsceneLandmark, val name: String, val authorId: String?, val dimension: String,
     val state: BodyState, val basis: CutsceneBasis? = null, val nodes: List<BindingNode> = emptyList(),
+    val source: ScenePrefab? = null, val rootName: String? = null, val body: CutsceneBasis? = null,
 ) {
-    val label get() = listOfNotNull(name.takeIf { it.isNotBlank() }, authorId).distinct().joinToString(" · ")
-        .ifEmpty { key.uuid.toString() }
+    val label get() = listOfNotNull(
+        name.takeIf { it.isNotBlank() },
+        authorId?.let { if(name.isNotBlank()) "($it)" else it }
+    ).distinct().joinToString(" ").ifEmpty { key.uuid.toString() }
 
     fun inspect(entity: Entity?): BindingEntry {
         if (state == BodyState.DEAD) return this
@@ -66,8 +69,10 @@ internal data class BindingEntry(
                 visit(root, SceneAddress.self())
             }
         }
+        val space = SceneWorldSpace.ofEntity(entity)
         return copy(name = name.ifBlank { entity.name.string }, dimension = entity.level().dimension().location().toString(),
-            basis = pose, nodes = hierarchy)
+            basis = pose, nodes = hierarchy, source = root?.let(ScenePrefab::capturePrimary), rootName = root?.name,
+            body = CutsceneBasis(space.position.x, space.position.y, space.position.z, space.rotation))
     }
 }
 

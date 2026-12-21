@@ -40,7 +40,7 @@ internal fun PrefabPlacementInspector(state: SceneEditorState) {
                     if (!condition.excluded && path.matches(condition, member)) continue
                     val verb = label(if (condition.excluded) "excluded" else "required")
                     val types = condition.components.joinToString { it.java.simpleName }
-                    add("$verb · $types · ${condition.search.title()}")
+                    add("[$verb] $types: ${condition.search.title()}")
                 }
             }
         }

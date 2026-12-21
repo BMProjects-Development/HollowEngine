@@ -44,7 +44,7 @@ internal fun CutsceneAsset.dependencies(
         }
     }
     for (op in scene.ops) if (op is PrefabOp.SetComponent) {
-        references(op.component, op.path.joinToString("/") + " · " + op.component.getString("type"))
+        references(op.component, "${op.path.joinToString("/")} (${op.component.getString("type")})")
     }
     val visiting = mutableSetOf<String>()
     fun visit(asset: AnimationAsset, base: SceneAddress?, prefix: String) {

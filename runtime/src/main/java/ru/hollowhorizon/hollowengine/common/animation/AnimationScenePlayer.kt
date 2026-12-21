@@ -124,7 +124,7 @@ internal class AnimationScenePlayer {
             if (moment.animation.attachments.isEmpty()) continue
             val scopedRoot = root.resolveRelative(moment.scopePath) ?: continue
             for (attachment in moment.animation.attachments) {
-                if (!attachment.isActive(moment.time)) continue
+                if (attachment.target.isExternal || !attachment.isActive(moment.time)) continue
                 val node = resolveTarget(scopedRoot, attachment.target) ?: continue
                 val entry = node.componentSet.entry(attachment.id)
                 if (entry != null && attached[entry] === attachment) {

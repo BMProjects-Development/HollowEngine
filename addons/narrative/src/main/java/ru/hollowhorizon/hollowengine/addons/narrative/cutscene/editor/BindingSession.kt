@@ -150,6 +150,8 @@ internal class BindingSession(private val document: CutsceneSceneDocument) {
         draft = asset
     }
 
+    fun copyOf(row: BindingEntry) = document.withCopy(current, row)
+
     fun finish(apply: Boolean) {
         if (apply) {
             if (!valid || loading || stale) return

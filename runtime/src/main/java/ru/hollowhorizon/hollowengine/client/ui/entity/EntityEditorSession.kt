@@ -11,6 +11,9 @@ import kotlinx.serialization.json.JsonObject
 import net.minecraft.client.Minecraft
 import net.minecraft.resources.ResourceLocation
 import net.minecraft.world.entity.Entity
+import ru.hollowhorizon.hollowengine.client.history.UndoHistory
+import ru.hollowhorizon.hollowengine.client.history.UndoLabel
+import ru.hollowhorizon.hollowengine.client.history.UndoStep
 import ru.hollowhorizon.hollowengine.client.ui.UiEntityView
 import ru.hollowhorizon.hollowengine.client.ui.ide.HollowIdeOverlay
 import ru.hollowhorizon.hollowengine.client.ui.ide.IdeInspectorHost
@@ -54,6 +57,7 @@ internal class EntityEditorSession(
 ) : InspectorHost {
     var snapshot by mutableStateOf(initial)
         private set
+    val history = UndoHistory()
 
     private val mirrorScene = Scene(sceneContext)
     val sceneRoot: SceneObject? get() = roots.find { it.name == (snapshot.primary ?: ROOT_NAME) }
@@ -164,7 +168,7 @@ internal class EntityEditorSession(
     }
 
     fun accept(next: EntityEditorSnapshot) {
-        if (next.entityId != entityId) return
+        if (next.entityId != entityId || next.entityUuid != snapshot.entityUuid) return
         snapshot = next
         restore(next)
         if (resolveNode(selectedAddress) == null) selectedAddress = SceneAddress.scene()
@@ -341,6 +345,17 @@ internal class EntityEditorSession(
     val hasSlots: Boolean get() = snapshot.hasSlots
 
     private fun applySceneEdit(edit: SceneEdit): Boolean {
+        if (!submit(edit)) return false
+        history.record(object : UndoStep {
+            override val label = UndoLabel.EDIT
+            override fun undo() = submit(edit.inverse())
+            override fun redo() = submit(edit)
+        })
+        return true
+    }
+
+    private fun submit(edit: SceneEdit): Boolean {
+        if (mirrorScene.isClosed) return false
         val applied = runCatching { edit.applyTo(mirrorScene, syncOnly = false) }.getOrDefault(false)
         if (!applied) return false
         sceneRevision++

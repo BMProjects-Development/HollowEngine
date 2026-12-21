@@ -97,8 +97,9 @@ internal class AnimationTrackListing(
         components: Collection<AnimationComponentKey>,
         selectedComponent: AnimationComponentKey? = null,
         sceneMotion: Boolean = false,
+        external: SceneAddress? = null,
     ) {
-        val nodeAddress = if (sceneMotion) SceneAddress.scene() else path.takeIf { it.isNotEmpty() }?.let { tracks.addressFor(it) }
+        val nodeAddress = external ?: if (sceneMotion) SceneAddress.scene() else path.takeIf { it.isNotEmpty() }?.let { tracks.addressFor(it) }
         pickedGroup = selectedComponent?.let(::componentKey) ?: nodeAddress?.let(::boneKey)
         selection = if (selectedComponent != null) setOf(componentKey(selectedComponent)) else buildSet {
             nodeAddress?.let { add(boneKey(it)) }

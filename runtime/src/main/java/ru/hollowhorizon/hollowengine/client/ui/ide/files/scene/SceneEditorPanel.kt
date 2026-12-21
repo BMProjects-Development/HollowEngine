@@ -170,13 +170,15 @@ internal fun SceneEditorPanel(file: HollowIdeOpenFile) {
         }
     }
 
-    val selected = state.selectedAddress?.takeIf { vfxDocument.node(it) != null }
+    val participants = state.animations.participants
+    val selected = state.selectedAddress?.takeIf { if (it.isExternal) it.owner in participants.actors else vfxDocument.node(it) != null }
     val activeSession = state.animations.session
 
     PublishInspector(
         source = source,
         key = listOf(
             selected,
+            participants.actors,
             state.selectedComponent,
             prefabDocument.configurationRevision,
             prefabDocument.prefab.base,
@@ -196,6 +198,8 @@ internal fun SceneEditorPanel(file: HollowIdeOpenFile) {
         source = source,
         key = listOf(
             prefabDocument.treeRevision,
+            participants.actors,
+            state.animations.document?.animation?.attachments,
             state.selectedAddress,
             state.selectedComponent,
             state.expanded.toList(),
@@ -275,7 +279,7 @@ internal fun SceneEditorPanel(file: HollowIdeOpenFile) {
                 modifier = Modifier.size(100.percent).padding(6.px).fontSize(10f)
                     .foreground(AnimatorColors.Muted).tooltipOnHover(missing.joinToString("\n")))
         }
-        for (warning in embedded?.diagnostics.orEmpty()) {
+        for (warning in embedded?.diagnostics.orEmpty() + listOfNotNull(participants.error)) {
             Text(warning, modifier = Modifier.size(100.percent).padding(6.px).fontSize(10f).foreground(AnimatorColors.Muted))
         }
         Box(modifier = Modifier.size(100.percent, 0.px).grow(1f)) {

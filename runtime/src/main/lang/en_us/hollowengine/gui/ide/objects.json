@@ -1,4 +1,13 @@
 {
+  "participant.missing": "Missing participant",
+  "participant.configure": "Manage participants",
+  "participant.copy": "Import as copy",
+  "participant.timeline": "Cutscene",
+  "participant.attach": "Add temporary component",
+  "participant.world": "World object",
+  "participant.unloaded": "Move closer to edit the live entity. Timeline edits are still available.",
+  "participant.permanent": "Changes in the entity inspector affect the world and have their own history.",
+  "participant.edit": "Open entity inspector",
   "paste_effect_copy": "Paste copy",
   "effect_needs_asset_path": "Linking requires a file in assets/<namespace>/ with a valid resource name. To insert an independent branch, copy the file and choose Paste copy on a node.",
   "world": "World",

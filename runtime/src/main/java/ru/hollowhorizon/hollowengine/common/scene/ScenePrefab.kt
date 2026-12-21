@@ -186,6 +186,11 @@ data class ScenePrefab private constructor(
 
         fun capture(scene: Scene) = PrefabPlacement.capture(scene, ComponentProjection.CONFIGURATION)
 
+        /** Primary branch with its authored placement and the owning scene's components. */
+        fun capturePrimary(root: SceneObject): ScenePrefab = branch(root, includeScene = true).let {
+            it.withOps(SceneAddressRewriter.normalizeInternalAddresses(root, it.ops))
+        }
+
         fun capture(owner: SceneObject, includeScene: Boolean = false): ScenePrefab {
             check(!owner.isRemoved && !owner.scene.isClosed) { "Cannot capture a removed scene object" }
             val baseLocation = owner.sceneSource?.location

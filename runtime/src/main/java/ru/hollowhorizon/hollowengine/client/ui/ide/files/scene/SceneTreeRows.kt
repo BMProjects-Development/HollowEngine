@@ -3,6 +3,7 @@ package ru.hollowhorizon.hollowengine.client.ui.ide.files.scene
 import ru.hollowhorizon.hollowengine.client.ui.ide.WorldObjectParts
 import ru.hollowhorizon.hollowengine.client.ui.ide.componentIcon
 import ru.hollowhorizon.hollowengine.client.ui.ide.componentLabel
+import ru.hollowhorizon.hollowengine.client.ui.ide.files.animation.storageKey
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.vfx.VfxIcons
 import ru.hollowhorizon.hollowengine.client.ui.inspector.ComponentLabels
 import ru.hollowhorizon.hollowengine.client.ui.widgets.UiTreeItem
@@ -31,7 +32,37 @@ internal class SceneTreeRows(
     val nodes = HashMap<String, SceneObject>()
     val components = HashMap<String, Pair<ComponentOwner, UUID>>()
     private val componentNames = HashMap<String, List<String>>()
-    val items = buildList<UiTreeItem<Any?>> { appendNode(state.root, title, 0) }
+    val participants = mutableMapOf<String, Pair<SceneAddress, UUID?>>()
+    val items = buildList<UiTreeItem<Any?>> {
+        appendNode(state.root, title, 0)
+        val group = state.animations.embedded?.participantGroup ?: return@buildList
+        val actors = state.animations.participants.actors
+        val open = expandAll || ParticipantsId !in state.expanded
+        add(UiTreeItem(id = ParticipantsId, label = group, depth = 0, payload = null,
+            hasChildren = actors.isNotEmpty(), expanded = open))
+        if (!open || actors.isEmpty()) return@buildList
+        val entries = state.animations.session?.componentEntries().orEmpty().filter { it.key.owner != null }.groupBy { it.key.target }
+        fun appendActor(address: SceneAddress, node: SceneObject, name: String, depth: Int) {
+            val id = "participant/${address.storageKey()}"
+            participants[id] = address to null
+            val expanded = expandAll || id in state.expanded
+            val selected = state.selectedAddress == address
+            val parts = entries[address].orEmpty()
+            add(UiTreeItem(id = id, label = name, depth = depth, payload = null, icon = WorldObjectParts.nodeIcon(node),
+                selected = selected && state.selectedComponent == null, expanded = expanded,
+                hasChildren = address.isScene || node.children.isNotEmpty() || parts.isNotEmpty()))
+            if (!expanded) return
+            for (entry in parts) {
+                val partId = "$id/${entry.key.id}"
+                participants[partId] = address to entry.key.id
+                add(UiTreeItem(id = partId, label = componentLabel(entry.spec), depth = depth + 1, payload = null,
+                    selected = selected && state.selectedComponent == entry.key.id, icon = componentIcon(entry.spec)))
+            }
+            if (address.isScene) appendActor(address.copy(isScene = false), node, node.name, depth + 1)
+            else for (child in node.children) appendActor(address.child(child.name), child, WorldObjectParts.nodeLabel(child), depth + 1)
+        }
+        for ((id, actor) in actors) appendActor(SceneAddress.scene(id), actor.rest, actor.label, 1)
+    }
 
     private fun MutableList<UiTreeItem<Any?>>.appendNode(node: SceneObject, label: String, depth: Int) {
         val root = depth == 0
@@ -74,7 +105,7 @@ internal class SceneTreeRows(
             add(UiTreeItem(
                 id = componentKey, label = componentLabel(value), depth = depth + 1, payload = null,
                 icon = componentIcon(value),
-                selected = state.selectedComponent == id && state.selectedAddress?.isScene == true,
+                selected = state.selectedComponent == id && state.selectedAddress == SceneAddress.scene(),
             ))
         }
         for ((id, value) in visible) {

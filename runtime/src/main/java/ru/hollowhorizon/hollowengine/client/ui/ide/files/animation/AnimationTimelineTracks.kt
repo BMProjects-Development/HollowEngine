@@ -36,8 +36,8 @@ internal fun List<String>.trackPath() = joinToString("/") {
 internal fun PropertyAnimationTrack.componentKey(): AnimationComponentKey? {
     val id = componentId ?: return null
     val address = target
-    if (address != null && (!address.relative || address.owner != null)) return null
-    return AnimationComponentKey(address?.path.orEmpty(), id, address?.isScene == true)
+    if (address != null && !address.relative) return null
+    return AnimationComponentKey(address?.path.orEmpty(), id, address?.isScene == true, address?.owner)
 }
 
 internal const val FIELD = "field|"
@@ -62,6 +62,7 @@ internal class AnimationTimelineTracks(
     private val attachments: AnimationAttachments,
 ) {
     private val animation get() = document.animation
+    var restValue: (SceneAddress, NodeTrackProperty) -> Vec3f? = { _, _ -> null }
     private val valueTypes = mutableMapOf<String, String>()
     private val properties = linkedMapOf<String, AnimProperty<*>>()
     private val bones = linkedMapOf<Pair<SceneAddress, NodeTrackProperty>, AnimProperty<*>>()
@@ -237,6 +238,7 @@ internal class AnimationTimelineTracks(
             else it != NodeTrackProperty.WEIGHTS }
         .associateWith { property ->
             val rest = property.rest
+            val initial = restValue(address, property)
             val id = boneId(address, property)
             val name = animationText("bone_${property.name.lowercase()}")
             when (property) {
@@ -244,9 +246,9 @@ internal class AnimationTimelineTracks(
                 NodeTrackProperty.ROTATION -> {
                     val format = stored.firstOrNull { it.property == property }?.rotationChannels ?: RotationChannels.XYZ
                     val type = if (format == RotationChannels.XYZ) RotationPropertyType() else ViewRotationType(format)
-                    AnimProperty(id, name, type, Vec3f.ZERO)
+                    AnimProperty(id, name, type, initial ?: Vec3f.ZERO)
                 }
-                else -> AnimProperty(id, name, TranslationPropertyType(), Vec3f(rest, rest, rest))
+                else -> AnimProperty(id, name, TranslationPropertyType(), initial ?: Vec3f(rest, rest, rest))
             }
         }
 
@@ -424,6 +426,11 @@ internal class AnimationTimelineTracks(
     }
 
     private fun nodeGroupPath(address: SceneAddress): List<String> {
+        address.owner?.let { id ->
+            val label = attachments.actorLabels[id] ?: "hollowengine.gui.ide.objects.participant.missing".lang
+            return listOf(label) + if (address.isScene) listOf(animationText("scene_motion"))
+            else listOf(attachments.actors[id]?.name ?: animationText("model")) + address.path
+        }
         if (address.isScene) return listOf(animationText("scene_motion"))
         val path = address.path
         val name = address.displayName()
@@ -452,6 +459,7 @@ internal class AnimationTimelineTracks(
     }
 
     private fun componentGroupPath(key: AnimationComponentKey, spec: Any): List<String> {
+        if (key.owner != null) return nodeGroupPath(requireNotNull(key.target)) + componentLabel(spec)
         if (key.isScene) return listOf("hollowengine.gui.ide.windows.scene".lang, componentLabel(spec))
         val address = SceneAddress.self(key.path)
         if (key.path.isNotEmpty() && isSceneActorNode(address)) return nodeGroupPath(address) + componentLabel(spec)

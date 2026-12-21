@@ -11,6 +11,7 @@ import ru.hollowhorizon.hollowengine.client.ui.UiPointer
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.HollowIdePrefabDocument
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.HollowIdeVfxDocument
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.animation.AnimationBoneGizmoTarget
+import ru.hollowhorizon.hollowengine.client.ui.ide.files.animation.SceneMotionGizmoTarget
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.vfx.*
 import ru.hollowhorizon.hollowengine.client.ui.ide.preview.worldPointer
 import ru.hollowhorizon.hollowengine.client.ui.ide.timeline.playback.PlaybackPreview
@@ -107,6 +108,14 @@ internal class SceneEditorState(
     }
 
     fun gizmoTarget(address: SceneAddress): GizmoTarget? {
+        if (address.isExternal) {
+            val timeline = animations.session ?: return null
+            val actor = animations.participants.actors[address.owner] ?: return null
+            if (address.isScene) return SceneMotionGizmoTarget(timeline, address)
+            val pose = actor.root.resolveRelative(address.path) ?: return null
+            if (SceneConstraintSolver.hasEffectiveConstraint(pose)) return null
+            return AnimationBoneGizmoTarget(timeline, pose, address)
+        }
         val node = vfxDocument.node(address) ?: return null
         if (node === root || node.componentOfType<UiWidget>(true) != null) return null
         val pose = preview.node(address) ?: return null
@@ -165,7 +174,8 @@ internal class SceneEditorState(
     }
 
     private fun displayNode(address: SceneAddress): SceneObject? =
-        preview.node(address)?.let { UiHierarchy.surfaceOf(it) ?: it }
+        if (address.isExternal) animations.participants.actors[address.owner]?.root?.resolveRelative(address.path)
+        else preview.node(address)?.let { UiHierarchy.surfaceOf(it) ?: it }
 
     fun nodeEnabled(node: SceneObject): Boolean {
         if (node.isRemoved) return false

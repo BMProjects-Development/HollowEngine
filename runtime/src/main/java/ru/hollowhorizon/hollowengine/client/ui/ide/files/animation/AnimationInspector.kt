@@ -23,6 +23,7 @@ import ru.hollowhorizon.hollowengine.client.ui.ide.files.scene.SceneMotionFields
 import ru.hollowhorizon.hollowengine.common.ui.scene.UiImage
 import ru.hollowhorizon.hollowengine.common.models.ComponentFields
 import ru.hollowhorizon.hollowengine.common.scene.ChildOf
+import ru.hollowhorizon.hollowengine.common.scene.SceneObject
 import ru.hollowhorizon.hollowengine.common.scene.ComponentRegistry
 import ru.hollowhorizon.hollowengine.common.scene.ChildOfKeepPose
 import java.util.*
@@ -122,7 +123,7 @@ private fun componentInspectorTarget(
     ) {
         CompositionLocalProvider(
             LocalEditorBones provides bones,
-            LocalInspectorSceneOwner provides (if (key.isScene) state.viewer.mount.sceneRoot?.scene else state.nodeAt(key.path)),
+            LocalInspectorSceneOwner provides (if (key.isScene) state.viewer.mount.sceneRoot.scene else state.nodeAt(key.path)),
         ) {
             Column(tags = listOf("insp-body")) {
                 ComponentEditorSection(state, key)
@@ -257,7 +258,18 @@ private fun ComponentEditorSection(state: AnimationEditorState, key: AnimationCo
 
 @Composable
 private fun ComponentEditorBody(state: AnimationEditorState, entry: AnimationComponentEntry) {
-    val session = state.session
+    val key = entry.key
+    AnimationComponentFields(state.session, entry, state.nodeAt(key.path), state.viewer.mount.sceneRoot) {
+        if (state.selectedComponent == key) state.select(key.path, null)
+        if ((state.pick as? AnimationPick.Component)?.key == key) state.pick = null
+    }
+}
+
+@Composable
+internal fun AnimationComponentFields(
+    session: AnimationTimelineSession, entry: AnimationComponentEntry, host: SceneObject?,
+    root: SceneObject?, onRemoved: () -> Unit,
+) {
     val key = entry.key
     val shown = session.shownSpec(key, entry.spec)
     val descriptor = ComponentRegistry.ofOrNull(shown::class) ?: return
@@ -268,7 +280,7 @@ private fun ComponentEditorBody(state: AnimationEditorState, entry: AnimationCom
         time = session.time,
         onKeyNow = { session.keyPicked(key.path, key) },
     )
-    ComponentWindowsHeader(state, key, entry.owned)
+    ComponentWindowsHeader(session, key, entry.owned)
     KeyedField(
         id = "comp-enabled-${key.storageKey()}",
         animated = session.isComponentEnabledAnimated(key),
@@ -288,14 +300,13 @@ private fun ComponentEditorBody(state: AnimationEditorState, entry: AnimationCom
 
         override fun toggle(name: String) = session.toggle(key, name)
     }
-    val host = state.nodeAt(key.path)
     CompositionLocalProvider(
         LocalAnimatedFields provides animated,
         LocalInspectorSceneOwner provides (if (key.isScene) host?.scene else host),
     ) {
         val node = host
-        val excluded = if (shown is UiImage && node != null) {
-            ImageSourceField(state.viewer.mount.sceneRoot, node, key.id, shown) {
+        val excluded = if (shown is UiImage && node != null && root != null) {
+            ImageSourceField(root, node, key.id, shown) {
                 session.editComponentSpec(key, entry, it)
             }
             setOf("texture", "provider", "surface")
@@ -305,7 +316,7 @@ private fun ComponentEditorBody(state: AnimationEditorState, entry: AnimationCom
         }
     }
     if (shown is ChildOf && !key.isScene) {
-        val node = state.nodeAt(key.path)
+        val node = host
         val targetAddress = shown.targetAddress
         val canAttach = node != null && targetAddress != null && node.resolveAddress(targetAddress) != null
         val canDetach = node != null && session.shownComponentEnabled(key, entry.enabled)
@@ -336,21 +347,19 @@ private fun ComponentEditorBody(state: AnimationEditorState, entry: AnimationCom
     if (entry.owned) {
         InspectorButton(animationText("remove_attachment"), tags = listOf("danger")) {
             session.attachments.removeComponent(key)
-            if (state.selectedComponent == key) state.select(key.path, null)
-            if ((state.pick as? AnimationPick.Component)?.key == key) state.pick = null
+            onRemoved()
         }
     }
 }
 
 @Composable
-private fun ComponentWindowsHeader(state: AnimationEditorState, key: AnimationComponentKey, owned: Boolean) {
+private fun ComponentWindowsHeader(session: AnimationTimelineSession, key: AnimationComponentKey, owned: Boolean) {
     if (!owned) {
         FieldLabel(animationText("model_attachment"), animationText("model_attachment_hint"))
         return
     }
-    val attachment = state.session.attachments.ownedAttachment(key) ?: return
-    val duration = state.document.animation.duration
-    val session = state.session
+    val attachment = session.attachments.ownedAttachment(key) ?: return
+    val duration = session.document.animation.duration
     FieldLabel(animationText("windows"), animationText("windows_hint"))
     attachment.windows.forEachIndexed { index, window ->
         key(index) {

@@ -9,9 +9,14 @@ import ru.hollowhorizon.hollowengine.client.ui.ide.HollowIdeFileSnapshot
 import ru.hollowhorizon.hollowengine.client.ui.ide.HollowIdeOpenFile
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.scene.SceneEditorPanel
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.scene.unresolvedTargets
+import ru.hollowhorizon.hollowengine.client.ui.ide.files.scene.visualCopy
 import ru.hollowhorizon.hollowengine.common.animation.AnimationAsset
 import ru.hollowhorizon.hollowengine.common.scene.SceneWorldSpace
 import ru.hollowhorizon.hollowengine.common.scene.ScenePrefab
+import ru.hollowhorizon.hollowengine.common.scene.PrefabOp
+import ru.hollowhorizon.hollowengine.common.utils.math.TrsTransformF
+import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
+import java.util.UUID
 import java.io.ByteArrayOutputStream
 
 /** A single file with an editable hierarchy and an embedded primary timeline. */
@@ -40,6 +45,27 @@ abstract class EmbeddedSceneDocument<S : Any>(
     open val previewWorldBackground: Boolean get() = true
     open val previewSpace: SceneWorldSpace? get() = null
     open val diagnostics: List<String> get() = emptyList()
+
+    data class Participant(
+        val id: UUID, val label: String, val rootName: String, val source: ScenePrefab,
+        val placement: SceneWorldSpace, val loaded: Boolean,
+    )
+
+    open val participants: List<Participant> get() = emptyList()
+    open val participantGroup: String? get() = null
+    open fun configureParticipants() = Unit
+
+    protected fun withVisualCopy(scene: ScenePrefab, source: ScenePrefab, preferred: String, pose: SceneWorldSpace): ScenePrefab {
+        val names = prefabDocument.root.children.mapTo(mutableSetOf()) { it.name }
+        scene.ops.filterIsInstance<PrefabOp.AddNode>().filter { it.parent.isEmpty() }.mapTo(names) { it.name }
+        var name = preferred
+        var index = 2
+        while (name in names) name = "$preferred (${index++})"
+        val point = pose.position
+        val transform = TrsTransformF().setCompositionOf(Vec3f(point.x.toFloat(), point.y.toFloat(), point.z.toFloat()),
+            pose.rotation, source.placements.poses[emptyList()]?.scale ?: pose.scale)
+        return scene.withOps(scene.ops + source.visualCopy(transform).insertOps(emptyList(), name))
+    }
 
     @Composable
     open fun RootInspector() = Unit

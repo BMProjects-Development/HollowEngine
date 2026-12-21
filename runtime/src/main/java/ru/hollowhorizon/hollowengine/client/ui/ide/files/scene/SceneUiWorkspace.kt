@@ -204,6 +204,10 @@ internal class SceneUiWorkspace(private val state: SceneEditorState) {
     }
 
     fun select(next: SceneAddress?): Boolean {
+        if (next?.isExternal == true) {
+            if (!mode.spatial || mode == SurfaceMode.VIEW) switch(SurfaceMode.WORLD)
+            return false
+        }
         val node = next?.let(state.vfxDocument::node) ?: state.root
         if (targeting) {
             targeting = false

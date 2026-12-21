@@ -51,7 +51,7 @@ internal object WorldSelection {
     }
 }
 
-private enum class Pick { ORIGIN, ADD, REPLACE }
+private enum class Pick { ORIGIN, ADD, REPLACE, COPY }
 
 @Composable
 internal fun BindingPanel(file: HollowIdeOpenFile, document: CutsceneSceneDocument) {
@@ -130,6 +130,9 @@ internal fun BindingPanel(file: HollowIdeOpenFile, document: CutsceneSceneDocume
                 }
             }
             if (session.editing) InspectorButton(text("add"), id = "bindings-add") { choose(Pick.ADD) }
+            if (session.editing && asset.placement.resolve(document.location).basis != null) {
+                InspectorButton("hollowengine.gui.ide.objects.participant.copy".lang, id = "bindings-copy") { choose(Pick.COPY) }
+            }
         }
         if (session.editing) {
             pick?.let { mode -> key(mode, subject) { Picker(session, mode, subject) { pick = null } } }
@@ -178,7 +181,7 @@ private fun Picker(session: BindingSession, mode: Pick, old: CutsceneLandmark?, 
         if (missed) Hint(text("missed"))
         val asset = session.current
         val candidates = session.entries.filter { row ->
-            (mode == Pick.ORIGIN || asset.participants.none { it.uuid == row.key.uuid }) &&
+            (mode == Pick.ORIGIN || mode == Pick.COPY || asset.participants.none { it.uuid == row.key.uuid }) &&
                 (old == null || row.key.kind == old.kind)
         }
         val row = candidates.find { it.key.uuid == selected }
@@ -187,9 +190,11 @@ private fun Picker(session: BindingSession, mode: Pick, old: CutsceneLandmark?, 
             if (!session.loading && session.problem(row.key) == null) {
                 val issues = if (old == null) emptyList() else session.incompatible(old, row)
                 for ((address, label) in issues) Hint(text("incompatible") + label + " | " + address.path.joinToString("/"))
-                if (issues.isEmpty()) InspectorButton(text("use"), id = "bindings-use") {
+                if (mode != Pick.ORIGIN && row.source == null) Hint(text("incompatible"))
+                else if (issues.isEmpty()) InspectorButton(text("use"), id = "bindings-use") {
                     session.edit(when (mode) {
                         Pick.ADD -> asset.copy(participants = asset.participants + row.key)
+                        Pick.COPY -> session.copyOf(row) ?: return@InspectorButton
                         Pick.REPLACE -> asset.replaceParticipant(requireNotNull(old), row.key, session.dependencies.getValue(old))
                         Pick.ORIGIN -> asset.copy(placement = CutscenePlacement(row.dimension, row.key,
                             if (asset.placement.reference == null) CutsceneBasis() else asset.placement.offset))

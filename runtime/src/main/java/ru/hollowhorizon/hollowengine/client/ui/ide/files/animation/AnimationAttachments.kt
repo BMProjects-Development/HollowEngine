@@ -21,14 +21,19 @@ internal data class AnimationComponentKey(
     val path: List<String>,
     val id: UUID,
     val isScene: Boolean = false,
+    val owner: UUID? = null,
 ) {
-    val target get() = if (isScene) SceneAddress.scene() else sceneTargetOf(path)
+    val target get() = when {
+        isScene -> SceneAddress.scene(owner)
+        owner != null -> SceneAddress.self(path).withOwner(owner)
+        else -> sceneTargetOf(path)
+    }
 
     fun boneName(): String? = path.lastOrNull()
 
     fun matches(track: PropertyAnimationTrack) = track.componentKey() == this
 
-    fun storageKey(): String = "${if (isScene) "%scene" else path.trackPath()}|$id"
+    fun storageKey(): String = "${target?.storageKey().orEmpty()}|$id"
 }
 
 internal data class AnimationComponentEntry(
@@ -39,7 +44,7 @@ internal data class AnimationComponentEntry(
 )
 
 private fun AnimationAttachment.componentKey() =
-    AnimationComponentKey(target.path, id, target.isScene)
+    AnimationComponentKey(target.path, id, target.isScene, target.owner)
 
 /** Authored attachments, their active windows and the underlying scene components. */
 internal class AnimationAttachments(
@@ -48,6 +53,8 @@ internal class AnimationAttachments(
     private val onRemoved: (AnimationComponentKey) -> Unit,
 ) {
     private val animation get() = document.animation
+    var actors: Map<UUID, SceneObject> = emptyMap()
+    var actorLabels: Map<UUID, String> = emptyMap()
     private val windows = linkedMapOf<AnimationComponentKey, SegmentLane>()
     val lanes get() = windows.values
 
@@ -70,24 +77,30 @@ internal class AnimationAttachments(
     }
 
     fun entry(key: AnimationComponentKey, root: SceneObject?): AnimationComponentEntry? {
+        val base = if (key.owner == null) root else actors[key.owner]
         val owned = ownedAttachment(key)
-        if (owned != null) return ownedEntry(owned, root)
-        return (if (key.isScene) root?.scene else root?.resolveRelative(key.path))?.let { liveEntry(key, it) }
+        if (owned != null) return ownedEntry(owned, base)
+        return (if (key.isScene) base?.scene else base?.resolveRelative(key.path))?.let { liveEntry(key, it) }
     }
 
     fun entries(root: SceneObject?, path: List<String>? = null): List<AnimationComponentEntry> = buildList {
         val owned = hashSetOf<AnimationComponentKey>()
         for (attachment in animation.attachments) {
-            if (path != null && path != attachment.target.path) continue
-            if (owned.add(attachment.componentKey())) ownedEntry(attachment, root)?.let(::add)
+            if (path != null && (attachment.target.isExternal || path != attachment.target.path)) continue
+            val base = if (attachment.target.isExternal) actors[attachment.target.owner] else root
+            if (owned.add(attachment.componentKey())) ownedEntry(attachment, base)?.let(::add)
         }
-        fun visit(node: ComponentOwner, current: List<String>) {
+        fun visit(node: ComponentOwner, current: List<String>, owner: UUID? = null) {
             if (node.isRemoved) return
             for (id in node.components.keys) {
-                val key = AnimationComponentKey(current, id, node is Scene)
+                val key = AnimationComponentKey(current, id, node is Scene, owner)
                 if (key !in owned) liveEntry(key, node)?.let(::add)
             }
-            if (node is SceneObject && path == null) for (child in node.children) visit(child, current + child.name)
+            if (node is SceneObject && path == null) for (child in node.children) visit(child, current + child.name, owner)
+        }
+        if (path == null) for ((id, actor) in actors) {
+            visit(actor.scene, emptyList(), id)
+            visit(actor, emptyList(), id)
         }
         if (root != null && path.isNullOrEmpty() && root.spatialScope == null) visit(root.scene, emptyList())
         if (path == null) root?.let { visit(it, emptyList()) }
