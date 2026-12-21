@@ -229,11 +229,16 @@ internal class SceneViewportRenderer {
     ) {
         val selected = viewport.selectedNode()
         if (viewport.showSkeleton) {
-            val colors = SceneDebugOverlays.boneColors(sceneRoot)
-            val selectedBone = selected?.takeIf { it.modelSource != null }?.poseName
-            DebugSkeletonRenderer.fill(sceneRoot, DebugShapes.batch(buffers, PoseStack()), selectedBone, colors::get)
+            val roots = viewport.skeletonRoots(sceneRoot)
+            val shapes = DebugShapes.batch(buffers, PoseStack())
+            for (root in roots) {
+                val colors = SceneDebugOverlays.boneColors(root)
+                val selectedBone = selected?.takeIf { it.scene === root.scene && it.modelSource != null }?.poseName
+                DebugSkeletonRenderer.fill(root, shapes, selectedBone, colors::get)
+            }
             buffers.endBatch(DebugShapes.PANEL)
-            SceneDebugOverlays.ikOverlay(DebugLines.batch(buffers, PoseStack(), DebugLines.PANEL), sceneRoot, selected)
+            val lines = DebugLines.batch(buffers, PoseStack(), DebugLines.PANEL)
+            for (root in roots) SceneDebugOverlays.ikOverlay(lines, root, selected?.takeIf { it.scene === root.scene })
             buffers.endBatch(DebugLines.PANEL)
         }
         if (viewport.showColliders) {

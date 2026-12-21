@@ -2,15 +2,28 @@ package ru.hollowhorizon.hollowengine.common.animation
 
 import ru.hollowhorizon.hollowengine.common.models.AnimationPlayMode
 import ru.hollowhorizon.hollowengine.common.playback.PlaybackStep
+import ru.hollowhorizon.hollowengine.common.playback.TimelineEvent
 
 /** Forward sections, wrapping and reverse spans shared by event delivery and pose sampling. */
-internal class ClipCursor(var time: Float = 0f, var entering: Boolean = true) {
+class ClipCursor(var time: Float = 0f, var entering: Boolean = true) {
     private var backwards = false
 
     fun seek(at: Float) {
         time = at
         entering = true
         backwards = false
+    }
+
+    fun advanceWithEvents(
+        asset: AnimationAsset, by: Float, mode: AnimationPlayMode, condition: (String) -> Boolean,
+        reached: (TimelineEvent) -> Unit,
+    ): PlaybackStep = advance(asset, by, mode, condition) { from, to, landed ->
+        val events = if (to < from) asset.events.asReversed() else asset.events
+        for (event in events) {
+            val crossed = if (to < from) event.time < from && event.time >= to
+                else (event.time > from || landed && event.time == from) && event.time <= to
+            if (crossed) reached(event)
+        }
     }
 
     fun advance(

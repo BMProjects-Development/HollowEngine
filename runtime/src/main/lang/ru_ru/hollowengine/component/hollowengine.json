@@ -12,6 +12,8 @@
   "camera.height": "Высота кадра",
   "camera.fixedResolution": "Фиксированное разрешение",
   "camera.matchViewport": "Пропорции окна просмотра",
+  "scene_replacement": "Визуальная замена",
+  "scene_replacement.original": "UUID оригинала",
   "camera_visibility": "Видимость в кадре",
   "camera_visibility.viewer": "Зритель",
   "camera_visibility.otherPlayers": "Другие игроки",

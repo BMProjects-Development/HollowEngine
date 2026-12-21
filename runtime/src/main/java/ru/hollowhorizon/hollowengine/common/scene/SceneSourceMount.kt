@@ -3,7 +3,7 @@ package ru.hollowhorizon.hollowengine.common.scene
 import net.minecraft.nbt.CompoundTag
 import net.minecraft.resources.ResourceLocation
 import ru.hollowhorizon.hollowengine.common.models.modelSource
-import ru.hollowhorizon.hollowengine.common.scene.pose.poseDriverOrNull
+import ru.hollowhorizon.hollowengine.common.scene.pose.poseEngineOrNull
 import ru.hollowhorizon.hollowengine.common.utils.math.TrsTransformF
 import java.util.UUID
 
@@ -346,7 +346,7 @@ internal fun SceneObject.poseOverride(): TrsTransformF? =
     SceneConstraintSolver.unconstrainedPose(this).takeUnless { it.hasSamePoseAs(baseTransform()) }
 
 internal fun SceneObject.restPose() =
-    poseDriverOrNull()?.activeTarget?.animatedRestPose(this) ?: SceneConstraintSolver.unconstrainedPose(this)
+    scene.poseEngineOrNull?.animatedRestPose(this) ?: SceneConstraintSolver.unconstrainedPose(this)
 
 /** One live source per scene. A failed reload leaves the last valid instance in place. */
 fun Scene.setSceneSource(source: SceneSource?) {

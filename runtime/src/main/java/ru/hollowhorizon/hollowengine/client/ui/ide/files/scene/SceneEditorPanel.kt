@@ -473,7 +473,8 @@ private fun SceneViewport(
     val picking = state.animations.embedded?.takeIf { it.pickingParticipant }
     fun pick(rect: UiRect, x: Float, y: Float): WorldPick? {
         val space = picking?.previewSpace ?: return null
-        return preview.viewport.pickWorldTarget(rect, x, y, space, picking.pickingSurface, state.animations.participants.actors)
+        val participants = state.animations.participants
+        return preview.viewport.pickWorldTarget(rect, x, y, space, picking.pickingSurface, participants.actors, participants.hiddenOriginals)
     }
     var hovered by remember(picking) { mutableStateOf<WorldPick?>(null) }
     val viewportId = "scene-viewport-${System.identityHashCode(state)}"
@@ -522,7 +523,7 @@ private fun SceneViewport(
             world?.view?.bounds = rect
         }.input(hoverable = true, draggable = true).cursor(if (picking != null) UiCursorShape.CROSSHAIR else UiCursorShape.HAND).focus().onKeyInput { input ->
             if (picking != null && input.key == GLFW.GLFW_KEY_ESCAPE) {
-                picking.pickParticipant(null)
+                picking.cancelInteraction()
                 input.consume()
                 return@onKeyInput
             }
@@ -607,17 +608,18 @@ private fun SceneViewport(
                     val picked = if (hits.isEmpty()) {
                         null
                     } else {
-                        val currentIdx = hits.indexOfFirst { it.address == selected }
+                        val currentIdx = hits.indexOfFirst { state.displayAddress(it) == selected }
                         if (currentIdx >= 0 && hits.size > 1) hits[(currentIdx + 1) % hits.size] else hits.first()
                     }
                     if (picked != null) {
                         var ancestor = picked.parent
                         while (ancestor != null && ancestor !== displayRoot) {
-                            state.revealNode(ancestor.address)
+                            state.revealNode(state.displayAddress(ancestor))
                             ancestor = ancestor.parent
                         }
-                        state.revealNode(null)
-                        state.selectNode(picked.address)
+                        val address = state.displayAddress(picked)
+                        state.revealNode(if (address.isExternal) SceneAddress.scene(address.owner) else null)
+                        state.selectNode(address)
                     } else {
                         state.selectNode(null)
                     }

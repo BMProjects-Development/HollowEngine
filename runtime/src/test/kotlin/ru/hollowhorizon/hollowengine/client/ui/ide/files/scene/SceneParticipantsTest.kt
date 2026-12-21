@@ -229,7 +229,8 @@ class SceneParticipantsTest : SceneEditorFixture() {
     }
 
     @Test
-    fun `world views replace originals only while showing the participant scenes`() {
+    fun `world views replace originals only while showing the participant scenes`() = TestComponentTypes().use { types ->
+        types.register(SceneReplacement::class)
         Scene(ClientSceneContext()).use { stage ->
             val root = stage.create("stage")
             val timeline = AnimationTimelineSession(EditableAnimation(AnimationAsset(), UndoHistory())) { root }
@@ -251,6 +252,17 @@ class SceneParticipantsTest : SceneEditorFixture() {
                             assertSame(stage, view.visibleScenes().single().binding.scene)
                             assertEquals(setOf(first), view.visibility.excludedEntities)
                         }
+                        val copy = root.create("visual")
+                        copy.attach(SceneReplacement(first))
+                        WorldViews.withView(view) {
+                            assertSame(stage, view.visibleScenes().single().binding.scene)
+                            assertEquals(setOf(first), view.visibility.excludedEntities)
+                        }
+                        WorldViews.withView(view, WorldViewVisibility(sceneObjects = false)) {
+                            assertEquals(first, view.visibleScenes().single().replaces)
+                        }
+                        copy.remove()
+                        WorldViews.withView(view) { assertEquals(2, view.visibleScenes().size) }
                     }
                     assertEquals(1, context.snapshot().size)
                     assertTrue(context.replacements().isEmpty())

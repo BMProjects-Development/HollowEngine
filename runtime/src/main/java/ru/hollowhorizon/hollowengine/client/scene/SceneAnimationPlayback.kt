@@ -17,6 +17,7 @@ import ru.hollowhorizon.hollowengine.common.scene.SceneMotionPreview
 import ru.hollowhorizon.hollowengine.common.scene.extension
 import ru.hollowhorizon.hollowengine.common.scene.extensionOrNull
 import ru.hollowhorizon.hollowengine.common.scene.pose.SceneAnimationSample
+import ru.hollowhorizon.hollowengine.common.scene.pose.ScenePoseEngine
 import ru.hollowhorizon.hollowengine.common.scene.pose.poseDriverOrNull
 import ru.hollowhorizon.hollowengine.common.ui.scene.UiSceneView
 import ru.hollowhorizon.hollowengine.common.vfx.DEFAULT_MAX_STEP
@@ -33,6 +34,26 @@ internal val Scene.presentationTime get() = extensionOrNull<ClipClock>()?.second
 
 /** One owner advances an isolated scene. Any number of views may draw its last frame. */
 class SceneAnimationPlayback : AutoCloseable {
+    /** Stage and actor playbacks share a final constraint pass, including the last IK solution. */
+    class Batch {
+        private val frames = linkedMapOf<Scene, SceneAnimationSample>()
+        private val completions = mutableListOf<() -> Unit>()
+
+        internal fun add(frame: SceneAnimationSample, finish: () -> Unit) {
+            require(frames.put(frame.root.scene, frame) == null) { "Duplicate scene sample" }
+            completions += finish
+        }
+
+        fun evaluate() {
+            ScenePoseEngine.evaluateAll(frames.keys, sampleRoots = frames.mapValues { it.value.root }) { scene, _ ->
+                frames.getValue(scene).context()
+            }
+            completions.forEach { it() }
+            frames.clear()
+            completions.clear()
+        }
+    }
+
     private var root: SceneObject? = null
     private var source: AnimationClip? = null
     private var inputs: Map<String, Float>? = null
@@ -60,16 +81,16 @@ class SceneAnimationPlayback : AutoCloseable {
     /** Unrecorded edits at the playhead affect only the final pose, never the history of the simulation. */
     fun seek(
         target: SceneObject, animation: AnimationAsset, seconds: Float, data: Map<String, Float> = emptyMap(),
-        displayed: AnimationAsset = animation,
+        displayed: AnimationAsset = animation, batch: Batch? = null,
     ) {
         val clip = source?.takeIf { it.asset === animation } ?: AuthoredAnimationClip(animation.previewTarget, animation)
         val frame = if (displayed === animation) clip else AuthoredAnimationClip(displayed.previewTarget, displayed)
-        seek(target, clip, seconds, data, frame)
+        seek(target, clip, seconds, data, frame, batch)
     }
 
     fun seek(
         target: SceneObject, animation: AnimationClip, seconds: Float, data: Map<String, Float> = emptyMap(),
-        displayed: AnimationClip = animation,
+        displayed: AnimationClip = animation, batch: Batch? = null,
     ) {
         require(seconds.isFinite())
         if (target !== root) close()
@@ -109,15 +130,22 @@ class SceneAnimationPlayback : AutoCloseable {
             }
             simulatedStep = next
         }
-        frame.evaluate()
-        scene.forEachSceneEffect { effects ->
-            val first = controlled.add(effects)
-            effects.useData(data)
-            effects.finishTimelineFrame(frame.seconds, first || reset || remaining > 0)
+        fun finish() {
+            scene.forEachSceneEffect { effects ->
+                val first = controlled.add(effects)
+                effects.useData(data)
+                effects.finishTimelineFrame(frame.seconds, first || reset || remaining > 0)
+            }
+            simulatedStep = targetStep
+            source = animation
+            inputs = data
         }
-        simulatedStep = targetStep
-        source = animation
-        inputs = data
+        if (batch == null) {
+            frame.evaluate()
+            finish()
+        } else {
+            batch.add(frame, ::finish)
+        }
     }
 
     /** An empty simulation at the start of a seek may gain emitters before the destination. */

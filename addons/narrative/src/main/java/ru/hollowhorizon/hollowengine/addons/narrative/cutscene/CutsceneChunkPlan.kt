@@ -1,6 +1,7 @@
 package ru.hollowhorizon.hollowengine.addons.narrative.cutscene
 
 import net.minecraft.core.BlockPos
+import java.util.UUID
 import net.minecraft.world.level.ChunkPos
 import ru.hollowhorizon.hollowengine.client.models.internal.animations.AuthoredAnimationClip
 import ru.hollowhorizon.hollowengine.common.models.ComponentFields
@@ -12,15 +13,18 @@ import ru.hollowhorizon.hollowengine.common.ui.scene.*
 /** Evaluates only authored data. No entity attachments, behaviors, scripts or VFX run on this scene. */
 internal class CutsceneChunkPlan(
     asset: CutsceneAsset, basis: CutsceneBasis, private val loop: Boolean,
+    actors: Map<UUID, SceneObject> = emptyMap(),
 ) : AutoCloseable {
     private var placement = basis
     private var space = basis.space
     private val scene = Scene(object : SceneContext by SceneContext.SERVER_DATA {
         override val mountsSources = true
         override fun worldSpace() = space
+        override fun resolveExternalScene(ownerId: UUID) = actors[ownerId]
+        override fun resolveExternalOwner(ownerId: UUID) = actors[ownerId]?.scene
     })
     private val root = scene.create("cutscene")
-    private val clip = AuthoredAnimationClip(asset.animation.previewTarget, asset.animation)
+    private val clip: AuthoredAnimationClip
     private val consumers = mutableListOf<SceneObject>()
     var hasCameras = false
         private set
@@ -30,6 +34,7 @@ internal class CutsceneChunkPlan(
     init {
         try {
             asset.scene.applyTo(root)
+            clip = AuthoredAnimationClip(asset.animation.previewTarget, asset.prepare(root, actors).stageAnimation)
             fun visit(node: SceneObject) {
                 if (node.spatialScope == null && node.componentOfType<SceneCamera>(includeDisabled = true) != null)
                     hasCameras = true

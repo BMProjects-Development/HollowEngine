@@ -17,6 +17,7 @@ internal class HollowIdeDetachedWindows(
     private val beforeClose: (List<DockItem>) -> Boolean,
     private val onFocus: () -> Unit,
     private val onUnhandledKey: (Int, Int) -> Unit,
+    private val cancelInteraction: () -> Boolean,
     private val onFailure: (String) -> Unit,
     private val mainRuntime: HollowUiRuntime,
     private val revealMainDock: () -> Boolean,
@@ -200,6 +201,7 @@ internal class HollowIdeDetachedWindows(
                 beforeInput = beforeInput,
                 onFocus = { focused -> updateFocus(window.id, focused) },
                 onUnhandledKey = onUnhandledKey,
+                cancelInteraction = cancelInteraction,
                 onDockRelease = { finishNativeDrag(window.id) },
             ) { content(window.id, opened) }
             val attached =

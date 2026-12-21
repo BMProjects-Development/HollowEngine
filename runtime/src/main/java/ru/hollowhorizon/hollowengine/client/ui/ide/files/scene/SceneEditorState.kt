@@ -90,6 +90,13 @@ internal class SceneEditorState(
             if (selected != null) lines.surfaceGuides(selected)
         }
         preview.selectedNode = { selectedAddress?.let(::displayNode) }
+        preview.viewport.additionalSkeletons = {
+            if (ui.mode != SurfaceMode.WORLD) emptyList()
+            else {
+                val hidden = animations.participants.hiddenOriginals
+                animations.participants.actors.values.mapNotNull { if (it.visible && it.source.id !in hidden) it.root else null }
+            }
+        }
         preview.viewport.selectedComponentId = { selectedComponent }
         preview.selection = {
             selectedAddress?.let { address ->
@@ -176,7 +183,21 @@ internal class SceneEditorState(
     }
 
     fun revealNode(address: SceneAddress?) {
-        if (address == null) rootExpanded = true else expanded.add(address.keyString())
+        when {
+            address == null -> rootExpanded = true
+            address.isExternal -> {
+                expanded.remove(ParticipantsId)
+                expanded.add(SceneAddress.scene(address.owner).participantRowId())
+                expanded.add(address.participantRowId())
+            }
+            else -> expanded.add(address.keyString())
+        }
+    }
+
+    fun displayAddress(node: SceneObject): SceneAddress {
+        val actor = animations.participants.actors.values.firstOrNull { it.root.scene === node.scene }
+            ?: return node.address
+        return SceneAddress.external(actor.source.id, requireNotNull(actor.root.selfAddressOf(node)))
     }
 
     private fun displayNode(address: SceneAddress): SceneObject? =

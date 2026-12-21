@@ -149,7 +149,7 @@ object SceneConstraintSolver {
         scenes: List<Scene>, simulation: SceneSimulationStep?, finish: (List<Scene>) -> SceneConstraintReport,
     ): SceneConstraintReport {
         val hasPlacement = scenes.any { scene -> scene.activeBindings(ChildOf::class).any { it.owner === scene } }
-        val report = if (hasPlacement) {
+        val report = if (hasPlacement || scenes.size > 1 && scenes.any(::hasActiveConstraints)) {
             val plan = ScenePlacementPlan(scenes)
             val reports = mutableListOf(plan.report())
             plan.finish(simulation) { reports += finish(it) }

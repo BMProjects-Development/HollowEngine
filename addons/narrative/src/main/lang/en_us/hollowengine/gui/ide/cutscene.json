@@ -58,6 +58,12 @@
   "bindings.objects": "World objects",
   "bindings.npcs": "NPCs",
   "bindings.copy": "Import copy",
+  "bindings.copy_name": "Name",
+  "bindings.create_copy": "Create",
+  "bindings.hide_original": "Hide the original in this cutscene",
+  "bindings.hide_hint": "The original stays in the world. Viewers won't see it while the replacement is active.",
+  "bindings.copy_bound": "The original will remain a physical participant. Its tracks will still play.",
+  "bindings.name_taken": "A node with this name already exists.",
   "bindings.zero": "Zero",
   "bindings.empty": "No matches",
   "bindings.pick_hint": "Click an NPC or object in the world."

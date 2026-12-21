@@ -4,6 +4,7 @@ import androidx.compose.runtime.*
 import net.minecraft.client.Minecraft
 import net.minecraft.client.multiplayer.ClientLevel
 import ru.hollowhorizon.hollowengine.addons.narrative.cutscene.*
+import ru.hollowhorizon.hollowengine.client.ui.ide.files.EmbeddedSceneDocument.VisualCopy
 import java.util.UUID
 
 internal const val BINDINGS = "hollowengine.gui.ide.cutscene.bindings."
@@ -149,7 +150,17 @@ internal class BindingSession(private val document: CutsceneSceneDocument) {
         }
     }
 
+    var pendingCopy by mutableStateOf<VisualCopy?>(null)
+        private set
+
+    fun configureCopy(copy: VisualCopy) {
+        dialog = Pick.COPY
+        pendingCopy = copy
+        issues = emptyList()
+    }
+
     fun show(mode: Pick, actor: CutsceneLandmark? = null, inWorld: Boolean = false) {
+        pendingCopy = null
         subject = actor
         issues = emptyList()
         dialog = mode
@@ -158,6 +169,7 @@ internal class BindingSession(private val document: CutsceneSceneDocument) {
     }
 
     fun dismiss() {
+        pendingCopy = null
         dialog = null
         subject = null
         pipette = false
@@ -194,7 +206,7 @@ internal class BindingSession(private val document: CutsceneSceneDocument) {
             if (mode == Pick.ADD && key in asset.participants) return@refresh dismiss()
             val next = when (mode) {
                 Pick.ADD -> asset.copy(participants = asset.participants + key)
-                Pick.COPY -> copyOf(row)
+                Pick.COPY -> if (document.requestCopy(row)) return@refresh else null
                 Pick.REPLACE -> if (old != null && old.kind == key.kind && key !in asset.participants)
                     asset.replaceParticipant(old, key, dependencies.getValue(old)) else null
                 Pick.ORIGIN -> {
@@ -236,8 +248,6 @@ internal class BindingSession(private val document: CutsceneSceneDocument) {
         check(setup)
         draft = asset
     }
-
-    fun copyOf(row: BindingEntry) = document.withCopy(current, row)
 
     fun finish(apply: Boolean) {
         if (apply) {

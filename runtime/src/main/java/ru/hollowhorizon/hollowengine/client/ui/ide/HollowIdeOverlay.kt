@@ -144,6 +144,7 @@ object HollowIdeOverlay {
             surface.runtime.unfocus()
         },
         onUnhandledKey = ::historyKey,
+        cancelInteraction = ::cancelDocumentInteraction,
         onFailure = { HollowNotifications.error(it) },
         mainRuntime = surface.runtime,
         revealMainDock = {
@@ -604,9 +605,15 @@ object HollowIdeOverlay {
         ) || expanded
     }
 
+    private fun cancelDocumentInteraction() = ideContext.activeFile?.document?.cancelInteraction() == true
+
     fun handleKey(key: Int, scanCode: Int, action: Int, modifiers: Int): Boolean {
         if (nativeFileDragActive) return true
         if (!expanded) return false
+        if (key == GLFW.GLFW_KEY_ESCAPE && action == GLFW.GLFW_PRESS) {
+            pipeline.await()
+            if (cancelDocumentInteraction()) return true
+        }
         if (isGameViewportActive) {
             if (key == GLFW.GLFW_KEY_ESCAPE && action == GLFW.GLFW_PRESS) {
                 pipeline.await()

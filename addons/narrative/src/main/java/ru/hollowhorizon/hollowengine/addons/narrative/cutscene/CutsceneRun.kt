@@ -5,7 +5,12 @@ import ru.hollowhorizon.hollowengine.client.models.internal.animator.AnimatorEva
 import ru.hollowhorizon.hollowengine.client.models.internal.animator.AnimatorExpressionEvaluator
 import ru.hollowhorizon.hollowengine.client.scene.ClientSceneContext
 import ru.hollowhorizon.hollowengine.client.scene.SceneAnimationPlayback
+import ru.hollowhorizon.hollowengine.common.animation.ClipCursor
+import ru.hollowhorizon.hollowengine.common.animation.SceneAnimationBinding
 import ru.hollowhorizon.hollowengine.common.events.LogicalSide
+import ru.hollowhorizon.hollowengine.common.models.AnimationPlayMode
+import ru.hollowhorizon.hollowengine.common.playback.TimelineEvent
+import ru.hollowhorizon.hollowengine.common.scene.SceneObject
 import ru.hollowhorizon.hollowengine.common.scene.Scene
 import ru.hollowhorizon.hollowengine.common.scene.SceneContext
 import java.util.UUID
@@ -21,6 +26,8 @@ class CutsceneRun(
     context: SceneContext? = null,
     location: CutsceneLocation? = null,
     serverPlacement: CutsceneBasis? = null,
+    actors: Map<UUID, SceneObject> = emptyMap(),
+    deferred: Boolean = false,
 ) : AutoCloseable {
     val id: UUID = UUID.randomUUID()
     internal val follows = asset.placement.reference == null && CutsceneAnchors.follows(anchor)
@@ -32,13 +39,18 @@ class CutsceneRun(
         is ClientSceneContext -> ClientSceneContext(context.hostEntity, context.preserveUnresolvedBindings) { space }
         else -> object : SceneContext by context {
             override fun worldSpace() = space
+            override fun resolveExternalScene(ownerId: UUID) = actors[ownerId]
+            override fun resolveExternalOwner(ownerId: UUID) = actors[ownerId]?.scene
         }
-    })
+    }.also { if (it is ClientSceneContext) it.externalRoots = actors })
     val root = scene.create("cutscene")
     private val playback = SceneAnimationPlayback()
     private val views = mutableSetOf<CutsceneView>()
     private val expressions = AnimatorEvaluationContext()
-    private var entering = true
+    private val prepared: SceneAnimationBinding.Prepared
+    private var binding: SceneAnimationBinding? = null
+    private val cursor = ClipCursor()
+    var onMarker: ((TimelineEvent) -> Unit)? = null
     var seconds = 0f
         private set
     var speed = 1f
@@ -54,11 +66,20 @@ class CutsceneRun(
         try {
             require(scene.context.side == LogicalSide.CLIENT)
             asset.scene.applyTo(root)
-            sample(0f)
+            prepared = asset.prepare(root, actors)
+            if (deferred) playback.seek(root, prepared.stageAnimation, 0f) else activate()
         } catch (failure: Exception) {
             runCatching { finish(CutsceneResult.FAILED) }.exceptionOrNull()?.let(failure::addSuppressed)
             throw failure
         }
+    }
+
+    internal fun validateReplacement(previous: CutsceneRun?) = prepared.validateReplacement(previous?.binding)
+
+    internal fun activate() {
+        check(binding == null && result == null)
+        binding = prepared.activate(stageSampledSeparately = true)
+        sample(0f)
     }
 
     internal fun follow(target: CutsceneBasis?) {
@@ -79,8 +100,9 @@ class CutsceneRun(
     fun seek(time: Float) {
         check(result == null)
         require(time.isFinite())
-        entering = true
-        sample(time.coerceIn(0f, asset.duration))
+        cursor.seek(time.coerceIn(0f, asset.duration))
+        cursor.entering = false
+        sample(cursor.time)
     }
 
     fun advance(deltaSeconds: Float) {
@@ -91,23 +113,21 @@ class CutsceneRun(
         val delta = speed * deltaSeconds
         require(delta.isFinite())
         if (delta == 0f) return
-        val clip = asset.animation
-        fun advanceFrom(start: Float, by: Float, enter: Boolean) =
-            clip.advance(start, by, enter, { AnimatorExpressionEvaluator.condition(it, expressions) }).time
-        var next = advanceFrom(seconds, delta, entering)
-        entering = false
-        if (next >= duration) {
-            if (!loop) {
-                seconds = duration
-                return finish(CutsceneResult.COMPLETED)
-            }
-            next = advanceFrom(0f, next % duration, true)
+        val mode = if (loop) AnimationPlayMode.Loop else AnimationPlayMode.Once
+        val markers = if (onMarker == null) null else mutableListOf<TimelineEvent>()
+        val step = cursor.advanceWithEvents(asset.animation, delta, mode,
+            { AnimatorExpressionEvaluator.condition(it, expressions) }) { markers?.add(it) }
+        sample(step.time.coerceIn(0f, duration))
+        for (marker in markers.orEmpty()) {
+            if (result != null) return
+            onMarker?.invoke(marker)
         }
-        sample(next.coerceIn(0f, duration))
+        if (!loop && step.time >= duration) finish(CutsceneResult.COMPLETED)
     }
 
     private fun sample(time: Float) {
-        playback.seek(root, asset.animation, time)
+        checkNotNull(binding).evaluate(time)
+        playback.seek(root, prepared.stageAnimation, time)
         seconds = time
         views.forEach { it.publish() }
     }
@@ -116,8 +136,10 @@ class CutsceneRun(
         if (result != null) return
         result = reason
         scene.use {
-            playback.use {
-                views.toList().forEach(CutsceneView::close)
+            binding.use {
+                playback.use {
+                    views.toList().forEach(CutsceneView::close)
+                }
             }
         }
     }

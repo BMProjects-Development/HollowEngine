@@ -51,6 +51,7 @@ internal class HollowIdeNativeWindow(
         beforeInput: () -> Unit,
         onFocus: (Boolean) -> Unit,
         onUnhandledKey: (Int, Int) -> Unit,
+        cancelInteraction: () -> Boolean,
         onDockRelease: () -> Boolean,
         content: HollowUiContent,
     ) {
@@ -118,6 +119,7 @@ internal class HollowIdeNativeWindow(
             if (action == GLFW.GLFW_PRESS || action == GLFW.GLFW_REPEAT) {
                 beforeInput()
                 val repeat = action == GLFW.GLFW_REPEAT
+                if (!repeat && key == GLFW.GLFW_KEY_ESCAPE && cancelInteraction()) return@glfwSetKeyCallback
                 if (!surface.runtime.keyPressed(key, scanCode, modifiers, repeat) && !repeat) {
                     onUnhandledKey(key, modifiers)
                 }
