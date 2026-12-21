@@ -248,6 +248,9 @@ object AnimationAssets {
 
     fun of(id: String, client: Boolean): AnimationAsset? = locationOf(id)?.let { animAssets.of(it, client) }
 
+    internal val revision get() = animAssets.revision
+    internal fun loaded(client: Boolean) = animAssets.loaded(client)
+
     internal fun readCompanion(location: ResourceLocation, root: Path): AnimationAsset? {
         val path = location.path
         if (!path.endsWith(SUFFIX)) return null

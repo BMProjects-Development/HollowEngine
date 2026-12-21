@@ -29,6 +29,7 @@ import ru.hollowhorizon.hollowengine.client.ui.inspector.*
 import ru.hollowhorizon.hollowengine.client.ui.widgets.*
 import ru.hollowhorizon.hollowengine.client.utils.lang
 import ru.hollowhorizon.hollowengine.common.animation.AnimationFormat
+import ru.hollowhorizon.hollowengine.common.animation.AnimationAssets
 import ru.hollowhorizon.hollowengine.common.models.modelSource
 import ru.hollowhorizon.hollowengine.common.models.poseName
 import ru.hollowhorizon.hollowengine.common.scene.SceneObject
@@ -63,9 +64,9 @@ internal fun ModelEditorPanel(path: String) {
     val loaded by viewer.modelFlow.collectAsState()
     val activeSession = state.activeSession
 
-    LaunchedEffect(loaded, path) {
+    LaunchedEffect(loaded, path, AnimationAssets.revision) {
         if (!state.framed) state.framed = viewer.frame()
-        state.activeSession?.sync(loaded)
+        state.refreshClips(loaded)
     }
 
     LaunchedEffect(state) {
@@ -120,7 +121,7 @@ internal fun ModelEditorPanel(path: String) {
 
     PublishTimeline(
         source = "model-$path",
-        key = listOf(path, state.activeClipName, viewer.animations.size),
+        key = listOf(path, state.activeClipName, state.activeSession, viewer.animations.size),
     ) {
         val session = state.activeSession
         if (session == null) {
@@ -242,10 +243,22 @@ private class ModelEditorState(val path: String, val modelId: String) {
     var frame by mutableStateOf(0L)
     var framed = false
 
-    private val sessionCache = HashMap<String, AnimationTimelineSession>()
+    private val sessionCache = mutableStateMapOf<String, AnimationTimelineSession>()
 
     val activeSession: AnimationTimelineSession?
         get() = activeClipName?.let { sessionCache[it] }
+
+    fun refreshClips(loaded: AssetModel) {
+        val name = activeClipName
+        val previous = activeSession
+        sessionCache.clear()
+        if (name == null) return
+        selectAnimation(viewer.animations.firstOrNull { it.name == name }, loaded)
+        activeSession?.let { next ->
+            next.timeline.applyCurrentTime((previous?.time ?: 0f).coerceAtMost(next.document.animation.duration))
+            next.timeline.isPlaying = previous?.timeline?.isPlaying == true
+        }
+    }
 
     fun selectAnimation(clip: AnimationClip?, loaded: AssetModel?) {
         if (clip == null) {

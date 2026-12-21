@@ -39,6 +39,7 @@
     "client.ChannelAccessor",
     "client.ClientChunkCacheMixin",
     "client.ClientRespawnMixin",
+    "client.ClientScenePositionMixin",
     "LevelRendererMixin",
     "client.AbstractClientPlayerMixin",
     "client.AbstractContainerScreenMixin",

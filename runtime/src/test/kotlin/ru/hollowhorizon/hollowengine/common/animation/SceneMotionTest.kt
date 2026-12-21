@@ -196,6 +196,23 @@ class SceneMotionTest {
     }
 
     @Test
+    fun authoredPlaybackReportsTheSameSpansForEventsAndMotionAcrossTurns() {
+        val spans = mutableListOf<Triple<Float, Float, Boolean>>()
+        val cursor = ClipCursor()
+        fun step(by: Float, mode: AnimationPlayMode) = cursor.advance(walk, by, mode, { true }) { from, to, landed ->
+            spans.add(Triple(from, to, landed))
+        }.time
+        assertEquals(0.25f, step(1.25f, AnimationPlayMode.Loop))
+        assertEquals(listOf(Triple(0f, 1f, true), Triple(0f, 0.25f, true)), spans)
+        cursor.seek(0.75f)
+        spans.clear()
+        assertEquals(0.5f, step(0.75f, AnimationPlayMode.PingPong))
+        assertEquals(0.25f, step(0.75f, AnimationPlayMode.PingPong))
+        assertEquals(listOf(Triple(0.75f, 1f, true), Triple(1f, 0.5f, false),
+            Triple(0.5f, 0f, false), Triple(0f, 0.25f, false)), spans)
+    }
+
+    @Test
     fun gameClockSamplesEachSpanOnceAndDoesNotMoveAcrossAnEventJump() {
         val clock = AnchoredClock()
         val layer = ClipAnimationLayerSpec(animation = "step", startGameTime = 100L)

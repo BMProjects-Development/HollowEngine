@@ -23,6 +23,8 @@ import ru.hollowhorizon.hollowengine.client.scene.ClientSceneContext
 import ru.hollowhorizon.hollowengine.common.scene.Scene
 import ru.hollowhorizon.hollowengine.common.scene.SceneMotionPreview
 import ru.hollowhorizon.hollowengine.client.ui.*
+import ru.hollowhorizon.hollowengine.common.animation.AnimationAssets
+import ru.hollowhorizon.hollowengine.common.animation.ModelAnimations
 import ru.hollowhorizon.hollowengine.common.models.AnimationExpression
 import ru.hollowhorizon.hollowengine.common.models.AnimationPlayMode
 import ru.hollowhorizon.hollowengine.common.models.Animator
@@ -153,11 +155,24 @@ class ModelViewerState(
             return mount.nodes
         }
 
-    /** Snapshot of the loaded animations (empty while the model is still streaming in). */
+    private var clipsFor: Model? = null
+    private var clipsOwner: String? = null
+    private var clipsRevision = -1
+    private var clips: List<AnimationClip> = emptyList()
+
+    /** Refresh on model replacement, resource reload or publication of an edited companion. */
     val animations: List<AnimationClip>
         get() {
             mount.ensureReady()
-            return mount.animations.toList()
+            val loaded = mount.model
+            val revision = AnimationAssets.revision
+            if (loaded !== clipsFor || model != clipsOwner || clipsRevision != revision) {
+                clips = if (loaded === Model.EMPTY) emptyList() else ModelAnimations.catalog(model, loaded.animationsByName)
+                clipsFor = loaded
+                clipsOwner = model
+                clipsRevision = revision
+            }
+            return clips
         }
 
     val triangles: Int

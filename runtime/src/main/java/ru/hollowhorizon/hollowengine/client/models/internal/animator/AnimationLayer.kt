@@ -1,17 +1,13 @@
 package ru.hollowhorizon.hollowengine.client.models.internal.animator
 
-import net.minecraft.resources.ResourceLocation
 import ru.hollowhorizon.hollowengine.client.models.bedrock.MolangDefaults
 import ru.hollowhorizon.hollowengine.client.models.internal.NodeDefinition
 import ru.hollowhorizon.hollowengine.client.models.internal.animations.AnimationClip
 import ru.hollowhorizon.hollowengine.client.models.internal.animations.AuthoredAnimationClip
-import ru.hollowhorizon.hollowengine.client.models.internal.manager.HollowModelManager
 import ru.hollowhorizon.hollowengine.client.models.internal.v2.ClientMesh
 import ru.hollowhorizon.hollowengine.client.models.internal.v2.resetMeshMorphWeights
-import ru.hollowhorizon.hollowengine.common.animation.AnimationAsset
-import ru.hollowhorizon.hollowengine.common.animation.AnimationAssets
 import ru.hollowhorizon.hollowengine.common.animation.AnimationNla
-import ru.hollowhorizon.hollowengine.common.files.CompanionMeta
+import ru.hollowhorizon.hollowengine.common.animation.ModelAnimations
 import ru.hollowhorizon.hollowengine.common.models.*
 import ru.hollowhorizon.hollowengine.common.scene.*
 import ru.hollowhorizon.hollowengine.common.scene.pose.poseEngineOrNull
@@ -28,6 +24,7 @@ class PoseTarget private constructor(
     val molangDefaults: MolangDefaults,
     val root: SceneObject?,
     private val state: State,
+    private val modelId: String? = ModelAnimations.owner(root),
 ) {
     constructor(
         poseNodesByIndex: Map<Int, SceneObject>,
@@ -62,12 +59,12 @@ class PoseTarget private constructor(
         if (nodeIndex(holder) != null) return this
         sceneView?.let { return it }
         val index = maxOf(-1, poseNodesByIndex.keys.maxOrNull() ?: -1) + 1
-        return PoseTarget(poseNodesByIndex + (index to holder), animations, molangDefaults, holder, state)
+        return PoseTarget(poseNodesByIndex + (index to holder), animations, molangDefaults, holder, state, modelId)
             .also { sceneView = it }
     }
 
     private val animatedTarget get() = sceneView ?: this
-    private val authoredClipCache = IdentityHashMap<AnimationAsset, AuthoredAnimationClip>()
+    private val authoredClipCache = HashMap<String, AuthoredAnimationClip>()
     private val scopedTargets = IdentityHashMap<SceneObject, PoseTarget>()
 
     /**
@@ -91,6 +88,8 @@ class PoseTarget private constructor(
                 animations = animations,
                 molangDefaults = molangDefaults,
                 root = subRoot,
+                state = State(),
+                modelId = modelId,
             )
         }
     }
@@ -145,22 +144,11 @@ class PoseTarget private constructor(
         node.modelRestPose() ?: initialPoses.getOrPut(node) { TrsTransformF().set(SceneConstraintSolver.unconstrainedPose(node)) }
 
     /** Resolves a clip by local model name, virtual `model#clip` reference, or authored `.anim` asset id. */
-    fun resolveAnimation(id: String, client: Boolean = true): AnimationClip? {
-        if (id.isBlank()) return null
-        animations[id]?.let { return it }
-        val hash = id.indexOf('#')
-        val isHashReference =
-            CompanionMeta.expandHashReference(id, AnimationAssets.SUFFIX) != null
-        if (hash > 0 && client && !isHashReference) {
-            val modelId = ResourceLocation.tryParse(id.substring(0, hash))
-            val clipName = id.substring(hash + 1)
-            if (modelId != null && clipName.isNotBlank()) {
-                HollowModelManager.getOrCreate(modelId).value.animationsByName[clipName]?.let { return it }
-            }
+    fun resolveAnimation(id: String, client: Boolean = true): AnimationClip? =
+        ModelAnimations.resolve(id, modelId, client, animations) { path, asset ->
+            authoredClipCache[path]?.takeIf { it.asset === asset }
+                ?: AuthoredAnimationClip(path, asset).also { authoredClipCache[path] = it }
         }
-        val asset = AnimationAssets.of(id, client) ?: return null
-        return authoredClipCache.getOrPut(asset) { AuthoredAnimationClip(id, asset) }
-    }
 
     fun morphWeights(nodeIndex: Int): FloatArray {
         val node = poseNodesByIndex[nodeIndex] ?: return EMPTY_MORPH_WEIGHTS

@@ -3,6 +3,7 @@ package ru.hollowhorizon.hollowengine.common.commands
 import net.minecraft.commands.CommandSourceStack
 import net.minecraft.network.chat.Component
 import net.minecraft.world.entity.Entity
+import ru.hollowhorizon.hollowengine.common.animation.ModelAnimations
 import ru.hollowhorizon.hollowengine.common.models.ServerModelAnimationMetadata
 import ru.hollowhorizon.hollowengine.common.npcs.NpcAnimationRuntime
 import ru.hollowhorizon.hollowengine.common.utils.*
@@ -19,14 +20,16 @@ internal fun showModelInfo(source: CommandSourceStack, model: String): Int {
         return 0
     }
     source.sendSuccess({ "hollowengine.commands.model_animations".mcTranslate(model) }, false)
-    loaded.animations.sortedBy { it.name }.forEach { clip ->
-        source.sendSuccess({ entry(clip.name, " (%.2f s)".format(Locale.ROOT, clip.duration)) }, false)
+    val names = ModelAnimations.names(model, loaded.animationsByName.keys, client = false)
+    names.sorted().forEach { name ->
+        val duration = ServerModelAnimationMetadata.animationDuration(model, name) ?: return@forEach
+        source.sendSuccess({ entry(name, " (%.2f s)".format(Locale.ROOT, duration)) }, false)
     }
     source.sendSuccess({ "hollowengine.commands.model_materials".mcTranslate(model) }, false)
     loaded.materials.sortedBy { it.name }.forEach { material ->
         source.sendSuccess({ entry(material.name, " → ${material.texture}") }, false)
     }
-    return loaded.animations.size
+    return names.size
 }
 
 /** [showModelInfo] for the model [entity] shows. */
@@ -41,8 +44,8 @@ internal fun showEntityModel(source: CommandSourceStack, entity: Entity): Int {
 
 /** Refuses a clip [entity]'s model does not have, naming the ones it does. Null when it may play. */
 internal fun missingAnimation(entity: Entity, animation: String): Component? {
-    val clips = NpcAnimationRuntime.animationNames(entity) ?: return null
-    if (animation in clips) return null
+    if (NpcAnimationRuntime.animationDuration(entity, animation) != null) return null
+    val clips = NpcAnimationRuntime.animationNames(entity).orEmpty()
     return "hollowengine.commands.model_no_animation".mcTranslate(
         NpcAnimationRuntime.modelOf(entity).orEmpty(), animation, clips.sorted().joinToString(),
     )

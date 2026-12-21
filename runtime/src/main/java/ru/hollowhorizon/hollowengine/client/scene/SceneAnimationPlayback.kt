@@ -6,7 +6,7 @@ import ru.hollowhorizon.hollowengine.client.vfx.SceneVfxEffects
 import ru.hollowhorizon.hollowengine.client.vfx.VfxBudget
 import ru.hollowhorizon.hollowengine.client.vfx.vfxEffects
 import ru.hollowhorizon.hollowengine.common.animation.AnimationAsset
-import ru.hollowhorizon.hollowengine.common.animation.AnimationAssets
+import ru.hollowhorizon.hollowengine.common.animation.ModelAnimations
 import ru.hollowhorizon.hollowengine.common.animation.AnimationNla
 import ru.hollowhorizon.hollowengine.common.animation.ClipClock
 import ru.hollowhorizon.hollowengine.common.animation.NodeTrackProperty
@@ -93,7 +93,7 @@ class SceneAnimationPlayback : AutoCloseable {
         var needsSteps = false
         scene.forEachSceneEffect { if (it.hasSimulation) needsSteps = true }
         if (!needsSteps && remaining > 1) {
-            needsSteps = animation.asset?.canActivateEffects(frame.client) == true
+            needsSteps = animation.asset?.canActivateEffects(frame.client, target) == true
         }
         val count = if (needsSteps) remaining.coerceAtMost(SceneVfxEffects.MAX_SEEK_STEPS) else 0
         for (i in 1..count) {
@@ -122,17 +122,20 @@ class SceneAnimationPlayback : AutoCloseable {
 
     /** An empty simulation at the start of a seek may gain emitters before the destination. */
     private fun AnimationAsset.canActivateEffects(
-        client: Boolean, depth: Int = 0, visited: MutableMap<String, Int> = mutableMapOf(),
+        client: Boolean, owner: SceneObject, depth: Int = 0,
+        visited: MutableMap<Pair<SceneObject, String>, Int> = mutableMapOf(),
     ): Boolean {
         if (attachments.isNotEmpty() || nodes.any { it.property == NodeTrackProperty.ENABLED } ||
             properties.any { it.property == ComponentFields.ENABLED_PROPERTY }) return true
         if (depth >= AnimationNla.MAX_NESTING_DEPTH) return false
         for (placement in clips) {
-            val id = placement.clip
+            val node = placement.resolveTargetNode(owner) ?: owner
+            val id = node to placement.clip
             if ((visited[id] ?: Int.MAX_VALUE) <= depth) continue
             visited[id] = depth
-            val nested = AnimationAssets.of(id, client) ?: continue
-            if (nested.canActivateEffects(client, depth + 1, visited)) return true
+            val clip = placement.boundClip ?: ModelAnimations.resolve(placement.clip, ModelAnimations.owner(node), client)
+            val nested = clip?.asset ?: continue
+            if (nested.canActivateEffects(client, node, depth + 1, visited)) return true
         }
         return false
     }

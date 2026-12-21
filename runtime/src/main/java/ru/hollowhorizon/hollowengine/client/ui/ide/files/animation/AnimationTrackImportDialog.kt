@@ -3,8 +3,13 @@ package ru.hollowhorizon.hollowengine.client.ui.ide.files.animation
 import androidx.compose.runtime.*
 import net.minecraft.client.Minecraft
 import ru.hollowhorizon.hollowengine.client.history.UndoLabel
+import ru.hollowhorizon.hollowengine.client.models.internal.Model
+import ru.hollowhorizon.hollowengine.client.models.internal.animations.AnimationClip
+import ru.hollowhorizon.hollowengine.client.models.internal.animations.AnimationClipConverter
 import ru.hollowhorizon.hollowengine.client.models.internal.animations.AnimationTrackImporter
 import ru.hollowhorizon.hollowengine.client.models.internal.animations.AnimationTrackImporter.ConflictMode
+import ru.hollowhorizon.hollowengine.client.models.internal.animations.hasSceneMotion
+import ru.hollowhorizon.hollowengine.client.models.internal.animations.isMotionSource
 import ru.hollowhorizon.hollowengine.client.ui.*
 import ru.hollowhorizon.hollowengine.client.ui.ide.SceneAssetDrop
 import ru.hollowhorizon.hollowengine.client.ui.ide.projectFiles
@@ -26,8 +31,12 @@ private enum class ImportSourceKind { MODEL_CLIP, ANIM_FILE }
  * embedded clip on the preview model or from another `.anim` file.
  */
 @Composable
-internal fun AnimationTrackImportDialog(state: AnimationEditorState, onClose: () -> Unit) {
-    val clips = state.viewer.animations
+internal fun AnimationTrackImportDialog(
+    session: AnimationTimelineSession,
+    clips: List<AnimationClip>,
+    model: Model?,
+    onClose: () -> Unit,
+) {
     var sourceKind by remember(clips.isNotEmpty()) {
         mutableStateOf(if (clips.isNotEmpty()) ImportSourceKind.MODEL_CLIP else ImportSourceKind.ANIM_FILE)
     }
@@ -41,6 +50,7 @@ internal fun AnimationTrackImportDialog(state: AnimationEditorState, onClose: ()
     var importRot by remember { mutableStateOf(true) }
     var importScale by remember { mutableStateOf(true) }
     var importWeights by remember { mutableStateOf(false) }
+    var extractMotion by remember { mutableStateOf(false) }
 
     val selectedProperties = buildSet {
         if (importPos) add(NodeTrackProperty.POSITION)
@@ -49,9 +59,21 @@ internal fun AnimationTrackImportDialog(state: AnimationEditorState, onClose: ()
         if (importWeights) add(NodeTrackProperty.WEIGHTS)
     }
 
-    val canImport = selectedProperties.isNotEmpty() && when (sourceKind) {
-        ImportSourceKind.MODEL_CLIP -> clips.any { it.name == selectedClip }
-        ImportSourceKind.ANIM_FILE -> animPath.isNotBlank() && resolveAnimAsset(animPath) != null
+    val source = remember(sourceKind, clips, selectedClip, model, animPath) {
+        when (sourceKind) {
+            ImportSourceKind.MODEL_CLIP -> clips.firstOrNull { it.name == selectedClip }?.let {
+                AnimationClipConverter.toAnimationAsset(it, model)
+            }
+            ImportSourceKind.ANIM_FILE -> animPath.takeIf(String::isNotBlank)?.let(::resolveAnimAsset)
+        }
+    }
+    val document = session.document
+    val revision = document.revision
+    val plan = remember(source, revision, selectedProperties, nodesFilter, mode) {
+        val filter = nodesFilter.split(',').map(String::trim).filter(String::isNotEmpty).toSet()
+        source?.let {
+            AnimationTrackImporter.plan(document.animation, it, selectedProperties, filter.ifEmpty { null }, mode)
+        }
     }
 
     InspectorDialog("anim-import-tracks-dialog", animationText("import_tracks_title"), 380f, onClose) {
@@ -131,40 +153,39 @@ internal fun AnimationTrackImportDialog(state: AnimationEditorState, onClose: ()
                 },
             ) { mode = it }
 
-            Row(modifier = Modifier.size(100.percent, UiLength.Fit).gap(4.px)) {
-                Box(modifier = Modifier.grow(1f))
-                InspectorButton(animationText("import_cancel")) { onClose() }
-                InspectorButton(animationText("import_confirm"), tags = listOf("primary")) {
-                    if (!canImport) return@InspectorButton
-                    val nodeSet = nodesFilter.split(',').map { it.trim() }.filter { it.isNotEmpty() }.toSet()
-                        .takeIf { it.isNotEmpty() }
-                    val updated = when (sourceKind) {
-                        ImportSourceKind.MODEL_CLIP -> {
-                            val clip = clips.firstOrNull { it.name == selectedClip } ?: return@InspectorButton
-                            AnimationTrackImporter.importFromClip(
-                                target = state.document.animation,
-                                clip = clip,
-                                model = state.viewer.modelFlow.value,
-                                properties = selectedProperties,
-                                nodes = nodeSet,
-                                mode = mode,
-                            )
-                        }
-
-                        ImportSourceKind.ANIM_FILE -> {
-                            val sourceAsset = resolveAnimAsset(animPath) ?: return@InspectorButton
-                            AnimationTrackImporter.importTracks(
-                                target = state.document.animation,
-                                source = sourceAsset,
-                                properties = selectedProperties,
-                                nodes = nodeSet,
-                                mode = mode,
-                            )
-                        }
-                    }
-                    state.document.edit(label = UndoLabel(animationKey("import_tracks"))) { updated }
-                    state.session.sync(state.viewer.modelFlow.value)
+            BooleanField(animationText("extract_motion"), animationText("motion_import_hint"), extractMotion) {
+                extractMotion = it
+            }
+            val problem = when {
+                selectedProperties.isEmpty() -> animationText("import_select_channels")
+                source == null || plan == null -> animationText("import_select_source")
+                !plan.hasTracks && plan.skipped > 0 -> animationText("import_all_present")
+                !plan.hasTracks -> animationText("import_no_matches")
+                extractMotion && plan.imported.none { it.isMotionSource } -> animationText("import_no_motion_source")
+                else -> null
+            }
+            if (problem != null) {
+                Hint(problem)
+            } else if (plan != null) {
+                Hint(animationText("import_summary").format(plan.added, plan.replaced, plan.skipped))
+                if (!extractMotion && document.animation.hasSceneMotion && plan.imported.any { it.isMotionSource }) {
+                    Hint(animationText("import_existing_motion"))
+                }
+            }
+            AnimationDialogActions(
+                "import-tracks-cancel", "import-tracks-confirm",
+                animationText(if (extractMotion) "import_next" else "import_confirm"),
+                problem == null, onClose,
+            ) {
+                if (plan != null && revision == document.revision && !document.readOnly) {
                     onClose()
+                    if (extractMotion) {
+                        session.extraction.motion.open(plan)
+                    } else {
+                        document.edit(label = UndoLabel(animationKey("import_tracks"))) { plan.result }
+                        session.timeline.clearSelection()
+                        session.sync(model)
+                    }
                 }
             }
         }

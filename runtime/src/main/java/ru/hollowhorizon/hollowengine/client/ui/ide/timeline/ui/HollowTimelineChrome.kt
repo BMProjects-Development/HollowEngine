@@ -242,6 +242,7 @@ internal fun TimelineToolbar(
                         refresh()
                     },
                 )
+                if (menuOpen) controller.keyMenuItems?.let { addAll(it()) }
             }
             if (features.cameraPreview) {
                 add(

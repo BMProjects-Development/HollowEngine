@@ -89,7 +89,7 @@ fun Entity.resetMaterials() = resetMaterials(slot = null)
 @EditorCategory(StoryCategory.ANIMATION)
 @SimpleAction("play-animation")
 suspend fun Entity.playAnimationToEnd(animation: String, fadeIn: Double = 0.2, fadeOut: Double = 0.2, speed: Double = 1.0) {
-    playAnimation(animation, fadeIn, fadeOut, speed)
+    playAndWait(animation, fadeIn, fadeOut, speed)
 }
 
 @EditorCategory(StoryCategory.ANIMATION)
