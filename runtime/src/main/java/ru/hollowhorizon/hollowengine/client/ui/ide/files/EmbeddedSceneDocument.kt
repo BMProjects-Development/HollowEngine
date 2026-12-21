@@ -1,6 +1,7 @@
 package ru.hollowhorizon.hollowengine.client.ui.ide.files
 
 import androidx.compose.runtime.*
+import net.minecraft.world.phys.Vec3
 import ru.hollowhorizon.hollowengine.client.history.SnapshotStep
 import ru.hollowhorizon.hollowengine.client.history.UndoLabel
 import ru.hollowhorizon.hollowengine.client.history.UndoOwner
@@ -10,6 +11,7 @@ import ru.hollowhorizon.hollowengine.client.ui.ide.HollowIdeOpenFile
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.scene.SceneEditorPanel
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.scene.unresolvedTargets
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.scene.visualCopy
+import ru.hollowhorizon.hollowengine.client.ui.widgets.UiDropdownItem
 import ru.hollowhorizon.hollowengine.common.animation.AnimationAsset
 import ru.hollowhorizon.hollowengine.common.scene.SceneWorldSpace
 import ru.hollowhorizon.hollowengine.common.scene.ScenePrefab
@@ -49,11 +51,16 @@ abstract class EmbeddedSceneDocument<S : Any>(
     data class Participant(
         val id: UUID, val label: String, val rootName: String, val source: ScenePrefab,
         val placement: SceneWorldSpace, val loaded: Boolean,
+        val npc: Boolean = true,
     )
 
     open val participants: List<Participant> get() = emptyList()
     open val participantGroup: String? get() = null
-    open fun configureParticipants() = Unit
+    open fun participantActions(id: UUID?): List<UiDropdownItem> = emptyList()
+    open val pickingParticipant: Boolean get() = false
+    open val pickingSurface: Boolean get() = false
+    open fun pickParticipant(id: UUID?) = Unit
+    open fun pickSurface(point: Vec3) = Unit
 
     protected fun withVisualCopy(scene: ScenePrefab, source: ScenePrefab, preferred: String, pose: SceneWorldSpace): ScenePrefab {
         val names = prefabDocument.root.children.mapTo(mutableSetOf()) { it.name }

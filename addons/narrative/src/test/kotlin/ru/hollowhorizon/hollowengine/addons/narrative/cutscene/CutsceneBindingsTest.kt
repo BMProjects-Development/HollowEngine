@@ -1,6 +1,7 @@
 package ru.hollowhorizon.hollowengine.addons.narrative.cutscene
 
 import net.minecraft.nbt.CompoundTag
+import net.minecraft.world.phys.Vec3
 import ru.hollowhorizon.hollowengine.addons.narrative.cutscene.editor.*
 import ru.hollowhorizon.hollowengine.common.animation.*
 import ru.hollowhorizon.hollowengine.common.scene.*
@@ -26,6 +27,28 @@ class CutsceneBindingsTest {
         key, "Smith", "smith", "test:map", BodyState.UNLOADED, CutsceneBasis(),
         listOf(BindingNode(path.local(), listOf(spec)), BindingNode(SceneAddress.scene(), emptyList())),
     )
+
+    @Test
+    fun `only the origin picker accepts a surface and keeps the exact hit and orientation through undo`() {
+        val pose = CutsceneBasis.atYaw(1f, 2f, 3f, 38f)
+        val scene = CutsceneAsset(placement = CutscenePlacement("test:map", first))
+        val point = Vec3(-0.125, 64.5, 1234567.875)
+        CutsceneSceneDocument("cutscenes/room.dat", scene, CutsceneStorage.encode(scene)).use { doc ->
+            doc.refresh(CutsceneLocation("test:map", mapOf(first.uuid to LoadedLandmark(first, "Smith", pose))))
+            doc.bindings.show(Pick.ADD, inWorld = true)
+            doc.pickSurface(point)
+            assertEquals(scene.placement, doc.placement)
+            doc.pickParticipant(null)
+            assertFalse(doc.history.canUndo)
+            doc.bindings.show(Pick.ORIGIN, inWorld = true)
+            doc.pickSurface(point)
+            assertFalse(doc.pickingParticipant)
+            val offset = pose.copy(x = point.x, y = point.y, z = point.z)
+            assertEquals(CutscenePlacement("test:map", offset = offset), doc.placement)
+            assertTrue(doc.history.undo())
+            assertEquals(scene.placement, doc.placement)
+        }
+    }
 
     @Test
     fun `copy uses the map origin and omits the body scripts and external constraints`() {

@@ -2,9 +2,10 @@ package ru.hollowhorizon.hollowengine.addons.narrative.cutscene.editor
 
 import androidx.compose.runtime.*
 import ru.hollowhorizon.hollowengine.client.ui.inspector.*
-import ru.hollowhorizon.hollowengine.client.ui.widgets.UiDropdown
-import ru.hollowhorizon.hollowengine.client.ui.widgets.UiDropdownItem
-import ru.hollowhorizon.hollowengine.client.ui.widgets.UiMenuParts
+import ru.hollowhorizon.hollowengine.client.ui.*
+import ru.hollowhorizon.hollowengine.client.ui.style.UiTextOverflow
+import ru.hollowhorizon.hollowengine.client.ui.widgets.Button
+import ru.hollowhorizon.hollowengine.client.ui.widgets.tooltipOnHover
 import ru.hollowhorizon.hollowengine.client.utils.lang
 import ru.hollowhorizon.hollowengine.client.utils.math.rotateBy
 import ru.hollowhorizon.hollowengine.common.utils.math.QuatF
@@ -17,7 +18,6 @@ private const val KEY = "hollowengine.gui.ide.cutscene.placement."
 @Composable
 internal fun PlacementInspector(document: CutsceneSceneDocument) {
     val location = document.location
-    InspectorButton((BINDINGS + "title").lang, id = "cutscene-bindings") { document.bindings.open() }
     ToggleRow("hollowengine.gui.ide.cutscene.player_background".lang, document.previewWorldBackground) {
         document.setPlayerBackground(it)
     }
@@ -26,25 +26,19 @@ internal fun PlacementInspector(document: CutsceneSceneDocument) {
     val reference = document.shown.reference
     val choices = location?.landmarks.orEmpty()
     val name = reference?.let { choices[it.uuid]?.name ?: it.uuid.toString() } ?: "${KEY}map".lang
-    var expanded by remember(document) { mutableStateOf(false) }
+    val session = document.bindings
     Section("${KEY}title".lang, id = "cutscene-placement") {
-        UiDropdown("cutscene-origin", name, expanded, {
-            if (it) document.refreshFromGame()
-            expanded = it
-        }, buildList {
-            add(UiDropdownItem("${KEY}map".lang, mark = UiMenuParts.radio(reference == null),
-                enabled = current.resolve(location).basis != null && location != null) {
-                document.previewMap()
-            })
-            for (target in choices.values.sortedBy { it.name.lowercase() }) {
-                val kind = "$KEY${target.key.kind.name.lowercase()}".lang
-                add(UiDropdownItem(target.name, mark = UiMenuParts.radio(reference == target.key),
-                    tail = UiMenuParts.shortcut("$kind (${target.key.uuid.toString().take(8)})")) {
-                    document.preview(target)
-                })
-            }
-        })
-        document.shown.dimension?.let { Readonly("${KEY}dimension".lang, it) }
+        Row(tags = listOf("insp-input-row", "insp-compact-actions")) {
+            Button(bindingText("zero"), id = "map-zero", onClick = document::resetOrigin)
+            Button(bindingText("here"), id = "map-here", onClick = document::moveToPlayer)
+            Button(bindingText("origin"), id = "pick-origin") { session.show(Pick.ORIGIN) }
+            InspectorIconButton(Pipette, bindingText("pick"), "pipette-origin") { session.show(Pick.ORIGIN, inWorld = true) }
+        }
+        if (reference != null && trial == null) {
+            Text(name, tags = listOf("insp-label"), modifier = Modifier.size(100.percent).textWrap(false)
+                .textOverflow(UiTextOverflow.DOTS).tooltipOnHover(name))
+            InspectorButton("${KEY}detach".lang, id = "origin-map") { document.commit(null, true) }
+        }
         if (trial != null) {
             Readonly("${KEY}preview".lang, name)
             if (trial.resolve(location).basis != null) {
@@ -72,8 +66,6 @@ internal fun PlacementInspector(document: CutsceneSceneDocument) {
                     document.updateMap(offset.copy(rotation = (turn * offset.rotation).normed()), "yaw")
                 }
             }
-            if (location != null) InspectorButton(CutsceneLang.ORIGIN_MOVE_HERE.lang,
-                id = "map-here", onClick = document::moveToPlayer)
         }
     }
 }

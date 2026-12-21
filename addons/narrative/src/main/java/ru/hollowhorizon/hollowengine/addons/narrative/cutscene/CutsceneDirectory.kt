@@ -38,6 +38,7 @@ internal data class BindingEntry(
     val key: CutsceneLandmark, val name: String, val authorId: String?, val dimension: String,
     val state: BodyState, val basis: CutsceneBasis? = null, val nodes: List<BindingNode> = emptyList(),
     val source: ScenePrefab? = null, val rootName: String? = null, val body: CutsceneBasis? = null,
+    val networkId: Int? = null,
 ) {
     val label get() = listOfNotNull(
         name.takeIf { it.isNotBlank() },
@@ -100,16 +101,17 @@ internal class BindingQuery(
                     npcs.isLoaded(id) -> BodyState.LIVE
                     else -> BodyState.UNLOADED
                 }
-                val name = server.getLevel(record.dimension)?.getEntity(id)?.name?.string ?: record.name.orEmpty()
+                val live = server.getLevel(record.dimension)?.getEntity(id)
+                val name = live?.name?.string ?: record.name.orEmpty()
                 val row = BindingEntry(CutsceneLandmark(id, LandmarkKind.NPC), name, record.id,
-                    record.dimension.location().toString(), state)
+                    record.dimension.location().toString(), state, networkId = live?.id)
                 add(if (id in details && !record.isDead) row.inspect(npcs.resolve(id)) else row)
             }
             for (id in if (listAll) objects.all.map { it.uuid } else details) {
                 val record = objects.record(id) ?: continue
                 val state = if (objects.isLoaded(id)) BodyState.LIVE else BodyState.UNLOADED
                 val row = BindingEntry(CutsceneLandmark(id, LandmarkKind.OBJECT), record.name, record.id,
-                    record.dimension.location().toString(), state)
+                    record.dimension.location().toString(), state, networkId = objects.loadedEntity(id)?.id)
                 add(if (id in details) row.inspect(objects.resolve(id)) else row)
             }
         }

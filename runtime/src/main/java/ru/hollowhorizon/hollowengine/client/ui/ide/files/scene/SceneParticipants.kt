@@ -3,7 +3,10 @@ package ru.hollowhorizon.hollowengine.client.ui.ide.files.scene
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import net.minecraft.client.Minecraft
+import net.minecraft.core.SectionPos
 import ru.hollowhorizon.hollowengine.client.render.WorldSceneBinding
+import ru.hollowhorizon.hollowengine.client.render.WorldStandIn
 import ru.hollowhorizon.hollowengine.client.scene.ClientSceneContext
 import ru.hollowhorizon.hollowengine.client.scene.SceneAnimationPlayback
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.EmbeddedSceneDocument.Participant
@@ -17,10 +20,29 @@ import java.util.UUID
 internal class ParticipantPreview(val source: Participant, stage: Scene, val label: String) : AutoCloseable {
     private val data = Scene(SceneContext.CLIENT_DATA)
     private val base = stage.context::worldSpace
-    private val display = Scene(ClientSceneContext(preserveUnresolvedBindings = true, placement = base), SceneMotionPreview(base))
+    private val motion = SceneMotionPreview(base)
+    private val display = Scene(ClientSceneContext(preserveUnresolvedBindings = true, placement = base), motion)
     val rest = data.create(source.rootName)
     val root = display.create(source.rootName)
     val player = SceneAnimationPlayback()
+    private val trajectory = SceneTrajectory(client = true)
+    var visible = source.loaded
+        private set
+
+    fun sample(
+        asset: AnimationAsset, shown: AnimationAsset, time: Float, data: Map<String, Float>,
+        loaded: (SceneWorldSpace) -> Boolean,
+    ) {
+        if (!source.loaded) {
+            val placement = trajectory.sample(shown, time)
+            visible = loaded(placement.from(base()))
+            if (!visible) {
+                motion.show(placement)
+                return
+            }
+        }
+        player.seek(root, asset, time, data, shown)
+    }
 
     init {
         try {
@@ -53,7 +75,14 @@ private fun Participant.initialTracks() = listOf(NodeTrackProperty.POSITION, Nod
 }
 
 /** Only document-owned client scenes enter the animation plan. Live entities never receive a pose. */
-internal class SceneParticipants : AutoCloseable {
+internal class SceneParticipants(
+    private val loaded: (SceneWorldSpace) -> Boolean = { space ->
+        val p = space.position
+        Minecraft.getInstance()?.level?.chunkSource?.hasChunk(
+            SectionPos.blockToSectionCoord(p.x), SectionPos.blockToSectionCoord(p.z),
+        ) == true
+    },
+) : AutoCloseable {
     private var stage: SceneObject? = null
     private var sources: List<Participant> = emptyList()
     private var session: AnimationTimelineSession? = null
@@ -83,7 +112,7 @@ internal class SceneParticipants : AutoCloseable {
             actors = previews
             val lookup = previews.mapValues { it.value.root }
             for (node in lookup.values + root) (node.scene.context as? ClientSceneContext)?.previewOwners = lookup
-            WorldSceneBinding.of(root.scene).replaceEntities(lookup.mapValues { it.value.scene })
+            publishVisible(root)
             timeline.setParticipants(previews)
         } catch (failure: Exception) {
             actors = previews
@@ -93,6 +122,12 @@ internal class SceneParticipants : AutoCloseable {
     }
 
     fun invalidate() { compiled = null }
+
+    private fun publishVisible(root: SceneObject) {
+        WorldSceneBinding.of(root.scene).replaceEntities(actors.filterValues { it.visible }.mapValues { (_, actor) ->
+            WorldStandIn(actor.root.scene, actor.source.npc)
+        })
+    }
 
     private fun project(root: SceneObject, asset: AnimationAsset): Map<SceneObject, AnimationAsset> {
         val roles = buildList {
@@ -125,9 +160,13 @@ internal class SceneParticipants : AutoCloseable {
                 compiled = asset
             }
             val shown = if (held === asset) plan else project(root, held)
+            var visibilityChanged = false
             for (actor in actors.values) {
-                actor.player.seek(actor.root, plan.getValue(actor.root), timeline.time, data, shown.getValue(actor.root))
+                val visible = actor.visible
+                actor.sample(plan.getValue(actor.root), shown.getValue(actor.root), timeline.time, data, loaded)
+                if (visible != actor.visible) visibilityChanged = true
             }
+            if (visibilityChanged) publishVisible(root)
             player.seek(root, plan.getValue(root), timeline.time, data, shown.getValue(root))
             error = null
         } catch (failure: IllegalArgumentException) {

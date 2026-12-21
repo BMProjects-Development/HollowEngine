@@ -10,11 +10,11 @@ import net.minecraft.world.phys.shapes.CollisionContext
 import org.joml.Intersectionf
 import org.joml.Matrix4f
 import org.joml.Quaternionf
-import org.joml.Vector3f
 import org.joml.Vector3d
-import ru.hollowhorizon.hollowengine.client.render.WorldSceneBinding
+import org.joml.Vector3f
 import org.lwjgl.opengl.GL33
 import ru.hollowhorizon.hollowengine.client.camera.CameraPose
+import ru.hollowhorizon.hollowengine.client.render.WorldSceneBinding
 import ru.hollowhorizon.hollowengine.client.ui.layout.UiRect
 import ru.hollowhorizon.hollowengine.client.ui.widgets.OrbitPointer
 import ru.hollowhorizon.hollowengine.client.ui.widgets.SceneViewportFieldOfView
@@ -25,14 +25,19 @@ import ru.hollowhorizon.hollowengine.common.scene.SceneWorldSpace
 import ru.hollowhorizon.hollowengine.common.scene.calculateBounds
 import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
 
+internal fun SceneViewportState.pointerOffset(rect: UiRect, x: Float, y: Float): Vector3f {
+    val basis = cameraBasis()
+    val scale = unitsPerPixel(rect.height)
+    return Vector3f(basis.right).mul((x - rect.x - rect.width / 2f) * scale)
+        .fma((rect.y + rect.height / 2f - y) * scale, basis.up)
+}
+
 /** The ray parameter is forward depth, including at the edges of the viewport. */
 internal fun SceneViewportState.worldPointer(
     rect: UiRect, x: Float, y: Float, root: SceneObject?, space: SceneWorldSpace? = null,
 ): OrbitPointer {
     val basis = cameraBasis()
-    val scale = unitsPerPixel(rect.height)
-    val offset = Vector3f(basis.right).mul((x - rect.x - rect.width / 2f) * scale)
-        .fma((rect.y + rect.height / 2f - y) * scale, basis.up)
+    val offset = pointerOffset(rect, x, y)
     val eye = basis.eye
     val direction = Vector3f(basis.forward).add(offset)
     var nearest = space?.terrainDepth(eye, direction)
@@ -60,14 +65,21 @@ private fun SceneWorldSpace.terrainDepth(eye: Vector3f, direction: Vector3f): Fl
 
 internal inline fun SceneWorldSpace.rayDepth(
     eye: Vector3f, direction: Vector3f, farDepth: Double, trace: (Vec3, Vec3) -> Vec3?,
-): Float? {
+): Float? = traceRay(eye, direction, farDepth) { from, to ->
+    val hit = trace(from, to) ?: return@traceRay null
+    val ray = to.subtract(from)
+    (hit.subtract(from).dot(ray) * farDepth / ray.lengthSqr()).toFloat().takeIf { it > 0f && it.isFinite() }
+}
+
+internal inline fun <T> SceneWorldSpace.traceRay(
+    eye: Vector3f, direction: Vector3f, farDepth: Double, trace: (Vec3, Vec3) -> T?,
+): T? {
     val origin = toWorld(Vec3f(eye.x, eye.y, eye.z))
     val ray = toWorld(Vec3f(direction.x, direction.y, direction.z)).sub(position)
     if (ray.lengthSquared() <= 0.0 || farDepth <= 0.0) return null
     val from = Vec3(origin.x, origin.y, origin.z)
     val step = Vec3(ray.x, ray.y, ray.z)
-    val hit = trace(from, from.add(step.scale(farDepth))) ?: return null
-    return (hit.subtract(from).dot(step) / step.lengthSqr()).toFloat().takeIf { it > 0f && it.isFinite() }
+    return trace(from, from.add(step.scale(farDepth)))
 }
 
 /** Convert the local orbit camera to Minecraft's world-space pitch, yaw and roll. */

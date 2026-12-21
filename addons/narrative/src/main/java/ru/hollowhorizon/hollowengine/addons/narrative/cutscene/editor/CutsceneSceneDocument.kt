@@ -3,9 +3,11 @@ package ru.hollowhorizon.hollowengine.addons.narrative.cutscene.editor
 import androidx.compose.runtime.*
 import net.minecraft.client.Minecraft
 import net.minecraft.client.multiplayer.ClientLevel
+import net.minecraft.world.phys.Vec3
 import ru.hollowhorizon.hollowengine.addons.narrative.cutscene.*
 import ru.hollowhorizon.hollowengine.client.history.UndoLabel
 import ru.hollowhorizon.hollowengine.client.ui.entity.EntityEditorClient
+import java.util.UUID
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.EmbeddedSceneDocument
 import ru.hollowhorizon.hollowengine.client.utils.lang
 import ru.hollowhorizon.hollowengine.common.events.entity.EntityEvent
@@ -39,6 +41,7 @@ internal class CutsceneSceneDocument(
     override fun writeContent(content: Content<CutsceneSettings>) = CutsceneStorage.encode(content.asset())
 
     val bindings = BindingSession(this)
+    val filePath get() = path
     val asset get() = content.asset()
 
     fun applyBindings(next: CutsceneAsset) {
@@ -59,7 +62,21 @@ internal class CutsceneSceneDocument(
         private set
     val placement get() = settings.placement
     override val participantGroup get() = (BINDINGS + "actors").lang
-    override fun configureParticipants() = bindings.open()
+    override fun participantActions(id: UUID?) = bindings.actions(id)
+    override val pickingParticipant get() = bindings.pipette
+    override val pickingSurface get() = bindings.pipette && bindings.dialog == Pick.ORIGIN
+    override fun pickParticipant(id: UUID?) = bindings.hit(id)
+
+    override fun pickSurface(point: Vec3) {
+        if (!pickingSurface) return
+        val dimension = location?.dimension ?: return
+        val basis = resolution.basis ?: return
+        val offset = basis.copy(x = point.x, y = point.y, z = point.z)
+        bindings.dismiss()
+        changePlacement(CutscenePlacement(dimension, offset = offset), UndoLabel(CutsceneLang.ORIGIN))
+        trial = null
+    }
+
     override val participants by derivedStateOf {
         val base = resolution.basis
         if (base == null) emptyList() else settings.participants.mapNotNull { key ->
@@ -67,7 +84,7 @@ internal class CutsceneSceneDocument(
             val name = row.rootName ?: return@mapNotNull null
             Participant(key.uuid, row.name.ifBlank { name }, name,
                 row.source ?: return@mapNotNull null, row.body?.relativeTo(base)?.space ?: return@mapNotNull null,
-                row.state == BodyState.LIVE)
+                row.state == BodyState.LIVE, key.kind == LandmarkKind.NPC)
         }
     }
     override val previewWorldBackground get() = settings.playerBackground
@@ -85,11 +102,14 @@ internal class CutsceneSceneDocument(
         get() = if (location == null) null else resolution.basis?.space
 
     override val diagnostics: List<String>
-        get() = listOfNotNull(resolution.problem?.let {
-            "hollowengine.gui.ide.cutscene.placement.${it.name.lowercase()}".lang(
-                shown.reference?.uuid?.toString() ?: "", shown.dimension.orEmpty()
-            )
-        })
+        get() = buildList {
+            if (bindings.pipette) add(bindingText(if (pickingSurface) "pick_surface" else "pick_hint"))
+            resolution.problem?.let {
+                add("hollowengine.gui.ide.cutscene.placement.${it.name.lowercase()}".lang(
+                    shown.reference?.uuid?.toString() ?: "", shown.dimension.orEmpty()
+                ))
+            }
+        }
 
     override fun onSettingsChanged() {
         trial = null
@@ -127,6 +147,11 @@ internal class CutsceneSceneDocument(
     fun moveToPlayer() {
         val map = currentMapPlacement() ?: return
         changePlacement(map, UndoLabel(CutsceneLang.ORIGIN_MOVE_HERE))
+        trial = null
+    }
+
+    fun resetOrigin() {
+        changePlacement(CutscenePlacement(location?.dimension), UndoLabel(CutsceneLang.ORIGIN))
         trial = null
     }
 

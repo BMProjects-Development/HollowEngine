@@ -8,6 +8,8 @@ import ru.hollowhorizon.hollowengine.client.ui.entity.EntityEditorSession
 import ru.hollowhorizon.hollowengine.common.attachments.editor.EditEntityScenePacket
 import ru.hollowhorizon.hollowengine.common.attachments.editor.EntityEditorSnapshot
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.EditableAnimation
+import ru.hollowhorizon.hollowengine.client.ui.ide.files.EmbeddedSceneDocument
+import ru.hollowhorizon.hollowengine.client.ui.widgets.UiDropdownItem
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.EmbeddedSceneDocument.Participant
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.animation.*
 import ru.hollowhorizon.hollowengine.common.animation.*
@@ -17,7 +19,7 @@ import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
 import java.util.UUID
 import kotlin.test.*
 
-class SceneParticipantsTest : UiSceneFixture() {
+class SceneParticipantsTest : SceneEditorFixture() {
     private val first = UUID.randomUUID()
     private val second = UUID.randomUUID()
     private val bone = SceneAddress.external(first, "Hand")
@@ -26,6 +28,45 @@ class SceneParticipantsTest : UiSceneFixture() {
 
     private fun participant(id: UUID, x: Double, source: ScenePrefab) =
         Participant(id, "Actor", "Model", source, SceneWorldSpace(Vector3d(x, 0.0, 0.0)), true)
+
+    @Test
+    fun `selecting the root after deselecting or inspecting a clip restores the scene inspector`() = editor {
+        val tree = sceneEditorTreeTarget(this, "stage")
+        tree.onSelect(null)
+        assertNull(sceneEditorInspectorTarget(this, "stage"))
+        val cleared = selectionRevision
+        tree.onSelect(SceneRootId)
+        assertEquals("stage", sceneEditorInspectorTarget(this, "stage")?.title)
+        assertFalse(selectionCleared)
+        assertNotEquals(cleared, selectionRevision)
+        val previous = selectionRevision
+        animations.clipPickId = "clip"
+        tree.onSelect(SceneRootId)
+        assertNull(animations.clipPickId)
+        assertNotEquals(previous, selectionRevision)
+    }
+
+    @Test
+    fun `selecting the participants group before a context menu does not invoke add`() = editor {
+        var added = false
+        val embedded = object : EmbeddedSceneDocument<Unit>(
+            Content(ScenePrefab.empty(), AnimationAsset(), Unit), "stage", byteArrayOf(),
+        ) {
+            override val participantGroup = "Participants"
+            override fun participantActions(id: UUID?) = listOf(UiDropdownItem("Add") { added = true })
+            override fun readContent(bytes: ByteArray) = content
+            override fun writeContent(content: Content<Unit>) = byteArrayOf()
+        }
+        embedded.use {
+            animations.bindPrimary(it)
+            val tree = sceneEditorTreeTarget(this, "stage")
+            tree.onSelect(ParticipantsId)
+            val menu = assertNotNull(tree.menu).invoke(ParticipantsId)
+            assertFalse(added)
+            menu.single().onClick()
+            assertTrue(added)
+        }
+    }
 
     @Test
     fun `body model and child edits remain independent across two identical actors and seek`() {
@@ -158,6 +199,36 @@ class SceneParticipantsTest : UiSceneFixture() {
     }
 
     @Test
+    fun `unloaded actor follows placement until it enters a visible chunk without rebuilding the model`() {
+        val actor = participant(first, 1.0, ScenePrefab.empty()).copy(loaded = false)
+        val motion = NodeAnimationTrack(target = body, property = NodeTrackProperty.POSITION,
+            curves = listOf(TrackCurve(channel = 0, keys = listOf(CurveKey(0f, 4f), CurveKey(1f, 20f)))))
+        val document = EditableAnimation(AnimationAsset(nodes = listOf(motion)), UndoHistory())
+        Scene(ClientSceneContext()).use { stage ->
+            val root = stage.create("stage")
+            val timeline = AnimationTimelineSession(document) { root }
+            timeline.sync()
+            SceneAnimationPlayback().use { player ->
+                SceneParticipants { it.position.x >= 16 }.use { cast ->
+                    val actors = listOf(actor)
+                    for (at in listOf(0f, 1f, 0f)) {
+                        timeline.timeline.applyCurrentTime(at)
+                        cast.sync(root, actors, timeline)
+                        cast.evaluate(player, root, timeline, emptyMap())
+                        assertNull(cast.error)
+                        val preview = cast.actors.getValue(first)
+                        assertEquals(at == 1f, preview.visible)
+                        assertEquals(4f + 16f * at, preview.root.worldTransform.getTranslation().x)
+                        val cached = preview.root
+                        cast.sync(root, actors, timeline)
+                        assertSame(cached, cast.actors.getValue(first).root)
+                    }
+                }
+            }
+        }
+    }
+
+    @Test
     fun `world views replace originals only while showing the participant scenes`() {
         Scene(ClientSceneContext()).use { stage ->
             val root = stage.create("stage")
@@ -173,8 +244,12 @@ class SceneParticipantsTest : UiSceneFixture() {
                             assertEquals(2, view.visibleScenes().size)
                         }
                         WorldViews.withView(view, WorldViewVisibility(sceneObjects = false)) {
-                            assertTrue(view.visibility.excludedEntities.isEmpty())
-                            assertTrue(view.visibleScenes().isEmpty())
+                            assertEquals(first, view.visibleScenes().single().replaces)
+                            assertEquals(setOf(first), view.visibility.excludedEntities)
+                        }
+                        WorldViews.withView(view, WorldViewVisibility(npcs = false)) {
+                            assertSame(stage, view.visibleScenes().single().binding.scene)
+                            assertEquals(setOf(first), view.visibility.excludedEntities)
                         }
                     }
                     assertEquals(1, context.snapshot().size)

@@ -8,9 +8,7 @@ import ru.hollowhorizon.hollowengine.addons.narrative.cutscene.editor.CutsceneIc
 import ru.hollowhorizon.hollowengine.addons.narrative.cutscene.editor.CutsceneTemplate
 import ru.hollowhorizon.hollowengine.addons.narrative.cutscene.editor.createCutscene
 import ru.hollowhorizon.hollowengine.addons.narrative.cutscene.editor.createCutsceneItem
-import ru.hollowhorizon.hollowengine.addons.narrative.cutscene.editor.bindingAction
 import ru.hollowhorizon.hollowengine.addons.narrative.cutscene.editor.WorldSelection
-import ru.hollowhorizon.hollowengine.addons.narrative.cutscene.editor.isCutscenePath
 import ru.hollowhorizon.hollowengine.addons.narrative.ide.graph.StoryGraphFilePreview
 import ru.hollowhorizon.hollowengine.client.camera.CameraDirector
 import ru.hollowhorizon.hollowengine.client.ui.ide.*
@@ -40,8 +38,6 @@ internal object NarrativeClient {
                         createCutscene(it.ide, template, it.path)
                     }
                 }
-            } else if (!context.isDirectory && isCutscenePath(context.path)) {
-                listOf(bindingAction())
             } else emptyList()
         })
         extensions.register(UiDefinitionRegistry.builtInOverlays, "speech", DialogueOverlays.speech)

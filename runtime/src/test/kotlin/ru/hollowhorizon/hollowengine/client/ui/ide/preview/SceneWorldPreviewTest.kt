@@ -1,5 +1,7 @@
 package ru.hollowhorizon.hollowengine.client.ui.ide.preview
 
+import net.minecraft.world.phys.AABB
+import net.minecraft.world.phys.Vec3
 import org.joml.Vector3d
 import org.joml.Vector3f
 import ru.hollowhorizon.hollowengine.client.ui.layout.UiRect
@@ -13,9 +15,32 @@ import ru.hollowhorizon.hollowengine.common.scene.SceneWorldSpace
 import ru.hollowhorizon.hollowengine.common.utils.math.QuatF
 import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
 import ru.hollowhorizon.hollowengine.common.utils.math.deg
+import java.util.UUID
 import kotlin.test.*
 
 class SceneWorldPreviewTest {
+    @Test
+    fun `pipette clips both live and animated actors at the block and selects the nearest visible pose`() {
+        val space = SceneWorldSpace(Vector3d(20.0, 62.0, 30.0), QuatF(90f.deg, Vec3f.Y_AXIS), Vec3f(2f, 1f, 2f))
+        val from = Vec3(20.0, 62.0, 30.0)
+        val to = from.add(20.0, 0.0, 0.0)
+        val block = from.add(8.0, 0.0, 0.0)
+        val body = UUID.randomUUID()
+        val actor = UUID.randomUUID()
+        for (includeSurface in listOf(false, true)) {
+            val ray = WorldPickRay(space, from, to, block, includeSurface)
+            ray.body(body, AABB(29.0, 61.0, 29.0, 30.0, 63.0, 31.0))
+            ray.preview(actor, AABB(-1.0, -1.0, 5.0, 1.0, 1.0, 6.0))
+            if (includeSurface) assertEquals(block, assertIs<WorldPick.Surface>(ray.closest).point)
+            else assertNull(ray.closest)
+            ray.preview(actor, AABB(-1.0, -1.0, 2.0, 1.0, 1.0, 3.0))
+            ray.body(body, AABB(25.0, 61.0, 29.0, 26.0, 63.0, 31.0))
+            assertEquals(actor, assertIs<WorldPick.Actor>(ray.closest).id)
+            ray.body(body, AABB(23.0, 61.0, 29.0, 24.0, 63.0, 31.0))
+            assertEquals(body, assertIs<WorldPick.Actor>(ray.closest).id)
+        }
+    }
+
     @Test
     fun `pointer navigation uses the nearest visible actor even when the orbit is high above it`() {
         Scene(SceneContext.SERVER_DATA).use { scene ->

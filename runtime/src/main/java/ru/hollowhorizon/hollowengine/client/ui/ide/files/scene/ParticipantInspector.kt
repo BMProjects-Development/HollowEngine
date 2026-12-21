@@ -3,6 +3,8 @@ package ru.hollowhorizon.hollowengine.client.ui.ide.files.scene
 import androidx.compose.runtime.*
 import net.minecraft.client.Minecraft
 import ru.hollowhorizon.hollowengine.client.ui.entity.EntityEditorClient
+import ru.hollowhorizon.hollowengine.client.ui.Row
+import ru.hollowhorizon.hollowengine.client.ui.widgets.Button
 import ru.hollowhorizon.hollowengine.client.ui.ide.*
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.animation.*
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.vfx.*
@@ -19,7 +21,7 @@ private fun participantText(key: String) = "hollowengine.gui.ide.objects.partici
 
 internal fun participantMenu(state: SceneEditorState, address: SceneAddress?): List<UiDropdownItem> = buildList {
     val document = state.animations.embedded ?: return@buildList
-    add(UiDropdownItem(participantText("configure")) { document.configureParticipants() })
+    addAll(document.participantActions(address?.owner))
     val actor = state.animations.participants.actors[address?.owner] ?: return@buildList
     add(UiDropdownItem(participantText("copy")) { state.copyParticipant(actor) })
 }
@@ -99,12 +101,11 @@ internal fun participantInspector(state: SceneEditorState, address: SceneAddress
                 AnimationComponentFields(session, entry, node, actor.root) { state.selectNode(address) }
             }
         }
-        Section(participantText("world"), id = "participant-world", boxed = true) {
+        if (address.isScene && component == null) Section(participantText("world"), id = "participant-world", boxed = true) {
             var unavailable by remember(actor) { mutableStateOf(false) }
-            if (!source.loaded) Hint(participantText("unloaded"))
-            else {
-                Hint(participantText(if (unavailable) "unloaded" else "permanent"))
-                InspectorButton(participantText("edit"), id = "participant-world-edit") {
+            if (unavailable) Hint(participantText("unloaded"))
+            Row(tags = listOf("insp-input-row", "insp-compact-actions")) {
+                if (source.loaded) Button(participantText("edit"), id = "participant-world-edit", tooltip = participantText("permanent")) {
                     val entity = Minecraft.getInstance().level?.entitiesForRendering()?.firstOrNull {
                         it.uuid == source.id && !it.isRemoved && it.isAlive
                     }
@@ -114,8 +115,8 @@ internal fun participantInspector(state: SceneEditorState, address: SceneAddress
                         EntityEditorClient.request(entity, EntityEditorClient.Destination.INSPECTOR)
                     }
                 }
+                Button(participantText("copy"), id = "participant-copy") { state.copyParticipant(actor) }
             }
-            InspectorButton(participantText("copy"), id = "participant-copy") { state.copyParticipant(actor) }
         }
     }
 }

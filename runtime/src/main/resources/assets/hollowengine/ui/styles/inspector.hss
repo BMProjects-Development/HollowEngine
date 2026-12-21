@@ -295,6 +295,11 @@
     text-overflow: dots;
 }
 
+.insp-compact-actions .button {
+    padding: 0px 5px;
+    height: 20px;
+}
+
 .insp-input-row {
     size: 100% fit;
     gap: 3px;

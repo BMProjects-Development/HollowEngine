@@ -4,7 +4,8 @@ import androidx.compose.runtime.*
 import net.minecraft.client.Minecraft
 import net.minecraft.client.gui.screens.TitleScreen
 import net.minecraft.client.gui.screens.worldselection.SelectWorldScreen
-import net.minecraft.world.phys.EntityHitResult
+import ru.hollowhorizon.hollowengine.client.ui.widgets.*
+import ru.hollowhorizon.hollowengine.client.ui.style.UiTextOverflow
 import ru.hollowhorizon.hollowengine.addons.narrative.cutscene.*
 import ru.hollowhorizon.hollowengine.client.ui.*
 import ru.hollowhorizon.hollowengine.client.ui.ide.*
@@ -13,10 +14,24 @@ import ru.hollowhorizon.hollowengine.client.utils.lang
 import ru.hollowhorizon.hollowengine.common.events.client.ScreenEvent
 import java.util.UUID
 
-private fun text(key: String) = (BINDINGS + key).lang
+internal fun bindingText(key: String) = (BINDINGS + key).lang
 
-internal fun bindingAction() = HollowIdeProjectAction("cutscene_bindings", text("open"), CutsceneIcon) { context ->
-    HollowIdeOverlay.openPath(context.path) { (it.document as? CutsceneSceneDocument)?.bindings?.open() }
+internal const val Pipette = "hollowengine-narrative:textures/gui/icons/pipette.svg"
+internal const val BindingStyle = "hollowengine-narrative:ui/styles/cutscene.hss"
+private const val Reload = "hollowengine:textures/gui/icons/reload.svg"
+
+internal fun BindingSession.actions(id: UUID?) = buildList {
+    val subject = current.participants.find { it.uuid == id }
+    if (subject == null) {
+        add(UiDropdownItem(bindingText("add")) { show(Pick.ADD) })
+        add(UiDropdownItem(bindingText("pick"), mark = UiMenuParts.icon(Pipette)) { show(Pick.ADD, inWorld = true) })
+        add(UiDropdownItem(bindingText("copy")) { show(Pick.COPY) })
+    } else {
+        add(UiDropdownItem(bindingText("replace")) { show(Pick.REPLACE, subject) })
+        add(UiDropdownItem(bindingText("remove"), mark = UiMenuParts.icon("hollowengine:textures/gui/icons/actions/delete.svg")) {
+            show(Pick.REMOVE, subject)
+        })
+    }
 }
 
 internal object WorldSelection {
@@ -51,165 +66,142 @@ internal object WorldSelection {
     }
 }
 
-private enum class Pick { ORIGIN, ADD, REPLACE, COPY }
-
 @Composable
-internal fun BindingPanel(file: HollowIdeOpenFile, document: CutsceneSceneDocument) {
+internal fun BindingPanel(document: CutsceneSceneDocument) {
     val session = document.bindings
     val asset = session.current
-    val dimension = session.dimension
-    var pick by remember(session) { mutableStateOf<Pick?>(null) }
-    var subject by remember(session) { mutableStateOf<CutsceneLandmark?>(null) }
-    var remove by remember(session) { mutableStateOf<CutsceneLandmark?>(null) }
-    fun choose(mode: Pick, actor: CutsceneLandmark? = null) {
-        pick = mode
-        subject = actor
-        remove = null
-    }
-    Column(id = "cutscene-bindings-panel", tags = listOf("cutscene-bindings"),
-        modifier = Modifier.style("hollowengine-narrative:ui/styles/cutscene.hss")
-            .size(100.percent, 100.percent).scrollable(horizontal = false)) {
-        Section(text("title"), id = "bindings-head") {
-            if (dimension == null) {
-                Hint("hollowengine.gui.ide.cutscene.placement.no_world".lang)
-                InspectorButton(text("world"), id = "bindings-world") { WorldSelection.show(file.path) }
-            } else {
-                Readonly("hollowengine.gui.ide.cutscene.placement.dimension".lang, dimension)
-                if (session.loading) Hint(text("loading"))
-                if (!session.allowed) Hint(text("denied"))
-                if (!session.editing) InspectorButton(text("configure"), id = "bindings-configure") { session.open() }
-                InspectorButton(text("refresh"), id = "bindings-refresh") { session.refresh() }
-            }
-            InspectorButton(text("close"), id = "bindings-close") { HollowIdeOverlay.closeFile(file) }
+    val here = session.dimension
+    Column(id = "binding-repair", tags = listOf("cutscene-bindings"),
+        modifier = Modifier.style(BindingStyle).size(100.percent, 100.percent).scrollable(horizontal = false)) {
+        if (here == null) {
+            Hint("hollowengine.gui.ide.cutscene.placement.no_world".lang)
+            Button(bindingText("world"), id = "bindings-world") { WorldSelection.show(document.filePath) }
+            return@Column
         }
-        if (dimension == null) return@Column
-        Section("hollowengine.gui.ide.cutscene.placement.title".lang, id = "bindings-origin", boxed = true) {
-            val placement = asset.placement
-            val reference = placement.reference
-            if (reference == null) Label("hollowengine.gui.ide.cutscene.placement.map".lang)
-            else BindingLabel(session, reference)
-            if (placement.dimension != null && dimension != placement.dimension)
-                Hint("hollowengine.gui.ide.cutscene.placement.wrong_dimension".lang("", placement.dimension))
-            if (session.editing) {
-                InspectorButton(text("here"), id = "bindings-here") {
-                    currentMapPlacement()?.let { session.edit(asset.copy(placement = it)) }
-                    pick = null
-                }
-                if (reference != null) placement.resolve(document.location).basis?.let { basis ->
-                    InspectorButton("hollowengine.gui.ide.cutscene.placement.detach".lang, id = "bindings-detach") {
-                        session.edit(asset.copy(placement = CutscenePlacement(dimension, offset = basis)))
-                        pick = null
+        if (session.loading && !session.editing) {
+            Hint(bindingText("loading"))
+            return@Column
+        }
+        Row(tags = listOf("binding-bar")) {
+            Label(bindingText("repair"))
+            IconButton(Reload, bindingText("refresh"), id = "repair-refresh") { session.refresh() }
+        }
+        if (!session.allowed) Hint(bindingText("denied"))
+        val placement = asset.placement
+        if (placement.dimension != null && placement.dimension != here ||
+            placement.reference?.let { session.problem(it) } != null) {
+            Section("hollowengine.gui.ide.cutscene.placement.title".lang, boxed = true) {
+                if (placement.dimension != here) Hint("hollowengine.gui.ide.cutscene.placement.wrong_dimension".lang("", placement.dimension.orEmpty()))
+                placement.reference?.let { key -> session.problem(key)?.let { Hint(bindingText(it.name.lowercase())) } }
+                Row(tags = listOf("binding-bar")) {
+                    Button(bindingText("zero"), id = "repair-zero") { session.change(asset.copy(placement = CutscenePlacement(here))) }
+                    Button(bindingText("here"), id = "repair-player") {
+                        currentMapPlacement()?.let { session.change(asset.copy(placement = it)) }
                     }
+                    Button(bindingText("origin"), id = "repair-origin") { session.show(Pick.ORIGIN) }
                 }
-                InspectorButton(text("origin"), id = "bindings-choose-origin") { choose(Pick.ORIGIN) }
             }
         }
-        Section(text("actors"), id = "bindings-actors") {
-            for (key in asset.participants) key(key.uuid) {
-                Section(session.entry(key)?.label ?: key.uuid.toString(), id = "actor-${key.uuid}", boxed = true) {
-                    BindingLabel(session, key)
-                    val issues = session.entry(key)?.let { session.incompatible(key, it) }.orEmpty()
-                    for (use in session.dependencies[key].orEmpty()) {
-                        val path = use.address.path.joinToString("/")
-                        Hint((if (use in issues) text("incompatible") else "") + path + " | " + use.label)
-                    }
-                    if (session.editing) {
-                        InspectorButton(text("replace"), id = "replace-${key.uuid}") { choose(Pick.REPLACE, key) }
-                        if (remove != key) InspectorButton(text("remove"), id = "remove-${key.uuid}") {
-                            remove = key
-                            pick = null
-                        } else {
-                            Hint(text("confirm"))
-                            InspectorButton(text("delete"), id = "delete-${key.uuid}") {
-                                session.edit(asset.replaceParticipant(key, null, session.dependencies.getValue(key)))
-                                remove = null
-                            }
-                            InspectorButton(text("cancel"), id = "cancel-${key.uuid}") { remove = null }
-                        }
-                    }
+        for (actor in asset.participants) {
+            val row = session.entry(actor)
+            val bad = session.problem(actor)
+            val broken = row?.let { session.incompatible(actor, it) }.orEmpty()
+            if (bad == null && broken.isEmpty()) continue
+            Section(row?.label ?: actor.uuid.toString(), boxed = true) {
+                Hint(bindingText((bad ?: BindingProblem.INCOMPATIBLE).name.lowercase()))
+                for (use in broken.ifEmpty { session.dependencies[actor].orEmpty() }) Hint(use.description())
+                Row(tags = listOf("binding-bar")) {
+                    Button(bindingText("replace"), id = "repair-replace-${actor.uuid}") { session.show(Pick.REPLACE, actor) }
+                    Button(bindingText("remove"), id = "repair-remove-${actor.uuid}") { session.show(Pick.REMOVE, actor) }
                 }
-            }
-            if (session.editing) InspectorButton(text("add"), id = "bindings-add") { choose(Pick.ADD) }
-            if (session.editing && asset.placement.resolve(document.location).basis != null) {
-                InspectorButton("hollowengine.gui.ide.objects.participant.copy".lang, id = "bindings-copy") { choose(Pick.COPY) }
             }
         }
         if (session.editing) {
-            pick?.let { mode -> key(mode, subject) { Picker(session, mode, subject) { pick = null } } }
-            if (session.stale) Hint(text("stale"))
-            else if (session.valid && !session.loading) InspectorButton(text("apply"), id = "bindings-apply") {
-                session.finish(true)
-                pick = null
-            }
-            InspectorButton(text("cancel"), id = "bindings-cancel") {
-                session.finish(false)
-                pick = null
-                remove = null
+            if (session.stale) Hint(bindingText("stale"))
+            Row(tags = listOf("binding-bar")) {
+                Button(bindingText("cancel"), id = "repair-cancel") { session.finish(false) }
+                Button(bindingText("apply"), id = "repair-apply", kind = UiButtonKind.PRIMARY,
+                    enabled = session.valid && !session.loading && !session.stale) { session.finish(true) }
             }
         }
     }
 }
 
-@Composable
-private fun BindingLabel(session: BindingSession, key: CutsceneLandmark) {
-    val row = session.entry(key)
-    val kind = "hollowengine.gui.ide.cutscene.placement.${key.kind.name.lowercase()}".lang
-    Label("[$kind] ${row?.label.orEmpty()}: ${row?.dimension.orEmpty()}")
-    Hint(key.uuid.toString())
-    val problem = session.problem(key)
-    if (problem != null) Hint(text(problem.name.lowercase()))
-    else if (row?.state == BodyState.UNLOADED) Hint(text("unloaded"))
-}
+private fun BindingUse.description() = (address.path + label).joinToString(" / ")
 
 @Composable
-private fun Picker(session: BindingSession, mode: Pick, old: CutsceneLandmark?, done: () -> Unit) {
-    var search by remember { mutableStateOf("") }
-    var selected by remember { mutableStateOf<UUID?>(null) }
-    var missed by remember { mutableStateOf(false) }
-    fun select(entry: BindingEntry) {
-        selected = entry.key.uuid
-        session.refresh(entry.key)
-    }
-    Section(text("choose"), id = "bindings-picker", boxed = true) {
-        TextRow(text("search"), search, id = "bindings-search") { search = it }
-        InspectorButton(text("pick"), id = "bindings-pick") {
-            val hit = (Minecraft.getInstance().hitResult as? EntityHitResult)?.entity
-            val row = session.entries.find { it.key.uuid == hit?.uuid }
-            missed = row == null
-            if (row != null) select(row)
-        }
-        if (missed) Hint(text("missed"))
-        val asset = session.current
-        val candidates = session.entries.filter { row ->
-            (mode == Pick.ORIGIN || mode == Pick.COPY || asset.participants.none { it.uuid == row.key.uuid }) &&
-                (old == null || row.key.kind == old.kind)
-        }
-        val row = candidates.find { it.key.uuid == selected }
-        if (row != null) {
-            BindingLabel(session, row.key)
-            if (!session.loading && session.problem(row.key) == null) {
-                val issues = if (old == null) emptyList() else session.incompatible(old, row)
-                for ((address, label) in issues) Hint(text("incompatible") + label + " | " + address.path.joinToString("/"))
-                if (mode != Pick.ORIGIN && row.source == null) Hint(text("incompatible"))
-                else if (issues.isEmpty()) InspectorButton(text("use"), id = "bindings-use") {
-                    session.edit(when (mode) {
-                        Pick.ADD -> asset.copy(participants = asset.participants + row.key)
-                        Pick.COPY -> session.copyOf(row) ?: return@InspectorButton
-                        Pick.REPLACE -> asset.replaceParticipant(requireNotNull(old), row.key, session.dependencies.getValue(old))
-                        Pick.ORIGIN -> asset.copy(placement = CutscenePlacement(row.dimension, row.key,
-                            if (asset.placement.reference == null) CutsceneBasis() else asset.placement.offset))
-                    })
-                    done()
+internal fun BindingDialogs(document: CutsceneSceneDocument) {
+    val session = document.bindings
+    val mode = session.dialog ?: return
+    if (session.pipette) return
+    val viewport = LocalUiViewport.current
+    val removal = mode == Pick.REMOVE
+    Popup(anchorBounds = viewport, alignment = UiPopupAlignment.Centered, id = "binding-dialog",
+        tags = listOf("dropdown-popup"), layer = 100, modal = true, onDismiss = session::dismiss) {
+        Column(tags = listOf("binding-modal"), modifier = Modifier.style(BindingStyle)
+            .size(minOf(if (removal) 300f else 428f, viewport.width * 0.9f).px, UiLength.Fit)) {
+            Row(tags = listOf("binding-bar")) {
+                Text(bindingText(mode.name.lowercase()), tags = listOf("binding-title"), modifier = Modifier.grow(1f))
+                if (!removal) IconButton(Reload, bindingText("refresh"), id = "picker-refresh") { session.refresh() }
+            }
+            if (removal) {
+                val actor = session.subject ?: return@Column
+                Label(session.entry(actor)?.label ?: actor.uuid.toString())
+                Hint(bindingText("confirm"))
+                val uses = session.dependencies[actor].orEmpty()
+                if (uses.isNotEmpty()) Column(modifier = Modifier.size(100.percent, UiLength.Fit)
+                    .maxSize(height = (viewport.height * 0.36f).px).scrollable(horizontal = false)) {
+                    uses.forEach { Hint(it.description()) }
                 }
+            } else Picker(session, mode)
+            Row(tags = listOf("binding-bar")) {
+                Box(modifier = Modifier.grow(1f))
+                Button(bindingText("cancel"), id = "picker-cancel", onClick = session::dismiss)
+                if (removal) Button(bindingText("delete"), id = "picker-delete", kind = UiButtonKind.DANGER, onClick = session::remove)
             }
         }
-        Column(modifier = Modifier.size(100.percent, 180.px).scrollable(horizontal = false)) {
-            for (entry in candidates.sortedBy { it.label.lowercase() }) {
-                val kind = "hollowengine.gui.ide.cutscene.placement.${entry.key.kind.name.lowercase()}".lang
-                val label = "[$kind] ${entry.label}: ${entry.dimension}"
-                if (!"$label ${entry.key.uuid}".contains(search.trim(), ignoreCase = true)) continue
-                InspectorButton(label, id = "candidate-${entry.key.uuid}") { select(entry) }
-                Hint(entry.key.uuid.toString())
+    }
+}
+
+@Composable
+private fun Picker(session: BindingSession, mode: Pick) {
+    var search by remember(mode) { mutableStateOf("") }
+    val asset = session.current
+    val rows = session.entries.filter { row ->
+        row.dimension == session.dimension && row.state != BodyState.DEAD &&
+            (mode == Pick.ORIGIN || mode == Pick.COPY || row.key !in asset.participants) &&
+            (session.subject == null || row.key.kind == session.subject?.kind) &&
+            "${row.label} ${row.key.uuid}".contains(search.trim(), ignoreCase = true)
+    }.sortedBy { it.label.lowercase() }
+    TextRow(bindingText("search"), search, id = "picker-search") { search = it }
+    val focus = LocalUiFocusRequester.current
+    LaunchedEffect(mode) { focus.request("picker-search") }
+    if (session.loading) Hint(bindingText("loading"))
+    else if (!session.allowed) Hint(bindingText("denied"))
+    else if (rows.isEmpty()) Hint(bindingText("empty"))
+    for (issue in session.issues.take(3)) Hint(if (issue in BindingProblem.entries.map { it.name.lowercase() }) bindingText(issue) else issue)
+    Column(modifier = Modifier.size(100.percent, UiLength.Fit).maxSize(height = (LocalUiViewport.current.height * 0.48f).px)
+        .scrollable(horizontal = false)) {
+        for (kind in LandmarkKind.entries) {
+            val group = rows.filter { it.key.kind == kind }
+            if (group.isEmpty()) continue
+            Section(bindingText(if (kind == LandmarkKind.NPC) "npcs" else "objects"), id = "picker-$kind") {
+                PillFlow {
+                    for (row in group) InlineWidget(id = "choice-${row.key.uuid}", tags = listOf("binding-card"),
+                        modifier = Modifier.size(95.px, 72.px).cursor(UiCursorShape.HAND)
+                            .tooltipOnHover("${row.label}\n${row.key.uuid}")
+                            .input(hoverable = true, clickable = true).onClick {
+                                if (!session.loading) session.select(row.key)
+                                it.consume()
+                            }) {
+                        Column(modifier = Modifier.size(100.percent, 100.percent).alignItems(horizontal = UiAlign.CENTER)) {
+                            val entity = row.networkId
+                            if (entity != null) Box(modifier = Modifier.size(46.px, 46.px).entity(entity))
+                            else Image("hollowengine:textures/gui/icons/vfx/node_cube.svg", modifier = Modifier.size(46.px, 46.px))
+                            Text(row.label, modifier = Modifier.size(100.percent).textWrap(false).textOverflow(UiTextOverflow.DOTS))
+                        }
+                    }
+                }
             }
         }
     }
