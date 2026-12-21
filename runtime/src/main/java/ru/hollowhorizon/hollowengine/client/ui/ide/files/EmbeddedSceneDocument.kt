@@ -68,6 +68,20 @@ abstract class EmbeddedSceneDocument<S : Any>(
         prefabDocument.authoredPrefab()
     }
     private val current by derivedStateOf { Content(authoredScene, timeline.animation, settings) }
+    protected val content get() = current
+
+    protected fun changeContent(next: Content<S>, label: UndoLabel) {
+        if (readOnly || next == current) return
+        history.transaction(label) {
+            if (next.scene != authoredScene) {
+                val previous = authoredScene
+                prefabDocument.rebuildFromPrefab(next.scene)
+                history.record(SnapshotStep(prefabDocument, label, previous, { authoredScene }, prefabDocument::rebuildFromPrefab))
+            }
+            timeline.edit(label = label) { next.animation }
+            changeSettings(next.settings, label)
+        }
+    }
     private var saved by mutableStateOf<Content<*>>(current)
     override val isModified by derivedStateOf { !readOnly && (originalBytes.isEmpty() || current != saved) }
 

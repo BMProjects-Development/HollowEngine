@@ -33,19 +33,24 @@ internal object CutsceneLandmarks {
                     is NpcEntity -> LandmarkKind.NPC
                     else -> continue
                 }
-                val root = entity.sceneObjectOrNull?.takeUnless { it.isRemoved || it.scene.isClosed }
-                val pose = root?.worldTransform
-                val translation = pose?.getTranslation() ?: Vec3f.ZERO
-                val rotation = pose?.getRotation() ?: QuatF.IDENTITY
-                if (!translation.sqrLength().isFinite() || !rotation.sqrLength().isFinite() || rotation.sqrLength() == 0f) {
+                val basis = pose(entity)
+                if (basis == null) {
                     invalid += entity.uuid
                     continue
                 }
-                val basis = fromRoot(SceneWorldSpace.ofEntity(entity), translation, rotation)
                 put(entity.uuid, LoadedLandmark(CutsceneLandmark(entity.uuid, kind), entity.name.string, basis))
             }
         }
         return CutsceneLocation(level.dimension().location().toString(), landmarks, invalid)
+    }
+
+    fun pose(entity: Entity): CutsceneBasis? {
+        val root = entity.sceneObjectOrNull?.takeUnless { it.isRemoved || it.scene.isClosed }
+        val transform = root?.worldTransform
+        val translation = transform?.getTranslation() ?: Vec3f.ZERO
+        val rotation = transform?.getRotation() ?: QuatF.IDENTITY
+        if (!translation.sqrLength().isFinite() || !rotation.sqrLength().isFinite() || rotation.sqrLength() == 0f) return null
+        return fromRoot(SceneWorldSpace.ofEntity(entity), translation, rotation)
     }
 
     fun fromRoot(host: SceneWorldSpace, translation: Vec3f, rotation: QuatF): CutsceneBasis {

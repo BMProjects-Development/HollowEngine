@@ -33,6 +33,7 @@ import ru.hollowhorizon.hollowengine.client.handlers.TickHandler
 import ru.hollowhorizon.hollowengine.client.scene.presentationTime
 import ru.hollowhorizon.hollowengine.client.render.WorldView
 import ru.hollowhorizon.hollowengine.client.render.WorldViews
+import ru.hollowhorizon.hollowengine.client.ui.PipelinedUiFrameBuilder
 import ru.hollowhorizon.hollowengine.client.ui.ide.HollowIdeOverlay
 import ru.hollowhorizon.hollowengine.client.ui.ide.HollowIdeScale
 import ru.hollowhorizon.hollowengine.common.network.CAMERA_CHUNK_RADIUS
@@ -105,6 +106,9 @@ internal object WorldCameraPreviewRenderer {
         activeCamera?.let { previewEntityOpacity(it.position, entity, partialTick) } ?: 1f
 
     fun beginFrame(minecraft: Minecraft) {
+        if (SceneCameraImages.pendingEditorView || views.any { it.editorChunks }) {
+            PipelinedUiFrameBuilder.awaitPendingBuilds()
+        }
         SceneCameraImages.beginFrame(minecraft.level)
         if (views.isEmpty() && resources.isEmpty() && !SceneCameraImages.pending) return
         status = when {

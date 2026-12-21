@@ -339,18 +339,30 @@ object HollowIdeOverlay {
 
     fun isExpanded(): Boolean = isVisible() && !collapsed
 
+    fun collapse() {
+        collapsed = true
+        openDropdown = null
+    }
+
     internal fun showsEditorSurfaces(): Boolean =
         expanded || (detachedWindows.active && useHollowUiOverlay && HollowEngineConfig.editMode != EditMode.DISABLED)
 
     fun hasFocusedInput(): Boolean = isVisible() && surface.runtime.isAnyFocused
 
-    fun openPath(path: String): Boolean {
+    fun closeFile(file: HollowIdeOpenFile) {
+        if (model.files[file.path] === file) closeFiles.close(listOf(file.id))
+    }
+
+    fun openPath(path: String, onOpen: (HollowIdeOpenFile) -> Unit): Boolean {
         val result = model.openFile(path)
         if (result !is HollowIdeOpenResult.File) return false
+        onOpen(result.file)
         collapsed = false
         openFileDockItem(result.file)
         return true
     }
+
+    fun openPath(path: String): Boolean = openPath(path) {}
 
     /** Opens [path], starting it from [initial] when there is no such file yet. */
     fun openOrCreate(path: String, initial: () -> ByteArray): Boolean =

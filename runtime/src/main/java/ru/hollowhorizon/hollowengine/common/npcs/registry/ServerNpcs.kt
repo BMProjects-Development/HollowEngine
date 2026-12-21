@@ -36,6 +36,8 @@ class ServerNpcs internal constructor(private val server: MinecraftServer, file:
     /** Every NPC of the world, loaded or not. */
     val all: List<NpcRef> get() = registry.all.map { NpcRef(it.uuid) }
 
+    fun record(uuid: UUID): NpcRecord? = registry[uuid]
+
     operator fun get(uuid: UUID): NpcRef? = registry[uuid]?.let { NpcRef(it.uuid) }
 
     /** The NPC with the author's [id], such as `village:blacksmith`. */
@@ -235,7 +237,8 @@ class ServerNpcs internal constructor(private val server: MinecraftServer, file:
     private fun recordOf(npc: NpcEntity, id: String?): NpcRecord {
         val root = npc.rootVehicle
         val position = Vec3(root.x, npc.y, root.z)
-        return NpcRecord(npc.uuid, id, npc.level().dimension(), position, isForceLoaded = npc.isForceLoaded)
+        return NpcRecord(npc.uuid, id, npc.level().dimension(), position, isForceLoaded = npc.isForceLoaded,
+            name = npc.name.string.takeIf { it.isNotBlank() })
     }
 
     /** The entity's NBT with its type id, which chunks would add but never get to write for NPCs. */

@@ -98,6 +98,7 @@ data class AnimCurve(val keys: List<CurveKey> = emptyList()) {
             if (span <= EPSILON) return endValue
             if (time <= startTime) return startValue
             if (time >= endTime) return endValue
+            if (startValue == endValue && outValue == 0f && inValue == 0f) return startValue
 
             val outLength = outTime.coerceAtLeast(0f)
             val inLength = (-inTime).coerceAtLeast(0f)

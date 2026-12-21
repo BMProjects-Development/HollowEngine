@@ -11,10 +11,12 @@ data class CutsceneAsset(
     val animation: AnimationAsset = AnimationAsset(duration = 5f),
     val placement: CutscenePlacement = CutscenePlacement(),
     val playerBackground: Boolean = true,
+    val participants: List<CutsceneLandmark> = emptyList(),
 ) {
     val duration get() = animation.duration
 
     init {
+        require(participants.distinctBy { it.uuid }.size == participants.size) { "Duplicate participant UUID" }
         require(duration.isFinite() && duration >= 0f) { "Invalid cutscene duration: $duration" }
     }
 }

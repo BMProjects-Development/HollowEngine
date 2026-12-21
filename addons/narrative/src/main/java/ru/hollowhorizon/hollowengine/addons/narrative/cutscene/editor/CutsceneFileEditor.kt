@@ -14,7 +14,7 @@ import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
 internal const val CutsceneIcon = "hollowengine-narrative:textures/gui/icons/cutscene.svg"
 private const val CutsceneExtension = ".${CutsceneStorage.EXTENSION}"
 
-private fun isCutscenePath(path: String): Boolean =
+internal fun isCutscenePath(path: String): Boolean =
     path.startsWith("${CutsceneStorage.ROOT_READABLE_PATH}/", ignoreCase = true) && path.endsWith(
         CutsceneExtension,
         ignoreCase = true
@@ -91,7 +91,11 @@ private fun CutsceneFileEditor(file: HollowIdeOpenFile) {
         onDispose { observation.close() }
     }
     val error = embedded.error
-    if (error == null) embedded.Editor(file) else CutscenePreviewMessage(CutsceneLang.LOAD_FAILED.lang(error))
+    when {
+        error != null -> CutscenePreviewMessage(CutsceneLang.LOAD_FAILED.lang(error))
+        embedded.bindings.requiresSetup -> BindingPanel(file, embedded)
+        else -> embedded.Editor(file)
+    }
 }
 
 @Composable

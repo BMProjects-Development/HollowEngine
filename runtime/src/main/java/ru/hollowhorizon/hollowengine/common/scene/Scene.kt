@@ -4,6 +4,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.serialization.EncodeDefault
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.Serializable
+import net.minecraft.nbt.CompoundTag
 import net.minecraft.resources.ResourceLocation
 import net.minecraft.server.MinecraftServer
 import net.minecraft.server.level.ServerLevel
@@ -175,6 +176,10 @@ data class SceneAddress(
 
     companion object {
         fun scene(owner: UUID? = null) = SceneAddress(owner = owner, relative = true, isScene = true)
+
+        /** Visit or replace references in a component's private data payload. */
+        fun remapBindings(data: CompoundTag, transform: (SceneAddress) -> SceneAddress) =
+            SceneAddressRewriter.remapBindings(data, transform)
 
         fun self(vararg path: String): SceneAddress = SceneAddress(path.toList(), relative = true)
 

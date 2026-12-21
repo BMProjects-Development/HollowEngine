@@ -17,6 +17,7 @@ private const val KEY = "hollowengine.gui.ide.cutscene.placement."
 @Composable
 internal fun PlacementInspector(document: CutsceneSceneDocument) {
     val location = document.location
+    InspectorButton((BINDINGS + "title").lang, id = "cutscene-bindings") { document.bindings.open() }
     ToggleRow("hollowengine.gui.ide.cutscene.player_background".lang, document.previewWorldBackground) {
         document.setPlayerBackground(it)
     }

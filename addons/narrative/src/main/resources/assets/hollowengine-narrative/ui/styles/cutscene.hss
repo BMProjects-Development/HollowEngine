@@ -1,4 +1,10 @@
 @import "hollowengine:ui/styles/theme.hss";
+@import "hollowengine:ui/styles/inspector.hss";
+
+.cutscene-bindings {
+    padding: 12px;
+    gap: 8px;
+}
 
 .cutscene-preview-message {
     padding: 4px 6px;
