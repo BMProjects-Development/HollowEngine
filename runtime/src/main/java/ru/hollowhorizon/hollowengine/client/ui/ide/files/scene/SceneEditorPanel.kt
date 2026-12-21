@@ -6,6 +6,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import org.lwjgl.glfw.GLFW
 import ru.hollowhorizon.hollowengine.client.editor.GizmoTarget
+import ru.hollowhorizon.hollowengine.client.ui.ide.preview.WorldPick
 import ru.hollowhorizon.hollowengine.client.history.UndoHistory
 import ru.hollowhorizon.hollowengine.client.history.UndoKeys
 import ru.hollowhorizon.hollowengine.client.keymap.HollowKeys
@@ -15,6 +16,7 @@ import ru.hollowhorizon.hollowengine.client.ui.ide.*
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.EmbeddedSceneDocument
 import ru.hollowhorizon.hollowengine.client.ui.ide.preview.SceneWorldPreview
 import ru.hollowhorizon.hollowengine.client.ui.ide.preview.rememberSceneWorldPreview
+import ru.hollowhorizon.hollowengine.client.ui.ide.preview.pickWorldTarget
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.HollowIdePrefabDocument
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.HollowIdeVfxDocument
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.animator.AnimatorColors
@@ -178,6 +180,8 @@ internal fun SceneEditorPanel(file: HollowIdeOpenFile) {
         source = source,
         key = listOf(
             selected,
+            state.selectionRevision,
+            state.selectionCleared,
             participants.actors,
             state.selectedComponent,
             prefabDocument.configurationRevision,
@@ -198,6 +202,7 @@ internal fun SceneEditorPanel(file: HollowIdeOpenFile) {
         source = source,
         key = listOf(
             prefabDocument.treeRevision,
+            state.selectionCleared,
             participants.actors,
             state.animations.document?.animation?.attachments,
             state.selectedAddress,
@@ -273,6 +278,9 @@ internal fun SceneEditorPanel(file: HollowIdeOpenFile) {
             diagnostics = if (isVfxFile || state.animations.hasPrimary) prefabDocument.diagnostics else emptyList(),
         )
         val embedded = state.animations.embedded
+        LaunchedEffect(embedded?.pickingParticipant) {
+            if (embedded?.pickingParticipant == true) state.ui.switch(SurfaceMode.WORLD)
+        }
         val missing = embedded?.missingTargets.orEmpty()
         if (missing.isNotEmpty()) {
             Text("hollowengine.gui.scene_ui.missing_targets".lang(missing.size, missing.first()),
@@ -462,6 +470,15 @@ private fun SceneViewport(
     GizmoPointerWrap(session, state.viewportBounds, state.pointerX, state.pointerY)
 
     val activeSession = state.animations.session
+    val picking = state.animations.embedded?.takeIf { it.pickingParticipant }
+    fun pick(rect: UiRect, x: Float, y: Float): WorldPick? {
+        val space = picking?.previewSpace ?: return null
+        return preview.viewport.pickWorldTarget(rect, x, y, space, picking.pickingSurface, state.animations.participants.actors)
+    }
+    var hovered by remember(picking) { mutableStateOf<WorldPick?>(null) }
+    val viewportId = "scene-viewport-${System.identityHashCode(state)}"
+    val focus = LocalUiFocusRequester.current
+    LaunchedEffect(picking) { if (picking != null) focus.request(viewportId) }
     val inViewport = selected?.let(vfxDoc::node)?.spatialScope === state.ui.viewAddress?.let(vfxDoc::node)?.childScope
     val sceneHost = if (inViewport) state.gizmoHost(selected) else null
     val target: () -> GizmoTarget? = {
@@ -478,6 +495,7 @@ private fun SceneViewport(
     }
 
     val gizmoKey = listOf(
+        picking, hovered,
         preview.viewport.viewRevision,
         session.drawRevision,
         prefabDoc.revision,
@@ -495,14 +513,19 @@ private fun SceneViewport(
     val sceneChanges = prefabDoc.root.scene.onChanged.observe()
 
     Box(
-        id = "scene-viewport-${System.identityHashCode(state)}",
+        id = viewportId,
         tags = listOf("ide-file-viewport"),
         modifier = Modifier.size(100.percent, 100.percent).clip().onPlaced { rect ->
             preview.viewportWidth = rect.width
             preview.viewportHeight = rect.height
             state.viewportBounds = rect
             world?.view?.bounds = rect
-        }.input(hoverable = true, draggable = true).cursor(UiCursorShape.HAND).focus().onKeyInput { input ->
+        }.input(hoverable = true, draggable = true).cursor(if (picking != null) UiCursorShape.CROSSHAIR else UiCursorShape.HAND).focus().onKeyInput { input ->
+            if (picking != null && input.key == GLFW.GLFW_KEY_ESCAPE) {
+                picking.pickParticipant(null)
+                input.consume()
+                return@onKeyInput
+            }
             if (input.repeat) return@onKeyInput
             val idle = !session.isBusy
             if (idle && state.branchShortcut(input.key, input.modifiers, input.repeat)) {
@@ -545,6 +568,12 @@ private fun SceneViewport(
             pressX = event.localX
             pressY = event.localY
             pressButton = -1
+            if (picking != null && event.button == GLFW.GLFW_MOUSE_BUTTON_LEFT) {
+                val rect = UiRect(0f, 0f, event.width, event.height)
+                pick(rect, event.localX, event.localY)?.applyTo(picking)
+                event.consume()
+                return@onPress
+            }
             preview.captureProjector(session.projector)
             if (session.press(target(), event.localX, event.localY, event.button, sceneHost)) {
                 event.consume()
@@ -597,6 +626,10 @@ private fun SceneViewport(
         }.onHover { event ->
             state.pointerX = event.localX
             state.pointerY = event.localY
+            if (picking != null) {
+                hovered = pick(UiRect(0f, 0f, event.width, event.height), event.localX, event.localY)
+                return@onHover
+            }
             preview.captureProjector(session.projector)
             if (session.moveTo(event.localX, event.localY, event.modifiers)) {
                 state.readout = session.readout()
@@ -604,6 +637,7 @@ private fun SceneViewport(
                 session.hover(target(), event.localX, event.localY, sceneHost)
             }
         }.onExit {
+            hovered = null
             session.clearHover()
         }.onScroll { event ->
             if (pressButton == -1 && !session.isBusy) state.zoomCamera(event, UiRect(0f, 0f, event.width, event.height))
@@ -616,7 +650,8 @@ private fun SceneViewport(
         Box(
             modifier = Modifier.size(100.percent, 100.percent).inputTransparent().drawBehind(key = gizmoKey) {
                 preview.captureProjector(session.projector)
-                session.draw(this, target(), sceneHost)
+                if (picking == null) session.draw(this, target(), sceneHost)
+                else hovered?.draw(this, session)
             },
         )
         GizmoRotationHint(session, Modifier.align(UiAlign.START, UiAlign.END).margin(8.px))

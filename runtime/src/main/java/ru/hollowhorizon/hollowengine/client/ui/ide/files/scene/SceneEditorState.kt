@@ -1,6 +1,7 @@
 package ru.hollowhorizon.hollowengine.client.ui.ide.files.scene
 
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.mutableStateSetOf
 import androidx.compose.runtime.setValue
@@ -57,6 +58,8 @@ internal class SceneEditorState(
     var newAnimDialogOpen by mutableStateOf(false)
 
     var selectionCleared by mutableStateOf(false)
+        private set
+    var selectionRevision by mutableIntStateOf(0)
         private set
     var selectedAddress by mutableStateOf<SceneAddress?>(null)
         private set
@@ -146,16 +149,19 @@ internal class SceneEditorState(
 
     fun selectNode(address: SceneAddress?) {
         if (ui.select(address)) return
-        gizmo.settle()
-        selectionCleared = false
-        selectedAddress = address
-        selectedComponent = null
-        animations.syncSelection(address, null)
+        select(address, null)
     }
 
     fun selectComponent(address: SceneAddress, componentId: UUID) {
         if (ui.select(address)) return
+        select(address, componentId)
+    }
+
+    private fun select(address: SceneAddress?, componentId: UUID?) {
         gizmo.settle()
+        selectionRevision++
+        animations.playbackPick = null
+        animations.clipPickId = null
         selectionCleared = false
         selectedAddress = address
         selectedComponent = componentId

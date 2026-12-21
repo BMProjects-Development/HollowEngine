@@ -452,7 +452,7 @@ class GizmoGeometry(private val projector: GizmoProjector) {
     private fun worldVec(v: Vec3f): Vec3 = Vec3(v.x.toDouble(), v.y.toDouble(), v.z.toDouble())
 
     /** The 12 edges of [bounds] projected into screen space, or empty when any corner is off-screen. */
-    fun buildBoundsEdges(bounds: AABB): List<List<Pt>> {
+    fun buildBoundsEdges(bounds: AABB, toLocal: (Vec3) -> Vec3 = { it }): List<List<Pt>> {
         val corners = arrayOf(
             Vec3(bounds.minX, bounds.minY, bounds.minZ), Vec3(bounds.maxX, bounds.minY, bounds.minZ),
             Vec3(bounds.maxX, bounds.minY, bounds.maxZ), Vec3(bounds.minX, bounds.minY, bounds.maxZ),
@@ -461,7 +461,7 @@ class GizmoGeometry(private val projector: GizmoProjector) {
         )
         val screen = arrayOfNulls<Pt>(8)
         for (i in corners.indices) {
-            val p = projector.project(corners[i]) ?: return emptyList()
+            val p = projector.project(toLocal(corners[i])) ?: return emptyList()
             if (!p.onScreen) return emptyList()
             screen[i] = Pt(p.x, p.y)
         }

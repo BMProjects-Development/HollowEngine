@@ -43,20 +43,22 @@ class WorldViewContext : AutoCloseable {
     }
 }
 
+internal data class WorldStandIn(val scene: Scene, val npc: Boolean)
+
 class WorldSceneBinding private constructor(val scene: Scene) : AutoCloseable {
     private val connections = mutableStateListOf<WorldSceneConnection>()
-    private var replacements = emptyMap<UUID, Scene>()
+    private var replacements = emptyMap<UUID, WorldStandIn>()
 
-    internal fun replaceEntities(next: Map<UUID, Scene>) {
+    internal fun replaceEntities(next: Map<UUID, WorldStandIn>) {
         replacements = next
         connections.forEach { it.replaceEntities(next) }
     }
 
     fun attach(context: WorldViewContext): AutoCloseable = attach(context, null)
 
-    internal fun attach(context: WorldViewContext, replaces: UUID?): AutoCloseable {
+    internal fun attach(context: WorldViewContext, replaces: UUID?, npc: Boolean = false): AutoCloseable {
         check(!scene.isClosed) { "Scene is closed" }
-        val connection = WorldSceneConnection(this, context, replaces)
+        val connection = WorldSceneConnection(this, context, replaces, npc)
         context.connect(connection)
         connections.add(connection)
         if (replaces == null) connection.replaceEntities(replacements)
@@ -78,13 +80,13 @@ class WorldSceneBinding private constructor(val scene: Scene) : AutoCloseable {
 }
 
 internal class WorldSceneConnection(
-    val binding: WorldSceneBinding, private val context: WorldViewContext, val replaces: UUID?,
+    val binding: WorldSceneBinding, private val context: WorldViewContext, val replaces: UUID?, val npc: Boolean,
 ) : AutoCloseable {
     private var children = emptyList<AutoCloseable>()
 
-    fun replaceEntities(next: Map<UUID, Scene>) {
+    fun replaceEntities(next: Map<UUID, WorldStandIn>) {
         children.forEach(AutoCloseable::close)
-        children = next.map { (id, scene) -> WorldSceneBinding.of(scene).attach(context, id) }
+        children = next.map { (id, actor) -> WorldSceneBinding.of(actor.scene).attach(context, id, actor.npc) }
     }
 
     override fun close() {
@@ -131,7 +133,13 @@ internal class WorldView(val context: WorldViewContext) : AutoCloseable {
     var inLevel = false
     var visibility = WorldViewVisibility.ALL
 
-    fun visibleScenes() = if (visibility.sceneObjects) context.snapshot() else emptyList()
+    fun visibleScenes() = context.snapshot().filter { connection ->
+        when {
+            connection.replaces == null -> visibility.sceneObjects
+            connection.npc -> visibility.npcs
+            else -> visibility.otherEntities
+        }
+    }
 
     override fun close() {
         frame.clear()
@@ -164,7 +172,7 @@ object WorldViews {
     ): T {
         val previous = auxiliary
         val previousVisibility = view.visibility
-        val replaced = if (visibility.sceneObjects) view.context.replacements() else emptySet()
+        val replaced = view.context.replacements()
         view.visibility = when {
             replaced.isEmpty() -> visibility
             visibility.excludedEntities.isEmpty() -> visibility.copy(excludedEntities = replaced)

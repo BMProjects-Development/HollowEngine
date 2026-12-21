@@ -37,6 +37,8 @@ internal fun BindingEntry?.problem(key: CutsceneLandmark, dimension: String): Bi
     else -> null
 }
 
+internal enum class Pick { ADD, COPY, ORIGIN, REPLACE, REMOVE }
+
 internal class BindingSession(private val document: CutsceneSceneDocument) {
     private var observing by mutableStateOf(false)
     private var paused by mutableStateOf(false)
@@ -80,6 +82,14 @@ internal class BindingSession(private val document: CutsceneSceneDocument) {
             keys.all { problem(it) == null } &&
             participants.all { key -> entry(key)?.let { incompatible(key, it).isEmpty() } == true }
     }
+    var dialog by mutableStateOf<Pick?>(null)
+        private set
+    var subject by mutableStateOf<CutsceneLandmark?>(null)
+        private set
+    var pipette by mutableStateOf(false)
+        private set
+    var issues by mutableStateOf<List<String>>(emptyList())
+        private set
     val requiresSetup get() = setup || !valid
     val blocked get() = setup || paused || observing && !valid
 
@@ -106,6 +116,7 @@ internal class BindingSession(private val document: CutsceneSceneDocument) {
     }
 
     fun enter(world: ClientLevel?) {
+        dismiss()
         BindingRequests.cancel(request)
         request = null
         rows = emptyMap()
@@ -115,32 +126,108 @@ internal class BindingSession(private val document: CutsceneSceneDocument) {
     }
 
     fun leave() {
+        dismiss()
         paused = !valid
         observing = false
         enter(null)
         document.refresh(null)
     }
 
-    fun refresh(extra: CutsceneLandmark? = null) {
+    fun refresh(extra: CutsceneLandmark? = null, after: (() -> Unit)? = null) {
         val world = level ?: return
         BindingRequests.cancel(request)
         val id = UUID.randomUUID().toString()
         request = id
         val query = (keys + listOfNotNull(extra)).distinct()
-        BindingRequests.send(id, query, setup) { reply ->
+        BindingRequests.send(id, query, dialog != null || pipette) { reply ->
             if (world !== Minecraft.getInstance().level || request != id) return@send
             request = null
             denied = !reply.allowed
             rows = reply.entries.associateBy { it.key.uuid }
             document.refreshFromGame()
+            after?.invoke()
         }
+    }
+
+    fun show(mode: Pick, actor: CutsceneLandmark? = null, inWorld: Boolean = false) {
+        subject = actor
+        issues = emptyList()
+        dialog = mode
+        pipette = inWorld
+        if (mode != Pick.REMOVE) refresh()
+    }
+
+    fun dismiss() {
+        dialog = null
+        subject = null
+        pipette = false
+        issues = emptyList()
+    }
+
+    fun hit(id: UUID?) {
+        if (id == null) return dismiss()
+        val key = rows[id]?.key ?: document.location?.landmarks?.get(id)?.key ?: return
+        select(key)
+    }
+
+    fun select(key: CutsceneLandmark) {
+        val mode = dialog ?: return
+        val old = subject
+        issues = emptyList()
+        refresh(key) {
+            if (dialog != mode || subject != old) return@refresh
+            pipette = false
+            val row = entry(key)
+            val problem = problem(key)
+            if (row == null || problem != null || mode != Pick.ORIGIN && row.source == null) {
+                issues = listOf((problem ?: BindingProblem.INCOMPATIBLE).name.lowercase())
+                return@refresh
+            }
+            if (old != null) {
+                val bad = incompatible(old, row)
+                if (bad.isNotEmpty()) {
+                    issues = bad.map { "[${it.label}]: ${it.address.path.joinToString("/")}" }
+                    return@refresh
+                }
+            }
+            val asset = current
+            if (mode == Pick.ADD && key in asset.participants) return@refresh dismiss()
+            val next = when (mode) {
+                Pick.ADD -> asset.copy(participants = asset.participants + key)
+                Pick.COPY -> copyOf(row)
+                Pick.REPLACE -> if (old != null && old.kind == key.kind && key !in asset.participants)
+                    asset.replaceParticipant(old, key, dependencies.getValue(old)) else null
+                Pick.ORIGIN -> {
+                    if (!requiresSetup) {
+                        document.location?.landmarks?.get(key.uuid)?.let(document::preview)
+                        return@refresh dismiss()
+                    }
+                    asset.copy(placement = CutscenePlacement(row.dimension, key,
+                        if (asset.placement.reference == null) CutsceneBasis() else asset.placement.offset))
+                }
+                Pick.REMOVE -> null
+            }
+            if (next != null) change(next) else issues = listOf("incompatible")
+        }
+    }
+
+    fun remove() {
+        val key = subject ?: return
+        if (key in current.participants) change(current.replaceParticipant(key, null, dependencies.getValue(key)))
+    }
+
+    fun change(asset: CutsceneAsset) {
+        if (requiresSetup) {
+            if (!setup) open()
+            edit(asset)
+        } else document.applyBindings(asset)
+        dismiss()
     }
 
     fun open() {
         original = document.asset
         draft = original
         setup = true
-        refresh()
     }
 
     val stale get() = setup && original != document.asset
@@ -157,6 +244,7 @@ internal class BindingSession(private val document: CutsceneSceneDocument) {
             if (!valid || loading || stale) return
             document.applyBindings(current)
         }
+        dismiss()
         draft = null
         original = null
         setup = false

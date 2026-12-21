@@ -1,5 +1,47 @@
 @import "hollowengine:ui/styles/theme.hss";
 @import "hollowengine:ui/styles/inspector.hss";
+@import "hollowengine:ui/styles/buttons.hss";
+
+.binding-modal {
+    background: $bg-panel;
+    padding: 10px;
+    gap: 7px;
+    border-radius: $radius;
+}
+
+.binding-title {
+    foreground: $text-strong;
+    font-size: 12px;
+}
+
+.binding-bar {
+    size: 100% fit;
+    gap: 3px;
+    align-items: start center;
+}
+
+.binding-bar .button {
+    padding: 0px 5px;
+    height: 20px;
+}
+
+.binding-card {
+    margin: 2px;
+    padding: 4px;
+    background: $bg-field;
+    border: 1px $button-border;
+    border-radius: $radius;
+    text-align: center;
+}
+
+.binding-card:hover {
+    background: $button-hover;
+    border: 1px $accent;
+}
+
+.binding-card:active {
+    background: $button-pressed;
+}
 
 .cutscene-bindings {
     padding: 12px;

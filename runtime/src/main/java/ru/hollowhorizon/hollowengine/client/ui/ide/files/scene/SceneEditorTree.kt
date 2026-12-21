@@ -42,7 +42,7 @@ internal fun sceneEditorTreeTarget(state: SceneEditorState, title: String): Scen
             when (id) {
                 null -> state.clearSelection()
                 SceneRootId -> state.selectNode(null)
-                ParticipantsId -> state.animations.embedded?.configureParticipants()
+                ParticipantsId -> Unit
                 else -> {
                     rows().participants[id]?.let { (address, component) ->
                         if (component == null) state.selectNode(address) else state.selectComponent(address, component)
@@ -129,6 +129,7 @@ private fun componentMenu(state: SceneEditorState, owner: ComponentOwner, compon
 private fun addNodeItems(state: SceneEditorState, node: SceneObject): List<UiDropdownItem> = buildList {
     val document = state.prefabDocument
     val isRoot = node === document.root
+    if (isRoot) addAll(participantMenu(state, null))
     val address = if (isRoot) null else node.address
 
     val path = ComponentPath.of(node)

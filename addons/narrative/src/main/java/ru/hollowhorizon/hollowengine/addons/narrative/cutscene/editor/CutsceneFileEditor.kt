@@ -93,9 +93,10 @@ private fun CutsceneFileEditor(file: HollowIdeOpenFile) {
     val error = embedded.error
     when {
         error != null -> CutscenePreviewMessage(CutsceneLang.LOAD_FAILED.lang(error))
-        embedded.bindings.requiresSetup -> BindingPanel(file, embedded)
+        embedded.bindings.requiresSetup -> BindingPanel(embedded)
         else -> embedded.Editor(file)
     }
+    if (error == null) BindingDialogs(embedded)
 }
 
 @Composable
