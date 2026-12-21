@@ -12,9 +12,11 @@ import ru.hollowhorizon.hollowengine.common.events.entity.EntityLoadedEvent
 import ru.hollowhorizon.hollowengine.common.events.tick.TickEvent
 import ru.hollowhorizon.hollowengine.common.scene.SceneWorldSpace
 
-internal data class CutsceneSettings(val placement: CutscenePlacement, val playerBackground: Boolean)
+internal data class CutsceneSettings(
+    val placement: CutscenePlacement, val playerBackground: Boolean, val participants: List<CutsceneLandmark>,
+)
 
-private fun CutsceneAsset.settings() = CutsceneSettings(placement, playerBackground)
+private fun CutsceneAsset.settings() = CutsceneSettings(placement, playerBackground, participants)
 
 internal class CutsceneSceneDocument(
     private val path: String, asset: CutsceneAsset, bytes: ByteArray,
@@ -30,8 +32,19 @@ internal class CutsceneSceneDocument(
         return Content(resource.scene, resource.animation, resource.settings())
     }
 
-    override fun writeContent(content: Content<CutsceneSettings>) =
-        CutsceneStorage.encode(CutsceneAsset(content.scene, content.animation, content.settings.placement, content.settings.playerBackground))
+    private fun Content<CutsceneSettings>.asset() =
+        CutsceneAsset(scene, animation, settings.placement, settings.playerBackground, settings.participants)
+
+    override fun writeContent(content: Content<CutsceneSettings>) = CutsceneStorage.encode(content.asset())
+
+    val bindings = BindingSession(this)
+    val asset get() = content.asset()
+
+    fun applyBindings(next: CutsceneAsset) {
+        changeContent(Content(next.scene, next.animation, next.settings()), UndoLabel(BINDINGS + "title"))
+    }
+
+    override fun autosaveSnapshot() = if (bindings.blocked) null else super.autosaveSnapshot()
 
     var location by mutableStateOf<CutsceneLocation?>(null)
         private set
@@ -61,6 +74,7 @@ internal class CutsceneSceneDocument(
 
     override fun onSettingsChanged() {
         trial = null
+        bindings.invalidateBindings()
     }
 
     fun refresh(next: CutsceneLocation?) {
@@ -102,25 +116,40 @@ internal class CutsceneSceneDocument(
         changePlacement(placement.copy(offset = offset, dimension = placement.dimension ?: location?.dimension), UndoLabel(CutsceneLang.ORIGIN), "origin-$axis")
     }
 
-    fun refreshFromGame() = refresh(Minecraft.getInstance().level?.let { CutsceneLandmarks.capture(it) })
+    fun refreshFromGame() = refresh(Minecraft.getInstance().level?.let { bindings.location(it) })
 
     /** Scene snapshots are taken on the game thread, not from inspector composition. */
     fun observe(): AutoCloseable {
+        bindings.observe()
         var previous: ClientLevel? = null
         var dirty = true
+        var refreshRegistry = false
         val loaded = EntityLoadedEvent.register { event ->
-            if (event.entity.level().isClientSide && CutsceneLandmarks.supports(event.entity)) dirty = true
+            if (event.entity.level().isClientSide && CutsceneLandmarks.supports(event.entity)) {
+                dirty = true
+                if (bindings.uses(event.entity.uuid)) refreshRegistry = true
+            }
         }
-        val removed = EntityEvent.ClientRemoved.register { if (CutsceneLandmarks.supports(it.entity)) dirty = true }
+        val removed = EntityEvent.ClientRemoved.register {
+            if (CutsceneLandmarks.supports(it.entity)) {
+                dirty = true
+                if (bindings.uses(it.entity.uuid)) refreshRegistry = true
+            }
+        }
         val tick = TickEvent.Client.register { event ->
             val level = event.minecraft.level
             if (previous !== level || dirty) {
+                val changed = previous !== level
                 previous = level
                 dirty = false
+                if (changed) bindings.enter(level)
+                else if (refreshRegistry) bindings.refresh()
+                refreshRegistry = false
                 refreshFromGame()
             }
         }
         return AutoCloseable {
+            bindings.leave()
             tick.close()
             loaded.close()
             removed.close()

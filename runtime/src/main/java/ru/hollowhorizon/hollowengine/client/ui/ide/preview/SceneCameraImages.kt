@@ -31,6 +31,7 @@ internal object SceneCameraImages {
         return image.location
     }
     val pending get() = outputs.isNotEmpty()
+    val pendingEditorView get() = outputs.values.any { it.editor }
 
     fun beginFrame(current: ClientLevel?) {
         if (current !== level) {

@@ -593,7 +593,9 @@ internal class HollowIdeModel(
     }
 
     fun flushDocumentAutosaves() =
-        saveModifiedFiles(files.values.filter { it.documentAutosave != null }.map { it.path })
+        saveModifiedFiles(files.values.filter {
+            it.documentAutosave != null && it.needsSave && it.document.autosaveSnapshot() != null
+        }.map { it.path })
 
     private fun observeAutosave(file: HollowIdeOpenFile) {
         val sync = file.fileSync ?: return
