@@ -18,8 +18,8 @@ internal object CutsceneTemplates {
         val node = root.create("Camera")
         node.localTransform.translate(eye).rotate(rotation)
         val camera = node.addComponent<SceneCamera>()
-        val environment = root.create("Environment").addComponent<SceneEnvironment>()
-        camera.environment = environment
+        node.addComponent<SceneEnvironment>()
+        node.addComponent<SceneCameraVisibility>()
         cameraOutput(surface, camera)
         AnimationAsset(duration = 5f)
     }.copy(playerBackground = false)

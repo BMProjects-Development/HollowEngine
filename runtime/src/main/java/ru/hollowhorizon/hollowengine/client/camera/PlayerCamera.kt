@@ -35,7 +35,7 @@ internal object PlayerCamera {
             original = CameraTransform(eye, Vec3f(event.pitch, event.yaw, event.roll), pose?.fov ?: client.options.fov().get().toFloat())
             val context = CameraContext(view.id, original, client.level, client.player, TickHandler.gameTime / 20f,
                 partialTick, target.width.toFloat() / target.height.coerceAtLeast(1))
-            result = view.effects.prepare(view.context, context)
+            result = view.effects.prepare(context)
             directed = pose != null
             frame = TickHandler.renderFrame
         }

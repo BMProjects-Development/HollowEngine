@@ -40,21 +40,45 @@ class WorldViewTest {
         val original = WorldViews.current
         WorldView(context).use { outer ->
             WorldView(context).use { inner ->
-                WorldViews.withView(outer) {
+                val filter = WorldViewVisibility(npcs = false)
+                WorldViews.withView(outer, filter) {
                     WorldViews.current.frame.submit(RenderPasses.POST) { }
                     assertFailsWith<IllegalArgumentException> {
-                        WorldViews.withView(inner) {
+                        WorldViews.withView(inner, WorldViewVisibility(viewer = false)) {
+                            assertFalse(WorldViews.current.visibility.viewer)
+                            assertTrue(WorldViews.current.visibility.npcs)
                             assertTrue(WorldViews.current.frame.isEmpty)
                             assertNotSame(outer.effects, inner.effects)
                             throw IllegalArgumentException()
                         }
                     }
                     assertSame(outer, WorldViews.current)
+                    assertSame(filter, WorldViews.current.visibility)
+                    assertSame(WorldViewVisibility.ALL, inner.visibility)
                     assertFalse(WorldViews.current.frame.isEmpty)
                 }
+                assertSame(WorldViewVisibility.ALL, outer.visibility)
             }
         }
         assertSame(original, WorldViews.current)
+    }
+
+    @Test
+    fun `hiding staged objects leaves the scene available to the next pass`() {
+        val context = WorldViewContext()
+        Scene(SceneContext.CLIENT_DATA).use { scene ->
+            WorldSceneBinding.of(scene).attach(context)
+            WorldView(context).use { view ->
+                WorldViews.withView(view, WorldViewVisibility(sceneObjects = false)) {
+                    assertTrue(WorldViews.current.visibleScenes().isEmpty())
+                    assertSame(scene, context.snapshot().single().binding.scene)
+                }
+                WorldViews.withView(view) {
+                    assertSame(scene, WorldViews.current.visibleScenes().single().binding.scene)
+                }
+            }
+        }
+        assertTrue(context.snapshot().isEmpty())
     }
 
     @Test

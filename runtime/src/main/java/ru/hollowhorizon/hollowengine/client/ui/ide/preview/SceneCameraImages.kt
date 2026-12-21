@@ -70,7 +70,7 @@ internal object SceneCameraImages {
             }
             output.requested = null
             val frame = camera.capture(size) ?: continue
-            output.prepare(camera, frame)
+            output.prepare(frame)
         }
     }
 
@@ -131,10 +131,10 @@ internal object SceneCameraImages {
             world?.bounds = null
         }
 
-        fun prepare(camera: SceneCamera, frame: SceneCameraFrame) {
-            sampled = camera.worldFrame(frame)
+        fun prepare(frame: SceneCameraFrame) {
+            sampled = frame.worldFrame()
             val view = world ?: WorldPreviewView(output = true) { sampled }.also {
-                WorldSceneBinding.of(camera.scene).attach(it.context)
+                WorldSceneBinding.of(frame.camera.scene).attach(it.context)
                 WorldCameraPreviewRenderer.add(it)
                 world = it
             }

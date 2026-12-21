@@ -335,7 +335,7 @@ object RenderManager {
         val level = Minecraft.getInstance().level ?: return
         val shadows = isShadowPass
         view.lights.clear()
-        for (connection in view.context.snapshot()) {
+        for (connection in view.visibleScenes()) {
             val scene = connection.binding.scene
             if (scene.isClosed) continue
             scene.children.forEach { it.ensureModelsReady() }

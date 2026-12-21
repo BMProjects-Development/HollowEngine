@@ -27,6 +27,13 @@ public class EntityRenderDispatcherMixin {
     @Shadow public Map<EntityType<?>, EntityRenderer<?>> renderers;
     @Shadow private Map<String, EntityRenderer<? extends Player>> playerRenderers;
 
+    @Inject(method = "render", at = @At("HEAD"), cancellable = true)
+    private void hollowengine$filterCameraEntity(Entity entity, double x, double y, double z, float yaw,
+                                                 float partialTick, PoseStack stack, MultiBufferSource buffers,
+                                                 int light, CallbackInfo ci) {
+        if (!BootstrapRuntimeManager.bridge().isWorldEntityVisible(entity)) ci.cancel();
+    }
+
     @Inject(method = "onResourceManagerReload", at = @At("TAIL"))
     private void onResourceManagerReload(ResourceManager resourceManager, CallbackInfo ci, @Local EntityRendererProvider.Context context) {
         BootstrapRuntimeManager.bridge().onAddEntityRendererLayers(renderers, playerRenderers, context);

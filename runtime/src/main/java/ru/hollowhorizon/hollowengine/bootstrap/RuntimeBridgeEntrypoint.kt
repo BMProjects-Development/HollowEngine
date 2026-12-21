@@ -581,6 +581,8 @@ class RuntimeBridgeEntrypoint : RuntimeBridge {
         WorldCameraPreviewRenderer.drawGuides(camera, projection)
     }
 
+    override fun isWorldEntityVisible(entity: Entity): Boolean = WorldViews.current.visibility.shows(entity)
+
     override fun worldPreviewEntityBuffers(
         entity: Entity,
         partialTick: Float,

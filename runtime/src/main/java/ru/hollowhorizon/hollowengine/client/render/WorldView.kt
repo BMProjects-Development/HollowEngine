@@ -2,15 +2,19 @@ package ru.hollowhorizon.hollowengine.client.render
 
 import androidx.compose.runtime.mutableStateListOf
 import net.minecraft.client.multiplayer.ClientLevel
+import net.minecraft.client.player.LocalPlayer
+import net.minecraft.world.entity.Entity
+import net.minecraft.world.entity.player.Player
 import net.minecraft.world.level.Level
-import java.util.UUID
 import ru.hollowhorizon.hollowengine.client.models.internal.rendering.StaticBatchKey
 import ru.hollowhorizon.hollowengine.client.models.internal.rendering.StaticInstance
 import ru.hollowhorizon.hollowengine.client.vfx.render.SceneTextureCopy
 import ru.hollowhorizon.hollowengine.client.vfx.render.WorldEffects
+import ru.hollowhorizon.hollowengine.common.entities.NpcEntity
 import ru.hollowhorizon.hollowengine.common.events.LogicalSide
 import ru.hollowhorizon.hollowengine.common.scene.Scene
 import ru.hollowhorizon.hollowengine.common.scene.extension
+import java.util.UUID
 
 /** Membership is shared by cameras showing the same presentation. Neither side owns the other. */
 class WorldViewContext : AutoCloseable {
@@ -67,6 +71,27 @@ internal class WorldSceneConnection(val binding: WorldSceneBinding, private val 
     }
 }
 
+/** Immutable for one camera sample, shared by its color, shadow and effect passes. */
+data class WorldViewVisibility(
+    val viewer: Boolean = true,
+    val otherPlayers: Boolean = true,
+    val npcs: Boolean = true,
+    val otherEntities: Boolean = true,
+    val sceneObjects: Boolean = true,
+) {
+    fun shows(entity: Entity?): Boolean = when {
+        this === ALL || entity == null -> true
+        entity is LocalPlayer -> viewer
+        entity is Player -> otherPlayers
+        entity is NpcEntity -> npcs
+        else -> otherEntities
+    }
+
+    companion object {
+        val ALL = WorldViewVisibility()
+    }
+}
+
 /** Reusable render-thread state. Multiple views can read one context, but never share pending draws. */
 internal class WorldView(val context: WorldViewContext) : AutoCloseable {
     val id: UUID = UUID.randomUUID()
@@ -74,10 +99,13 @@ internal class WorldView(val context: WorldViewContext) : AutoCloseable {
     val entityFrame = RenderFrame(worldGeometry = true)
     val localFrame = RenderFrame(isPreview = true)
     val batches = linkedMapOf<StaticBatchKey, MutableList<StaticInstance>>()
-    val effects = WorldEffects()
+    val effects = WorldEffects(this)
     val sceneTextures = SceneTextureCopy()
     val lights = WorldSceneLighting()
     var inLevel = false
+    var visibility = WorldViewVisibility.ALL
+
+    fun visibleScenes() = if (visibility.sceneObjects) context.snapshot() else emptyList()
 
     override fun close() {
         frame.clear()
@@ -105,16 +133,21 @@ object WorldViews {
         return primary.context
     }
 
-    internal fun <T> withView(view: WorldView, draw: () -> T): T {
+    internal fun <T> withView(
+        view: WorldView, visibility: WorldViewVisibility = WorldViewVisibility.ALL, draw: () -> T,
+    ): T {
         val previous = auxiliary
+        val previousVisibility = view.visibility
+        view.visibility = visibility
         auxiliary = view
         try {
             return draw()
         } finally {
+            auxiliary = previous
+            view.visibility = previousVisibility
             view.inLevel = false
             view.batches.clear()
             view.frame.clear()
-            auxiliary = previous
         }
     }
 
