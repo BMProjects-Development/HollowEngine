@@ -6,7 +6,7 @@ import org.joml.Vector3f
 import ru.hollowhorizon.hollowengine.client.camera.CameraContext
 import ru.hollowhorizon.hollowengine.client.camera.CameraTransform
 import ru.hollowhorizon.hollowengine.client.camera.resolveModifiers
-import ru.hollowhorizon.hollowengine.client.render.WorldViewContext
+import ru.hollowhorizon.hollowengine.client.render.WorldView
 import ru.hollowhorizon.hollowengine.client.scene.WorldSceneSystems
 import ru.hollowhorizon.hollowengine.client.vfx.SceneVfxEffects
 import ru.hollowhorizon.hollowengine.client.vfx.VfxScenes
@@ -34,7 +34,7 @@ internal class CameraEffects(private val context: CameraContext, private val pos
     private val source = context.original
     private val modified = context.resolveModifiers()
     private var shake = Vec3f.ZERO
-    private var world: WorldViewContext? = null
+    private var world: WorldView? = null
     private var localRoot: SceneObject? = null
     private val blockers by lazy(LazyThreadSafetyMode.NONE) {
         buildList<ColliderVolume> {
@@ -45,7 +45,7 @@ internal class CameraEffects(private val context: CameraContext, private val pos
                 }
             }
             localRoot?.forEachSpatialRoot { addRoot(it, Mat4f.IDENTITY, Vec3.ZERO) }
-            for (connection in world?.snapshot().orEmpty()) {
+            for (connection in world?.visibleScenes().orEmpty()) {
                 val scene = connection.binding.scene
                 if (scene.isClosed) continue
                 val space = scene.context.worldSpace()
@@ -56,15 +56,21 @@ internal class CameraEffects(private val context: CameraContext, private val pos
         }
     }
 
-    fun world(view: WorldViewContext): CameraTransform {
+    fun world(view: WorldView): CameraTransform {
         world = view
-        VfxScenes.current()?.forEachPlayback { playback ->
-            collect(playback.runtime, playback.entity, origin = playback.position)
+        if (context.level != null) {
+            VfxScenes.current()?.forEachPlayback { playback ->
+                if (view.visibility.shows(playback.entity)) {
+                    collect(playback.runtime, playback.entity, origin = playback.position)
+                }
+            }
+            WorldSceneSystems.forEachEffect { effects, entity ->
+                if (entity.level() === context.level && view.visibility.shows(entity)) {
+                    collect(effects, entity, SceneWorldSpace.ofEntity(entity, context.partialTick))
+                }
+            }
         }
-        WorldSceneSystems.forEachEffect { effects, entity ->
-            if (entity.level() === context.level) collect(effects, entity, SceneWorldSpace.ofEntity(entity, context.partialTick))
-        }
-        for (connection in view.snapshot()) {
+        for (connection in view.visibleScenes()) {
             val scene = connection.binding.scene
             if (scene.isClosed || scene.extensionOrNull<Entity>() != null) continue
             scene.vfxEffects?.let { collect(it, space = scene.context.worldSpace()) }

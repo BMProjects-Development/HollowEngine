@@ -60,17 +60,14 @@ internal object CameraRigImport {
             val time = tracks[TIME]
             val weather = tracks[WEATHER]
             if (time != null || weather != null) {
-                val node = root.create("Environment")
-                val address = SceneAddress.self(node.name)
-                val environment = node.addComponent<SceneEnvironment>(id("environment"))
-                camera.environment = environment
+                val environment = mount.addComponent<SceneEnvironment>(id("environment"))
                 if (time != null) {
                     val curves = time.channels("Time")
                     environment.overrideTime = curves.any { it.visible }
-                    add(PropertyAnimationTrack(address, environment.componentId, SceneEnvironment::timeOfDay.name,
+                    add(PropertyAnimationTrack(target, environment.componentId, SceneEnvironment::timeOfDay.name,
                         curves = curves, editing = time.editing))
                 }
-                weather?.weatherTrack(environment, address)?.let(::add)
+                weather?.weatherTrack(environment, target)?.let(::add)
             }
         }
         val origin = data.origin

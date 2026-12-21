@@ -2332,19 +2332,6 @@ class MinecraftUiRenderer {
         )
     }
 
-    private fun UiRect.toScissorBounds(scaleX: Float, scaleY: Float): ScissorBounds {
-        val left = floor(x * scaleX).toInt()
-        val top = floor(y * scaleY).toInt()
-        val right = ceil((x + width) * scaleX).toInt()
-        val bottom = ceil((y + height) * scaleY).toInt()
-        return ScissorBounds(
-            x = left,
-            y = top,
-            width = (right - left).coerceAtLeast(0),
-            height = (bottom - top).coerceAtLeast(0),
-        )
-    }
-
     private fun bindRootTarget() {
         uiWriteAlpha(renderTarget?.transparent == true)
         val target = renderTarget

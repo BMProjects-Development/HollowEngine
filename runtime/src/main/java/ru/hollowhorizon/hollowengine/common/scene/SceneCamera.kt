@@ -27,8 +27,6 @@ class SceneCamera(
     @EditorNotAnimated var fixedResolution: Boolean = false,
     @EditorNotAnimated var matchViewport: Boolean = false,
 ) : Component(), TextureProvider {
-    var environment: SceneEnvironment? by componentRef()
-
     override val textureOutputs get() = COLOR
     val validClipRange get() = near.isFinite() && far.isFinite() && near > 0f && far > near
     override fun texture(output: String, context: TextureContext) = if (output in COLOR) context.camera(this) else null
@@ -59,9 +57,26 @@ enum class SceneWeather { INHERIT, CLEAR, RAIN, THUNDER }
 @SerialName("hollowengine:environment")
 @EditorCategory("hollowengine.gui.component_categories.environment")
 @EditorIcon("hollowengine:textures/gui/icons/view/preview.svg")
+@RequiresComponent(SceneCamera::class)
 @ExcludesComponent(SceneEnvironment::class)
 class SceneEnvironment(
     var overrideTime: Boolean = false,
     var timeOfDay: Float = 6000f,
     var weather: SceneWeather = SceneWeather.INHERIT,
+) : Component()
+
+/** Filters a world camera's output without changing simulation or screen layers. */
+@Registerable
+@Syncable
+@SerialName("hollowengine:camera_visibility")
+@EditorCategory("hollowengine.gui.component_categories.environment")
+@EditorIcon("hollowengine:textures/gui/icons/view/preview.svg")
+@RequiresComponent(SceneCamera::class)
+@ExcludesComponent(SceneCameraVisibility::class)
+class SceneCameraVisibility(
+    var viewer: Boolean = true,
+    var otherPlayers: Boolean = true,
+    var npcs: Boolean = true,
+    var otherEntities: Boolean = true,
+    var sceneObjects: Boolean = true,
 ) : Component()

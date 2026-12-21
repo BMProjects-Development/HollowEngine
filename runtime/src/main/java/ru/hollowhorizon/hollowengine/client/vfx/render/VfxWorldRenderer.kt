@@ -39,7 +39,7 @@ object VfxWorldRenderer {
         when (event.stage) {
             RenderStage.AFTER_SKY -> view.frame.clear()
 
-            RenderStage.AFTER_WEATHER -> view.effects.drawEffects(event, view.frame)
+            RenderStage.AFTER_WEATHER -> view.effects.drawEffects(event)
             else -> Unit
         }
     }
@@ -55,7 +55,7 @@ object VfxWorldRenderer {
 
 private const val SECONDS_PER_DAY = 1200f
 
-internal class WorldEffects : AutoCloseable {
+internal class WorldEffects(private val worldView: WorldView) : AutoCloseable {
     private val frame = VfxDrawList()
     private val activePasses = RenderFrame(isPreview = false)
     private val posts = mutableListOf<VfxPostDraw>()
@@ -117,12 +117,13 @@ internal class WorldEffects : AutoCloseable {
         }
     }
 
-    fun prepare(view: WorldViewContext, context: CameraContext): CameraTransform {
+    fun prepare(context: CameraContext): CameraTransform {
         posts.clear()
-        return CameraEffects(context, posts).world(view)
+        return CameraEffects(context, posts).world(worldView)
     }
 
-    fun drawEffects(event: RenderLevelStageEvent, world: RenderFrame) {
+    fun drawEffects(event: RenderLevelStageEvent) {
+        val world = worldView.frame
         val camera = event.camera.position
         val scene = VfxScenes.current()
         frame.clear()
@@ -138,6 +139,7 @@ internal class WorldEffects : AutoCloseable {
         frameView = null
         val levelPose = event.poseStack.last().pose()
         scene?.forEachPlayback { playback ->
+            if (!worldView.visibility.shows(playback.entity)) return@forEachPlayback
             playback.collectInWorld(frame, placeInWorld(playback, levelPose, camera.x, camera.y, camera.z), camera)
         }
         boundEntries.forEach { entry -> entry.behavior.collectInWorld(frame, entry.placement, camera) }

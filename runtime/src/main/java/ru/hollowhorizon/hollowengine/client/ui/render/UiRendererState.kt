@@ -72,6 +72,15 @@ internal data class ScissorBounds(
     val height: Int,
 )
 
+/** Match the pixel centers covered by a GL quad. At a half pixel GL includes left and bottom (UI Y points down). */
+internal fun UiRect.toScissorBounds(scaleX: Float, scaleY: Float): ScissorBounds {
+    val left = ceil(x * scaleX - 0.5f).toInt()
+    val right = ceil((x + width) * scaleX - 0.5f).toInt()
+    val top = floor(y * scaleY + 0.5f).toInt()
+    val bottom = floor((y + height) * scaleY + 0.5f).toInt()
+    return ScissorBounds(left, top, (right - left).coerceAtLeast(0), (bottom - top).coerceAtLeast(0))
+}
+
 internal const val GaussianMaxRadiusAtFullResolution = 8f
 
 internal fun gaussianSampleScale(radius: Float): Float =

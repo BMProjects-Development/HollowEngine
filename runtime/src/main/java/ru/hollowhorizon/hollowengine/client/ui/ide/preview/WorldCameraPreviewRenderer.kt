@@ -198,16 +198,16 @@ internal object WorldCameraPreviewRenderer {
                 val world = resources.world
                 val time = frame.camera?.scene?.presentationTime ?: TickHandler.gameTime / 20f
                 val context = CameraContext(world.id, source, level, player, time, partialTick, lens.aspect, frame.camera)
-                val resolved = world.effects.prepare(view.context, context)
-                val projection = lens.copy(fov = resolved.fov).projection()
                 if (!sodium && dispatcher != null) targets.updateTerrain(level, dispatcher, previewDistance)
-                val restoreEnvironment = frame.environment?.apply(level)
-                minecraft.profiler.push("ide_camera_preview")
-                try {
-                    prepareCamera(level, player, partialTick, resolved)
-                    if (editor && view.editorChunks) centers.add(ChunkPos(camera.blockPosition))
-                    activeCamera = camera
-                    WorldViews.withView(resources.world) {
+                WorldViews.withView(world, frame.visibility) {
+                    val resolved = world.effects.prepare(context)
+                    val projection = lens.copy(fov = resolved.fov).projection()
+                    val restoreEnvironment = frame.environment?.apply(level)
+                    minecraft.profiler.push("ide_camera_preview")
+                    try {
+                        prepareCamera(level, player, partialTick, resolved)
+                        if (editor && view.editorChunks) centers.add(ChunkPos(camera.blockPosition))
+                        activeCamera = camera
                         targets.bind()
                         shader.bind()
                         if (restoreEnvironment != null) lightState.`hollowengine$setDirty`(true)
@@ -219,19 +219,22 @@ internal object WorldCameraPreviewRenderer {
                         levelRenderer.prepareCullFrustum(camera.position, viewMatrix, projection)
                         levelRenderer.renderLevel(delta, false, camera, renderer, light, viewMatrix, projection)
                         shader.finish()
-                    }
-                    if (view in views) {
-                        resources.image = Image(targets.target(), projection, resolved)
-                        view.texture = targets.target().colorTextureId
-                    }
-                } finally {
-                    shader.unbind()
-                    targets.unbind()
-                    activeCamera = null
-                    minecraft.profiler.pop()
-                    if (restoreEnvironment != null) {
-                        restoreEnvironment()
-                        lightState.`hollowengine$setDirty`(true)
+                        if (view in views) {
+                            resources.image = Image(targets.target(), projection, resolved)
+                            view.texture = targets.target().colorTextureId
+                        }
+                    } finally {
+                        try {
+                            shader.unbind()
+                        } finally {
+                            targets.unbind()
+                            activeCamera = null
+                            minecraft.profiler.pop()
+                            if (restoreEnvironment != null) {
+                                restoreEnvironment()
+                                lightState.`hollowengine$setDirty`(true)
+                            }
+                        }
                     }
                 }
             }

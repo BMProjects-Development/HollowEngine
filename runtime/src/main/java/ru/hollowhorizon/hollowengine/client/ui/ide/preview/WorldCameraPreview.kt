@@ -6,6 +6,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import org.joml.Vector3d
 import ru.hollowhorizon.hollowengine.client.render.WorldViewContext
+import ru.hollowhorizon.hollowengine.client.render.WorldViewVisibility
 import ru.hollowhorizon.hollowengine.client.camera.CameraPose
 import ru.hollowhorizon.hollowengine.common.scene.SceneCamera
 import ru.hollowhorizon.hollowengine.client.ui.Modifier
@@ -25,6 +26,7 @@ data class WorldCameraPreviewFrame(
     val worldEye: Vector3d? = null,
     val lens: CameraLens? = null,
     val camera: SceneCamera? = null,
+    val visibility: WorldViewVisibility = WorldViewVisibility.ALL,
 )
 
 /** Adds a live view of the loaded world to a dock surface. Input belongs to the caller. */

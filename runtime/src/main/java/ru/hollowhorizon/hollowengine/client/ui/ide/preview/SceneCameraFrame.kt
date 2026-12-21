@@ -4,8 +4,12 @@ import net.minecraft.world.level.Level
 import org.joml.Matrix4f
 import org.joml.Quaternionf
 import org.joml.Vector3d
+import ru.hollowhorizon.hollowengine.client.render.WorldViewVisibility
 import ru.hollowhorizon.hollowengine.common.scene.SceneCamera
+import ru.hollowhorizon.hollowengine.common.scene.SceneCameraVisibility
+import ru.hollowhorizon.hollowengine.common.scene.SceneEnvironment
 import ru.hollowhorizon.hollowengine.common.scene.SceneWeather
+import ru.hollowhorizon.hollowengine.common.scene.componentOfType
 import ru.hollowhorizon.hollowengine.common.ui.scene.SurfaceResolution
 import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
 import kotlin.math.roundToLong
@@ -35,10 +39,11 @@ internal fun SceneCamera.capture(size: SurfaceResolution): SceneCameraFrame? {
     return SceneCameraFrame(view, eye, lens, size, this)
 }
 
-internal fun SceneCamera.worldFrame(frame: SceneCameraFrame): WorldCameraPreviewFrame {
+internal fun SceneCameraFrame.worldFrame(): WorldCameraPreviewFrame {
+    val node = requireNotNull(camera.sceneObject)
     val absolute = Vector3d()
-    val pose = scene.context.worldSpace().cameraPose(frame.view, absolute, frame.lens.fov)
-    val overrides = environment?.takeIf { it.isActive }?.let {
+    val pose = node.scene.context.worldSpace().cameraPose(view, absolute, lens.fov)
+    val overrides = node.componentOfType<SceneEnvironment>()?.takeIf { it.isActive }?.let {
         val weather = when (it.weather) {
             SceneWeather.INHERIT -> null
             SceneWeather.CLEAR -> WorldPreviewWeather.CLEAR
@@ -46,7 +51,10 @@ internal fun SceneCamera.worldFrame(frame: SceneCameraFrame): WorldCameraPreview
             SceneWeather.THUNDER -> WorldPreviewWeather.THUNDER
         }
         val time = it.timeOfDay.takeIf { time -> it.overrideTime && time.isFinite() }?.roundToLong()?.mod(Level.TICKS_PER_DAY.toLong())
-        WorldPreviewEnvironment(time, weather)
+        if (time == null && weather == null) null else WorldPreviewEnvironment(time, weather)
     }
-    return WorldCameraPreviewFrame(pose, overrides, worldEye = absolute, lens = frame.lens, camera = this)
+    val visibility = node.componentOfType<SceneCameraVisibility>()?.takeIf { it.isActive }?.let {
+        WorldViewVisibility(it.viewer, it.otherPlayers, it.npcs, it.otherEntities, it.sceneObjects)
+    } ?: WorldViewVisibility.ALL
+    return WorldCameraPreviewFrame(pose, overrides, worldEye = absolute, lens = lens, camera = camera, visibility = visibility)
 }

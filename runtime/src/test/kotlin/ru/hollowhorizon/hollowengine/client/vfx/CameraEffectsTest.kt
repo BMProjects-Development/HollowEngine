@@ -4,6 +4,11 @@ import net.minecraft.world.phys.Vec3
 import org.joml.Matrix4f
 import ru.hollowhorizon.hollowengine.api.SchemaType
 import ru.hollowhorizon.hollowengine.client.camera.*
+import ru.hollowhorizon.hollowengine.client.render.WorldSceneBinding
+import ru.hollowhorizon.hollowengine.client.render.WorldView
+import ru.hollowhorizon.hollowengine.client.render.WorldViewContext
+import ru.hollowhorizon.hollowengine.client.render.WorldViewVisibility
+import ru.hollowhorizon.hollowengine.client.render.WorldViews
 import ru.hollowhorizon.hollowengine.client.scene.ClientSceneContext
 import ru.hollowhorizon.hollowengine.client.scene.SceneAnimationPlayback
 import ru.hollowhorizon.hollowengine.client.vfx.render.*
@@ -51,6 +56,33 @@ class CameraEffectsTest {
             }
         } finally {
             ComponentRegistry.unregister(key)
+            registrations.asReversed().forEach { it.close() }
+        }
+    }
+
+    @Test
+    fun `a hidden stage contributes no camera post effects and stays live in the other view`() {
+        val registrations = registerVfxDescriptorsForTest()
+        try {
+            Scene(ClientSceneContext()).use { scene ->
+                scene.create("flash").attach(VfxPostEffectSpec())
+                val effects = assertNotNull(scene.vfxEffects)
+                effects.update(0.1f)
+                val shared = WorldViewContext()
+                WorldSceneBinding.of(scene).attach(shared)
+                WorldView(shared).use { view ->
+                    fun count(visible: Boolean) = WorldViews.withView(view, WorldViewVisibility(sceneObjects = visible)) {
+                        val draws = mutableListOf<VfxPostDraw>()
+                        CameraEffects(context(), draws).world(view)
+                        draws.size
+                    }
+                    assertEquals(1, count(true))
+                    assertEquals(0, count(false))
+                    assertEquals(1, count(true))
+                    assertSame(effects, scene.vfxEffects)
+                }
+            }
+        } finally {
             registrations.asReversed().forEach { it.close() }
         }
     }

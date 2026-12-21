@@ -78,6 +78,11 @@ class CutsceneUpgradeTest {
             CutsceneRun(path, saved, context = SceneContext.CLIENT_DATA).use { run ->
                 val node = run.root.child("Camera")!!
                 val camera = node.componentOfType<SceneCamera>()!!
+                assertNull(run.root.child("Environment"))
+                val environment = assertNotNull(node.componentOfType<SceneEnvironment>())
+                val tracks = saved.animation.properties.filter { it.componentId == environment.componentId }
+                assertEquals(setOf("timeOfDay", "weather"), tracks.map { it.property }.toSet())
+                assertTrue(tracks.all { it.target == SceneAddress.self("Camera") })
                 assertEquals(SurfaceResolution(800, 600), camera.frameSize(800, 600, 2048))
                 assertEquals(1, run.openView().frame(800f, 600f, 0).textureRequests.size)
                 fun compare(expected: Frame) {
@@ -89,7 +94,6 @@ class CutsceneUpgradeTest {
                     val actual = run.placement.rotation * node.worldTransform.getRotation()
                     assertEquals(1f, abs(actual.dot(expected.orientation)), 0.00001f, "$mode at ${run.seconds}")
                     assertEquals(expected.fov, camera.fov, 0.001f)
-                    val environment = assertNotNull(camera.environment)
                     assertTrue(environment.overrideTime)
                     assertEquals(expected.time, environment.timeOfDay, 0.01f)
                     assertEquals(expected.weather, environment.weather)

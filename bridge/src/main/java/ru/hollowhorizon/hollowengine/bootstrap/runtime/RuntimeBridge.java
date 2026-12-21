@@ -430,6 +430,8 @@ public interface RuntimeBridge extends AutoCloseable {
 
     default void onPlayerViewReady(Camera camera, Matrix4f projection) {}
 
+    default boolean isWorldEntityVisible(Entity entity) { return true; }
+
     default MultiBufferSource worldPreviewEntityBuffers(Entity entity, float partialTick, MultiBufferSource buffers) {
         return buffers;
     }
