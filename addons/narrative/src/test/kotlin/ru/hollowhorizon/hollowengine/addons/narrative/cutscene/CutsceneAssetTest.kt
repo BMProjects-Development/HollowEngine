@@ -16,6 +16,9 @@ import ru.hollowhorizon.hollowengine.client.ui.DrawTextCommand
 import ru.hollowhorizon.hollowengine.client.ui.UiCommandRenderer
 import ru.hollowhorizon.hollowengine.client.ui.style.UiProps
 import ru.hollowhorizon.hollowengine.common.animation.*
+import ru.hollowhorizon.hollowengine.common.models.ComponentFields
+import ru.hollowhorizon.hollowengine.common.playback.*
+import java.util.UUID
 import ru.hollowhorizon.hollowengine.common.scene.*
 import ru.hollowhorizon.hollowengine.common.ui.hud.HudLayerRegistry
 import ru.hollowhorizon.hollowengine.common.ui.scene.*
@@ -35,7 +38,7 @@ class CutsceneAssetTest {
         fun register() {
             for (type in listOf(UiSurface::class, UiText::class, UiTextStyle::class, UiOpacity::class, UiSize::class,
                 UiBox::class, UiRow::class, UiLayer::class, UiBackground::class, UiPadding::class, UiMargin::class,
-                UiAlign::class, UiImage::class, SceneCamera::class, SceneEnvironment::class,
+                ChildOf::class, SceneReplacement::class, UiAlign::class, UiImage::class, SceneCamera::class, SceneEnvironment::class,
                 SceneCameraVisibility::class, ScreenProjection::class)) {
                 if (ComponentRegistry.ofOrNull(type) == null) registrations += ComponentRegistry.registerAnnotated(type.java)
             }
@@ -175,6 +178,99 @@ class CutsceneAssetTest {
             assertEquals(64.0, position.y, 0.001)
             assertEquals(-31.0, position.z, 0.001)
             assertEquals(baseline.rect, title(active).rect)
+        }
+    }
+
+    @Test
+    fun `visual replacement is optional reversible and animatable even when the original is gone`() {
+        val original = CutsceneLandmark(UUID.randomUUID(), LandmarkKind.NPC)
+        val row = BindingEntry(original, "Smith", null, "test:map", BodyState.UNLOADED, CutsceneBasis(6.0),
+            source = ScenePrefab.empty(), rootName = "body")
+        val blank = CutsceneAsset()
+        CutsceneSceneDocument(path, blank, CutsceneStorage.encode(blank)).use { doc ->
+            doc.refresh(CutsceneLocation("test:map", emptyMap()))
+            assertTrue(doc.requestCopy(row))
+            assertEquals("Smith", doc.bindings.pendingCopy?.suggestedName)
+            assertTrue(doc.confirmCopy("Smith", true))
+            assertNull(doc.bindings.pendingCopy)
+            val stored = CutsceneStorage.read(doc.encode(), path)
+            assertTrue(stored.participants.isEmpty())
+            assertTrue(doc.history.undo())
+            assertEquals(blank, doc.asset)
+            assertTrue(doc.history.redo())
+            assertEquals(stored, doc.asset)
+            assertTrue(doc.requestCopy(row))
+            assertEquals("Smith (2)", doc.bindings.pendingCopy?.suggestedName)
+            assertFalse(doc.confirmCopy("Smith", true))
+            doc.bindings.dismiss()
+            val id = stored.scene.ops.filterIsInstance<PrefabOp.SetComponent>().single().id
+            val track = PropertyAnimationTrack(SceneAddress.self("Smith"), id, ComponentFields.ENABLED_PROPERTY,
+                listOf(TrackCurve(keys = listOf(CurveKey(0f, 1f), CurveKey(1f, 0f)))))
+            run(stored.copy(animation = AnimationAsset(duration = 2f, properties = listOf(track)))).use { run ->
+                val node = assertNotNull(run.root.child("Smith"))
+                assertEquals(original.uuid, assertIs<SceneReplacement>(node.component(id)).original)
+                assertTrue(node.componentEnabled(id))
+                run.seek(1f)
+                assertFalse(node.componentEnabled(id))
+                run.seek(0f)
+                assertTrue(node.componentEnabled(id))
+            }
+        }
+    }
+
+    @Test
+    fun `a prop uses the final participant pose and a failed replacement leaves playback intact`() {
+        val key = CutsceneLandmark(UUID.randomUUID(), LandmarkKind.NPC)
+        val hand = SceneAddress.external(key.uuid, "Hand")
+        val scene = Scene(SceneContext.CLIENT_DATA).use { stage ->
+            val root = stage.create("stage")
+            root.create("hammer").attach(ChildOf(hand))
+            ScenePrefab.capture(root)
+        }
+        val channel = TrackCurve(keys = listOf(CurveKey(0f, 0f, CurveInterpolation.LINEAR), CurveKey(1f, 4f)))
+        val track = NodeAnimationTrack(target = hand, property = NodeTrackProperty.POSITION, curves = listOf(channel))
+        val asset = saved(CutsceneAsset(scene, AnimationAsset(duration = 1f, nodes = listOf(track)), participants = listOf(key)))
+        Scene(SceneContext.CLIENT_DATA).use { external ->
+            val actor = external.create("Smith")
+            val bone = actor.create("Hand")
+            val actors = mapOf(key.uuid to actor)
+            CutsceneRun(path, asset, context = SceneContext.CLIENT_DATA, actors = actors).use { run ->
+                run.advance(0.5f)
+                val prop = run.root.child("hammer")!!
+                assertEquals(2f, bone.worldTransform.m03, 0.001f)
+                assertEquals(2f, prop.worldTransform.m03, 0.001f)
+                val bad = asset.copy(animation = asset.animation.copy(nodes = listOf(track.copy(target = hand.child("Missing")))))
+                assertFailsWith<IllegalArgumentException> {
+                    CutsceneRun(path, bad, context = SceneContext.CLIENT_DATA, actors = actors)
+                }
+                run.advance(0.25f)
+                assertEquals(3f, prop.worldTransform.m03, 0.001f)
+                assertNull(run.result)
+            }
+            assertEquals(0f, bone.worldTransform.m03, 0.001f)
+            assertFalse(actor.isRemoved)
+        }
+    }
+
+    @Test
+    fun `only advancing the run emits markers including jumps and loop boundaries`() {
+        val asset = CutsceneAsset(animation = AnimationAsset(duration = 1f,
+            events = listOf(TimelineEvent(0f, "start"), TimelineEvent(0.4f, "skip"), TimelineEvent(0.5f, "land")),
+            sections = listOf(PlaybackSection("skip", start = 0.25f, end = 0.5f,
+                before = listOf(PlaybackRule(action = PlaybackAction.SKIP))))))
+        run(asset, true).use { run ->
+            val markers = mutableListOf<String>()
+            run.onMarker = { markers += it.name }
+            run.advance(0.375f)
+            assertEquals(listOf("start", "land"), markers)
+            repeat(2) { run.openView().use { view -> view.frame(320f, 180f, 1L) } }
+            run.seek(0.5f)
+            run.paused = true
+            run.advance(1f)
+            assertEquals(2, markers.size)
+            run.paused = false
+            run.advance(0.75f)
+            assertEquals(listOf("start", "land", "start", "land"), markers)
         }
     }
 

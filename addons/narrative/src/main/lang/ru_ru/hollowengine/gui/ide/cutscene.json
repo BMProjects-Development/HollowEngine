@@ -58,6 +58,12 @@
   "bindings.objects": "Объекты",
   "bindings.npcs": "Персонажи",
   "bindings.copy": "Импорт копии",
+  "bindings.copy_name": "Название",
+  "bindings.create_copy": "Создать",
+  "bindings.hide_original": "Скрыть оригинал в катсцене",
+  "bindings.hide_hint": "Оригинал останется в мире. Его не увидят зрители постановки, пока замена активна.",
+  "bindings.copy_bound": "Оригинал останется физическим участником. Его дорожки продолжат работать.",
+  "bindings.name_taken": "Узел с таким названием уже есть.",
   "bindings.zero": "В ноль",
   "bindings.empty": "Ничего не найдено",
   "bindings.pick_hint": "Нажмите на NPC или объект в мире."

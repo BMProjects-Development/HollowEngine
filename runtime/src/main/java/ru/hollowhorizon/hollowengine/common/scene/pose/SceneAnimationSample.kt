@@ -21,11 +21,13 @@ class SceneAnimationSample(
     val seconds = seconds.coerceIn(0f, animation.duration)
     val client = root.scene.context.side == LogicalSide.CLIENT
 
+    internal fun context() = AnimatorEvaluationContext().also { it.sample(this, data) }
+
     fun evaluate() {
         if (root.isRemoved || root.scene.isClosed) return
         root.scene.evaluatePoses(scopeRoot = root, extraTargets = listOf(root)) {
             // The engine prepares all participants before applying any of their moments.
-            AnimatorEvaluationContext().also { it.sample(this, data) }
+            context()
         }
     }
 

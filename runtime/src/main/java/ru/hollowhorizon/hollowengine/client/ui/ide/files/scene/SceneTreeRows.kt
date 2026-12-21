@@ -24,6 +24,8 @@ internal fun visibleTreeComponents(node: SceneObject, isRoot: Boolean): List<Map
     }
 }
 
+internal fun SceneAddress.participantRowId() = "participant/${storageKey()}"
+
 internal class SceneTreeRows(
     private val state: SceneEditorState,
     title: String,
@@ -43,7 +45,7 @@ internal class SceneTreeRows(
         if (!open || actors.isEmpty()) return@buildList
         val entries = state.animations.session?.componentEntries().orEmpty().filter { it.key.owner != null }.groupBy { it.key.target }
         fun appendActor(address: SceneAddress, node: SceneObject, name: String, depth: Int) {
-            val id = "participant/${address.storageKey()}"
+            val id = address.participantRowId()
             participants[id] = address to null
             val expanded = expandAll || id in state.expanded
             val selected = state.selectedAddress == address

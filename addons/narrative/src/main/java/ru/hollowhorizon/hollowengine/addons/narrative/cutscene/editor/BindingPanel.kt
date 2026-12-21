@@ -136,8 +136,13 @@ internal fun BindingDialogs(document: CutsceneSceneDocument) {
     if (session.pipette) return
     val viewport = LocalUiViewport.current
     val removal = mode == Pick.REMOVE
+    val copy = session.pendingCopy
     Popup(anchorBounds = viewport, alignment = UiPopupAlignment.Centered, id = "binding-dialog",
         tags = listOf("dropdown-popup"), layer = 100, modal = true, onDismiss = session::dismiss) {
+        if (copy != null) {
+            key(copy) { CopyOptions(document, copy.suggestedName, viewport.width) }
+            return@Popup
+        }
         Column(tags = listOf("binding-modal"), modifier = Modifier.style(BindingStyle)
             .size(minOf(if (removal) 300f else 428f, viewport.width * 0.9f).px, UiLength.Fit)) {
             Row(tags = listOf("binding-bar")) {
@@ -158,6 +163,35 @@ internal fun BindingDialogs(document: CutsceneSceneDocument) {
                 Box(modifier = Modifier.grow(1f))
                 Button(bindingText("cancel"), id = "picker-cancel", onClick = session::dismiss)
                 if (removal) Button(bindingText("delete"), id = "picker-delete", kind = UiButtonKind.DANGER, onClick = session::remove)
+            }
+        }
+    }
+}
+
+@Composable
+private fun CopyOptions(document: CutsceneSceneDocument, suggestedName: String, width: Float) {
+    val session = document.bindings
+    var name by remember { mutableStateOf(suggestedName) }
+    var hide by remember { mutableStateOf(true) }
+    var failed by remember { mutableStateOf(false) }
+    val focus = LocalUiFocusRequester.current
+    LaunchedEffect(Unit) { focus.request("copy-name") }
+    Column(tags = listOf("binding-modal"), modifier = Modifier.style(BindingStyle).size(minOf(320f, width * 0.9f).px)) {
+        Text(bindingText("copy"), tags = listOf("binding-title"))
+        TextRow(bindingText("copy_name"), name, id = "copy-name") {
+            name = it
+            failed = false
+        }
+        ToggleRow(bindingText("hide_original"), hide, hint = bindingText("hide_hint")) { hide = it }
+        if (session.current.participants.any { it.uuid == session.pendingCopy?.original }) Hint(bindingText("copy_bound"))
+        val valid = document.canInsertCopy(name)
+        if (!valid && name.isNotBlank()) Hint(bindingText("name_taken"))
+        if (failed) Hint(bindingText("incompatible"))
+        Row(tags = listOf("binding-bar")) {
+            Box(modifier = Modifier.grow(1f))
+            Button(bindingText("cancel"), id = "copy-cancel", onClick = session::dismiss)
+            Button(bindingText("create_copy"), id = "copy-confirm", kind = UiButtonKind.PRIMARY, enabled = valid) {
+                failed = !document.confirmCopy(name, hide)
             }
         }
     }

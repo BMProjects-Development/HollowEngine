@@ -15,6 +15,9 @@ typealias HollowIdeFileEditor = @Composable (HollowIdeOpenFile) -> Unit
 interface HollowIdeFileDocument : AutoCloseable {
     val readOnly: Boolean
 
+    /** Cancel a document-wide gesture even when the inspector or hierarchy has focus. */
+    fun cancelInteraction(): Boolean = false
+
     /** Live modification state for documents that track their own edits. */
     val isModified: Boolean get() = false
 

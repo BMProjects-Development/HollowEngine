@@ -155,6 +155,39 @@ class SceneAnimationBinding private constructor(
         failures.throwIfAny()
     }
 
+    /** Compiling a plan neither acquires channels nor installs a pose contributor. */
+    class Prepared internal constructor(
+        private val animation: AnimationAsset,
+        private val preview: Boolean,
+        private val roles: List<AnimationRole>,
+        private val plan: Map<AnimationRole, AnimationAsset>,
+    ) {
+        val stageAnimation = plan[roles.first()] ?: AnimationAsset(duration = animation.duration)
+        private var installed = false
+
+        fun validateReplacement(previous: SceneAnimationBinding?) {
+            check(!installed)
+            AnimationOwnership.validate(roles, previous?.roles.orEmpty())
+        }
+
+        /** An isolated stage may already be driven by SceneAnimationPlayback, including its VFX clock. */
+        fun activate(stageSampledSeparately: Boolean = false): SceneAnimationBinding {
+            check(!installed) { "Animation plan has already been activated" }
+            validateReplacement(null)
+            val bound = if (stageSampledSeparately) roles.drop(1) else roles
+            val layers = if (stageSampledSeparately) plan - roles.first() else plan
+            val binding = SceneAnimationBinding(animation, preview, bound, layers)
+            try {
+                binding.install()
+                installed = true
+                return binding
+            } catch (failure: Exception) {
+                runCatching { binding.close() }.exceptionOrNull()?.let(failure::addSuppressed)
+                throw failure
+            }
+        }
+    }
+
     companion object {
         /** Lookup only. Loading a missing body or creating its scene belongs to the world owner. */
         fun target(entity: Entity, level: Level): SceneObject? {
@@ -173,17 +206,23 @@ class SceneAnimationBinding private constructor(
 
         /** Each key is the authored root of a role. No actor is spawned or reparented. */
         fun bind(stage: SceneObject, animation: AnimationAsset, roles: Map<SceneAddress, SceneObject>): SceneAnimationBinding =
-            create(stage, animation, roles, preview = false)
+            create(stage, animation, roles, preview = false).activate()
 
         /** Preview roles are visual samples owned by the same isolated preview scene. */
         fun preview(stage: SceneObject, animation: AnimationAsset, samples: Map<SceneAddress, SceneObject>): SceneAnimationBinding {
             require(samples.values.all { it.scene === stage.scene }) { "Preview targets must belong to the preview scene" }
-            return create(stage, animation, samples, preview = true)
+            return create(stage, animation, samples, preview = true).activate()
         }
+
+        /** A self-contained stage resolves all external dependencies against its declared cast. */
+        fun prepareStage(
+            stage: SceneObject, animation: AnimationAsset, roles: Map<SceneAddress, SceneObject>,
+        ): Prepared = create(stage, animation, roles, preview = false, isolatedStage = true)
 
         private fun create(
             stage: SceneObject, animation: AnimationAsset, targets: Map<SceneAddress, SceneObject>, preview: Boolean,
-        ): SceneAnimationBinding {
+            isolatedStage: Boolean = false,
+        ): Prepared {
             require(animation.duration.isFinite() && animation.duration >= 0f)
             val actors = mutableMapOf<SceneObject, AnimationActor>()
             fun role(address: SceneAddress, root: SceneObject): AnimationRole {
@@ -203,15 +242,8 @@ class SceneAnimationBinding private constructor(
                 }
             }
             require(actors.values.mapNotNull { it.level }.distinct().size <= 1) { "Animation owners belong to different levels" }
-            val plan = BoundAnimationPlan(stage, roles).compile(animation)
-            val binding = SceneAnimationBinding(animation, preview, roles, plan)
-            try {
-                binding.install()
-                return binding
-            } catch (failure: Exception) {
-                runCatching { binding.close() }.exceptionOrNull()?.let(failure::addSuppressed)
-                throw failure
-            }
+            val plan = BoundAnimationPlan(stage, roles, isolatedStage).compile(animation)
+            return Prepared(animation, preview, roles, plan)
         }
     }
 }

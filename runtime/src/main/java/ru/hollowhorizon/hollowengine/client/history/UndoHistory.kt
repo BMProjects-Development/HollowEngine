@@ -24,6 +24,9 @@ class UndoHistory(
     val canUndo: Boolean get() = state.position > 0
     val canRedo: Boolean get() = state.position < state.steps.size
 
+    /** A transient preview can consume Undo without moving the saved history cursor. */
+    var cancelPreview: (() -> Boolean)? = null
+
     /** Whether everything is as it was at the last [markSaved]. */
     val isAtSaved: Boolean get() = state.position == state.saved
 
@@ -106,6 +109,7 @@ class UndoHistory(
     /** Takes back the newest done step; one that can no longer be taken is dropped and the one before tried. */
     fun undo(): Boolean {
         if (transaction != null) return false
+        if (cancelPreview?.invoke() == true) return true
         lastMergeKey = null
         while (state.position > 0) {
             val index = state.position - 1

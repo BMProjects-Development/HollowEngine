@@ -70,12 +70,17 @@ private class AnimationClaims {
 
     private val byNode = mutableMapOf<ComponentOwner, MutableMap<AnimationChannel, AnimationRole>>()
 
-    fun acquire(key: AnimationChannel, role: AnimationRole): () -> Unit {
-        val channels = byNode.getOrPut(key.node) { mutableMapOf() }
-        val conflict = channels.entries.firstOrNull { it.value !== role && key.overlaps(it.key) }
+    fun validate(key: AnimationChannel, role: AnimationRole, replacing: Collection<AnimationRole>) {
+        val channels = byNode[key.node] ?: return
+        val conflict = channels.entries.firstOrNull { it.value !== role && it.value !in replacing && key.overlaps(it.key) }
         require(conflict == null) {
             "Conflicting animation roles '${conflict?.value?.label}' and '${role.label}' on ${key.node.ownerAddress}/${key.property}"
         }
+    }
+
+    fun acquire(key: AnimationChannel, role: AnimationRole): () -> Unit {
+        validate(key, role, emptyList())
+        val channels = byNode.getOrPut(key.node) { mutableMapOf() }
         channels[key] = role
         return {
             channels.remove(key, role)
@@ -86,6 +91,20 @@ private class AnimationClaims {
 
 /** Validation and conflict checks finish for the whole cast before the first NPC action is taken. */
 internal class AnimationOwnership : AutoCloseable {
+    companion object {
+        fun validate(roles: List<AnimationRole>, replacing: List<AnimationRole>) {
+            val proposed = AnimationClaims()
+            for (role in roles) {
+                require(role.actor.isAvailable()) { "Unavailable animation owner '${role.label}'" }
+                for (key in role.claims) {
+                    require(!key.node.isRemoved) { "Removed animation target '${role.label}'" }
+                    key.node.scene.extensionOrNull<AnimationClaims>()?.validate(key, role, replacing)
+                    proposed.acquire(key, role)
+                }
+            }
+        }
+    }
+
     private val releases = mutableListOf<() -> Unit>()
     private val actions = mutableListOf<NpcAction<Unit>>()
     val active get() = actions.all { it.isActive }

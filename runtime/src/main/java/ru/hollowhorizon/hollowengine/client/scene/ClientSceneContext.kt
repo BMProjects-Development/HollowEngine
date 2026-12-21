@@ -69,16 +69,16 @@ class ClientSceneContext(
         return SceneWorldSpace.ofEntity(entity, TickHandler.partialTick)
     }
 
-    internal var previewOwners: Map<UUID, SceneObject> = emptyMap()
+    var externalRoots: Map<UUID, SceneObject> = emptyMap()
 
     override fun resolveExternalOwner(ownerId: UUID): Scene? {
-        previewOwners[ownerId]?.let { return it.scene }
+        externalRoots[ownerId]?.let { return it.scene }
         val level = hostEntity?.level() as? ClientLevel ?: return null
         return level.entitiesForRendering().firstOrNull { !it.isRemoved && it.uuid == ownerId }?.sceneOrNull
     }
 
     override fun resolveExternalScene(ownerId: UUID): SceneObject? {
-        previewOwners[ownerId]?.let { return it }
+        externalRoots[ownerId]?.let { return it }
         val level = hostEntity?.level() as? ClientLevel ?: return null
         for (entity in level.entitiesForRendering()) {
             if (entity.isRemoved || entity.uuid != ownerId) continue

@@ -53,7 +53,7 @@ internal class CutsceneProgressPacket(
 internal object CutsceneStreams {
     private const val REPORT_TIMEOUT_TICKS = 20 * 15
     private const val UPDATE_TICKS = 4
-    private val sessions = mutableMapOf<ServerPlayer, Session>()
+    private val sessions = mutableMapOf<UUID, Session>()
 
     private class Session(
         val player: ServerPlayer, val stream: CutsceneStream, asset: CutsceneAsset, loop: Boolean,
@@ -61,7 +61,8 @@ internal object CutsceneStreams {
     ) : AutoCloseable {
         val level = player.serverLevel()
         val duration = asset.duration
-        val plan = CutsceneChunkPlan(asset, stream.basis, loop)
+        val plan = CutsceneChunkPlan(asset, stream.basis, loop,
+            asset.resolveCast(level, asset.participants.mapNotNull { level.getEntity(it.uuid) }))
         var lastReport = level.server.tickCount
         var lastUpdate = lastReport - UPDATE_TICKS
         var pending: Float? = null
@@ -115,14 +116,17 @@ internal object CutsceneStreams {
             next?.close()
             throw failure
         }
-        stop(player)
-        if (next != null) sessions[player] = next
+        // The client releases the previous ID only after preparing its replacement.
+        if (next != null) sessions[next.stream.id] = next
     }
 
     fun progress(player: ServerPlayer, id: UUID, seconds: Float?) {
-        val session = sessions[player] ?: return
-        if (id != session.stream.id || player.level() !== session.level) return
-        if (seconds == null) return stop(player)
+        val session = sessions[id] ?: return
+        if (player !== session.player || player.level() !== session.level) return
+        if (seconds == null) {
+            sessions.remove(id)?.close()
+            return
+        }
         if (seconds !in 0f..session.duration) return
         session.lastReport = session.level.server.tickCount
         session.pending = seconds
@@ -158,7 +162,7 @@ internal object CutsceneStreams {
     }
 
     fun stop(player: ServerPlayer) {
-        sessions.remove(player)?.close()
+        sessions.values.filter { it.player === player }.forEach { sessions.remove(it.stream.id)?.close() }
     }
 
     @SubscribeEvent

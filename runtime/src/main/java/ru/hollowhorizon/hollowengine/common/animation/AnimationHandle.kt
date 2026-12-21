@@ -105,20 +105,9 @@ class AnimationHandle internal constructor(
             return
         }
         val events = mutableListOf<String>()
-        val step = cursor.advance(asset, by, layer.playMode, EntityConditions(entity)) { from, to, landed ->
-            collectEvents(asset, from, to, landed, events)
-        }
+        val step = cursor.advanceWithEvents(asset, by, layer.playMode, EntityConditions(entity)) { events += it.name }
         if (step.decided) anchor(now, cursor.time, cursor.entering)
         for (event in events) if (isPlaying) fire(event)
-    }
-
-    private fun collectEvents(asset: AnimationAsset, from: Float, to: Float, landed: Boolean, reachedEvents: MutableList<String>) {
-        val events = if (to < from) asset.events.asReversed() else asset.events
-        for (event in events) {
-            val reached = if (to < from) event.time < from && event.time >= to
-                else (event.time > from || landed && event.time == from) && event.time <= to
-            if (reached) reachedEvents.add(event.name)
-        }
     }
 
     internal val layerId get() = layer.id

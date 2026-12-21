@@ -78,7 +78,7 @@ internal class WorldPickRay(
 
 internal fun SceneViewportState.pickWorldTarget(
     rect: UiRect, x: Float, y: Float, space: SceneWorldSpace, includeSurface: Boolean,
-    actors: Map<UUID, ParticipantPreview>,
+    actors: Map<UUID, ParticipantPreview>, hidden: Set<UUID>,
 ): WorldPick? {
     val client = Minecraft.getInstance()
     val level = client.level ?: return null
@@ -91,7 +91,7 @@ internal fun SceneViewportState.pickWorldTarget(
         val partialTick = TickHandler.partialTick
         for (entity in level.entitiesForRendering()) {
             if (entity !is NpcEntity && entity !is WorldObjectEntity || !entity.isAlive) continue
-            if (actors[entity.uuid]?.visible == true) continue
+            if (entity.uuid in hidden || actors[entity.uuid]?.visible == true) continue
             val bounds = when (entity) {
                 is WorldObjectEntity -> WorldObjectEditing.bounds(entity, partialTick)
                 else -> entity.boundingBox.move(entity.getPosition(partialTick).subtract(entity.position()))
@@ -99,7 +99,7 @@ internal fun SceneViewportState.pickWorldTarget(
             ray.body(entity.uuid, bounds.inflate(entity.pickRadius.toDouble()))
         }
         for ((id, actor) in actors) {
-            if (!actor.visible || actor.root.isRemoved) continue
+            if (id in hidden || !actor.visible || actor.root.isRemoved) continue
             ray.preview(id, actor.root.calculateBounds()?.toAABB() ?: continue)
         }
         ray.closest

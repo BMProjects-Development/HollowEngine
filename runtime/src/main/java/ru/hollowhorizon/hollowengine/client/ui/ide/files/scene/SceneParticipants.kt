@@ -31,7 +31,7 @@ internal class ParticipantPreview(val source: Participant, stage: Scene, val lab
 
     fun sample(
         asset: AnimationAsset, shown: AnimationAsset, time: Float, data: Map<String, Float>,
-        loaded: (SceneWorldSpace) -> Boolean,
+        loaded: (SceneWorldSpace) -> Boolean, batch: SceneAnimationPlayback.Batch,
     ) {
         if (!source.loaded) {
             val placement = trajectory.sample(shown, time)
@@ -41,7 +41,7 @@ internal class ParticipantPreview(val source: Participant, stage: Scene, val lab
                 return
             }
         }
-        player.seek(root, asset, time, data, shown)
+        player.seek(root, asset, time, data, shown, batch)
     }
 
     init {
@@ -90,6 +90,7 @@ internal class SceneParticipants(
     private var plan = emptyMap<SceneObject, AnimationAsset>()
     var actors by mutableStateOf<Map<UUID, ParticipantPreview>>(emptyMap())
         private set
+    val hiddenOriginals get() = stage?.scene?.extensionOrNull<WorldSceneBinding>()?.hiddenOriginals.orEmpty()
     var error by mutableStateOf<String?>(null)
         private set
 
@@ -111,7 +112,7 @@ internal class SceneParticipants(
             }
             actors = previews
             val lookup = previews.mapValues { it.value.root }
-            for (node in lookup.values + root) (node.scene.context as? ClientSceneContext)?.previewOwners = lookup
+            for (node in lookup.values + root) (node.scene.context as? ClientSceneContext)?.externalRoots = lookup
             publishVisible(root)
             timeline.setParticipants(previews)
         } catch (failure: Exception) {
@@ -146,7 +147,7 @@ internal class SceneParticipants(
             val keyed = track.curves.filter { it.visible && it.keys.isNotEmpty() }
             nodes[index] = track.copy(curves = keyed + initial.curves.filter { axis -> keyed.none { it.channel == axis.channel } })
         }
-        val result = BoundAnimationPlan(root, roles).compile(asset.copy(nodes = nodes))
+        val result = BoundAnimationPlan(root, roles, isolatedStage = true).compile(asset.copy(nodes = nodes))
         return roles.associate { it.root to (result[it] ?: AnimationAsset(duration = asset.duration)) }
     }
 
@@ -161,13 +162,15 @@ internal class SceneParticipants(
             }
             val shown = if (held === asset) plan else project(root, held)
             var visibilityChanged = false
+            val batch = SceneAnimationPlayback.Batch()
             for (actor in actors.values) {
                 val visible = actor.visible
-                actor.sample(plan.getValue(actor.root), shown.getValue(actor.root), timeline.time, data, loaded)
+                actor.sample(plan.getValue(actor.root), shown.getValue(actor.root), timeline.time, data, loaded, batch)
                 if (visible != actor.visible) visibilityChanged = true
             }
             if (visibilityChanged) publishVisible(root)
-            player.seek(root, plan.getValue(root), timeline.time, data, shown.getValue(root))
+            player.seek(root, plan.getValue(root), timeline.time, data, shown.getValue(root), batch)
+            batch.evaluate()
             error = null
         } catch (failure: IllegalArgumentException) {
             error = failure.message ?: failure.javaClass.simpleName
@@ -176,7 +179,7 @@ internal class SceneParticipants(
 
     private fun releaseActors() {
         stage?.scene?.takeUnless { it.isClosed }?.let {
-            (it.context as? ClientSceneContext)?.previewOwners = emptyMap()
+            (it.context as? ClientSceneContext)?.externalRoots = emptyMap()
             it.extensionOrNull<WorldSceneBinding>()?.replaceEntities(emptyMap())
         }
         if (actors.isNotEmpty()) session?.setParticipants(emptyMap())

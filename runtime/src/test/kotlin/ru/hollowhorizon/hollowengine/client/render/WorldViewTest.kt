@@ -8,8 +8,57 @@ import ru.hollowhorizon.hollowengine.common.utils.math.QuatF
 import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
 import ru.hollowhorizon.hollowengine.common.utils.math.deg
 import kotlin.test.*
+import java.util.UUID
 
 class WorldViewTest {
+    @Test
+    fun `active copies hide only their original across primary and secondary views`() = TestComponentTypes().use { types ->
+        types.register(SceneReplacement::class)
+        val original = UUID.randomUUID()
+        val other = UUID.randomUUID()
+        val context = WorldViewContext()
+        WorldView(context).use { game ->
+            WorldView(context).use { camera ->
+                Scene(SceneContext.CLIENT_DATA).use { scene ->
+                    val root = scene.create("stage")
+                    val copy = root.create("blacksmith")
+                    val id = copy.attach(SceneReplacement(original))
+                    val binding = WorldSceneBinding.of(scene)
+                    val connection = binding.attach(context)
+                    assertEquals(setOf(original), game.visibility.excludedEntities)
+                    assertTrue(WorldViews.current.visibility.excludedEntities.isEmpty())
+                    WorldViews.withView(camera, WorldViewVisibility(excludedEntities = setOf(other))) {
+                        assertEquals(setOf(original, other), camera.visibility.excludedEntities)
+                    }
+                    WorldViews.withView(camera, WorldViewVisibility(sceneObjects = false)) {
+                        assertTrue(camera.visibility.excludedEntities.isEmpty())
+                    }
+                    root.enabled = false
+                    assertTrue(game.visibility.excludedEntities.isEmpty())
+                    root.enabled = true
+                    assertEquals(setOf(original), game.visibility.excludedEntities)
+                    copy.setComponentEnabled(id, false)
+                    assertTrue(game.visibility.excludedEntities.isEmpty())
+                    copy.setComponentEnabled(id, true)
+                    copy.setComponent(id, SceneReplacement(other))
+                    assertEquals(setOf(other), game.visibility.excludedEntities)
+                    val another = root.create("second")
+                    another.attach(SceneReplacement(other))
+                    copy.remove()
+                    assertEquals(setOf(other), game.visibility.excludedEntities)
+                    another.isVisible = false
+                    assertTrue(game.visibility.excludedEntities.isEmpty())
+                    another.isVisible = true
+                    connection.close()
+                    assertTrue(game.visibility.excludedEntities.isEmpty())
+                    binding.attach(context)
+                    assertEquals(setOf(other), game.visibility.excludedEntities)
+                }
+                assertTrue(game.visibility.excludedEntities.isEmpty())
+            }
+        }
+    }
+
     @Test
     fun `contexts share a scene without duplicating submissions or taking ownership`() {
         val scene = Scene(SceneContext.CLIENT_DATA)

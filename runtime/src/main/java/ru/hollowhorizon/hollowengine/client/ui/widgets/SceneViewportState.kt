@@ -167,6 +167,9 @@ class SceneViewportState(
         }
 
     var selectedNode: () -> SceneObject? = { null }
+    internal var additionalSkeletons: () -> List<SceneObject> = { emptyList() }
+
+    internal fun skeletonRoots(root: SceneObject) = listOf(root) + additionalSkeletons().filterNot { it.isRemoved || it.scene.isClosed }
     var selectedComponentId: () -> UUID? = { null }
     var selection: () -> Vec3f? = { null }
 
@@ -407,7 +410,7 @@ class SceneViewportState(
     fun bonesAt(root: SceneObject, x: Float, y: Float, radius: Float = PICK_RADIUS): List<SceneObject> {
         if (viewportWidth <= 1f || viewportHeight <= 1f || root.isRemoved) return emptyList()
         val matrix = panelMatrix(viewportWidth, viewportHeight)
-        return SkeletonLayout.of(root).mapNotNull { bone ->
+        return skeletonRoots(root).flatMap { SkeletonLayout.of(it) }.mapNotNull { bone ->
             val head = project(matrix, Vector3f(bone.head.x, bone.head.y, bone.head.z)) ?: return@mapNotNull null
             val tail = project(matrix, Vector3f(bone.tail.x, bone.tail.y, bone.tail.z)) ?: return@mapNotNull null
             val distance = distanceToSegment(x, y, head.x, head.y, tail.x, tail.y)

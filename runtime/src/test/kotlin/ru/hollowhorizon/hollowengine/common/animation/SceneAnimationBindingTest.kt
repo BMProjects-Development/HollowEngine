@@ -145,6 +145,63 @@ class SceneAnimationBindingTest {
     }
 
     @Test
+    fun `preflight does not steal channels and an owner loss invalidates a prepared plan`() {
+        Scene(SceneContext.SERVER_DATA).use { scene ->
+            val stage = scene.create("stage")
+            val actor = scene.create("actor")
+            val hand = actor.create("Hand")
+            val roles = mapOf(guard to actor)
+            SceneAnimationBinding.bind(stage, gesture(), roles).use { active ->
+                active.evaluate(0.5f)
+                val next = SceneAnimationBinding.prepareStage(stage, gesture(), roles)
+                assertFailsWith<IllegalArgumentException> { next.validateReplacement(null) }
+                next.validateReplacement(active)
+                assertTrue(active.isActive)
+                assertEquals(2f, hand.localTransform.translation.x, 0.001f)
+                active.evaluate(0.625f)
+                assertEquals(3f, hand.localTransform.translation.x, 0.001f)
+                hand.remove()
+                assertFailsWith<IllegalArgumentException> { next.validateReplacement(active) }
+            }
+        }
+    }
+
+    @Test
+    fun `preflight checks persistent references and overlapping temporary constraints before installation`() {
+        Scene(SceneContext.SERVER_DATA).use { scene ->
+            val stage = scene.create("stage")
+            val a = stage.create("A")
+            val b = stage.create("B")
+            val id = a.attach(ChildOf(SceneAddress.external(UUID.randomUUID())))
+            assertFailsWith<IllegalArgumentException> { SceneAnimationBinding.prepareStage(stage, AnimationAsset(), emptyMap()) }
+            a.detach(id)
+            fun constraint(from: String, to: String, start: Float, end: Float) = AnimationAttachment(
+                SceneAddress.self(from), UUID.randomUUID(), encodeComponent(ChildOf(SceneAddress.self(to))),
+                listOf(AnimationWindow(start, end)),
+            )
+            val first = constraint("A", "B", 0f, 0.4f)
+            val second = constraint("B", "A", 0.6f, 1f)
+            fun prepare(other: AnimationAttachment) = SceneAnimationBinding.prepareStage(stage,
+                AnimationAsset(attachments = listOf(first, other)), emptyMap())
+            prepare(second)
+            val failure = assertFailsWith<IllegalArgumentException> { prepare(constraint("B", "A", 0.3f, 1f)) }
+            assertContains(failure.message.orEmpty(), "Cyclic")
+            val forward = "test:bindings/forward.anim"
+            val reverse = "test:bindings/reverse.anim"
+            AnimationAssets.put(forward, AnimationAsset(duration = 1f, attachments = listOf(first)))
+            AnimationAssets.put(reverse, AnimationAsset(duration = 1f, attachments = listOf(second)))
+            val clips = listOf(AnimationClipPlacement(clip = forward),
+                AnimationClipPlacement(clip = reverse, row = 1))
+            val nested = AnimationAsset(duration = 1f, clips = clips)
+            SceneAnimationBinding.prepareStage(stage, nested, emptyMap())
+            val overlapping = nested.copy(clips = listOf(clips[0], clips[1].copy(trimIn = 0.6f)))
+            assertFailsWith<IllegalArgumentException> { SceneAnimationBinding.prepareStage(stage, overlapping, emptyMap()) }
+            assertTrue(a.components.isEmpty())
+            assertTrue(b.components.isEmpty())
+        }
+    }
+
+    @Test
     fun `two roles share an actor on different channels and failed acquisitions leave no claims`() {
         Scene(SceneContext.SERVER_DATA).use { scene ->
             val stage = scene.create("stage")

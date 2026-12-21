@@ -16,6 +16,7 @@ import ru.hollowhorizon.hollowengine.common.animation.NodeTrackProperty
 import ru.hollowhorizon.hollowengine.common.scene.*
 import ru.hollowhorizon.hollowengine.common.scripting.nodes.NODE_SCRIPT_ID
 import ru.hollowhorizon.hollowengine.common.utils.math.TrsTransformF
+import java.util.UUID
 
 private fun participantText(key: String) = "hollowengine.gui.ide.objects.participant.$key".lang
 
@@ -26,8 +27,8 @@ internal fun participantMenu(state: SceneEditorState, address: SceneAddress?): L
     add(UiDropdownItem(participantText("copy")) { state.copyParticipant(actor) })
 }
 
-internal fun ScenePrefab.visualCopy(transform: TrsTransformF): ScenePrefab {
-    val visualOps = ops.filterNot { op ->
+internal fun ScenePrefab.visualCopy(transform: TrsTransformF, original: UUID? = null): ScenePrefab {
+    val visualOps = ops.filterNotTo(mutableListOf()) { op ->
         when (op) {
             is PrefabOp.SetComponent -> {
                 var external = false
@@ -35,21 +36,24 @@ internal fun ScenePrefab.visualCopy(transform: TrsTransformF): ScenePrefab {
                     if (it.isExternal) external = true
                     it
                 }
-                op.isScene || external || op.component.getString("type") == NODE_SCRIPT_ID
+                op.isScene || external || op.component.getString("type") == NODE_SCRIPT_ID ||
+                    op.component.getString("type") == SceneReplacement.ID
             }
             is PrefabOp.RemoveComponent -> op.isScene
             else -> false
         }
     }
+    if (original != null) {
+        val replacement = requireNotNull(SceneComponentData.encode(SceneReplacement(original), enabled = true))
+        visualOps += PrefabOp.SetComponent(id = UUID.randomUUID(), component = replacement)
+    }
     return withOps(visualOps).placed(transform, placements.switches[emptyList()] ?: true)
 }
 
-internal fun SceneEditorState.copyParticipant(actor: ParticipantPreview): Boolean {
+internal fun SceneEditorState.copyParticipant(actor: ParticipantPreview) {
     val pose = actor.root.worldTransform
     val transform = TrsTransformF().setCompositionOf(pose.getTranslation(), pose.getRotation(), pose.getScale())
-    val copy = actor.source.source.visualCopy(transform)
-    if (copy.childProblem(root) != null) return false
-    return insertBranch(this, root, copy.insertion(root, actor.source.rootName))
+    animations.embedded?.requestVisualCopy(actor.source.id, actor.source.source, actor.label, transform)
 }
 
 internal fun participantInspector(state: SceneEditorState, address: SceneAddress): InspectorTarget? {

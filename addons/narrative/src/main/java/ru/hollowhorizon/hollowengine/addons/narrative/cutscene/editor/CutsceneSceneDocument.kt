@@ -48,10 +48,21 @@ internal class CutsceneSceneDocument(
         changeContent(Content(next.scene, next.animation, next.settings()), UndoLabel(BINDINGS + "title"))
     }
 
-    fun withCopy(asset: CutsceneAsset, row: BindingEntry): CutsceneAsset? {
-        val origin = asset.placement.resolve(location).basis ?: return null
-        val pose = row.basis?.relativeTo(origin)?.space ?: return null
-        return asset.copy(scene = withVisualCopy(asset.scene, row.source ?: return null, row.rootName ?: return null, pose))
+    fun requestCopy(row: BindingEntry): Boolean {
+        val origin = shown.resolve(location).basis ?: return false
+        val pose = row.basis?.relativeTo(origin)?.space ?: return false
+        val name = row.name.ifBlank { row.rootName ?: return false }
+        requestVisualCopy(row.key.uuid, row.source ?: return false, name, pose)
+        return true
+    }
+
+    override fun configureVisualCopy(copy: VisualCopy) = bindings.configureCopy(copy)
+
+    fun confirmCopy(name: String, hideOriginal: Boolean): Boolean {
+        val copy = bindings.pendingCopy ?: return false
+        if (!insertVisualCopy(copy, name, hideOriginal)) return false
+        bindings.dismiss()
+        return true
     }
 
     override fun autosaveSnapshot() = if (bindings.blocked) null else super.autosaveSnapshot()
@@ -60,6 +71,13 @@ internal class CutsceneSceneDocument(
         private set
     var trial by mutableStateOf<CutscenePlacement?>(null)
         private set
+    init {
+        history.cancelPreview = {
+            val active = trial != null
+            if (active) resetPreview()
+            active
+        }
+    }
     val placement get() = settings.placement
     override val participantGroup get() = (BINDINGS + "actors").lang
     override fun participantActions(id: UUID?) = bindings.actions(id)

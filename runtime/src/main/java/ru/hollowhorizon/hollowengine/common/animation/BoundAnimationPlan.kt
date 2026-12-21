@@ -13,9 +13,10 @@ import java.util.UUID
 
 /** Projects each clip into owner-local coordinates once, before installing any pose contributor. */
 internal class BoundAnimationPlan(
-    stage: SceneObject, private val roles: List<AnimationRole>,
+    stage: SceneObject, private val roles: List<AnimationRole>, isolatedStage: Boolean,
 ) {
     private val client = stage.scene.context.side == LogicalSide.CLIENT
+    private val dependencies = if (isolatedStage) AnimationDependencies(roles) else null
     private val stack = Collections.newSetFromMap(IdentityHashMap<AnimationAsset, Boolean>())
     private val temporary = mutableMapOf<Pair<ComponentOwner, UUID>, Component>()
     private val checks = mutableListOf<() -> Unit>()
@@ -41,6 +42,7 @@ internal class BoundAnimationPlan(
         val stage = roles.single { it.address.isSelfRoot }
         val result = project(animation, Scope(stage, stage.address, stage.root))
         checks.forEach { it() }
+        dependencies?.validate()
         return result
     }
 
@@ -97,7 +99,9 @@ internal class BoundAnimationPlan(
         return external
     }
 
-    private fun project(asset: AnimationAsset, scope: Scope, includeScene: Boolean = true): Map<AnimationRole, AnimationAsset> {
+    private fun project(
+        asset: AnimationAsset, scope: Scope, includeScene: Boolean = true, clock: AnimationWindowClock? = null,
+    ): Map<AnimationRole, AnimationAsset> {
         require(stack.size < AnimationNla.MAX_NESTING_DEPTH && stack.add(asset)) {
             "Cyclic or too deeply nested animation at '${scope.path}'"
         }
@@ -115,6 +119,10 @@ internal class BoundAnimationPlan(
             }
             val problem = dest.owner.attachmentProblem(decoded, local = true, replacing = binding.id)
             require(problem == null) { "Attachment '${binding.id}' at '${dest.path}': $problem" }
+            require(binding.windows.all { window ->
+                window.start.isFinite() && (window.end?.let { it.isFinite() && it >= window.start } != false)
+            }) { "Invalid attachment window '${binding.id}'" }
+            dependencies?.constraint(dest.owner, decoded, true, binding.windows, clock)
             temporary[dest.owner to binding.id] = decoded
             if (dest.owner is Scene && decoded is ChildOf) dest.role.placementConstraints += binding.id
             dest.role.claim(dest.owner, "", binding.id)
@@ -145,17 +153,21 @@ internal class BoundAnimationPlan(
         }
         for (placement in asset.clips) {
             require(placement.target?.isScene != true) { "A clip placement requires a node" }
+            require(placement.start.isFinite() && placement.end.isFinite() && placement.length >= 0f &&
+                placement.trimIn.isFinite() && placement.speed.isFinite()) { "Invalid timing for clip '${placement.clip}'" }
             val dest = resolve(scope, placement.target)
             val pose = target(dest.node)
             val resolved = requireNotNull(placement.resolveClip(pose, client)) {
                 "Missing clip '${placement.clip}' at '${dest.path}'"
             }
             val child = resolved.asset
+            require(resolved.duration.isFinite() && resolved.duration >= 0f) { "Invalid duration for clip '${placement.clip}'" }
             if (child == null) {
                 claimModelClip(dest, pose, placement, resolved)
                 part(dest.role).clips += placement.bound(scope.relative(dest).takeUnless { it.isSelfRoot }, resolved)
             } else {
-                for ((role, projected) in project(child, dest, includeScene && placement.mask.includesScene)) {
+                val window = if (dependencies != null) AnimationWindowClock(asset, placement, child.duration, clock) else null
+                for ((role, projected) in project(child, dest, includeScene && placement.mask.includesScene, window)) {
                     val relative = if (role === dest.role) scope.relative(dest).takeUnless { it.isSelfRoot } else null
                     part(role).clips += placement.bound(relative, AuthoredAnimationClip(placement.clip, projected))
                 }

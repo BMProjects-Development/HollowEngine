@@ -7,6 +7,7 @@ import ru.hollowhorizon.hollowengine.client.models.internal.NodeDefinition
 import ru.hollowhorizon.hollowengine.client.models.internal.Scene as ModelScene
 import ru.hollowhorizon.hollowengine.client.models.internal.Skin
 import ru.hollowhorizon.hollowengine.client.scene.ClientSceneContext
+import ru.hollowhorizon.hollowengine.client.ui.widgets.SceneViewportState
 import ru.hollowhorizon.hollowengine.common.models.poseName
 import ru.hollowhorizon.hollowengine.common.scene.Scene
 import ru.hollowhorizon.hollowengine.common.utils.math.Mat4f
@@ -19,6 +20,28 @@ import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 class SkeletonLayoutTest {
+    @Test
+    fun `picking follows the same external skeletons as the overlay`() {
+        val hand = NodeDefinition(1, "hand", mutableListOf(), TrsTransformF().translate(0f, 1f, 0f))
+        val arm = NodeDefinition(0, "arm", mutableListOf(hand), TrsTransformF())
+        hand.parent = arm
+        val model = Model(0, listOf(ModelScene(listOf(arm))), emptySet())
+        Scene(ClientSceneContext()).use { stage ->
+            val root = stage.create("stage")
+            val viewport = SceneViewportState(initialYaw = 0f, initialPitch = 0f, initialTargetY = 0.5f)
+            viewport.viewportWidth = 640f
+            viewport.viewportHeight = 360f
+            Scene(ClientSceneContext()).use { actor ->
+                val body = actor.create("smith")
+                ModelSceneInstance.create(body, "body", model)
+                assertTrue(viewport.bonesAt(root, 320f, 180f).isEmpty())
+                viewport.additionalSkeletons = { listOf(body) }
+                assertEquals(actor, viewport.bonesAt(root, 320f, 180f).first().scene)
+            }
+            assertTrue(viewport.bonesAt(root, 320f, 180f).isEmpty())
+        }
+    }
+
     @Test
     fun `skeleton layout spans multiple models nested models and rig added bones on scene hierarchy`() {
         val hand = NodeDefinition(2, "hand", mutableListOf(), TrsTransformF().translate(0f, 1f, 0f))

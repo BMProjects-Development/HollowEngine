@@ -53,11 +53,15 @@ object CutscenePlayer {
         val ref = asset.placement.reference
         val location = if (ref != null && stream == null) CutsceneLandmarks.capture(level, ref.uuid)
             else CutsceneLocation(level.dimension().location().toString(), emptyMap())
-        val run = CutsceneRun(path, asset, loop, anchor, location = location, serverPlacement = stream?.basis)
+        val actors = asset.resolveCast(level, level.entitiesForRendering())
+        val run = CutsceneRun(path, asset, loop, anchor, location = location, serverPlacement = stream?.basis,
+            actors = actors, deferred = true)
         try {
+            run.validateReplacement(current)
             val view = run.openView(gameHud = true)
-            release(CutsceneResult.REPLACED)
             WorldSceneBinding.of(run.root.scene).attach(WorldViews.game(level))
+            release(CutsceneResult.REPLACED)
+            run.activate()
             showing = Showing(level, run, view, stream?.let { CutsceneChunkWatch(level, it) }, stream)
         } catch (failure: Exception) {
             run.finish(CutsceneResult.FAILED)

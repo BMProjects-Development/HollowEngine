@@ -2,6 +2,10 @@ package ru.hollowhorizon.hollowengine.client.render
 
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import net.minecraft.Util
 import net.minecraft.client.multiplayer.ClientLevel
 import net.minecraft.client.player.LocalPlayer
 import net.minecraft.world.entity.Entity
@@ -13,7 +17,12 @@ import ru.hollowhorizon.hollowengine.client.vfx.render.SceneTextureCopy
 import ru.hollowhorizon.hollowengine.client.vfx.render.WorldEffects
 import ru.hollowhorizon.hollowengine.common.entities.NpcEntity
 import ru.hollowhorizon.hollowengine.common.events.LogicalSide
+import ru.hollowhorizon.hollowengine.common.scene.ComponentChange
 import ru.hollowhorizon.hollowengine.common.scene.Scene
+import ru.hollowhorizon.hollowengine.common.scene.SceneChangedEvent
+import ru.hollowhorizon.hollowengine.common.scene.SceneObject
+import ru.hollowhorizon.hollowengine.common.scene.SceneReplacement
+import ru.hollowhorizon.hollowengine.common.scene.spatialScope
 import ru.hollowhorizon.hollowengine.common.scene.extension
 import java.util.UUID
 
@@ -21,7 +30,20 @@ import java.util.UUID
 class WorldViewContext : AutoCloseable {
     private val connections = mutableStateListOf<WorldSceneConnection>()
     private val replaced = derivedStateOf { connections.mapNotNullTo(mutableSetOf()) { it.replaces } }
+    private val hiddenByCopies by derivedStateOf {
+        buildSet {
+            for (connection in connections) if (connection.replaces == null) addAll(connection.binding.hiddenOriginals)
+        }
+    }
+    internal val gameVisibility by derivedStateOf { visibility(WorldViewVisibility.ALL) }
     private var closed = false
+
+    internal fun visibility(filter: WorldViewVisibility): WorldViewVisibility {
+        val originals = if (filter.sceneObjects) hiddenByCopies else emptySet()
+        val actors = replacements()
+        if (originals.isEmpty() && actors.isEmpty()) return filter
+        return filter.copy(excludedEntities = filter.excludedEntities + actors + originals, hiddenStandIns = originals)
+    }
 
     internal fun connect(connection: WorldSceneConnection) {
         check(!closed) { "World view context is closed" }
@@ -49,6 +71,31 @@ class WorldSceneBinding private constructor(val scene: Scene) : AutoCloseable {
     private val connections = mutableStateListOf<WorldSceneConnection>()
     private var replacements = emptyMap<UUID, WorldStandIn>()
 
+    internal var hiddenOriginals by mutableStateOf(collectOriginals())
+        private set
+
+    private val changes = scene.onChanged.register { event ->
+        when (event) {
+            is SceneChangedEvent.Activity, is SceneChangedEvent.Hierarchy -> Unit
+            is SceneChangedEvent.Component -> if (event.change !is ComponentChange.Removed &&
+                event.owner.component(event.id) !is SceneReplacement) return@register
+            else -> return@register
+        }
+        scene.defer {
+            if (hiddenOriginals.isNotEmpty() || scene.activeBindings(SceneReplacement::class).isNotEmpty()) {
+                hiddenOriginals = collectOriginals()
+            }
+        }
+    }
+
+    private fun collectOriginals(): Set<UUID> = buildSet {
+        for ((owner, id) in scene.activeBindings(SceneReplacement::class)) {
+            if (owner !is SceneObject || !owner.isVisible || owner.spatialScope != null) continue
+            val replacement = owner.component(id) as? SceneReplacement ?: continue
+            if (replacement.original != Util.NIL_UUID) add(replacement.original)
+        }
+    }
+
     internal fun replaceEntities(next: Map<UUID, WorldStandIn>) {
         replacements = next
         connections.forEach { it.replaceEntities(next) }
@@ -69,7 +116,10 @@ class WorldSceneBinding private constructor(val scene: Scene) : AutoCloseable {
         connections.remove(connection)
     }
 
-    override fun close() = connections.toList().forEach(WorldSceneConnection::close)
+    override fun close() {
+        changes.close()
+        connections.toList().forEach(WorldSceneConnection::close)
+    }
 
     companion object {
         fun of(scene: Scene): WorldSceneBinding {
@@ -105,6 +155,7 @@ data class WorldViewVisibility(
     val otherEntities: Boolean = true,
     val sceneObjects: Boolean = true,
     val excludedEntities: Set<UUID> = emptySet(),
+    internal val hiddenStandIns: Set<UUID> = emptySet(),
 ) {
     fun shows(entity: Entity?): Boolean = when {
         this === ALL || entity == null -> true
@@ -131,11 +182,13 @@ internal class WorldView(val context: WorldViewContext) : AutoCloseable {
     val sceneTextures = SceneTextureCopy()
     val lights = WorldSceneLighting()
     var inLevel = false
-    var visibility = WorldViewVisibility.ALL
+    internal var frameVisibility: WorldViewVisibility? = null
+    val visibility get() = frameVisibility ?: context.gameVisibility
 
     fun visibleScenes() = context.snapshot().filter { connection ->
         when {
             connection.replaces == null -> visibility.sceneObjects
+            connection.replaces in visibility.hiddenStandIns -> false
             connection.npc -> visibility.npcs
             else -> visibility.otherEntities
         }
@@ -171,19 +224,14 @@ object WorldViews {
         view: WorldView, visibility: WorldViewVisibility = WorldViewVisibility.ALL, draw: () -> T,
     ): T {
         val previous = auxiliary
-        val previousVisibility = view.visibility
-        val replaced = view.context.replacements()
-        view.visibility = when {
-            replaced.isEmpty() -> visibility
-            visibility.excludedEntities.isEmpty() -> visibility.copy(excludedEntities = replaced)
-            else -> visibility.copy(excludedEntities = visibility.excludedEntities + replaced)
-        }
+        val previousVisibility = view.frameVisibility
+        view.frameVisibility = view.context.visibility(visibility)
         auxiliary = view
         try {
             return draw()
         } finally {
             auxiliary = previous
-            view.visibility = previousVisibility
+            view.frameVisibility = previousVisibility
             view.inLevel = false
             view.batches.clear()
             view.frame.clear()

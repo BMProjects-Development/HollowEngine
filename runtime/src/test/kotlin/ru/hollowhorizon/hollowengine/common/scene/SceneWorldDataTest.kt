@@ -31,8 +31,10 @@ class SceneWorldDataTest {
         @Local var manual = 0
         @Local var observed = -1
         @Local var capturePose = false
+        @Local var captureField = false
         override fun onAwake() { observed = count + manual }
         override fun onSave(tag: CompoundTag) {
+            if (captureField) tag.putFloat("field", opening)
             if (capturePose) tag.putFloat("opening", (owner as SceneObject).localTransform.translation.x)
             if (manual != 0) tag.putInt("manual", manual)
         }
@@ -264,6 +266,7 @@ class SceneWorldDataTest {
             val node = root.children.single()
             val counter = root.counter()
             counter.opening = 2f
+            counter.captureField = true
             val track = PropertyAnimationTrack(
                 target = node.address, componentId = component, property = "opening",
                 curves = listOf(TrackCurve(keys = listOf(CurveKey(0f, 10f, CurveInterpolation.LINEAR)))),
@@ -278,9 +281,33 @@ class SceneWorldDataTest {
             assertEquals(6f, counter.opening)
             val state = assertNotNull(SceneWorldData.write(root)).getCompound("state")
             assertEquals(2f, state.getCompound(state.allKeys.single()).getCompound("fields").getFloat("opening"))
+            assertEquals(6f, state.getCompound(state.allKeys.single()).getCompound("section").getFloat("field"))
             assertEquals(6f, counter.opening)
             player.clear()
             assertEquals(2f, counter.opening)
+        }
+    }
+
+    @Test
+    fun manualSaveReadsAnimatedPoseWhileRestPoseRemainsAvailable() {
+        source.files[door] = door("leaf", "wood")
+        Scene(SceneContext.SERVER).use { scene ->
+            val root = scene.create("door")
+            root.setSceneSource(SceneSource(door.toString()))
+            val leaf = root.children.single()
+            val initial = leaf.localTransform.translation.x
+            root.counter().capturePose = true
+            val track = NodeAnimationTrack(target = SceneAddress.self(leaf.name), property = NodeTrackProperty.POSITION,
+                curves = listOf(TrackCurve(keys = listOf(CurveKey(0f, 9f)))))
+            SceneAnimationBinding.bind(root, AnimationAsset(nodes = listOf(track)), emptyMap()).use {
+                it.evaluate(0f)
+                assertEquals(9f, leaf.localTransform.translation.x)
+                val state = assertNotNull(SceneWorldData.write(root)).getCompound("state")
+                val section = state.getCompound(state.allKeys.single()).getCompound("section")
+                assertEquals(9f, section.getFloat("opening"))
+                assertEquals(initial, leaf.restPose().translation.x)
+                assertEquals(9f, leaf.localTransform.translation.x)
+            }
         }
     }
 

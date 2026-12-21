@@ -9,13 +9,16 @@ import ru.hollowhorizon.hollowengine.client.ui.ide.HollowIdeFileDocument
 import ru.hollowhorizon.hollowengine.client.ui.ide.HollowIdeFileSnapshot
 import ru.hollowhorizon.hollowengine.client.ui.ide.HollowIdeOpenFile
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.scene.SceneEditorPanel
+import ru.hollowhorizon.hollowengine.client.ui.ide.files.scene.SceneEditorState
+import ru.hollowhorizon.hollowengine.client.ui.ide.files.scene.insertBranch
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.scene.unresolvedTargets
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.scene.visualCopy
 import ru.hollowhorizon.hollowengine.client.ui.widgets.UiDropdownItem
 import ru.hollowhorizon.hollowengine.common.animation.AnimationAsset
 import ru.hollowhorizon.hollowengine.common.scene.SceneWorldSpace
 import ru.hollowhorizon.hollowengine.common.scene.ScenePrefab
-import ru.hollowhorizon.hollowengine.common.scene.PrefabOp
+import ru.hollowhorizon.hollowengine.common.scene.childProblem
+import ru.hollowhorizon.hollowengine.common.scene.uniqueChildName
 import ru.hollowhorizon.hollowengine.common.utils.math.TrsTransformF
 import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
 import java.util.UUID
@@ -62,16 +65,41 @@ abstract class EmbeddedSceneDocument<S : Any>(
     open fun pickParticipant(id: UUID?) = Unit
     open fun pickSurface(point: Vec3) = Unit
 
-    protected fun withVisualCopy(scene: ScenePrefab, source: ScenePrefab, preferred: String, pose: SceneWorldSpace): ScenePrefab {
-        val names = prefabDocument.root.children.mapTo(mutableSetOf()) { it.name }
-        scene.ops.filterIsInstance<PrefabOp.AddNode>().filter { it.parent.isEmpty() }.mapTo(names) { it.name }
-        var name = preferred
-        var index = 2
-        while (name in names) name = "$preferred (${index++})"
+    override fun cancelInteraction(): Boolean {
+        if (!pickingParticipant) return false
+        pickParticipant(null)
+        return true
+    }
+
+    class VisualCopy internal constructor(
+        val original: UUID, val suggestedName: String, internal val source: ScenePrefab, internal val transform: TrsTransformF,
+    )
+
+    protected fun requestVisualCopy(original: UUID, source: ScenePrefab, preferred: String, pose: SceneWorldSpace) {
         val point = pose.position
         val transform = TrsTransformF().setCompositionOf(Vec3f(point.x.toFloat(), point.y.toFloat(), point.z.toFloat()),
             pose.rotation, source.placements.poses[emptyList()]?.scale ?: pose.scale)
-        return scene.withOps(scene.ops + source.visualCopy(transform).insertOps(emptyList(), name))
+        requestVisualCopy(original, source, preferred, transform)
+    }
+
+    internal fun requestVisualCopy(original: UUID, source: ScenePrefab, preferred: String, transform: TrsTransformF) {
+        configureVisualCopy(VisualCopy(original, prefabDocument.root.uniqueChildName(preferred), source, transform))
+    }
+
+    protected open fun configureVisualCopy(copy: VisualCopy) {
+        insertVisualCopy(copy, copy.suggestedName, hideOriginal = false)
+    }
+
+    fun canInsertCopy(name: String) = name.isNotBlank() && prefabDocument.root.child(name.trim()) == null
+
+    protected fun insertVisualCopy(copy: VisualCopy, name: String, hideOriginal: Boolean): Boolean {
+        if (readOnly || !canInsertCopy(name)) return false
+        val root = prefabDocument.root
+        val branch = copy.source.visualCopy(copy.transform, copy.original.takeIf { hideOriginal })
+        if (branch.childProblem(root) != null) return false
+        val edit = branch.insertion(root, name.trim())
+        val editor = prefabDocument.existingEditorState as? SceneEditorState
+        return if (editor == null) prefabDocument.edit(edit) else insertBranch(editor, root, edit)
     }
 
     @Composable

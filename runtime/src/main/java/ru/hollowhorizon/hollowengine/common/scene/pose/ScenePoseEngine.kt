@@ -308,6 +308,7 @@ internal class ScenePoseEngine : AutoCloseable {
             shouldPose: ((scene: Scene, target: SceneObject, driver: NodePoseDriver, model: ScenePoseModel?) -> Boolean)? = null,
             beforePose: ((scene: Scene, target: SceneObject, driver: NodePoseDriver, model: ScenePoseModel?) -> Unit)? = null,
             simulation: SceneSimulationStep? = null,
+            sampleRoots: Map<Scene, SceneObject> = emptyMap(),
             makeContext: (scene: Scene, target: SceneObject) -> AnimatorEvaluationContext = { _, _ -> AnimatorEvaluationContext() },
         ) {
             if (scenes.isEmpty()) return
@@ -322,9 +323,12 @@ internal class ScenePoseEngine : AutoCloseable {
 
             val batches = IdentityHashMap<Scene, ScenePoseBatch>(liveScenes.size)
             for (scene in liveScenes) {
-                val engine = scene.poseEngineOrNull ?: continue
+                val root = sampleRoots[scene]
+                val engine = if (root != null) scene.poseEngine else scene.poseEngineOrNull ?: continue
                 val batch = engine.prepareAndRunPreConstraint(
                     scene = scene,
+                    scopeRoot = root,
+                    extraTargets = listOfNotNull(root),
                     frame = frame,
                     force = force,
                     updateRenderFrame = updateRenderFrame,
