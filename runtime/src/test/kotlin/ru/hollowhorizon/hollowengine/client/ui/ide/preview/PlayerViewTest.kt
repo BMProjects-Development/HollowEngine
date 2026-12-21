@@ -42,7 +42,7 @@ class PlayerViewTest : UiSceneFixture() {
             eye.enabled = false
             SceneUiHost().use { host ->
                 host.show("test", surface)
-                fun presentation() = host.draw().also { it.prepareCameraImages(1f) }.cameraPresentation()
+                fun presentation() = host.draw().also { it.prepareCameraImages(320, 180) }.cameraPresentation()
                 assertEquals(CameraPresentation.UNAVAILABLE, presentation())
                 SceneStyleModifiers.write(opacity, UiProps.Opacity, 0f)
                 assertEquals(CameraPresentation.NONE, presentation())

@@ -11,7 +11,8 @@ import ru.hollowhorizon.hollowengine.client.ui.style.opacity
 import ru.hollowhorizon.hollowengine.common.scene.SceneCamera
 import ru.hollowhorizon.hollowengine.common.scene.spatialScope
 import ru.hollowhorizon.hollowengine.common.ui.scene.TextureContext
-import kotlin.math.ceil
+import ru.hollowhorizon.hollowengine.common.ui.scene.SurfaceResolution
+import kotlin.math.roundToInt
 
 internal fun UiNode.hasVisibleOpacity(): Boolean {
     var current: UiNode? = this
@@ -24,14 +25,23 @@ internal fun UiNode.hasVisibleOpacity(): Boolean {
 
 /** Only render-thread consumers measure camera outputs or resolve their GL textures. */
 internal class CameraImageRequest(
-    private val camera: SceneCamera?, private val nodeId: String,
+    private val camera: SceneCamera?, private val nodeId: String, private val contentId: String,
     private val editor: Boolean, private val context: TextureContext,
     private val displayed: Boolean,
 ) : () -> ResourceLocation? {
     private var prepared = false
     private var visible = false
 
-    data class Output(val bounds: UiRect, val visible: Boolean)
+    data class Output(val bounds: UiRect, val visible: Boolean) {
+        /** Fit the full UI into the physical target independently of the editor's visible window. */
+        fun pixelSize(viewport: UiRect, width: Int, height: Int): SurfaceResolution? {
+            if (width <= 0 || height <= 0 || viewport.width <= 0f || viewport.height <= 0f) return null
+            if (bounds.width <= 0f || bounds.height <= 0f) return null
+            val scale = minOf(width / maxOf(viewport.width, bounds.width), height / maxOf(viewport.height, bounds.height))
+            return SurfaceResolution((bounds.width * scale).roundToInt().coerceIn(1, width),
+                (bounds.height * scale).roundToInt().coerceIn(1, height))
+        }
+    }
 
     internal fun output(frame: HollowUiFrame): Output? {
         val widget = frame.nodeByIdentifier(nodeId) ?: return null
@@ -39,17 +49,22 @@ internal class CameraImageRequest(
         val bounds = layout.shownRect()
         val clipped = layout.clip.intersect(bounds)
         if (clipped.width <= 0f || clipped.height <= 0f) return null
-        return Output(bounds, widget.hasVisibleOpacity())
+        val content = frame.nodeByIdentifier(contentId)?.let { frame.layout.nodes[it] } ?: return null
+        if (content.rect.width <= 0f || content.rect.height <= 0f) return null
+        val fitted = content.shownRect()
+        val size = UiRect(0f, 0f, layout.rect.width * (fitted.width / content.rect.width),
+            layout.rect.height * (fitted.height / content.rect.height))
+        return Output(size, widget.hasVisibleOpacity())
     }
 
-    fun prepare(frame: HollowUiFrame, scale: Float, beforeWorld: Boolean) {
+    fun prepare(frame: HollowUiFrame, width: Int, height: Int, beforeWorld: Boolean) {
         if (prepared && !beforeWorld) return
         prepared = beforeWorld
         val output = output(frame)
         visible = output?.visible == true
         if (output == null || camera == null) return
-        val bounds = output.bounds
-        SceneCameraImages.request(camera, ceil(bounds.width * scale).toInt(), ceil(bounds.height * scale).toInt(), editor, visible)
+        val size = output.pixelSize(frame.layout[frame.root].rect, width, height) ?: return
+        SceneCameraImages.request(camera, size.width, size.height, editor, visible)
     }
 
     fun presentation(): CameraPresentation {
@@ -91,6 +106,6 @@ fun HollowUiFrame.cameraPresentation(): CameraPresentation {
 }
 
 /** A playback host can request the current frame before the world's camera passes start. */
-fun HollowUiFrame.prepareCameraImages(scale: Float, beforeWorld: Boolean = true) {
-    for (request in textureRequests.values) if (request is CameraImageRequest) request.prepare(this, scale, beforeWorld)
+fun HollowUiFrame.prepareCameraImages(width: Int, height: Int, beforeWorld: Boolean = true) {
+    for (request in textureRequests.values) if (request is CameraImageRequest) request.prepare(this, width, height, beforeWorld)
 }

@@ -264,7 +264,11 @@ class MinecraftUiRenderer {
         val depthMask = GL11.glGetBoolean(GL11.GL_DEPTH_WRITEMASK)
         val blendEnabled = GL11.glIsEnabled(GL11.GL_BLEND)
         try {
-            frame.prepareCameraImages(target?.scale ?: Minecraft.getInstance().window.guiScale.toFloat(), beforeWorld = false)
+            frame.prepareCameraImages(
+                target?.width ?: Minecraft.getInstance().window.width,
+                target?.height ?: Minecraft.getInstance().window.height,
+                beforeWorld = false,
+            )
             post.prepareImages(frame.textureRequests)
             UiGlyphFonts.pumpDynamicGlyphs()
             if (svgRasterGeneration != UiPathTileResources.generation) {
