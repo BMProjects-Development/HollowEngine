@@ -75,6 +75,8 @@ interface EditorAssetType {
 
     fun onLocalSaved(projectPath: String, reference: String?) = Unit
 
+    fun onLocalRemoved(projectPath: String, reference: String?) = Unit
+
     fun resolveVirtual(location: ResourceLocation): VirtualAssetContent? = null
 
     fun toReference(projectPath: String): String? = null
@@ -308,6 +310,10 @@ object EditorAssetRegistry {
         val type = findByPath(path) ?: return false
         type.onLocalSaved(path, pathToReference(path))
         return true
+    }
+
+    fun onLocalFileRemoved(path: String) {
+        findByPath(path)?.onLocalRemoved(path, pathToReference(path))
     }
 
     private fun implicitSuffixes(): List<String> =

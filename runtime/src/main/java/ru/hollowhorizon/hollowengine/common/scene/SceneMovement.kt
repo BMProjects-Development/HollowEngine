@@ -8,6 +8,7 @@ import net.minecraft.world.entity.Entity
 import net.minecraft.world.entity.LivingEntity
 import net.minecraft.world.entity.MoverType
 import net.minecraft.world.phys.Vec3
+import ru.hollowhorizon.hollowengine.bridge.ScenePlayerPosition
 import ru.hollowhorizon.hollowengine.client.models.internal.hostYawDegrees
 import ru.hollowhorizon.hollowengine.client.utils.math.rotateBy
 import ru.hollowhorizon.hollowengine.common.animation.SceneMotion
@@ -46,6 +47,7 @@ internal data class SceneMove(
     val collision: SceneCollision,
     val rotates: Boolean,
     val rigidLink: UUID? = null,
+    val continuous: Boolean = false,
 )
 
 internal fun SceneContext.advance(motion: SceneMotion, collision: SceneCollision = SceneCollision.RESPECT): SceneWorldSpace? {
@@ -89,7 +91,11 @@ internal class EntitySceneMovement(private val entity: Entity) : TickSceneMoveme
                 entity.noPhysics = previous
             }
             when (entity) {
-                is ServerPlayer -> entity.connection.teleport(entity.x, entity.y, entity.z, entity.yRot, entity.xRot)
+                is ServerPlayer -> if (request.continuous) {
+                    (entity.connection as ScenePlayerPosition.Sender).`hollowengine$syncScenePosition`()
+                } else {
+                    entity.connection.teleport(entity.x, entity.y, entity.z, entity.yRot, entity.xRot)
+                }
                 is WorldObjectEntity -> entity.server?.worldObjectsOrNull?.onUpdated(entity)
             }
         }

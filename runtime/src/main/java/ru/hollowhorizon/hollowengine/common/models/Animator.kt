@@ -6,6 +6,7 @@ import net.minecraft.nbt.NbtIo
 import ru.hollowhorizon.hollowengine.api.schema.SchemaCopyable
 import ru.hollowhorizon.hollowengine.api.SchemaType
 import ru.hollowhorizon.hollowengine.common.animation.AnimationAsset
+import ru.hollowhorizon.hollowengine.common.animation.ClipCursor
 import ru.hollowhorizon.hollowengine.common.attachments.editor.*
 import ru.hollowhorizon.hollowengine.common.playback.PlaybackStep
 import ru.hollowhorizon.hollowengine.common.utils.nbt.NBTFormat
@@ -148,7 +149,7 @@ data class ClipAnimationLayerSpec(
     ): PlaybackStep {
         val from = if (anchorGameTime != null) anchorTime else 0f
         val entering = if (anchorGameTime != null) anchorEntering else true
-        return animation.advance(from, elapsed, entering, condition, onSpan)
+        return ClipCursor(from, entering).advance(animation, elapsed, playMode, condition, onSpan)
     }
 }
 

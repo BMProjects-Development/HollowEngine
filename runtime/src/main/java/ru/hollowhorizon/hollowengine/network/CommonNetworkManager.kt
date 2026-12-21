@@ -15,6 +15,7 @@ import net.minecraft.world.entity.Entity
 import net.minecraft.world.entity.player.Player
 import ru.hollowhorizon.hollowengine.HollowEngine
 import ru.hollowhorizon.hollowengine.api.NetworkManager
+import ru.hollowhorizon.hollowengine.bridge.ScenePlayerPosition
 import ru.hollowhorizon.hollowengine.common.coroutines.coroutineScope
 import ru.hollowhorizon.hollowengine.common.network.HollowAddonPacket
 import ru.hollowhorizon.hollowengine.common.network.HollowPacket
@@ -49,6 +50,14 @@ object CommonNetworkManager : NetworkManager {
 
     internal fun init(manager: NetworkManager) {
         this.manager = manager
+        registerClient(ScenePlayerPosition.TYPE, ScenePlayerPosition.CODEC) { packet, player ->
+            if (isPhysicalClient) {
+                val client = Minecraft.getInstance()
+                if (client.player === player) {
+                    (client.connection as ScenePlayerPosition.Receiver).`hollowengine$queuePosition`(player, packet.position)
+                }
+            }
+        }
         registerClient(AddonPacketPayload.TYPE, AddonPacketPayload.CODEC, HollowAddonPacketRegistry::dispatchClient)
         registerServer(AddonPacketPayload.TYPE, AddonPacketPayload.CODEC, HollowAddonPacketRegistry::dispatchServer)
     }

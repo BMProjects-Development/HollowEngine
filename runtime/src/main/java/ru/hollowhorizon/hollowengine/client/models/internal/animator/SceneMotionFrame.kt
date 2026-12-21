@@ -1,11 +1,13 @@
 package ru.hollowhorizon.hollowengine.client.models.internal.animator
 
 import ru.hollowhorizon.hollowengine.common.animation.AnimationAsset
+import ru.hollowhorizon.hollowengine.common.animation.ClipCursor
 import ru.hollowhorizon.hollowengine.common.animation.SceneMotion
 import ru.hollowhorizon.hollowengine.common.animation.SceneTrajectory
 import ru.hollowhorizon.hollowengine.common.models.AnimationPlayMode
 import ru.hollowhorizon.hollowengine.common.models.LayerBlendMode
 import ru.hollowhorizon.hollowengine.common.models.ClipAnimationLayerSpec
+import kotlin.math.abs
 
 /** Shared only by the pose drivers participating in a single authoritative tick. */
 internal class SceneMotionFrame {
@@ -33,32 +35,13 @@ internal fun AnimatorEvaluationContext.playedMotion(asset: AnimationAsset?, targ
 
 /** Section jumps consume no distance. A loop starts a new span, even within the same tick. */
 internal class SectionClock {
-    private var time = 0f
-    private var entering = true
+    private val cursor = ClipCursor()
 
-    fun reset() {
-        time = 0f
-        entering = true
-    }
+    fun reset() = cursor.seek(0f)
 
     fun advance(
         asset: AnimationAsset, by: Float, mode: AnimationPlayMode, motion: PlayedMotion?, condition: (String) -> Boolean,
-    ): Float {
-        val duration = asset.duration
-        var remaining = by.coerceAtLeast(0f)
-        do {
-            val step = asset.advance(time, remaining, entering, condition) { from, to, _ -> motion?.span(from, to) }
-            time = step.time
-            entering = false
-            if (mode != AnimationPlayMode.Loop || duration <= 0f || time < duration) break
-            val rest = time - duration
-            time = 0f
-            entering = true
-            if (rest >= remaining) break
-            remaining = rest
-        } while (remaining > 0f)
-        return time
-    }
+    ): Float = cursor.advance(asset, by, mode, condition) { from, to, _ -> motion?.span(from, to) }.time
 }
 
 /** Game-time clips may be re-anchored by an event or a section. Only the new suffix contributes movement. */
@@ -92,8 +75,8 @@ internal class AnchoredClock {
         }
         var skip = before
         return layer.advanceFromAnchor(asset, elapsed, condition) { from, to, _ ->
-            val length = to - from
-            if (skip < length) motion?.span(from + skip, to)
+            val length = abs(to - from)
+            if (skip < length) motion?.span(if (to < from) from - skip else from + skip, to)
             skip = (skip - length).coerceAtLeast(0f)
         }.time
     }

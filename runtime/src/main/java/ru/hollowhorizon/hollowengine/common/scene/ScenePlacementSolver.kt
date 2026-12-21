@@ -46,14 +46,16 @@ internal class SceneSimulationStep(private val playback: Boolean = false) {
     fun advance(scene: Scene, motion: SceneMotion) {
         if (motion.empty) return
         val previous = desired[scene] ?: (scene.context.movement as? TickSceneMovement)?.pending
-        propose(scene, motion.from(base(scene)), previous?.collision ?: SceneCollision.RESPECT, motion.rotates || previous?.rotates == true)
+        propose(scene, motion.from(base(scene)), previous?.collision ?: SceneCollision.RESPECT,
+            motion.rotates || previous?.rotates == true, continuous = previous?.continuous != false)
     }
 
     fun propose(
         scene: Scene, pose: SceneWorldSpace, collision: SceneCollision = SceneCollision.RESPECT, rotates: Boolean = true,
+        continuous: Boolean = false,
     ) {
         check(scene !in committed)
-        desired[scene] = SceneMove(pose, collision, rotates)
+        desired[scene] = SceneMove(pose, collision, rotates, continuous = continuous)
     }
 
     internal fun moved(scene: Scene) = committed[scene]
@@ -87,7 +89,8 @@ internal class SceneSimulationStep(private val playback: Boolean = false) {
         val actual = if (mover is TickSceneMovement) {
             val rotates = resolved != null || releasing || desired[scene]?.rotates == true
             val rigidLink = if (resolved != null && link.constraint.weight == 1f) link.constraint.componentId else null
-            mover.apply(SceneMove(resolved ?: free, collision, rotates, rigidLink))
+            val continuous = resolved == null && !releasing && desired[scene]?.continuous == true
+            mover.apply(SceneMove(resolved ?: free, collision, rotates, rigidLink, continuous))
         } else mover.move(resolved ?: free, collision)
         committed[scene] = actual
         if (releasing) mover.placementChanged()

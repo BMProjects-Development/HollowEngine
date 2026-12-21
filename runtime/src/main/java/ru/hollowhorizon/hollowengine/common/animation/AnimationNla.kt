@@ -733,7 +733,7 @@ object AnimationNla {
         return target.root?.let(target::nodeIndex)
     }
 
-    private fun sampleAbsoluteVec3(track: NodeAnimationTrack, time: Float, fallback: Vec3f): Vec3f {
+    internal fun sampleAbsoluteVec3(track: NodeAnimationTrack, time: Float, fallback: Vec3f): Vec3f {
         var x = fallback.x
         var y = fallback.y
         var z = fallback.z

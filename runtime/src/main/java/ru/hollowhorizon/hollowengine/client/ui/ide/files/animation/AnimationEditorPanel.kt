@@ -358,9 +358,12 @@ internal fun AnimationEditorPanel(file: HollowIdeOpenFile) {
                     .inputTransparent(),
             )
         }
-        if (!file.isRemote && !document.readOnly) ClipExtractionDialog(session, file.projectPath)
-        if (state.importDialogOpen) {
-            AnimationTrackImportDialog(state) { state.importDialogOpen = false }
+        if (!document.readOnly) {
+            if (file.isRemote) MotionExtractionDialog(session.extraction.motion)
+            else ClipExtractionDialog(session, file.projectPath)
+            if (state.importDialogOpen) {
+                AnimationTrackImportDialog(session, viewer.animations, model) { state.importDialogOpen = false }
+            }
         }
     }
 }

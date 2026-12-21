@@ -10,6 +10,7 @@ import ru.hollowhorizon.hollowengine.HollowEngine
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.HollowIdeAnimationDocument
 import ru.hollowhorizon.hollowengine.client.ui.ide.remote.RemoteProjectAnalysis
 import ru.hollowhorizon.hollowengine.client.ui.ide.remote.RemoteProjectDocument
+import ru.hollowhorizon.hollowengine.client.ui.inspector.EditorAssetRegistry
 import ru.hollowhorizon.hollowengine.client.ui.notification.HollowNotifications
 import ru.hollowhorizon.hollowengine.client.ui.widgets.UiTreeItem
 import ru.hollowhorizon.hollowengine.client.ui.widgets.UiTreeReveal
@@ -372,6 +373,8 @@ internal class HollowIdeModel(
         }
         children.forEach { closeFile(it.path) }
         val targetPath = target.toReadablePathInsideRoot()
+        EditorAssetRegistry.onLocalFileRemoved(path)
+        EditorAssetRegistry.onLocalFileSaved(targetPath)
         files.remove(path)
         onFileRemoved?.invoke(path)
         if (opened != null) {
@@ -410,7 +413,10 @@ internal class HollowIdeModel(
             pendingSaves.remove(file.path)?.cancel()
             file.fileSync?.invalidatePendingSaves()
         }
-        targets.forEach { path -> path.deleteTree() }
+        targets.forEach { path ->
+            path.deleteTree()
+            EditorAssetRegistry.onLocalFileRemoved(path.toReadablePathInsideRoot())
+        }
         removed.forEach { closeFile(it.path) }
         tree.refresh()
         selectedTreePaths.clear()
@@ -516,6 +522,8 @@ internal class HollowIdeModel(
                 }
             }.onSuccess {
                 moved++
+                EditorAssetRegistry.onLocalFileRemoved(source.toReadablePathInsideRoot())
+                EditorAssetRegistry.onLocalFileSaved(destination.toReadablePathInsideRoot())
                 affected.forEach { closeFile(it.path) }
             }
         }

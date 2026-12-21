@@ -1,5 +1,6 @@
 package ru.hollowhorizon.hollowengine.common.models
 
+import androidx.compose.runtime.mutableIntStateOf
 import net.minecraft.resources.ResourceLocation
 import net.minecraft.server.packs.resources.ResourceManager
 import net.minecraft.server.packs.resources.ResourceManagerReloadListener
@@ -20,6 +21,11 @@ class SharedAssets<T : Any>(
 ) {
     private val client = SideCache<T>()
     private val server = SideCache<T>()
+    private val changes = mutableIntStateOf(0)
+    internal val revision get() = changes.intValue
+
+    internal fun loaded(client: Boolean): Set<ResourceLocation> =
+        (if (client) this.client else server).entries.filterValues { it.value != null }.keys
 
     init {
         SharedAssetsReload.register(this)
@@ -37,15 +43,18 @@ class SharedAssets<T : Any>(
     fun put(location: ResourceLocation, value: T) {
         client.entries += location to Entry(value)
         server.entries += location to Entry(value)
+        changes.intValue++
     }
 
     internal fun invalidate(location: ResourceLocation) {
         client.entries -= location
         server.entries -= location
+        changes.intValue++
     }
 
     internal fun clear(client: Boolean) {
         (if (client) this.client else server).entries = emptyMap()
+        if (client) changes.intValue++
     }
 
     private fun read(location: ResourceLocation, client: Boolean): T? = runCatching {

@@ -13,6 +13,7 @@ import ru.hollowhorizon.hollowengine.client.models.internal.manager.HollowModelM
 import ru.hollowhorizon.hollowengine.common.animation.AnimationAsset
 import ru.hollowhorizon.hollowengine.common.animation.AnimationAssets
 import ru.hollowhorizon.hollowengine.common.animation.AnimationFormat
+import ru.hollowhorizon.hollowengine.common.animation.ModelAnimations
 import ru.hollowhorizon.hollowengine.common.files.CompanionMeta
 import ru.hollowhorizon.hollowengine.common.files.DirectoryManager
 import ru.hollowhorizon.hollowengine.common.files.DirectoryManager.fromReadablePath
@@ -82,7 +83,7 @@ internal object HollowIdeVirtualSubfiles {
     ): String? {
         val (ownerPath, clipName) = parseVirtualPath(virtualPath) ?: return null
         val asset = resolveVirtualAnimationAsset(ownerPath, clipName) ?: return null
-        val safeClip = clipName.replace('/', '_').replace('\\', '_').replace(':', '_').trim().ifEmpty { "animation" }
+        val safeClip = ModelAnimations.fileStem(clipName).ifEmpty { "animation" }
         var suffix = 1
         var subPath = CompanionMeta.subfilePath(ownerPath, "$safeClip$VIRTUAL_CLIP_SUFFIX")
         while (Files.exists(rootDir.resolve(subPath))) {
@@ -103,7 +104,7 @@ internal object HollowIdeVirtualSubfiles {
         if (isAssetModelFile(ownerPath)) {
             val modelId = assetModelId(ownerPath) ?: return null
             val model = HollowModelManager.getOrCreate(modelId).value
-            val clip = model.animationsByName[clipName] ?: return null
+            val clip = ModelAnimations.resolve(clipName, modelId.toString(), true, model.animationsByName) ?: return null
             return AnimationClipConverter.toAnimationAsset(clip, model, previewTarget = modelId.toString())
         }
         if (isBedrockAnimationFile(ownerPath)) {

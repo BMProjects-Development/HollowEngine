@@ -11,6 +11,7 @@ import ru.hollowhorizon.hollowengine.client.models.internal.Model
 import ru.hollowhorizon.hollowengine.client.models.internal.manager.ModelLoader
 import ru.hollowhorizon.hollowengine.client.models.internal.manager.ModelSide
 import ru.hollowhorizon.hollowengine.client.models.obj.ObjModelLoader
+import ru.hollowhorizon.hollowengine.common.animation.ModelAnimations
 import ru.hollowhorizon.hollowengine.common.utils.rl
 import java.util.concurrent.ConcurrentHashMap
 
@@ -25,7 +26,7 @@ object ServerModelAnimationMetadata {
     private val modelCache = ConcurrentHashMap<String, Result<Model>>()
 
     fun animationDuration(model: String, animation: String): Float? =
-        model(model)?.animationsByName?.get(animation)?.duration
+        ModelAnimations.resolve(animation, model, client = false)?.duration
 
     // Not computeIfAbsent: runBlocking on the server thread drains coroutines queued on that thread, one of them
     // may ask for the same model, and the re-entrant computeIfAbsent throws "Recursive update".

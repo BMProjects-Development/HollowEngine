@@ -7,6 +7,8 @@ import ru.hollowhorizon.hollowengine.client.models.internal.manager.HollowModelM
 import ru.hollowhorizon.hollowengine.client.ui.*
 import ru.hollowhorizon.hollowengine.client.ui.inspector.*
 import ru.hollowhorizon.hollowengine.client.ui.widgets.tooltipOnHover
+import ru.hollowhorizon.hollowengine.common.animation.AnimationAssets
+import ru.hollowhorizon.hollowengine.common.animation.ModelAnimations
 import ru.hollowhorizon.hollowengine.common.attachments.api.sceneObjectOrNull
 import ru.hollowhorizon.hollowengine.common.attachments.components.BodyComponent
 import ru.hollowhorizon.hollowengine.common.colliders.fitEntityBox
@@ -71,7 +73,9 @@ private fun AnimatorExtras(scope: ComponentEditorScope) {
             ?.firstOrNull()?.model ?: return
     val location = remember(modelPath) { ResourceLocation.tryParse(modelPath) } ?: return
     val model by remember(location) { HollowModelManager.getOrCreate(location) }.collectAsState()
-    val names = model.animations.map { it.name }.sorted()
+    val names = remember(model, modelPath, AnimationAssets.revision) {
+        ModelAnimations.names(modelPath, model.animationsByName.keys, client = true).sorted()
+    }
 
     if (names.isEmpty()) return
 

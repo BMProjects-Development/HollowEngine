@@ -20,6 +20,16 @@ object AnimationTrackImporter {
         REPLACE_EXISTING,
     }
 
+    internal class Plan(
+        val result: AnimationAsset,
+        val imported: List<NodeAnimationTrack> = emptyList(),
+        val replaced: Int = 0,
+        val skipped: Int = 0,
+    ) {
+        val added get() = imported.size - replaced
+        val hasTracks get() = imported.isNotEmpty()
+    }
+
     /**
      * Merges node tracks from [source] matching [properties] (and optional [nodes] filter) into
      * [target], preserving unrelated node tracks, component property tracks, scene ops, events,
@@ -32,8 +42,16 @@ object AnimationTrackImporter {
         nodes: Set<String>? = null,
         mode: ConflictMode = ConflictMode.ADD_MISSING,
         extendDuration: Boolean = true,
-    ): AnimationAsset {
-        if (properties.isEmpty()) return target
+    ): AnimationAsset = plan(target, source, properties, nodes, mode, extendDuration).result
+
+    internal fun plan(
+        target: AnimationAsset,
+        source: AnimationAsset,
+        properties: Set<NodeTrackProperty>,
+        nodes: Set<String>? = null,
+        mode: ConflictMode = ConflictMode.ADD_MISSING,
+        extendDuration: Boolean = true,
+    ): Plan {
         val normalizedFilter = nodes?.asSequence()?.map { it.trim() }?.filter { it.isNotEmpty() }?.toSet()
         val imported = source.nodes.filter { track ->
             track.property in properties && (
@@ -42,26 +60,24 @@ object AnimationTrackImporter {
                     track.target?.path?.lastOrNull() in normalizedFilter
                 )
         }
-        if (imported.isEmpty()) return target
-
-        val nextNodes = when (mode) {
-            ConflictMode.ADD_MISSING -> {
-                val existingKeys = target.nodes.mapTo(HashSet(), ::trackKey)
-                val additions = imported.filter { trackKey(it) !in existingKeys }
-                if (additions.isEmpty()) return target
-                target.nodes + additions
-            }
-
-            ConflictMode.REPLACE_EXISTING -> {
-                val replacingKeys = imported.mapTo(HashSet(), ::trackKey)
-                target.nodes.filterNot { trackKey(it) in replacingKeys } + imported
-            }
+        if (imported.isEmpty()) return Plan(target)
+        val existingKeys = target.nodes.mapTo(HashSet(), ::trackKey)
+        val additions = imported.filter { trackKey(it) !in existingKeys }
+        val matches = imported.size - additions.size
+        val replace = mode == ConflictMode.REPLACE_EXISTING && matches > 0
+        if (!replace && additions.isEmpty()) return Plan(target, skipped = matches)
+        val nextNodes = if (replace) {
+            val replacingKeys = imported.mapTo(HashSet(), ::trackKey)
+            target.nodes.filterNot { trackKey(it) in replacingKeys } + imported
+        } else {
+            target.nodes + additions
         }
 
-        return target.copy(
+        val result = target.copy(
             duration = if (extendDuration) max(target.duration, source.duration) else target.duration,
             nodes = nextNodes,
         )
+        return if (replace) Plan(result, imported, replaced = matches) else Plan(result, additions, skipped = matches)
     }
 
     /** Converts [clip] into node tracks via [AnimationClipConverter] and imports them into [target]. */
@@ -90,11 +106,8 @@ object AnimationTrackImporter {
         )
     }
 
-    private fun trackKey(track: NodeAnimationTrack): Pair<String, NodeTrackProperty> {
-        val identity = track.target?.let { addr ->
-            val pathPart = addr.path.joinToString("/")
-            if (addr.relative) pathPart else "abs:$pathPart"
-        }?.takeIf { it.isNotEmpty() } ?: track.node
-        return identity to track.property
+    private fun trackKey(track: NodeAnimationTrack): Pair<SceneAddress, NodeTrackProperty> {
+        val target = track.target ?: if (track.node.isBlank()) SceneAddress.self() else SceneAddress.self(track.node)
+        return target to track.property
     }
 }

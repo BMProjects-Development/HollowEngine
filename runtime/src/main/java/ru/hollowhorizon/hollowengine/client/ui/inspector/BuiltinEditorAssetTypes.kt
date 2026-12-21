@@ -147,6 +147,10 @@ private object AnimationAssetType : EditorAssetType {
             AnimationAssets.put(reference, asset)
         }
     }
+
+    override fun onLocalRemoved(projectPath: String, reference: String?) {
+        reference?.let(AnimationAssets::invalidate)
+    }
 }
 
 private object AnimatorAssetType : EditorAssetType {

@@ -1,32 +1,26 @@
 package ru.hollowhorizon.hollowengine.common.npcs
 
 import net.minecraft.world.entity.Entity
-import ru.hollowhorizon.hollowengine.HollowEngine
-import ru.hollowhorizon.hollowengine.common.animation.AnimationHandle
 import ru.hollowhorizon.hollowengine.common.animation.AnimationPlayback
-import ru.hollowhorizon.hollowengine.common.animation.fadingOut
+import ru.hollowhorizon.hollowengine.common.animation.ModelAnimations
 import ru.hollowhorizon.hollowengine.common.attachments.api.sceneObjectOrNull
 import ru.hollowhorizon.hollowengine.common.models.AnimationPlayMode
-import ru.hollowhorizon.hollowengine.common.models.AnimatorComponent
-import ru.hollowhorizon.hollowengine.common.models.ClipAnimationLayerSpec
 import ru.hollowhorizon.hollowengine.common.models.ServerModelAnimationMetadata
 import ru.hollowhorizon.hollowengine.common.scene.firstModelLocation
 
 object NpcAnimationRuntime {
-    /** Clips already reported missing, so a script playing one in a loop warns once. */
-    private val reportedMissing = HashSet<Pair<String, String>>()
-
     /** The model [entity] shows, when its scene carries one. */
     fun modelOf(entity: Entity): String? =
         entity.sceneObjectOrNull?.firstModelLocation()
 
     /** The clip names of [entity]'s model, or null when the entity has no model the server can read. */
     fun animationNames(entity: Entity): Set<String>? =
-        modelOf(entity)?.let { model -> ServerModelAnimationMetadata.model(model)?.animationsByName?.keys }
+        modelOf(entity)?.let { model ->
+            ServerModelAnimationMetadata.model(model)?.let { ModelAnimations.names(model, it.animationsByName.keys, false) }
+        }
 
     fun animationDuration(entity: Entity, animation: String): Float? {
-        val model = modelOf(entity) ?: return null
-        return ServerModelAnimationMetadata.animationDuration(model, animation)
+        return AnimationPlayback.resolve(entity, animation)?.duration
     }
 
     fun apply(
@@ -38,83 +32,11 @@ object NpcAnimationRuntime {
         fadeIn: Float = DEFAULT_FADE_DURATION,
         fadeOut: Float = DEFAULT_FADE_DURATION,
     ) {
-        val model = modelOf(entity)
-        if (to != null && model != null) warnIfMissing(model, to)
-        val gameTime = entity.level().gameTime
-        val createIfMissing = !to.isNullOrBlank()
-        AnimationPlayback.edit(entity, createIfMissing = createIfMissing) { current ->
-            val withoutOld = from?.let { current.fadeOutClip(gameTime, it, duration) } ?: current
-            to?.takeIf(String::isNotBlank)?.let { animation ->
-                val id = "npc:$animation"
-                withoutOld.withLayer(
-                    ClipAnimationLayerSpec(
-                        id = id,
-                        animation = animation,
-                        playMode = playMode,
-                        fadeIn = fadeIn,
-                        fadeOut = fadeOut,
-                        removeOnEnd = playMode == AnimationPlayMode.Once,
-                        removeAtGameTime = completionGameTime(gameTime, model, animation, playMode, fadeOut),
-                        startGameTime = withoutOld.continuedStart(id, playMode) ?: gameTime,
-                    )
-                )
-            } ?: withoutOld
-        }
+        if (!from.isNullOrBlank()) AnimationPlayback.stop(entity, from, duration)
+        if (!to.isNullOrBlank()) AnimationPlayback.start(entity, to, fadeIn, fadeOut, 1f, playMode)
     }
 
-    /** A clip the model lacks plays as nothing at all; say so, with the names that would have worked. */
-    private fun warnIfMissing(model: String, animation: String) {
-        val clips = ServerModelAnimationMetadata.model(model)?.animationsByName?.keys ?: return
-        if (animation in clips || !reportedMissing.add(model to animation)) return
-        HollowEngine.LOGGER.warn(
-            "Model {} has no animation '{}', so nothing plays. Its animations: {}",
-            model, animation, clips.sorted().joinToString(),
-        )
-    }
+    fun clear(entity: Entity) = AnimationPlayback.clear(entity)
 
-    fun clear(entity: Entity) {
-        AnimationPlayback.edit(entity, createIfMissing = false) { current ->
-            val kept = current.layers.filterNot { it is ClipAnimationLayerSpec }
-            if (kept.size == current.layers.size) current else current.withLayers(kept)
-        }
-    }
-
-    /**
-     * Where a repeating clip that is already playing started, so playing it again carries on instead of
-     * jumping back to the first frame. A one-shot always starts over.
-     */
-    private fun AnimatorComponent.continuedStart(id: String, playMode: AnimationPlayMode): Long? {
-        if (playMode == AnimationPlayMode.Once) return null
-        return layers.filterIsInstance<ClipAnimationLayerSpec>()
-            .firstOrNull { it.id == id && it.playMode == playMode && it.stopAtGameTime == null }
-            ?.startGameTime
-    }
-
-    private fun AnimatorComponent.fadeOutClip(
-        gameTime: Long,
-        animation: String,
-        duration: Float,
-    ): AnimatorComponent {
-        if (duration <= 0f) return withoutClip(animation)
-        return withLayers(layers.map { layer ->
-            if (layer !is ClipAnimationLayerSpec || layer.animation != animation || layer.stopAtGameTime != null) {
-                return@map layer
-            }
-            layer.fadingOut(gameTime, duration)
-        })
-    }
-
-    private fun completionGameTime(
-        gameTime: Long,
-        model: String?,
-        animation: String,
-        playMode: AnimationPlayMode,
-        fadeOut: Float,
-    ): Long? {
-        if (playMode != AnimationPlayMode.Once || model == null) return null
-        val duration = ServerModelAnimationMetadata.animationDuration(model, animation) ?: return null
-        return gameTime + AnimationHandle.ticks(duration + fadeOut.coerceAtLeast(0f)).coerceAtLeast(1L)
-    }
-
-    private const val DEFAULT_FADE_DURATION = 0.33f
+    private const val DEFAULT_FADE_DURATION = 0.2f
 }

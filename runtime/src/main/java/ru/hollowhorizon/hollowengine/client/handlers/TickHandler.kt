@@ -5,6 +5,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import net.minecraft.client.Minecraft
+import ru.hollowhorizon.hollowengine.bridge.ScenePlayerPosition
 import ru.hollowhorizon.hollowengine.common.events.ClientOnly
 import ru.hollowhorizon.hollowengine.common.events.SubscribeEvent
 import ru.hollowhorizon.hollowengine.common.events.client.render.RenderTickEvent
@@ -43,6 +44,9 @@ object TickHandler {
     @SubscribeEvent
     @ClientOnly
     fun onClientTick(event: TickEvent.Client) {
+        event.minecraft.player?.let { player ->
+            (player.connection as ScenePlayerPosition.Receiver).`hollowengine$applyPosition`(player)
+        }
         clientFrame++
     }
 

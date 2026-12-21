@@ -20,17 +20,21 @@ internal class ClipExtraction(
     private val selection: () -> ClipSelection?,
 ) {
     var project: ClipProject? = null
+    val motion = MotionExtractionAction(session)
     var request by mutableStateOf<ClipSelection?>(null)
     private var revision = -1
 
     fun menu(): List<UiDropdownItem> {
         if (project == null || session.document.readOnly) return emptyList()
-        val range = selection() ?: return emptyList()
-        return listOf(UiDropdownItem(animationText("extract_clip")) {
+        val commands = if (motion.available) listOf(UiDropdownItem(animationText("extract_motion")) {
+            motion.open()
+        }) else emptyList()
+        val range = selection() ?: return commands
+        return commands + UiDropdownItem(animationText("extract_clip")) {
             revision = session.document.revision
             session.timeline.isPlaying = false
             request = range
-        })
+        }
     }
 
     fun create(name: String, range: ClipSelection) {
@@ -84,10 +88,17 @@ private fun clipProject(session: AnimationTimelineSession, path: String, host: S
 internal fun ClipExtractionDialog(session: AnimationTimelineSession, path: String, host: SceneAnimationHost? = null) {
     val extraction = session.extraction
     val project = remember(session, path) { clipProject(session, path, host) }
-    DisposableEffect(extraction, project) {
+    val movable = host == null || host.canMoveScene
+    DisposableEffect(extraction, project, movable) {
         extraction.project = project
-        onDispose { extraction.project = null }
+        extraction.motion.available = movable
+        onDispose {
+            extraction.project = null
+            extraction.motion.available = false
+            extraction.motion.close()
+        }
     }
+    if (movable) MotionExtractionDialog(extraction.motion)
     val selected = extraction.request ?: return
     var name by remember(selected) { mutableStateOf(project.suggest()) }
     var start by remember(selected) { mutableStateOf(selected.start) }
@@ -115,16 +126,30 @@ internal fun ClipExtractionDialog(session: AnimationTimelineSession, path: Strin
                 else -> "extract_interval"
             }
             Text(animationText(hint), modifier = Modifier.fontSize(9f))
-            Row(modifier = Modifier.size(100.percent, UiLength.Fit).gap(4.px)) {
-                Box(modifier = Modifier.grow(1f))
-                InspectorButton("hollowengine.gui.prefab_editor.cancel".lang, id = "clip-cancel") { close() }
-                InspectorButton("hollowengine.gui.prefab_editor.create".lang, id = "clip-create", tags = listOf("primary")) {
-                    if (!conflict && valid && span > AnimationClipPlacement.DURATION_EPSILON) {
-                        runCatching { extraction.create(name, selected.copy(start = start, end = end)) }
-                            .onFailure { error = true }
-                    }
-                }
+            AnimationDialogActions(
+                "clip-cancel", "clip-create", "hollowengine.gui.prefab_editor.create".lang,
+                !conflict && valid && span > AnimationClipPlacement.DURATION_EPSILON, ::close,
+            ) {
+                runCatching { extraction.create(name, selected.copy(start = start, end = end)) }
+                    .onFailure { error = true }
             }
         }
+    }
+}
+
+@Composable
+internal fun AnimationDialogActions(
+    cancelId: String,
+    confirmId: String,
+    confirmLabel: String,
+    enabled: Boolean,
+    onCancel: () -> Unit,
+    onConfirm: () -> Unit,
+) {
+    Row(modifier = Modifier.size(100.percent, UiLength.Fit).gap(4.px)) {
+        val action = Modifier.size(0.px, 22.px).grow(1f)
+        Button(animationText("import_cancel"), id = cancelId, modifier = action, onClick = onCancel)
+        Button(confirmLabel, id = confirmId, modifier = action, kind = UiButtonKind.PRIMARY,
+            enabled = enabled, onClick = onConfirm)
     }
 }

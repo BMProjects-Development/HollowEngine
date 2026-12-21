@@ -11,6 +11,7 @@ import ru.hollowhorizon.hollowengine.client.ui.inspector.EditorAssetRegistry
 import ru.hollowhorizon.hollowengine.common.animation.AnimationAssets
 import ru.hollowhorizon.hollowengine.common.animation.AnimationClipPlacement
 import ru.hollowhorizon.hollowengine.common.animation.AnimationFormat
+import ru.hollowhorizon.hollowengine.common.animation.ModelAnimations
 import ru.hollowhorizon.hollowengine.common.files.CompanionMeta
 import ru.hollowhorizon.hollowengine.common.models.*
 import ru.hollowhorizon.hollowengine.common.scene.SceneObject
@@ -108,7 +109,7 @@ internal object AnimationClipCatalog {
     /** Nested actors only inherit clips from their own model. */
     private inline fun visitModels(root: SceneObject?, previewTarget: String, visit: (String, Model) -> Unit) {
         val live = root?.takeUnless { it.isRemoved || it.scene.isClosed }
-        val source = live?.sceneSource?.location
+        val source = ModelAnimations.owner(live)
         if (live != null) {
             live.scene.poseEngineOrNull?.modelOf(live)?.prepareInstance()?.model?.let {
                 visit(source?.takeIf(String::isNotBlank) ?: live.name, it)
@@ -126,20 +127,34 @@ internal object AnimationClipCatalog {
 
     fun embeddedModelClips(root: SceneObject?, previewTarget: String): Map<String, Float> {
         val clips = linkedMapOf<String, Float>()
-        visitModels(root, previewTarget) { _, model ->
-            model.animationsByName.forEach { (name, clip) -> clips.putIfAbsent(name, clip.duration) }
+        visitModels(root, previewTarget) { id, model ->
+            ModelAnimations.catalog(id, model.animationsByName).forEach { clips.putIfAbsent(it.name, it.duration) }
         }
         return clips
     }
 
     fun candidates(root: SceneObject?, previewTarget: String, excludeId: String? = null): List<String> {
-        val embedded = embeddedModelClips(root, previewTarget).keys
-        val files = listAvailableAnimAssets().filterNot { excludeId != null && it.equals(excludeId, ignoreCase = true) }
-        return (embedded + files).distinct()
+        val exclude = excludeId?.let(CompanionMeta::toHashReference)
+        val local = linkedSetOf<String>()
+        val paths = hashSetOf<String>()
+        visitModels(root, previewTarget) { id, model ->
+            for (name in ModelAnimations.names(id, model.animationsByName.keys, client = true)) {
+                val path = ModelAnimations.companion(id, name)
+                if (path != null) paths.add(path)
+                if (path == null || !path.equals(exclude, ignoreCase = true)) local.add(name)
+            }
+        }
+        return (local + listAvailableAnimAssets().filterNot { it in paths || it.equals(exclude, ignoreCase = true) }).toList()
+    }
+
+    private fun effectiveId(id: String, root: SceneObject?, previewTarget: String): String {
+        val model = ModelAnimations.owner(root) ?: previewTarget.takeIf { root?.parent == null && it.isNotBlank() }
+        val reference = ModelAnimations.reference(id, model) ?: return id
+        return if (AnimationAssets.of(reference, true) != null) reference else id
     }
 
     fun sourceDurationOf(clipRef: String, root: SceneObject?, previewTarget: String): Float? {
-        val trimmed = clipRef.trim()
+        val trimmed = effectiveId(clipRef.trim(), root, previewTarget)
         if (trimmed.isEmpty()) return null
         val embedded = resolveEmbeddedModelClip(trimmed, root, previewTarget)
         return embedded?.clip?.duration?.takeIf { it > 0f }
@@ -169,7 +184,7 @@ internal object AnimationClipCatalog {
     }
 
     fun clipExists(clipRef: String, root: SceneObject?, previewTarget: String): Boolean {
-        val trimmed = clipRef.trim()
+        val trimmed = effectiveId(clipRef.trim(), root, previewTarget)
         if (trimmed.isEmpty()) return true
         if (resolveEmbeddedModelClip(trimmed, root, previewTarget) != null) return true
         if (resolveAnimAsset(trimmed) != null) return true
@@ -177,7 +192,7 @@ internal object AnimationClipCatalog {
     }
 
     fun canOpenInIde(clipRef: String, previewTarget: String, root: SceneObject? = null): Boolean {
-        val trimmed = clipRef.trim()
+        val trimmed = effectiveId(clipRef.trim(), root, previewTarget)
         if (trimmed.isEmpty()) return false
         if (EditorAssetRegistry.resolveIdePath(trimmed, previewTarget, AnimationAssets.SUFFIX) != null) return true
         if (AnimationAssets.locationOf(trimmed) != null) return true
@@ -186,7 +201,7 @@ internal object AnimationClipCatalog {
 
     /** Opens [clipRef] in a neighbor IDE tab (project `.anim`, companion `#`, pack resource, or read-only embedded model clip). */
     fun openInIde(clipRef: String, previewTarget: String, root: SceneObject? = null): Boolean {
-        val trimmed = clipRef.trim()
+        val trimmed = effectiveId(clipRef.trim(), root, previewTarget)
         if (trimmed.isEmpty()) return false
         EditorAssetRegistry.resolveIdePath(trimmed, previewTarget, AnimationAssets.SUFFIX)?.let { projectPath ->
             if (HollowIdeOverlay.openPath(projectPath)) return true

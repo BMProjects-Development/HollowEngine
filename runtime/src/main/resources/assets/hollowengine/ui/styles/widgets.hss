@@ -98,10 +98,12 @@
     foreground: $white;
 }
 
+.dropdown-button.motion-source,
 .dropdown-button.texture-source {
     width: 100%;
 }
 
+.dropdown-button.motion-source .dropdown-button-label,
 .dropdown-button.texture-source .dropdown-button-label {
     size: 0px fit;
     text-overflow: dots;
