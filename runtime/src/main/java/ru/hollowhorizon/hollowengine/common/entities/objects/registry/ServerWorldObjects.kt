@@ -51,7 +51,7 @@ class ServerWorldObjects internal constructor(
     }
 
     /** Whether the object's live body currently stands in a loaded chunk. */
-    fun isLoaded(uuid: UUID): Boolean = uuid in bodies
+    fun isLoaded(uuid: UUID): Boolean = loadedEntity(uuid) != null
 
     internal fun cached(uuid: UUID) = instances[uuid]?.takeUnless { it.isRemoved }
 
@@ -64,7 +64,9 @@ class ServerWorldObjects internal constructor(
     }
 
     /** The live body in a loaded chunk, or `null` when unloaded or absent; never loads chunks. */
-    fun loadedEntity(uuid: UUID): WorldObjectEntity? = instances[uuid]?.takeIf { uuid in bodies && !it.isRemoved }
+    fun loadedEntity(uuid: UUID): WorldObjectEntity? = instances[uuid]?.takeIf {
+        uuid in bodies && !it.isRemoved && (it.level() as ServerLevel).getEntity(uuid) === it
+    }
 
     /**
      * The object's single [WorldObjectEntity]: its live body when its chunk is loaded, otherwise an off-world

@@ -1,6 +1,5 @@
 package ru.hollowhorizon.hollowengine.client.ui
 
-import net.minecraft.client.gui.screens.Screen.hasShiftDown
 import net.minecraft.resources.ResourceLocation
 import org.lwjgl.glfw.GLFW
 import ru.hollowhorizon.hollowengine.client.ui.layout.UiLayoutNode
@@ -202,7 +201,6 @@ class HollowUiRuntime(
     theme: CompiledHss? = null,
     stylesheet: CompiledHss? = null,
     private val scrollState: UiScrollState = UiScrollState(),
-    private val horizontalScrollModifierDown: () -> Boolean = { hasShiftDown() },
     val profiler: UiProfiler = UiProfiler(),
 ) {
     private val transitionState = UiTransitionState()
@@ -406,8 +404,7 @@ class HollowUiRuntime(
      * that would scroll, offering itself to every listener on the way.
      */
     private fun handleQueuedScroll(frame: HollowUiFrame, input: QueuedUiInput.MouseScrolled): UiInputResult {
-        val horizontalModifier =
-            input.modifiers and GLFW.GLFW_MOD_SHIFT != 0 || input.modifiers == 0 && horizontalScrollModifierDown()
+        val horizontalModifier = input.modifiers and GLFW.GLFW_MOD_SHIFT != 0
         val chain = frame.wheelChainAt(input.mouseX, input.mouseY)
         val vertical = !horizontalModifier && input.scrollX == 0f
         val target = with(frame) { chain.scrollTarget(vertical) } ?: this.input.focusedScrollableNode(frame)

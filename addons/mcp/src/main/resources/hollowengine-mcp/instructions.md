@@ -45,6 +45,14 @@ onUpdate(every = 5.ticks) {
 
 Animation clips, materials and bones are named by each model; there is no clip every model has, and the guides' examples use made-up names such as "wave". Before a script plays a clip, list the real ones: `he model entity <selector>` for the model an entity shows, `he model info <model>` for a model file. A clip the model lacks plays as nothing, and the game log says so. `he model animation play <selector> <clip>` tries one out on an entity.
 
-`screenshot` cannot tell whether an animation plays, as a still frame shows no motion, and every picture costs a lot of context. Use it for what only a picture shows: placement, layout, lighting, materials, UI, and take as few as possible.
+## Testing on the client
+
+`screenshot` captures the final Minecraft window including the embedded IDE. Use `source=game` for the game panel or `source=world` for the world without the hand or UI. A region uses original framebuffer pixels before scaling.
+
+`ui_test` runs a suspending Kotlin block. Start with `target=ide` and `tree("timeline", limit = 12)`. Locate a stable ID before interacting. For example, `click("#timeline-play")`, `delay(300)`, then `capture("Time", "#timeline-time")`. Coordinates in the tree are logical pixels. These events act on actual editor documents. No desktop cursor or operating system input is needed. Avoid interfering with the user's own gestures.
+
+For isolated widgets use `target=preview` and optional inline HSS in `hss`. Call `content { ... }` once. Use `frames(2)` after a change, `check(...)` for assertions, `log(...)` for the reply, and `capture()` when a picture helps. Preview frames advance the UI clock by 1/60 s. Code may start with imports. No widgets or coroutines need to survive the call.
+
+`record_clip` writes a short local MP4 using Media and the FFmpeg executable. It returns a file path. Check timing, frame count and audio with ffprobe, then inspect a few relevant frames. Enable `audio=true` only when game audio is requested and Windows process loopback is available. The capture excludes the microphone and unrelated apps.
 
 Entities are picked with selectors, e.g. `@e[type=hollowengine:npc_entity,sort=nearest,limit=1]`.

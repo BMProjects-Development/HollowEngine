@@ -7,6 +7,8 @@ import net.minecraft.commands.CommandSourceStack
 import net.minecraft.network.chat.Component
 import ru.hollowhorizon.hollowengine.HollowEngine
 import ru.hollowhorizon.hollowengine.addons.mcp.client.screenshotTool
+import ru.hollowhorizon.hollowengine.addons.mcp.client.uiTestTool
+import ru.hollowhorizon.hollowengine.addons.mcp.client.recordClipTool
 import ru.hollowhorizon.hollowengine.addons.mcp.docs.DocsLibrary
 import ru.hollowhorizon.hollowengine.addons.mcp.tools.codeTools
 import ru.hollowhorizon.hollowengine.addons.mcp.tools.docsTools
@@ -37,7 +39,11 @@ class HollowMcpAddon : HollowAddonEntrypoint {
             add(runSnippetTool())
             addAll(codeTools())
             addAll(docsTools(docs))
-            if (isPhysicalClient) add(screenshotTool())
+            if (isPhysicalClient) {
+                add(screenshotTool())
+                add(uiTestTool())
+                add(recordClipTool())
+            }
         }
         val instructions = McpInstructions(context.classLoader)
         server = McpServer(context.descriptor.version, tools, instructions::render)

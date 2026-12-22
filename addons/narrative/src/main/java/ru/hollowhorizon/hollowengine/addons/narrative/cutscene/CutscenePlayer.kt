@@ -193,7 +193,9 @@ object CutscenePlayer {
         val height = window.guiScaledHeight.toFloat()
         val now = System.nanoTime()
         val frame = if (width > 0f && height > 0f) active.view.frame(width, height, now) else null
-        active.frame = frame?.takeIf { active.chunks?.prepare(active.run, it, now) != false }
+        active.frame = frame?.takeIf {
+            active.chunks?.prepare(active.run, it, now) != false && (active.clock == null || active.generation >= 0)
+        }
         active.frame?.let {
             it.prepareCameraImages(window.width, window.height)
             it.requestPlayerInputs()

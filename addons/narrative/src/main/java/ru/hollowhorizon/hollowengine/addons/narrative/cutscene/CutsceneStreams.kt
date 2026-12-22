@@ -91,19 +91,22 @@ internal object CutsceneStreams {
         var lastReport = show.level.server.tickCount
         var lastUpdate = lastReport - UPDATE_TICKS
         var generation = -1L
+        private var clockStarted = false
         val id get() = stream.id
         val connected get() = show.level === player.level() && !player.hasDisconnected()
 
         fun update(now: Int) {
             if (!accepted) return
             val changed = generation != show.generation
-            if (!changed && now - lastUpdate < UPDATE_TICKS) return
+            val starting = show.handle.shared && show.run.started && !clockStarted
+            if (!changed && !starting && now - lastUpdate < UPDATE_TICKS) return
             lastUpdate = now
             generation = show.generation
             val plan = show.run.plan
             if (plan.hasCameras) player.trackCameraChunks(id, plan.centers(show.seconds, show.placement))
             if ((show.handle.shared && show.run.started) || (!show.handle.shared && changed && generation > 0)) {
                 CutsceneClockPacket(id, show.run.ticks, show.seconds, generation).send(player)
+                clockStarted = true
             }
         }
     }
@@ -146,6 +149,7 @@ internal object CutsceneStreams {
             }
             run.validate(null)
             run.onMarker = handle::emit
+            run.onPlacementCut = ::sendPlacementCut
             runs[run.id] = show
             for (player in audience) attach(show, player)
             return handle

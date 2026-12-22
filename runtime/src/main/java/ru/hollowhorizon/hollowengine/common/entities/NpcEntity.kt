@@ -55,6 +55,20 @@ class NpcEntity : PathfinderMob {
         entityData.set(SCENE_TURN, true)
     }
 
+    val sceneTurn: Float? get() = yRot.takeIf { entityData.get(SCENE_TURN) }
+
+    /** A cut can arrive before vanilla sends the new body rotation mode. */
+    fun applyPlacementCut(x: Double, y: Double, z: Double, turn: Float?) {
+        check(level().isClientSide)
+        lerpTo(x, y, z, turn ?: yRot, xRot, 0)
+        setPos(x, y, z)
+        if (turn != null) {
+            applySceneTurn(turn)
+            yBodyRotO = turn
+        } else entityData.set(SCENE_TURN, false)
+        setOldPosAndRot()
+    }
+
     override fun tickHeadTurn(bodyRotation: Float, distance: Float): Float {
         if (entityData.get(SCENE_TURN)) {
             if (level().isClientSide || tickCount - sceneTurnTick <= 1) {
