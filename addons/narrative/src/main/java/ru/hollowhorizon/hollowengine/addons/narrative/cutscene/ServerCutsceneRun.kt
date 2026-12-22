@@ -42,6 +42,7 @@ internal class ServerCutsceneRun(
     private val control = CutsceneControl()
     val id get() = control.id
     var onMarker: (TimelineEvent) -> Unit = {}
+    var onPlacementCut: (Scene) -> Unit = {}
     private val markers = asset.animation.events.sortedBy { it.time }
     private var startTick = 0L
     private var startTime = 0f
@@ -82,7 +83,7 @@ internal class ServerCutsceneRun(
         }
     }
 
-    private fun place(time: Float) = try {
+    private fun place(time: Float, cut: Boolean) = try {
         if (binding?.isActive != true) {
             if (actors.values.any { it.isRemoved || it.scene.isClosed }) {
                 binding?.close()
@@ -94,7 +95,10 @@ internal class ServerCutsceneRun(
         }
         val active = checkNotNull(binding)
         active.placeAt(time, embodied = embodied)
-        active.stagedScenes.forEach { publish(it, false) }
+        for (scene in active.stagedScenes) {
+            publish(scene, false)
+            if (cut && embodied(scene)) onPlacementCut(scene)
+        }
     } catch (failure: Exception) {
         runCatching { finish(CutsceneResult.FAILED) }.exceptionOrNull()?.let(failure::addSuppressed)
         throw failure
@@ -109,7 +113,12 @@ internal class ServerCutsceneRun(
         val duration = asset.duration
         val cycle = loop && duration > 0f
         seconds = if (cycle) (elapsed % duration).toFloat() else elapsed.toFloat().coerceAtMost(duration)
-        place(seconds)
+        val wraps = if (cycle && !first) {
+            val previous = startTime + (ticks - startTick - 1).toDouble() / TICKS_PER_SECOND
+            (elapsed / duration).toLong() - (previous / duration).toLong()
+        } else 0L
+        if (wraps > 0) generation++
+        place(seconds, cut = first || wraps > 0)
         val version = generation
         fun emit(from: Float, to: Float, entering: Boolean): Boolean {
             for (event in markers) {
@@ -119,15 +128,11 @@ internal class ServerCutsceneRun(
             }
             return true
         }
-        if (cycle && !first) {
-            val previous = startTime + (ticks - startTick - 1).toDouble() / TICKS_PER_SECOND
-            val wraps = (elapsed / duration).toLong() - (previous / duration).toLong()
-            if (wraps > 0 && markers.isNotEmpty()) {
-                if (!emit(before, duration, false)) return
-                for (i in 1 until wraps) if (!emit(0f, duration, true)) return
-            }
-            if (!emit(if (wraps > 0) 0f else before, seconds, wraps > 0)) return
-        } else if (!emit(before, seconds, first)) return
+        if (wraps > 0 && markers.isNotEmpty()) {
+            if (!emit(before, duration, false)) return
+            for (i in 1 until wraps) if (!emit(0f, duration, true)) return
+        }
+        if (!emit(if (wraps > 0) 0f else before, seconds, first || wraps > 0)) return
         if (duration == 0f || !loop && seconds >= duration) finish(CutsceneResult.COMPLETED)
     }
 
@@ -139,13 +144,13 @@ internal class ServerCutsceneRun(
         startTick = ticks
         seconds = time
         generation++
-        if (started) place(time)
+        if (started) place(time, cut = true)
     }
 
     fun skip() {
         if (result != null) return
         seconds = asset.duration
-        place(seconds)
+        place(seconds, cut = true)
         finish(CutsceneResult.COMPLETED)
     }
 

@@ -52,14 +52,17 @@ class ServerNpcs internal constructor(private val server: MinecraftServer, file:
         val loaded = level.getEntitiesOfClass(NpcEntity::class.java, AABB(center, center).inflate(radius)) {
             instances[it.uuid] === it && it.uuid in bodies && it.position().distanceToSqr(center) <= radiusSqr
         }.map { it.uuid to it.position() }
-        val unloaded = registry.near(level.dimension(), center, radius).filter { it.uuid !in bodies }
+        val unloaded = registry.near(level.dimension(), center, radius).filterNot { isLoaded(it.uuid) }
             .map { it.uuid to it.position }
         return (loaded + unloaded).sortedBy { (_, position) -> position.distanceToSqr(center) }
             .map { (uuid, _) -> NpcRef(uuid) }
     }
 
     /** Whether the NPC's body stands in a loaded chunk. */
-    fun isLoaded(uuid: UUID): Boolean = uuid in bodies
+    fun isLoaded(uuid: UUID): Boolean {
+        val npc = instances[uuid] ?: return false
+        return uuid in bodies && !npc.isRemoved && (npc.level() as ServerLevel).getEntity(uuid) === npc
+    }
 
     internal fun cached(uuid: UUID) = instances[uuid]?.takeUnless { it.isRemoved }
 

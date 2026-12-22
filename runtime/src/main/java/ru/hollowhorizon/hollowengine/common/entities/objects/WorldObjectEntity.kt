@@ -144,6 +144,15 @@ class WorldObjectEntity(type: EntityType<WorldObjectEntity>, level: Level) : Ent
         setOldPosAndRot()
     }
 
+    /** Reset both interpolation histories at a discontinuity in server-authored motion. */
+    fun applyPlacementCut(x: Double, y: Double, z: Double, rotation: QuatF) {
+        check(level().isClientSide)
+        setImmediatePosition(x, y, z)
+        previousRotation = rotation
+        placementRotation = rotation
+        predictedUntil = -1
+    }
+
     fun relocateAndSync(position: Vec3) {
         if (level().isClientSide || !position.x.isFinite() || !position.y.isFinite() || !position.z.isFinite()) return
         val serverLevel = level() as? ServerLevel

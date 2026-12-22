@@ -1,16 +1,15 @@
 package ru.hollowhorizon.hollowengine.addons.mcp.client
 
-import com.mojang.blaze3d.platform.NativeImage
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import net.minecraft.client.Minecraft
-import net.minecraft.client.Screenshot
+import org.lwjgl.glfw.GLFW.glfwGetFramebufferSize
 import ru.hollowhorizon.hollowengine.client.camera.CameraDirector
 import ru.hollowhorizon.hollowengine.client.camera.CameraPose
 import ru.hollowhorizon.hollowengine.client.ui.screen.HollowWaitScreen
 import ru.hollowhorizon.hollowengine.client.utils.lang
-import ru.hollowhorizon.hollowengine.common.coroutines.dispatcher
 import ru.hollowhorizon.hollowengine.common.events.ClientOnly
 import ru.hollowhorizon.hollowengine.common.events.SubscribeEvent
 import ru.hollowhorizon.hollowengine.common.events.client.render.PlayerViewEvent
@@ -18,14 +17,30 @@ import ru.hollowhorizon.hollowengine.common.events.client.render.RenderItemInHan
 import ru.hollowhorizon.hollowengine.common.events.client.render.RenderTickEvent
 import kotlin.time.Duration.Companion.seconds
 
+internal enum class CaptureSource {
+    WINDOW, GAME, WORLD;
+
+    fun read(minecraft: Minecraft, region: PixelRegion? = null): FramePixels {
+        if (this == WINDOW) {
+            val width = IntArray(1)
+            val height = IntArray(1)
+            glfwGetFramebufferSize(minecraft.window.window, width, height)
+            return FramePixels.read(0, width[0], height[0], region)
+        }
+        val target = minecraft.mainRenderTarget
+        return FramePixels.read(target.frameBufferId, target.viewWidth, target.viewHeight, region)
+    }
+}
+
 /**
  * Takes one frame out of the game's own render loop. A frame of the whole screen is read once it is
  * finished; a frame of the world alone is read after the level is drawn and before the GUI is.
  */
 @ClientOnly
 object FrameCapture {
-    private class Request(val worldOnly: Boolean, val waitForSections: Boolean) {
-        val image = CompletableDeferred<NativeImage>()
+    private class Request(val source: CaptureSource, val region: PixelRegion?, val waitForSections: Boolean) {
+        val worldOnly get() = source == CaptureSource.WORLD
+        val image = CompletableDeferred<FramePixels>()
         var frames = 0
         var settledFrames = 0
         val startedAt = System.currentTimeMillis()
@@ -35,26 +50,27 @@ object FrameCapture {
     private var pending: Request? = null
 
     /**
-     * Captures the next suitable frame; [pose] moves the camera there first and implies [worldOnly].
+     * Captures the next suitable frame; [pose] moves the camera there first and requires a world capture.
      * Null when no frame was drawn in time, as happens while the window is minimized.
      */
-    suspend fun capture(worldOnly: Boolean, pose: CameraPose?): NativeImage? {
+    internal suspend fun capture(source: CaptureSource, pose: CameraPose?, region: PixelRegion?): FramePixels? {
         val minecraft = Minecraft.getInstance()
-        return withContext(minecraft.dispatcher) {
+        return withContext(minecraft.asCoroutineDispatcher()) {
             check(pending == null) { "Another capture is in progress" }
-            if ((worldOnly || pose != null) && minecraft.level == null) error("No world is open, so there is nothing to capture but the menu")
-            val request = Request(worldOnly = worldOnly || pose != null, waitForSections = pose != null)
+            if (source == CaptureSource.WORLD && minecraft.level == null) error("No world is open, so there is nothing to capture but the menu")
+            val request = Request(source, region, waitForSections = pose != null)
             val previousScreen = minecraft.screen
             val waitScreen = pose?.let {
                 HollowWaitScreen(WAIT_HEADING.lang, WAIT_MESSAGE.lang).also(minecraft::setScreen)
             }
-            CameraDirector.heldPose = pose
+            val previousPose = CameraDirector.heldPose
+            if (pose != null) CameraDirector.heldPose = pose
             pending = request
             try {
                 withTimeoutOrNull(CAPTURE_TIMEOUT) { request.image.await() }
             } finally {
                 pending = null
-                CameraDirector.heldPose = null
+                if (pose != null && CameraDirector.heldPose === pose) CameraDirector.heldPose = previousPose
                 if (waitScreen != null && minecraft.screen === waitScreen) minecraft.setScreen(previousScreen)
             }
         }
@@ -79,7 +95,7 @@ object FrameCapture {
         if (pending?.worldOnly == true) event.isCanceled = true
     }
 
-    @SubscribeEvent
+    @SubscribeEvent(priority = Int.MIN_VALUE)
     fun onBlit(event: RenderTickEvent.Blit) {
         val request = pending?.takeIf { !it.worldOnly } ?: return
         complete(request, event.minecraft)
@@ -92,8 +108,12 @@ object FrameCapture {
     }
 
     private fun complete(request: Request, minecraft: Minecraft) {
-        pending = null
-        request.image.complete(Screenshot.takeScreenshot(minecraft.mainRenderTarget))
+        if (request.image.isCompleted) return
+        try {
+            request.image.complete(request.source.read(minecraft, request.region))
+        } catch (failure: Exception) {
+            request.image.completeExceptionally(failure)
+        }
     }
 
     private const val WAIT_HEADING = "hollowengine_mcp.wait.heading"

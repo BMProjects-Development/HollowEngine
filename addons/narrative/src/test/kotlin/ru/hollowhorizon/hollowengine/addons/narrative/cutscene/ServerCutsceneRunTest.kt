@@ -119,6 +119,27 @@ class ServerCutsceneRunTest {
     }
 
     @Test
+    fun `placement cuts follow starts seeks wraps and skips without snapping ordinary steps`() {
+        Body().use { body ->
+            val cuts = mutableListOf<Double>()
+            var live = true
+            ServerCutsceneRun(scene, at, true, { mapOf(id to body.root) }, { live }, { _, _ -> }).use { run ->
+                run.onPlacementCut = { cuts += body.pose.position.x }
+                repeat(6) { run.tick() }
+                assertEquals(listOf(100.0), cuts)
+                run.seek(.75f)
+                repeat(5) { run.tick() }
+                assertEquals(listOf(100.0, 115.0, 100.0), cuts)
+                live = false
+                run.seek(.25f)
+                live = true
+                run.skip()
+                assertEquals(listOf(100.0, 115.0, 100.0, 120.0), cuts)
+            }
+        }
+    }
+
+    @Test
     fun `a chunk transition rebinds once at the current time without resetting the route`() {
         Body().use { previous ->
             Body().use { current ->

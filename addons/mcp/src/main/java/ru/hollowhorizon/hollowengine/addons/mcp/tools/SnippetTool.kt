@@ -69,7 +69,7 @@ private suspend fun resolveSide(requested: String?): String {
     return SERVER
 }
 
-private fun report(side: String, run: SnippetRun): CallToolResult {
+internal fun report(side: String, run: SnippetRun): CallToolResult {
     val error = run.result.exceptionOrNull()
     val text = buildString {
         appendLine("Ran on the $side.")

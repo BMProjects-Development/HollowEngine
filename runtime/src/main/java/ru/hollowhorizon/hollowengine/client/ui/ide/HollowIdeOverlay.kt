@@ -336,6 +336,20 @@ object HollowIdeOverlay {
 
     fun isExpanded(): Boolean = isVisible() && !collapsed
 
+    private var probePointer: UiPointer? = null
+
+    /** Main window only. The caller must finish reading the tree before yielding the render thread. */
+    internal fun probeRuntime(): HollowUiRuntime {
+        check(isVisible() && !isGameCaptured) { "The IDE must be visible and the game must not own the pointer" }
+        check(activeButton == null) { "The IDE is handling a mouse gesture" }
+        pipeline.await()
+        return surface.runtime
+    }
+
+    internal fun setProbePointer(pointer: UiPointer?) {
+        probePointer = pointer
+    }
+
     fun collapse() {
         collapsed = true
         openDropdown = null
@@ -2135,7 +2149,7 @@ object HollowIdeOverlay {
         val frameWidth = HollowIdeScale.scaledWidth()
         val frameHeight = HollowIdeScale.scaledHeight()
         val frame = (if (PIPELINE_FRAMES) pipeline.take(frameWidth, frameHeight) else null) ?: surface.frame(
-            frameWidth, frameHeight, lastMouseX, lastMouseY, System.nanoTime()
+            frameWidth, frameHeight, probePointer?.x ?: lastMouseX, probePointer?.y ?: lastMouseY, System.nanoTime()
         )
         renderer.render(frame, target)
         // Only ask for the cursor while the pointer is actually over the IDE; anywhere else the
@@ -2153,8 +2167,8 @@ object HollowIdeOverlay {
     private fun scheduleOverlayFrame() {
         val frameWidth = HollowIdeScale.scaledWidth()
         val frameHeight = HollowIdeScale.scaledHeight()
-        val mouseX = lastMouseX
-        val mouseY = lastMouseY
+        val mouseX = probePointer?.x ?: lastMouseX
+        val mouseY = probePointer?.y ?: lastMouseY
         pipeline.schedule(frameWidth, frameHeight) {
             surface.frame(frameWidth, frameHeight, mouseX, mouseY, System.nanoTime())
         }
