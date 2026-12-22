@@ -1,10 +1,9 @@
 package ru.hollowhorizon.hollowengine.common.animation
 
 import ru.hollowhorizon.hollowengine.common.models.AnimationPlayMode
-import ru.hollowhorizon.hollowengine.common.playback.PlaybackStep
 import ru.hollowhorizon.hollowengine.common.playback.TimelineEvent
 
-/** Forward sections, wrapping and reverse spans shared by event delivery and pose sampling. */
+/** Wrapping and reverse spans shared by event delivery and pose sampling. */
 class ClipCursor(var time: Float = 0f, var entering: Boolean = true) {
     private var backwards = false
 
@@ -15,9 +14,9 @@ class ClipCursor(var time: Float = 0f, var entering: Boolean = true) {
     }
 
     fun advanceWithEvents(
-        asset: AnimationAsset, by: Float, mode: AnimationPlayMode, condition: (String) -> Boolean,
+        asset: AnimationAsset, by: Float, mode: AnimationPlayMode,
         reached: (TimelineEvent) -> Unit,
-    ): PlaybackStep = advance(asset, by, mode, condition) { from, to, landed ->
+    ): Float = advance(asset, by, mode) { from, to, landed ->
         val events = if (to < from) asset.events.asReversed() else asset.events
         for (event in events) {
             val crossed = if (to < from) event.time < from && event.time >= to
@@ -27,13 +26,12 @@ class ClipCursor(var time: Float = 0f, var entering: Boolean = true) {
     }
 
     fun advance(
-        asset: AnimationAsset, by: Float, mode: AnimationPlayMode, condition: (String) -> Boolean,
+        asset: AnimationAsset, by: Float, mode: AnimationPlayMode,
         span: (Float, Float, Boolean) -> Unit,
-    ): PlaybackStep {
+    ): Float {
         val duration = asset.duration
-        if (duration <= 0f) return PlaybackStep(0f, false)
+        if (duration <= 0f) return 0f
         var left = by.coerceAtLeast(0f)
-        var decided = false
         do {
             val previous = left
             if (backwards) {
@@ -44,12 +42,10 @@ class ClipCursor(var time: Float = 0f, var entering: Boolean = true) {
                 if (time > 0f) break
                 backwards = false
             } else {
-                val step = asset.advance(time, left, entering, condition) { from, to, landed ->
-                    if (from <= duration) span(from, minOf(to, duration), landed)
-                }
+                val end = time + left
+                if (time <= duration) span(time, minOf(end, duration), entering)
                 entering = false
-                if (step.decided) decided = true
-                time = step.time
+                time = end
                 if (time < duration || mode == AnimationPlayMode.Once) break
                 left = time - duration
                 time = duration
@@ -61,6 +57,6 @@ class ClipCursor(var time: Float = 0f, var entering: Boolean = true) {
             }
             if (left >= previous) break
         } while (left > 0f)
-        return PlaybackStep(time, decided)
+        return time
     }
 }

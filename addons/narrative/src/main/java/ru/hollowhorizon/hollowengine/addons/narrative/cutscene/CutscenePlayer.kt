@@ -5,6 +5,7 @@ import net.minecraft.client.multiplayer.ClientLevel
 import net.minecraft.world.entity.Entity
 import ru.hollowhorizon.hollowengine.common.attachments.sync.EntityStateSync
 import ru.hollowhorizon.hollowengine.common.events.entity.EntityLoadedEvent
+import ru.hollowhorizon.hollowengine.common.events.entity.player.PlayerEvent
 import ru.hollowhorizon.hollowengine.common.events.entity.EntityEvent
 import ru.hollowhorizon.hollowengine.HollowEngine
 import ru.hollowhorizon.hollowengine.client.render.WorldSceneBinding
@@ -33,9 +34,10 @@ object CutscenePlayer {
         var fallback = stream?.basis
         var frame: HollowUiFrame? = null
         val renderer = lazy { MinecraftUiRenderer() }
-        val clock = if (stream?.physical == true) CutsceneClock() else null
+        val clock = if (stream?.shared == true) CutsceneClock() else null
+        var generation = -1L
         private var changed = false
-        private val listeners = if (clock == null) emptyList() else listOf(
+        private val listeners = if (run.asset.participants.isEmpty()) emptyList() else listOf(
             EntityLoadedEvent.register { invalidate(it.entity) },
             EntityEvent.ClientRemoved.register { invalidate(it.entity) },
             EntityStateSync.watchScenes(::invalidate),
@@ -57,7 +59,7 @@ object CutscenePlayer {
                 run.finish(reason)
             } finally {
                 try {
-                    chunks?.release(notifyServer)
+                    chunks?.release(notifyServer, reason)
                 } finally {
                     if (renderer.isInitialized()) renderer.value.close()
                 }
@@ -71,22 +73,33 @@ object CutscenePlayer {
     fun play(path: String, loop: Boolean, anchor: CutsceneAnchor, stream: CutsceneStream? = null) {
         val level = Minecraft.getInstance().level ?: return
         require(stream == null || stream.dimension == level.dimension().location().toString())
-        val asset = CutsceneStorage.load(path)
+        val asset = if (stream == null) CutsceneStorage.load(path) else CutsceneStorage.resource(path, stream.revision).asset
         val ref = asset.placement.reference
         val location = if (ref != null && stream == null) CutsceneLandmarks.capture(level, ref.uuid)
             else CutsceneLocation(level.dimension().location().toString(), emptyMap())
-        val physical = stream?.physical == true
-        require(physical == asset.participants.isNotEmpty()) { "Participant playback requires a matching server run" }
+        val physical = asset.participants.isNotEmpty()
+        require(!physical || stream != null) { "Participant playback requires a matching server run" }
         val actors = asset.resolveCast(level, level.entitiesForRendering(), partial = physical)
         val run = CutsceneRun(path, asset, loop, anchor, location = location, serverPlacement = stream?.basis,
-            actors = actors, deferred = true, serverDriven = physical)
+            actors = actors, deferred = true, serverDriven = stream?.shared == true, partialCast = physical)
         try {
             run.validateReplacement(current)
             val view = run.openView(gameHud = true)
             WorldSceneBinding.of(run.root.scene).attach(WorldViews.game(level))
-            release(CutsceneResult.REPLACED)
-            run.activate()
-            showing = Showing(level, run, view, stream?.let { CutsceneChunkWatch(level, it) }, stream)
+            val old = showing
+            val next = Showing(level, run, view, stream?.let { CutsceneChunkWatch(level, it) }, stream)
+            try {
+                if (stream?.shared == true) {
+                    Minecraft.getInstance().gameMode?.stopDestroyBlock()
+                    Minecraft.getInstance().player?.stopUsingItem()
+                }
+                run.activate(old?.run, stream?.seconds ?: 0f)
+            } catch (failure: Exception) {
+                runCatching { next.release(CutsceneResult.FAILED, false) }.exceptionOrNull()?.let(failure::addSuppressed)
+                throw failure
+            }
+            showing = next
+            if (old != null) dispose(old, CutsceneResult.REPLACED, true)
         } catch (failure: Exception) {
             run.finish(CutsceneResult.FAILED)
             throw failure
@@ -97,22 +110,25 @@ object CutscenePlayer {
         showing?.takeIf { it.stream?.id == id }?.fallback = basis
     }
 
-    internal fun clock(id: UUID, ticks: Long, result: CutsceneResult?) = present { active ->
-        if (active.stream?.id != id) return@present
-        val clock = active.clock ?: return@present
-        clock.report(ticks)
-        if (result != null) {
-            if (result == CutsceneResult.COMPLETED) {
-                active.updateCast()
-                val remaining = active.run.asset.duration - active.run.seconds
-                active.run.advance(if (active.run.asset.animation.hasRules) clock.advance(0f) else remaining)
-            }
-            if (showing === active) release(result, notifyServer = false)
-        }
+    internal fun clock(id: UUID, ticks: Long, seconds: Float, generation: Long) = present { active ->
+        if (active.stream?.id != id || generation < active.generation) return@present
+        if (active.generation != generation) {
+            active.generation = generation
+            active.chunks?.generation = generation
+            active.clock?.align(ticks)
+            active.updateCast()
+            active.run.seek(seconds)
+        } else active.clock?.report(ticks)
     }
 
+    internal fun stop(id: UUID, reason: CutsceneResult) {
+        if (showing?.stream?.id == id) release(reason, notifyServer = false)
+    }
+
+    internal val shared get() = showing?.stream?.shared == true
+
     fun stop() {
-        release(CutsceneResult.CANCELLED)
+        if (!shared) release(CutsceneResult.CANCELLED)
     }
 
     internal fun unload() {
@@ -122,7 +138,15 @@ object CutscenePlayer {
     private fun release(reason: CutsceneResult, notifyServer: Boolean = true) {
         val active = showing ?: return
         showing = null
-        active.release(reason, notifyServer)
+        dispose(active, reason, notifyServer)
+    }
+
+    private fun dispose(active: Showing, reason: CutsceneResult, notifyServer: Boolean) {
+        try {
+            active.release(reason, notifyServer)
+        } catch (failure: Exception) {
+            HollowEngine.LOGGER.error("Failed to release presentation {}", active.run.path, failure)
+        }
     }
 
     private inline fun present(block: (Showing) -> Unit) {
@@ -134,6 +158,11 @@ object CutscenePlayer {
             HollowEngine.LOGGER.error("Failed to present cutscene {}", active.run.path, failure)
             release(CutsceneResult.FAILED)
         }
+    }
+
+    @SubscribeEvent
+    fun gameplay(event: PlayerEvent.GameplayInput) {
+        if (event.player.level().isClientSide && shared) event.isCanceled = true
     }
 
     @SubscribeEvent

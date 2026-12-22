@@ -80,3 +80,25 @@ class SceneCameraVisibility(
     var otherEntities: Boolean = true,
     var sceneObjects: Boolean = true,
 ) : Component()
+
+/** Linear gain for spatial audio. The camera does not need a visible texture consumer. */
+@Registerable
+@Syncable
+@SerialName("hollowengine:audio_listener")
+@EditorCategory("hollowengine.gui.component_categories.environment")
+@EditorIcon("hollowengine:textures/gui/icons/vfx/node_sound.svg")
+@RequiresComponent(SceneCamera::class)
+@ExcludesComponent(AudioListener::class)
+class AudioListener(var volume: Float = 1f) : Component()
+
+fun SceneObject.listenerVolume(): Float? {
+    if (spatialScope != null || !isActive || componentOfType<SceneCamera>() == null) return null
+    val volume = componentOfType<AudioListener>()?.volume ?: return null
+    return if (volume.isFinite()) volume.coerceAtLeast(0f) else 0f
+}
+
+internal fun Scene.forEachAudioListener(visit: (SceneObject, Float) -> Unit) {
+    for ((owner, _) in activeBindings(AudioListener::class)) {
+        if (owner is SceneObject) owner.listenerVolume()?.let { visit(owner, it) }
+    }
+}

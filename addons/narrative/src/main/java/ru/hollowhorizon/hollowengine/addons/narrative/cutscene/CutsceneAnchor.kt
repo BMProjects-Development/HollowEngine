@@ -34,6 +34,12 @@ data class CutsceneAnchor(
 }
 
 object CutsceneAnchors {
+    internal fun target(anchor: CutsceneAnchor, level: ServerLevel): CutsceneBasis? {
+        if (anchor.kind != CutsceneAnchorKind.ENTITY) return null
+        val entity = resolveAnchoredEntity(anchor, level::getEntity, level::getEntity, Entity::getUUID) ?: return null
+        return if (entity.isRemoved) null else CutsceneBasis(entity.x, entity.y, entity.z, QuatF((-entity.yRot).deg, Vec3f.Y_AXIS))
+    }
+
     internal fun target(anchor: CutsceneAnchor, player: Player?): CutsceneBasis? {
         val level = player?.level() ?: return null
         val entity = when (anchor.kind) {

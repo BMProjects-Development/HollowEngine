@@ -52,6 +52,7 @@
     "client.LibraryMixin",
     "client.LayerDefinitionsMixin",
     "client.MinecraftMixin",
+    "client.KeyboardInputMixin",
     "client.MultiplayerGameModeMixin",
     "client.ParticleEngineMixin",
     "client.PlayerRendererMixin",

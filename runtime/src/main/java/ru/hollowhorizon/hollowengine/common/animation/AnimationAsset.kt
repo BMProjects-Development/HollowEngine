@@ -11,9 +11,6 @@ import ru.hollowhorizon.hollowengine.common.files.DirectoryManager
 import java.nio.file.Files
 import java.nio.file.Path
 import ru.hollowhorizon.hollowengine.common.models.SharedAssets
-import ru.hollowhorizon.hollowengine.common.playback.PlaybackSection
-import ru.hollowhorizon.hollowengine.common.playback.PlaybackSections
-import ru.hollowhorizon.hollowengine.common.playback.PlaybackStep
 import ru.hollowhorizon.hollowengine.common.playback.TimelineEvent
 import ru.hollowhorizon.hollowengine.common.scene.*
 import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
@@ -52,7 +49,7 @@ class AnimationMoment(
 
 /**
  * One authored `.anim` file laid out on a timeline: nested NLA [clips], node/bone transform and morph tracks,
- * scene operations active for time windows, component field tracks, and named events/sections.
+ * scene operations active for time windows, component field tracks, and named events.
  */
 @OptIn(ExperimentalSerializationApi::class)
 @Serializable
@@ -64,7 +61,6 @@ data class AnimationAsset(
     val properties: List<PropertyAnimationTrack> = emptyList(),
     val attachments: List<AnimationAttachment> = emptyList(),
     val events: List<TimelineEvent> = emptyList(),
-    val sections: List<PlaybackSection> = emptyList(),
     @EncodeDefault private val formatVersion: Int = 2,
     val companionOwner: String = "",
 ) {
@@ -86,21 +82,6 @@ data class AnimationAsset(
             clips = clips.map { it.copy(clip = moved(it.clip)) },
         )
     }
-
-    /** Every condition of its sections, to compile before playback asks them. */
-    fun conditions(): List<String> = sections.flatMap(PlaybackSection::conditions).distinct()
-
-    /** Plays from [from] for [by] seconds through the sections; see [PlaybackSections.advance]. */
-    fun advance(
-        from: Float,
-        by: Float,
-        entering: Boolean,
-        condition: (String) -> Boolean,
-        onSpan: (from: Float, to: Float, landed: Boolean) -> Unit = { _, _, _ -> },
-    ): PlaybackStep = PlaybackSections.advance(sections, events, from, by, entering, condition, onSpan)
-
-    /** Whether any section has rules, so where it is cannot be told from the time alone. */
-    val hasRules: Boolean get() = sections.any(PlaybackSection::hasRules)
 
     companion object {
         val EMPTY = AnimationAsset()

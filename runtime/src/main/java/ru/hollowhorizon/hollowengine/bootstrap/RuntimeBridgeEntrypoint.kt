@@ -7,6 +7,8 @@ import com.mojang.blaze3d.systems.RenderSystem
 import com.mojang.blaze3d.vertex.PoseStack
 import com.mojang.blaze3d.vertex.VertexConsumer
 import com.mojang.datafixers.util.Either
+import net.minecraft.network.protocol.Packet
+import net.minecraft.resources.ResourceKey
 import net.minecraft.Util
 import net.minecraft.client.Camera
 import net.minecraft.client.DeltaTracker
@@ -129,6 +131,7 @@ import ru.hollowhorizon.hollowengine.common.events.entity.EntityEvent
 import ru.hollowhorizon.hollowengine.common.events.entity.ItemEntityEvent
 import ru.hollowhorizon.hollowengine.common.events.entity.LivingEntityDeathEvent
 import ru.hollowhorizon.hollowengine.common.events.entity.player.PlayerEvent
+import ru.hollowhorizon.hollowengine.common.events.level.WorldSoundEvent
 import ru.hollowhorizon.hollowengine.common.events.entity.player.PlayerInteractEvent
 import ru.hollowhorizon.hollowengine.common.events.LogicalSide
 import ru.hollowhorizon.hollowengine.common.events.factory.post
@@ -284,6 +287,14 @@ class RuntimeBridgeEntrypoint : RuntimeBridge {
             player.trackCameraChunks(CameraChunkTracker.EDITOR, emptyList())
         }
         PlayerEvent.PermissionsChanged.post(PlayerEvent.PermissionsChanged(player))
+    }
+
+    override fun blocksGameplayInput(player: Player) =
+        PlayerEvent.GameplayInput.post { PlayerEvent.GameplayInput(player) }?.isCanceled == true
+
+    override fun onWorldSound(excluded: Player?, x: Double, y: Double, z: Double, range: Double,
+                              dimension: ResourceKey<Level>, packet: Packet<*>) {
+        WorldSoundEvent.post { WorldSoundEvent(excluded, Vec3(x, y, z), range, dimension, packet) }
     }
 
     override fun onServerChat(player: ServerPlayer, content: Component): RuntimeBridge.ChatResult {

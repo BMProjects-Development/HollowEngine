@@ -426,7 +426,7 @@ abstract class SpecLayer(initialSpec: AnimatorLayerSpec) : AnimationLayer {
 /**
  * Plays one clip (either a virtual model clip or an authored `.anim` asset).
  *
- * Supports game-time-anchored playback, sections, fade-out, and scene effects (`ComponentFields`/`attachments`).
+ * Supports game-time-anchored playback, fade-out, and scene effects (`ComponentFields`/`attachments`).
  */
 class ClipLayer(clip: ClipAnimationLayerSpec) : SpecLayer(clip) {
     private val playback = ClipPlayback()
@@ -434,7 +434,6 @@ class ClipLayer(clip: ClipAnimationLayerSpec) : SpecLayer(clip) {
 
     /** Seconds since the start time that playback has already covered. */
     private var played = 0f
-    private val sections = SectionClock()
     private val anchored = AnchoredClock()
     private var currentTime = 0f
     private var currentWeight = 0f
@@ -461,18 +460,9 @@ class ClipLayer(clip: ClipAnimationLayerSpec) : SpecLayer(clip) {
         val over = when {
             authored != null && (clip.startGameTime != null || clip.anchorGameTime != null) -> {
                 val pace = speed.coerceAtLeast(MIN_SPEED)
-                val stepped = anchored.advance(clip, authored, context, pace, motion) {
-                    evaluator.condition(it, context)
-                }
+                val stepped = anchored.advance(clip, authored, context, pace, motion)
                 currentTime = stepped.coerceIn(0f, authored.duration)
                 (stepped - authored.duration) / pace
-            }
-            authored != null && authored.hasRules -> {
-                val stepped = sections.advance(authored, step(context) * speed, clip.playMode, motion) {
-                    evaluator.condition(it, context)
-                }
-                currentTime = stepped.coerceAtMost(authored.duration)
-                (stepped - authored.duration) / speed.coerceAtLeast(MIN_SPEED)
             }
             else -> {
                 currentTime = playback.advance(animation.duration, clip.playMode, speed, step(context))

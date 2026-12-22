@@ -2,8 +2,6 @@ package ru.hollowhorizon.hollowengine.addons.narrative.cutscene
 
 import net.minecraft.client.Minecraft
 import kotlinx.serialization.Serializable
-import ru.hollowhorizon.hollowengine.client.models.internal.animator.AnimatorEvaluationContext
-import ru.hollowhorizon.hollowengine.client.models.internal.animator.AnimatorExpressionEvaluator
 import ru.hollowhorizon.hollowengine.client.scene.ClientSceneContext
 import ru.hollowhorizon.hollowengine.client.scene.SceneAnimationPlayback
 import ru.hollowhorizon.hollowengine.common.animation.ClipCursor
@@ -31,6 +29,7 @@ class CutsceneRun(
     actors: Map<UUID, SceneObject> = emptyMap(),
     deferred: Boolean = false,
     private val serverDriven: Boolean = false,
+    private val partialCast: Boolean = serverDriven,
 ) : AutoCloseable {
     val id: UUID = UUID.randomUUID()
     internal val follows = asset.placement.reference == null && CutsceneAnchors.follows(anchor)
@@ -50,10 +49,10 @@ class CutsceneRun(
     val root = scene.create("cutscene")
     private val playback = SceneAnimationPlayback()
     private val views = mutableSetOf<CutsceneView>()
-    private val expressions = AnimatorEvaluationContext()
     private var prepared: SceneAnimationBinding.Prepared
     private var binding: SceneAnimationBinding? = null
     private val cursor = ClipCursor()
+    private var seekRevision = 0L
     var onMarker: ((TimelineEvent) -> Unit)? = null
     var seconds = 0f
         private set
@@ -70,7 +69,7 @@ class CutsceneRun(
         try {
             require(scene.context.side == LogicalSide.CLIENT)
             asset.scene.applyTo(root)
-            prepared = asset.prepare(root, cast, partial = serverDriven)
+            prepared = asset.prepare(root, cast, partial = partialCast)
             if (deferred) playback.seek(root, prepared.stageAnimation, 0f) else activate()
         } catch (failure: Exception) {
             runCatching { finish(CutsceneResult.FAILED) }.exceptionOrNull()?.let(failure::addSuppressed)
@@ -81,7 +80,7 @@ class CutsceneRun(
     internal fun validateReplacement(previous: CutsceneRun?) = prepared.validateReplacement(previous?.binding)
 
     internal fun rebind(next: Map<UUID, SceneObject>) {
-        check(serverDriven && result == null)
+        check(partialCast && result == null)
         if (next == cast && binding?.isActive == true) return
         binding?.close()
         cast.clear()
@@ -91,10 +90,26 @@ class CutsceneRun(
         sample(seconds)
     }
 
-    internal fun activate() {
+    internal fun activate(previous: CutsceneRun? = null, at: Float = 0f) {
         check(binding == null && result == null)
+        val conflict = previous?.prepared?.animatedParticipants?.keys?.any { it in prepared.animatedParticipants } == true
+        try {
+            if (conflict) previous.binding?.close()
+            binding = prepared.activate(stageSampledSeparately = true)
+            if (at == 0f) sample(0f) else seek(at)
+        } catch (failure: Exception) {
+            runCatching { finish(CutsceneResult.FAILED) }.exceptionOrNull()?.let(failure::addSuppressed)
+            if (conflict) {
+                runCatching { previous.restoreBinding() }.exceptionOrNull()?.let(failure::addSuppressed)
+            }
+            throw failure
+        }
+    }
+
+    private fun restoreBinding() {
+        prepared = asset.prepare(root, cast, partial = partialCast)
         binding = prepared.activate(stageSampledSeparately = true)
-        sample(0f)
+        sample(seconds)
     }
 
     internal fun follow(target: CutsceneBasis?) {
@@ -115,6 +130,7 @@ class CutsceneRun(
     fun seek(time: Float) {
         check(result == null)
         require(time.isFinite())
+        seekRevision++
         cursor.seek(time.coerceIn(0f, asset.duration))
         cursor.entering = false
         sample(cursor.time)
@@ -133,14 +149,15 @@ class CutsceneRun(
         if (delta == 0f) return
         val mode = if (loop) AnimationPlayMode.Loop else AnimationPlayMode.Once
         val markers = if (onMarker == null) null else mutableListOf<TimelineEvent>()
-        val step = cursor.advanceWithEvents(asset.animation, delta, mode,
-            { AnimatorExpressionEvaluator.condition(it, expressions) }) { markers?.add(it) }
-        sample(step.time.coerceIn(0f, duration))
+        val end = cursor.advanceWithEvents(asset.animation, delta, mode) { markers?.add(it) }
+        sample(end.coerceIn(0f, duration))
+        val revision = seekRevision
         for (marker in markers.orEmpty()) {
             if (result != null) return
             onMarker?.invoke(marker)
+            if (revision != seekRevision) return
         }
-        if (!serverDriven && !loop && step.time >= duration) finish(CutsceneResult.COMPLETED)
+        if (!serverDriven && !loop && end >= duration) finish(CutsceneResult.COMPLETED)
     }
 
     private fun sample(time: Float) {

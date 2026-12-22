@@ -49,7 +49,7 @@
   "duration": "Length (seconds)",
   "edit_clip": "Clip",
   "edit_window": "Time on the model",
-  "event_hint": "Scripts react to it with onEvent(\"name\") on the animation's handle and move the animation here with jumpTo(\"name\"); rules of sections jump here too.",
+  "event_hint": "Scripts react to it with onEvent(\"name\") on the animation's handle and move the animation here with jumpTo(\"name\").",
   "fade_hint": "Drag the dot on the top edge of a block to fade it. A clip fading in blends over what is under it: the clip that started before it, or what the entity plays beneath the animation. Drag a block up or down to put it on another row.",
   "fade_in": "Fade in (seconds)",
   "fade_out": "Fade out (seconds)",

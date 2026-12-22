@@ -79,7 +79,6 @@ internal class SceneAnimationHost(
 
     val hasActiveTimeline: Boolean get() = session != null
 
-    private val evalContext = AnimatorEvaluationContext()
     private val playback = SceneAnimationPlayback()
     val participants = SceneParticipants()
 
@@ -187,10 +186,6 @@ internal class SceneAnimationHost(
             onPick = { pick ->
                 playbackPick = if (pick is AnimationPick.Playback) pick.pick else null
                 clipPickId = if (pick is AnimationPick.Clip) pick.id else null
-            }
-            playback.condition = { source ->
-                evalContext.data = preview.data
-                AnimatorExpressionEvaluator.condition(source, evalContext)
             }
             sync(prefabDocument.configurationRevision)
         }

@@ -1,4 +1,10 @@
 {
+  "hollowengine.commands.cutscene.entry": "[%s] [%s]: зрителей %s",
+  "hollowengine.commands.cutscene.empty": "В этом измерении нет активных катсцен.",
+  "hollowengine.commands.cutscene.failed": "Не удалось запустить катсцену. %s",
+  "hollowengine.commands.cutscene.refused": "Показ не найден или действие недоступно. Пропуск запрещён при нескольких зрителях.",
+  "hollowengine.commands.cutscene.changed": "Изменено показов - %s.",
+  "hollowengine.commands.cutscene.mismatch": "Не удалось загрузить катсцену %s. Проверьте версию ресурса.",
   "hollowengine.commands.dialogue_no_such_option": "В вашем диалоге нет варианта %s.",
   "hollowengine.commands.dialogue_not_in_dialogue": "Сейчас вы не участвуете в диалоге.",
   "hollowengine.commands.story.checkpoint": "%s. %s (%s)",

@@ -1,13 +1,11 @@
 package ru.hollowhorizon.hollowengine.client.models.internal.animator
 
 import ru.hollowhorizon.hollowengine.common.animation.AnimationAsset
-import ru.hollowhorizon.hollowengine.common.animation.ClipCursor
 import ru.hollowhorizon.hollowengine.common.animation.SceneMotion
 import ru.hollowhorizon.hollowengine.common.animation.SceneTrajectory
 import ru.hollowhorizon.hollowengine.common.models.AnimationPlayMode
 import ru.hollowhorizon.hollowengine.common.models.LayerBlendMode
 import ru.hollowhorizon.hollowengine.common.models.ClipAnimationLayerSpec
-import kotlin.math.abs
 
 /** Shared only by the pose drivers participating in a single authoritative tick. */
 internal class SceneMotionFrame {
@@ -33,25 +31,14 @@ internal fun AnimatorEvaluationContext.playedMotion(asset: AnimationAsset?, targ
     if (motionFrame != null && asset != null && (asset.clips.isNotEmpty() || asset.nodes.any { it.target?.isScene == true }))
         PlayedMotion(asset, target) else null
 
-/** Section jumps consume no distance. A loop starts a new span, even within the same tick. */
-internal class SectionClock {
-    private val cursor = ClipCursor()
-
-    fun reset() = cursor.seek(0f)
-
-    fun advance(
-        asset: AnimationAsset, by: Float, mode: AnimationPlayMode, motion: PlayedMotion?, condition: (String) -> Boolean,
-    ): Float = cursor.advance(asset, by, mode, condition) { from, to, _ -> motion?.span(from, to) }.time
-}
-
-/** Game-time clips may be re-anchored by an event or a section. Only the new suffix contributes movement. */
+/** Game-time clips may be re-anchored by an event. Only the new suffix contributes movement. */
 internal class AnchoredClock {
     private var previousTick: Long? = null
     private var previousPartial = 0f
 
     fun advance(
         layer: ClipAnimationLayerSpec, asset: AnimationAsset, context: AnimatorEvaluationContext,
-        pace: Float, motion: PlayedMotion?, condition: (String) -> Boolean,
+        pace: Float, motion: PlayedMotion?,
     ): Float {
         val origin = layer.anchorGameTime ?: requireNotNull(layer.startGameTime)
         val now = context.gameTicks
@@ -67,17 +54,10 @@ internal class AnchoredClock {
             previousPartial = context.partialTick
         }
         val start = if (layer.anchorGameTime != null) layer.anchorTime else 0f
-        if (!asset.hasRules) {
-            if (elapsed > before) motion?.span(start + before, start + elapsed, layer.playMode)
-            val time = start + elapsed
-            return if (layer.playMode == AnimationPlayMode.Once || asset.duration <= 0f) time
-            else wrapTime(time, asset.duration, layer.playMode, false).sampleTime
-        }
-        var skip = before
-        return layer.advanceFromAnchor(asset, elapsed, condition) { from, to, _ ->
-            val length = abs(to - from)
-            if (skip < length) motion?.span(if (to < from) from - skip else from + skip, to)
-            skip = (skip - length).coerceAtLeast(0f)
-        }.time
+
+        if (elapsed > before) motion?.span(start + before, start + elapsed, layer.playMode)
+        val time = start + elapsed
+        return if (layer.playMode == AnimationPlayMode.Once || asset.duration <= 0f) time
+        else wrapTime(time, asset.duration, layer.playMode, false).sampleTime
     }
 }

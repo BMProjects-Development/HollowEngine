@@ -8,7 +8,6 @@ import ru.hollowhorizon.hollowengine.client.ui.ide.files.scene.initial
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.vfx.VfxDrivenValue
 import ru.hollowhorizon.hollowengine.client.ui.ide.timeline.*
 import ru.hollowhorizon.hollowengine.client.ui.ide.timeline.playback.PlaybackLanes
-import ru.hollowhorizon.hollowengine.client.ui.ide.timeline.playback.PlaybackParts
 import ru.hollowhorizon.hollowengine.client.ui.ide.timeline.playback.PlaybackPick
 import ru.hollowhorizon.hollowengine.common.animation.*
 import ru.hollowhorizon.hollowengine.common.models.ComponentFields
@@ -49,16 +48,10 @@ internal class AnimationTimelineSession(
         onPickClip = { id -> onPick?.invoke(id?.let(AnimationPick::Clip)) },
     )
 
-    /** Events and sections of the animation, on lanes of their own. */
     val playback = PlaybackLanes(
-        read = { PlaybackParts(animation.events, animation.sections) },
-        duration = { animation.duration },
+        read = { animation.events },
         edit = { label, mergeKey, change ->
-            document.edit(mergeKey = mergeKey, label = UndoLabel(label)) { anim ->
-                change(PlaybackParts(anim.events, anim.sections)).let {
-                    anim.copy(events = it.events, sections = it.sections)
-                }
-            }
+            document.edit(mergeKey = mergeKey, label = UndoLabel(label)) { it.copy(events = change(it.events)) }
         },
     )
 
@@ -93,7 +86,6 @@ internal class AnimationTimelineSession(
         timeline.segmentActions = AnimationSegmentActions(this)
         timeline.lanes += clips.rootLane
         timeline.lanes += playback.lanes
-        timeline.advance = playback::advance
     }
 
     fun setParticipants(actors: Map<UUID, ParticipantPreview>) {

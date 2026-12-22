@@ -37,6 +37,8 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.resources.FileToIdConverter;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
+import net.minecraft.network.protocol.Packet;
+import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.packs.repository.RepositorySource;
@@ -111,6 +113,10 @@ public interface RuntimeBridge extends AutoCloseable {
 
     /** The server has just sent {@code player} its permission level: on join, op and deop. */
     void onPlayerPermissionsChanged(ServerPlayer player);
+
+    default boolean blocksGameplayInput(Player player) { return false; }
+    default void onWorldSound(@Nullable Player excluded, double x, double y, double z, double range,
+                              ResourceKey<Level> dimension, Packet<?> packet) {}
 
     ChatResult onServerChat(ServerPlayer player, Component content);
 

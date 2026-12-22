@@ -18,6 +18,7 @@ internal class CutsceneChunkWatch(private val level: ClientLevel, private val st
     private val subscription = level.watchCameraChunks(gate::changed)
     private var lastReport: Long? = null
     private var started = false
+    var generation = 0L
     val waiting get() = lastReport == null || gate.waiting
 
     fun prepare(run: CutsceneRun, frame: HollowUiFrame, now: Long): Boolean {
@@ -31,15 +32,15 @@ internal class CutsceneChunkWatch(private val level: ClientLevel, private val st
         }
         if (report == null || ready && !started || now - report >= REPORT_INTERVAL) {
             started = started || ready
-            CutsceneProgressPacket(stream.id, run.seconds, started).send()
+            CutsceneProgressPacket(stream.id, run.seconds, started, generation = generation).send()
             lastReport = now
         }
         return ready
     }
 
-    fun release(notifyServer: Boolean) {
+    fun release(notifyServer: Boolean, reason: CutsceneResult) {
         subscription.close()
-        if (notifyServer && Minecraft.getInstance().level === level) CutsceneProgressPacket(stream.id, null).send()
+        if (notifyServer && Minecraft.getInstance().level === level) CutsceneProgressPacket(stream.id, null, result = reason).send()
     }
 
     private companion object {

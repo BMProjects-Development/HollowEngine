@@ -16,7 +16,7 @@
   "tracks.search_hint": "Фильтр дорожек по названию; закреплённые дорожки остаются на виду",
   "tracks.scope_all": "Область: Все",
   "tracks.scope_clips": "Область: Клипы",
-  "tracks.scope_playback": "Область: События и секции",
+  "tracks.scope_playback": "События",
   "tracks.scope_bones": "Область: Кости и позы",
   "tracks.scope_components": "Область: Компоненты",
   "view.dope_sheet": "Ключи",

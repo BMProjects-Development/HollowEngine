@@ -509,11 +509,9 @@ class AnimationNlaClipsTest {
         assertEquals(2, doc.animation.clips.size)
 
         session.playback.eventLane.isListed = true
-        session.playback.sectionLane.isListed = true
         session.listing.hideUnselected()
         assertFalse(session.clips.rootLane.isListed)
         assertFalse(session.playback.eventLane.isListed)
-        assertFalse(session.playback.sectionLane.isListed)
     }
 
     @Test

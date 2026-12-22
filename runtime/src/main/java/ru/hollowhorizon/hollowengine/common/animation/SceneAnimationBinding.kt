@@ -82,31 +82,28 @@ class SceneAnimationBinding private constructor(
 
     /** Advance ordinary playback by played seconds, integrating displacement along the traversed intervals. */
     fun advance(
-        seconds: Float, values: Map<String, Float> = emptyMap(), condition: (String) -> Boolean = { false },
+        seconds: Float, values: Map<String, Float> = emptyMap(),
     ): Float {
         require(seconds.isFinite() && seconds >= 0f)
         check(isActive) { "Animation binding has lost an owner" }
         val entering = time.isNaN()
-        val at = if (entering) 0f else time
-        val simulation = if (preview || seconds == 0f) null else SceneSimulationStep(playback = true)
-        var firstSpan = entering
-        val step = animation.advance(at, seconds, entering, condition) { from, to, _ ->
-            if (simulation != null && to > from && from < animation.duration) {
-                for ((root, assets) in layers) {
-                    val context = root.scene.context
-                    if (context.movement == null || !isActive) continue
-                    val trajectory = SceneTrajectory(client = context.side == LogicalSide.CLIENT)
-                    val origin = basis
-                    for (asset in assets) {
-                        val delta = trajectory.between(asset, from, to)
-                        if (origin == null) simulation.advance(root.scene, delta)
-                        else origin.advance(simulation, root.scene, trajectory.sample(asset, from), delta, firstSpan)
-                    }
+        val from = if (entering) 0f else time
+        val to = (from + seconds).coerceAtMost(animation.duration)
+        val simulation = if (preview || to <= from) null else SceneSimulationStep(playback = true)
+        if (simulation != null) {
+            for ((root, assets) in layers) {
+                val context = root.scene.context
+                if (context.movement == null || !isActive) continue
+                val trajectory = SceneTrajectory(client = context.side == LogicalSide.CLIENT)
+                val origin = basis
+                for (asset in assets) {
+                    val delta = trajectory.between(asset, from, to)
+                    if (origin == null) simulation.advance(root.scene, delta)
+                    else origin.advance(simulation, root.scene, trajectory.sample(asset, from), delta, entering)
                 }
-                firstSpan = false
             }
         }
-        sample(step.time, values, simulation)
+        sample(to, values, simulation)
         return time
     }
     private var data = emptyMap<String, Float>()

@@ -10,7 +10,6 @@ import ru.hollowhorizon.hollowengine.client.ui.widgets.UiDropdown
 import ru.hollowhorizon.hollowengine.client.ui.ide.componentIcon
 import ru.hollowhorizon.hollowengine.client.ui.ide.componentLabel
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.HollowIdeAnimationDocument
-import ru.hollowhorizon.hollowengine.client.ui.ide.files.animator.AnimationExpressionEditing
 import ru.hollowhorizon.hollowengine.client.ui.ide.sceneComponentChoices
 import ru.hollowhorizon.hollowengine.client.ui.ide.timeline.playback.PlaybackPreview
 import ru.hollowhorizon.hollowengine.client.ui.ide.timeline.playback.PreviewDataSection
@@ -67,7 +66,6 @@ internal fun animationInspectorTarget(
         is AnimationPick.Playback -> return playbackInspectorTarget(
             lanes = state.session.playback,
             pick = pick.pick,
-            conditions = AnimationExpressionEditing,
             eventHint = animationText("event_hint"),
             history = document.history,
             onRemoved = { state.pick = null },

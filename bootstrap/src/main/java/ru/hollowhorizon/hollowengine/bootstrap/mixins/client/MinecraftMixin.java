@@ -2,6 +2,8 @@ package ru.hollowhorizon.hollowengine.bootstrap.mixins.client;
 
 import com.mojang.blaze3d.pipeline.RenderTarget;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.KeyMapping;
+import net.minecraft.client.Options;
 import net.minecraft.client.gui.screens.ReceivingLevelScreen;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.main.GameConfig;
@@ -19,6 +21,19 @@ import ru.hollowhorizon.hollowengine.bridge.client.WorldPreviewTargets;
 @Mixin(Minecraft.class)
 public class MinecraftMixin {
     @Shadow @Nullable public ClientLevel level;
+
+    @Inject(method = "handleKeybinds", at = @At("HEAD"))
+    private void hollowengine$filterInteractions(CallbackInfo ci) {
+        Minecraft client = (Minecraft) (Object) this;
+        if (client.player == null || !BootstrapRuntimeManager.bridge().blocksGameplayInput(client.player)) return;
+        Options keys = client.options;
+        for (KeyMapping key : new KeyMapping[]{keys.keyAttack, keys.keyUse, keys.keyPickItem, keys.keyDrop,
+                keys.keySwapOffhand, keys.keyInventory, keys.keySprint}) {
+            key.setDown(false);
+            while (key.consumeClick()) { /* drain presses queued between ticks */ }
+        }
+        client.player.setSprinting(false);
+    }
 
     @Inject(method = "getMainRenderTarget", at = @At("HEAD"), cancellable = true)
     private void hollowengine$previewTarget(CallbackInfoReturnable<RenderTarget> cir) {

@@ -3,12 +3,16 @@ package ru.hollowhorizon.hollowengine.addons.narrative.cutscene
 import ru.hollowhorizon.hollowengine.common.scene.worldPosition
 import net.minecraft.locale.Language
 import net.minecraft.nbt.NbtIo
+import net.minecraft.nbt.ListTag
+import net.minecraft.nbt.CompoundTag
 import net.minecraft.network.chat.FormattedText
 import net.minecraft.resources.ResourceLocation
 import net.minecraft.world.level.ChunkPos
 import org.junit.jupiter.api.AfterAll
 import org.junit.jupiter.api.BeforeAll
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.io.TempDir
+import java.io.File
 import ru.hollowhorizon.hollowengine.addons.narrative.cutscene.editor.CutsceneSceneDocument
 import ru.hollowhorizon.hollowengine.api.extensions.ExtensionHandle
 import ru.hollowhorizon.hollowengine.client.ui.DrawBoxCommand
@@ -30,6 +34,41 @@ import kotlin.test.*
 class CutsceneAssetTest {
     private val path = "cutscenes/intro.dat"
 
+    @Test
+    fun `obsolete sections are ignored without synthesizing events`() {
+        val animation = AnimationAsset(events = listOf(TimelineEvent(0.25f, "kept")))
+        val tag = DataInputStream(AnimationFormat.write(animation).inputStream()).use { NbtIo.read(it) }
+        tag.put("sections", ListTag().apply {
+            add(CompoundTag().apply {
+                putString("id", "removed")
+                putFloat("start", 0.1f)
+                putFloat("end", 0.4f)
+            })
+        })
+        val bytes = ByteArrayOutputStream().also { NbtIo.write(tag, DataOutputStream(it)) }.toByteArray()
+        val decoded = AnimationFormat.read(bytes)
+        assertEquals(animation.events, decoded.events)
+        val saved = DataInputStream(AnimationFormat.write(decoded).inputStream()).use { NbtIo.read(it) }
+        assertFalse(saved.contains("sections"))
+    }
+
+    @Test
+    fun `a different file or companion cannot replace the expected revision`(@TempDir directory: File) {
+        val file = directory.resolve("intro.dat")
+        val bytes = CutsceneStorage.encode(CutsceneAsset())
+        file.writeBytes(bytes)
+        val folder = directory.resolve("intro.dat.hemeta").apply { mkdir() }
+        val clip = folder.resolve("one.anim")
+        clip.writeText("a")
+        val revision = CutsceneStorage.resource(file, path).revision
+        assertEquals(revision, CutsceneStorage.resource(file, path, revision).revision)
+        clip.writeText("b")
+        assertFailsWith<IllegalArgumentException> { CutsceneStorage.resource(file, path, revision) }
+        clip.writeText("a")
+        file.writeText("bad")
+        assertFailsWith<IllegalArgumentException> { CutsceneStorage.resource(file, path, revision) }
+    }
+
     companion object {
         private val registrations = mutableListOf<ExtensionHandle>()
 
@@ -38,7 +77,7 @@ class CutsceneAssetTest {
         fun register() {
             for (type in listOf(UiSurface::class, UiText::class, UiTextStyle::class, UiOpacity::class, UiSize::class,
                 UiBox::class, UiRow::class, UiLayer::class, UiBackground::class, UiPadding::class, UiMargin::class,
-                ChildOf::class, SceneReplacement::class, UiAlign::class, UiImage::class, SceneCamera::class, SceneEnvironment::class,
+                ChildOf::class, SceneReplacement::class, UiAlign::class, UiImage::class, SceneCamera::class, AudioListener::class, SceneEnvironment::class,
                 SceneCameraVisibility::class, ScreenProjection::class)) {
                 if (ComponentRegistry.ofOrNull(type) == null) registrations += ComponentRegistry.registerAnnotated(type.java)
             }
@@ -52,6 +91,27 @@ class CutsceneAssetTest {
     private fun saved(asset: CutsceneAsset) = assertIs<CutsceneAsset>(CutsceneStorage.read(CutsceneStorage.encode(asset), path))
     private fun run(asset: CutsceneAsset, loop: Boolean = false) =
         CutsceneRun(path, asset, loop, context = SceneContext.CLIENT_DATA)
+
+    @Test
+    fun `a camera without a texture consumer contributes audio until its volume reaches zero`() {
+        val id = UUID.randomUUID()
+        val prefab = Scene(SceneContext.SERVER_DATA).use { scene ->
+            val root = scene.create("stage")
+            val camera = root.create("ear")
+            camera.attach(SceneCamera())
+            camera.attach(AudioListener(), id)
+            ScenePrefab.capture(root)
+        }
+        val gain = PropertyAnimationTrack(SceneAddress.self("ear"), id, "volume",
+            listOf(TrackCurve(keys = listOf(CurveKey(0f, 1f), CurveKey(1f, 0f)))))
+        val asset = saved(CutsceneAsset(prefab, AnimationAsset(properties = listOf(gain))))
+        CutsceneChunkPlan(asset, CutsceneBasis(25.0, 0.0, 0.0), false).use { plan ->
+            assertEquals(setOf(ChunkPos(1, 0)), plan.centers(0f))
+            assertEquals(25.0, plan.listeners.single().x)
+            assertTrue(plan.centers(1f).isEmpty())
+            assertTrue(plan.listeners.isEmpty())
+        }
+    }
 
     @Test
     fun `server derives current and upcoming camera areas from the placed animated prefab`() {
@@ -243,6 +303,11 @@ class CutsceneAssetTest {
                 assertFailsWith<IllegalArgumentException> {
                     CutsceneRun(path, bad, context = SceneContext.CLIENT_DATA, actors = actors)
                 }
+                CutsceneRun(path, asset, context = SceneContext.CLIENT_DATA, actors = actors, deferred = true).use { next ->
+                    next.validateReplacement(run)
+                    assertFailsWith<IllegalArgumentException> { next.activate(run, Float.NaN) }
+                    assertEquals(2f, prop.worldTransform.m03, 0.001f)
+                }
                 run.advance(0.25f)
                 assertEquals(3f, prop.worldTransform.m03, 0.001f)
                 assertNull(run.result)
@@ -253,11 +318,9 @@ class CutsceneAssetTest {
     }
 
     @Test
-    fun `only advancing the run emits markers including jumps and loop boundaries`() {
+    fun `only advancing the run emits markers across seeks and loop boundaries`() {
         val asset = CutsceneAsset(animation = AnimationAsset(duration = 1f,
-            events = listOf(TimelineEvent(0f, "start"), TimelineEvent(0.4f, "skip"), TimelineEvent(0.5f, "land")),
-            sections = listOf(PlaybackSection("skip", start = 0.25f, end = 0.5f,
-                before = listOf(PlaybackRule(action = PlaybackAction.SKIP))))))
+            events = listOf(TimelineEvent(0f, "start"), TimelineEvent(0.25f, "land"))))
         run(asset, true).use { run ->
             val markers = mutableListOf<String>()
             run.onMarker = { markers += it.name }
