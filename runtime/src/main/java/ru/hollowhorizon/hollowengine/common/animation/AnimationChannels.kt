@@ -36,7 +36,7 @@ private fun AnimationAsset.channelView(
             if (asset in stack) return@mapNotNull null
             val local = placement.localTimeAt(time, asset.duration) ?: return@mapNotNull null
             val frame = asset.channelView(local, client, target, depth + 1, stack)
-            val masked = if (placement.mask.includesScene) frame else frame.copy(nodes = frame.nodes.filterNot { it.target?.isScene == true })
+            val masked = frame.copy(nodes = frame.nodes.mapNotNull { it.maskedBy(placement.mask) })
             Contribution(masked, local, weight, placement.start,
                 row.indexOfFirst { it === placement })
         }

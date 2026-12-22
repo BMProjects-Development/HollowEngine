@@ -198,6 +198,35 @@ class ScenePlacementConstraintTest {
     }
 
     @Test
+    fun stagedAttachmentBypassesCollisionsAndKeepsTheFinalHandPose() {
+        val actor = Host(10.0)
+        actor.root.create("Hand")
+        val cup = Host(2.0)
+        cup.limit = 4.0
+        val link = assertNotNull(SceneComponentData.encode(ChildOf(actor.address.child("Hand")), true))
+        val id = UUID.randomUUID()
+        val hand = NodeAnimationTrack(target = actor.address.child("Hand"), property = NodeTrackProperty.POSITION,
+            curves = listOf(TrackCurve(keys = listOf(CurveKey(0f, 3f)))))
+        val clip = AnimationAsset(nodes = listOf(hand), attachments = listOf(
+            AnimationAttachment(SceneAddress.scene(), id, link, listOf(AnimationWindow(0.25f, 1f)))))
+        SceneAnimationBinding.bind(cup.root, clip, mapOf(actor.address to actor.root)).use { run ->
+            run.beginStage(SceneMotionOrigin(SceneWorldSpace.IDENTITY, SceneCollision.IGNORE))
+            run.placeAt(0f)
+            assertEquals(2.0, cup.pose.position.x)
+            run.placeAt(0.5f)
+            assertEquals(13.0, cup.pose.position.x)
+            run.placeAt(0f)
+            assertEquals(2.0, cup.pose.position.x)
+            run.placeAt(1f)
+            assertEquals(13.0, cup.pose.position.x)
+        }
+        assertNull(cup.scene.freePlacement)
+        assertNull(cup.scene.component(id))
+        tick(cup, actor)
+        assertEquals(13.0, cup.pose.position.x)
+    }
+
+    @Test
     fun holdingAnAngleKeepsBodyControlUntilOnlyTranslationRemains() {
         var pose = SceneWorldSpace(Vector3d())
         val turns = mutableListOf<Boolean>()

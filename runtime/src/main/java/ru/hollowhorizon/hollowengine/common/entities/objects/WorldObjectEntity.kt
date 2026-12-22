@@ -25,6 +25,7 @@ import ru.hollowhorizon.hollowengine.common.registry.ModEntities
 import ru.hollowhorizon.hollowengine.common.scene.SceneConstraintSolver
 import ru.hollowhorizon.hollowengine.common.scene.freePlacement
 import ru.hollowhorizon.hollowengine.common.scene.TickSceneMovement
+import ru.hollowhorizon.hollowengine.common.scene.hasStagedMotion
 import ru.hollowhorizon.hollowengine.common.scene.keepPlacement
 import ru.hollowhorizon.hollowengine.common.scene.SceneObject
 import ru.hollowhorizon.hollowengine.common.scene.extractPlacementRotation
@@ -43,7 +44,7 @@ class WorldObjectEntity(type: EntityType<WorldObjectEntity>, level: Level) : Ent
     private var positionTarget: Vector3d? = null
     private var positionSteps = 0
 
-    private val savedPlacement get() = AttachmentRegistry.attachmentsOrNull(this)?.sceneOrNull?.freePlacement
+    private val savedPlacement get() = if (hasStagedMotion) null else AttachmentRegistry.attachmentsOrNull(this)?.sceneOrNull?.freePlacement
     internal val placementPosition: Vec3
         get() = savedPlacement?.position?.let { Vec3(it.x, it.y, it.z) } ?: position()
 
@@ -160,7 +161,7 @@ class WorldObjectEntity(type: EntityType<WorldObjectEntity>, level: Level) : Ent
     override fun tick() {
         previousRotation = placementRotation
         if (level().isClientSide) easePosition()
-        drift()
+        if (hasStagedMotion) deltaMovement = Vec3.ZERO else drift()
         firstTick = false
     }
 

@@ -18,6 +18,7 @@ import ru.hollowhorizon.hollowengine.common.attachments.components.BodyComponent
 import ru.hollowhorizon.hollowengine.common.colliders.CollidersComponent
 import ru.hollowhorizon.hollowengine.common.colliders.EntityColliders
 import ru.hollowhorizon.hollowengine.common.entities.EntityBodies
+import ru.hollowhorizon.hollowengine.common.coroutines.ServerRuntimeState
 import ru.hollowhorizon.hollowengine.common.events.LogicalSide
 import ru.hollowhorizon.hollowengine.common.events.factory.EventHandler
 import ru.hollowhorizon.hollowengine.common.utils.math.Mat4f
@@ -76,12 +77,17 @@ interface SceneContext {
             return SceneWorldSpace.ofEntity(entity)
         }
 
-        override fun resolveExternalOwner(ownerId: UUID): Scene? =
-            (hostEntity?.level() as? ServerLevel)?.getEntity(ownerId)?.takeUnless { it.isRemoved }?.sceneOrNull
+        private fun resolveHost(ownerId: UUID): Entity? {
+            val level = hostEntity?.level() as? ServerLevel ?: return null
+            level.getEntity(ownerId)?.let { return it.takeUnless(Entity::isRemoved) }
+            val registry = ServerRuntimeState.contextOrNull(level.server) ?: return null
+            return (registry.npcs.cached(ownerId) ?: registry.worldObjects.cached(ownerId))?.takeIf { it.level() === level }
+        }
+
+        override fun resolveExternalOwner(ownerId: UUID): Scene? = resolveHost(ownerId)?.sceneOrNull
 
         override fun resolveExternalScene(ownerId: UUID): SceneObject? {
-            val level = hostEntity?.level() as? ServerLevel ?: return null
-            val entity = level.getEntity(ownerId)?.takeUnless { it.isRemoved } ?: return null
+            val entity = resolveHost(ownerId) ?: return null
             return entity.sceneObjectOrNull?.takeUnless { it.isRemoved || it.scene.isClosed }
         }
 

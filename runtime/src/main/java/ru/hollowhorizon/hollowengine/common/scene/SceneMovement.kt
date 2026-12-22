@@ -12,6 +12,7 @@ import ru.hollowhorizon.hollowengine.bridge.ScenePlayerPosition
 import ru.hollowhorizon.hollowengine.client.models.internal.hostYawDegrees
 import ru.hollowhorizon.hollowengine.client.utils.math.rotateBy
 import ru.hollowhorizon.hollowengine.common.animation.SceneMotion
+import ru.hollowhorizon.hollowengine.common.attachments.api.sceneOrNull
 import ru.hollowhorizon.hollowengine.common.attachments.components.BodyRotation
 import ru.hollowhorizon.hollowengine.common.colliders.hostRotation
 import ru.hollowhorizon.hollowengine.common.attachments.components.bodyComponent
@@ -38,9 +39,25 @@ fun interface SceneMovement {
 
 /** Hosts with their own tick combine bound playback and Animator layers before moving. */
 internal abstract class TickSceneMovement : SceneMovement {
+    var staged = false
+        private set
+
+    fun claimStage(): AutoCloseable {
+        check(!staged) { "Scene motion already belongs to a stage" }
+        staged = true
+        pending = null
+        return AutoCloseable {
+            staged = false
+            placementChanged()
+        }
+    }
+
     var pending: SceneMove? = null
     open fun apply(request: SceneMove) = move(request.pose, request.collision)
 }
+
+internal val Entity.hasStagedMotion: Boolean
+    get() = !level().isClientSide && (sceneOrNull?.context?.movement as? TickSceneMovement)?.staged == true
 
 internal data class SceneMove(
     val pose: SceneWorldSpace,
@@ -77,11 +94,16 @@ internal class EntitySceneMovement(private val entity: Entity) : TickSceneMoveme
         check(!level.isClientSide && level.server?.isSameThread == true) { "Scene motion requires the server thread" }
         val point = desired.position
         require(point.isFinite && desired.rotation.sqrLength().isFinite() && desired.rotation.sqrLength() > 0f)
+        if (staged && entity.isAlive) {
+            if (entity.isPassenger) entity.stopRiding()
+            if (entity is NpcEntity) entity.savedVehicle = null
+        }
         if (!entity.isAlive || entity.isPassenger) {
             if (entity is WorldObjectEntity) entity.updateFollowLink(null)
             return SceneWorldSpace.ofEntity(entity)
         }
         val delta = Vec3(point.x - entity.x, point.y - entity.y, point.z - entity.z)
+        if (staged) entity.deltaMovement = Vec3.ZERO
         if (delta.lengthSqr() > 0.0) {
             val previous = entity.noPhysics
             try {
@@ -96,7 +118,7 @@ internal class EntitySceneMovement(private val entity: Entity) : TickSceneMoveme
                 } else {
                     entity.connection.teleport(entity.x, entity.y, entity.z, entity.yRot, entity.xRot)
                 }
-                is WorldObjectEntity -> entity.server?.worldObjectsOrNull?.onUpdated(entity)
+                is WorldObjectEntity -> if (!staged) entity.server?.worldObjectsOrNull?.onUpdated(entity)
             }
         }
         val mode = entity.bodyComponent?.rotation ?: BodyRotation.DEFAULT

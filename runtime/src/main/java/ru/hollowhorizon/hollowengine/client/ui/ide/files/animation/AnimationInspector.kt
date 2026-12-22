@@ -315,7 +315,7 @@ internal fun AnimationComponentFields(
             session.editComponentSpec(key, entry, changed, mergeKey = "comp-${key.storageKey()}")
         }
     }
-    if (shown is ChildOf && !key.isScene) {
+    if (shown is ChildOf && (!key.isScene || key.owner != null)) {
         val node = host
         val targetAddress = shown.targetAddress
         val canAttach = node != null && targetAddress != null && node.resolveAddress(targetAddress) != null
@@ -327,7 +327,7 @@ internal fun AnimationComponentFields(
             onAttachKeepPose = {
                 val liveNode = node ?: return@ChildOfKeepPoseActions
                 val addr = targetAddress ?: return@ChildOfKeepPoseActions
-                if (session.isRecording || session.isComponentEnabledAnimated(key) ||
+                if (key.isScene || session.isRecording || session.isComponentEnabledAnimated(key) ||
                     session.isAnimated(key, "positionOffset")
                 ) {
                     session.attachChildOfKeepingPose(liveNode, key, entry, addr)

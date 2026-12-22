@@ -18,6 +18,8 @@ import net.minecraft.world.entity.ai.goal.MeleeAttackGoal
 import net.minecraft.world.item.ItemStack
 import net.minecraft.world.level.GameType
 import net.minecraft.world.level.Level
+import net.minecraft.world.phys.Vec3
+import ru.hollowhorizon.hollowengine.common.scene.hasStagedMotion
 import ru.hollowhorizon.hollowengine.common.coroutines.coroutineScope
 import ru.hollowhorizon.hollowengine.common.npcs.actions.NpcActionController
 import ru.hollowhorizon.hollowengine.common.npcs.inventory.NpcInventory
@@ -127,6 +129,10 @@ class NpcEntity : PathfinderMob {
     override fun shouldDespawnInPeaceful() = false
     override fun canPickUpLoot() = true
     override fun wantsToPickUp(pStack: ItemStack) = false
+
+    override fun travel(input: Vec3) {
+        if (hasStagedMotion) deltaMovement = Vec3.ZERO else super.travel(input)
+    }
 
 
     override fun aiStep() {

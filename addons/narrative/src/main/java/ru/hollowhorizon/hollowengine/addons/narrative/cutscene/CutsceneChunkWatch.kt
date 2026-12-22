@@ -17,21 +17,24 @@ internal class CutsceneChunkWatch(private val level: ClientLevel, private val st
     private val gate = CameraChunkGate { level.hasChunk(it.x, it.z) }
     private val subscription = level.watchCameraChunks(gate::changed)
     private var lastReport: Long? = null
+    private var started = false
     val waiting get() = lastReport == null || gate.waiting
 
     fun prepare(run: CutsceneRun, frame: HollowUiFrame, now: Long): Boolean {
         val report = lastReport
-        if (report == null || now - report >= REPORT_INTERVAL) {
-            CutsceneProgressPacket(stream.id, run.seconds).send()
-            lastReport = now
-        }
         frame.forEachVisibleWorldCamera { camera ->
             val point = camera.sceneObject?.worldPosition() ?: return@forEachVisibleWorldCamera
             if (point.isFinite) gate.request(ChunkPos(BlockPos.containing(point.x, point.y, point.z)))
         }
-        return gate.ready(now) { missing ->
+        val ready = gate.ready(now) { missing ->
             HollowEngine.LOGGER.warn("Timed out waiting for camera chunks in {} at {} s near {}", run.path, run.seconds, missing)
         }
+        if (report == null || ready && !started || now - report >= REPORT_INTERVAL) {
+            started = started || ready
+            CutsceneProgressPacket(stream.id, run.seconds, started).send()
+            lastReport = now
+        }
+        return ready
     }
 
     fun release(notifyServer: Boolean) {

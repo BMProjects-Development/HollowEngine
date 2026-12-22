@@ -355,6 +355,15 @@ private fun BoneMaskEditor(
     if (mask.includes.isEmpty()) ToggleRow(animationText("scene_motion"), mask.includeScene) {
         onChange(mask.copy(includeScene = it))
     }
+    if (mask.includes.isEmpty() && mask.includeScene) {
+        PillFlow(id = "nla-motion-$clipId") {
+            Pill("X", mask.sceneX, id = "nla-motion-x-$clipId") { onChange(mask.copy(sceneX = !mask.sceneX)) }
+            Pill("Y", mask.sceneY, id = "nla-motion-y-$clipId") { onChange(mask.copy(sceneY = !mask.sceneY)) }
+            Pill("Z", mask.sceneZ, id = "nla-motion-z-$clipId") { onChange(mask.copy(sceneZ = !mask.sceneZ)) }
+            Pill("hollowengine.component.hollowengine.animator.layer.mask.scene_rotation".lang, mask.sceneRotation,
+                id = "nla-motion-rotation-$clipId") { onChange(mask.copy(sceneRotation = !mask.sceneRotation)) }
+        }
+    }
     val serialized = formatBoneMask(mask)
     TextField(
         value = serialized,
@@ -363,7 +372,10 @@ private fun BoneMaskEditor(
         placeholder = animationText("import_nodes_filter_placeholder"),
         tags = listOf("insp-input", "insp-inline-input"),
         modifier = Modifier.size(100.percent, 22.px),
-        onChange = { typed -> onChange(parseBoneMask(typed).copy(includeScene = mask.includeScene)) },
+        onChange = { typed ->
+            val parsed = parseBoneMask(typed)
+            onChange(mask.copy(includes = parsed.includes, excludes = parsed.excludes))
+        },
     )
     if (bones.isNotEmpty() && bones.size <= 36) {
         PillFlow(id = "nla-clip-mask-pills-$clipId") {

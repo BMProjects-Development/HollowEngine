@@ -33,7 +33,10 @@ internal fun Scene.keepPlacement(id: UUID? = null) {
 }
 
 /** One simulation step. Contributors propose poses, only the final dependency pass writes to the host. */
-internal class SceneSimulationStep(private val playback: Boolean = false) {
+internal class SceneSimulationStep(
+    private val playback: Boolean = false,
+    private val staged: Map<Scene, SceneCollision>? = null,
+) {
     private val frames = IdentityHashMap<Scene, SceneMotionFrame>()
     fun frame(scene: Scene) = frames.getOrPut(scene, ::SceneMotionFrame)
 
@@ -64,7 +67,9 @@ internal class SceneSimulationStep(private val playback: Boolean = false) {
     internal fun commit(scene: Scene, link: PlacementLink?) {
         if (scene.context.side != LogicalSide.SERVER || scene.isClosed || scene in committed) return
         val mover = scene.context.movement ?: return
+        if (staged != null && scene !in staged) return
         if (mover is TickSceneMovement) {
+            if (mover.staged && staged == null) return
             if (playback) {
                 desired[scene]?.let { mover.pending = it }
                 return
@@ -78,7 +83,14 @@ internal class SceneSimulationStep(private val playback: Boolean = false) {
         val free = base(scene)
         val resolved = link?.takeUnless { it.target.scene.isClosed }?.resolve(free, accepted(link.target.scene))
         val releasing = resolved == null && previous?.free != null
-        val collision = if (resolved != null) link.constraint.collision
+        if (releasing && staged != null && previous.drivingId?.let { id ->
+                val constraint = scene.component(id) as? ChildOf
+                constraint != null && scene.componentEnabled(id) && constraint.targetAddress != null && constraint.target == null
+            } == true) {
+            scene.keepPlacement(previous.drivingId)
+            return
+        }
+        val collision = staged?.get(scene) ?: if (resolved != null) link.constraint.collision
             else desired[scene]?.collision ?: previous?.collision?.takeIf { releasing } ?: SceneCollision.RESPECT
         if (resolved != null) {
             val state = previous ?: scene.extension(::SceneFollowState)

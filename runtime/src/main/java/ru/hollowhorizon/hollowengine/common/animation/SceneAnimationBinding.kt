@@ -2,6 +2,7 @@ package ru.hollowhorizon.hollowengine.common.animation
 
 import net.minecraft.world.entity.Entity
 import net.minecraft.world.level.Level
+import java.util.UUID
 import ru.hollowhorizon.hollowengine.client.models.internal.animator.*
 import ru.hollowhorizon.hollowengine.common.attachments.api.sceneObjectOrNull
 import ru.hollowhorizon.hollowengine.common.events.LogicalSide
@@ -27,6 +28,50 @@ class SceneAnimationBinding private constructor(
     private val scenes = roots.map { it.scene }.distinct()
     private var time = Float.NaN
     private var basis: SceneMotionOrigin? = null
+    private val staged = linkedMapOf<Scene, SceneCollision>()
+    private class Route(val scene: Scene, val start: SceneWorldSpace, val asset: AnimationAsset, val rotates: Boolean)
+    private val routes = mutableListOf<Route>()
+    val stagedScenes: Set<Scene> get() = staged.keys
+    private val trajectory = SceneTrajectory()
+
+    /** A stage owns placement only for authored motion or a scene-level attachment. */
+    fun beginStage(origin: SceneMotionOrigin, initial: Map<Scene, SceneWorldSpace> = emptyMap()) {
+        stageAt(origin)
+        check(!preview && staged.isEmpty())
+        for (role in roles) {
+            val channels = role.claims.filter { it.node is Scene && it.component == null }
+            if (role.placementConstraints.isEmpty() && channels.isEmpty()) continue
+            val scene = role.root.scene
+            if (scene.context.side != LogicalSide.SERVER || scene in staged) continue
+            val mover = scene.context.movement ?: continue
+            if (mover is TickSceneMovement) registrations += mover.claimStage()
+            staged[scene] = origin.collision
+            if (channels.isNotEmpty()) {
+                val start = origin.capture(initial[scene] ?: scene.context.worldSpace())
+                val rotates = channels.any { it.property == NodeTrackProperty.ROTATION.name }
+                for (asset in layers.getValue(role.root)) {
+                    routes += Route(scene, start, asset.withSceneDefaults(start, includePosition = false), rotates)
+                }
+            }
+        }
+    }
+
+    /** Absolute timeline sampling makes seeks, loops and a skipped ending independent of tick history. */
+    fun placeAt(seconds: Float, values: Map<String, Float> = emptyMap(), embodied: (Scene) -> Boolean = { true }) {
+        val origin = checkNotNull(basis)
+        require(seconds.isFinite())
+        val step = SceneSimulationStep(staged = staged)
+        for (route in routes) {
+            val motion = trajectory.sample(route.asset, seconds, route.start.position)
+            val current = step.base(route.scene)
+            val pose = origin.place(motion, current)
+            step.propose(route.scene, if (route.rotates) pose else SceneWorldSpace(pose.position, current.rotation, current.scale),
+                origin.collision, route.rotates)
+        }
+        val pose = roles.filter { it.suppliesPose || it.placementConstraints.isNotEmpty() || embodied(it.root.scene) }
+            .mapTo(hashSetOf()) { it.root.scene }
+        sample(seconds, values, step, pose)
+    }
 
     /** Select a fixed staging frame before playback. Ordinary clips start at the owner's current pose. */
     fun stageAt(origin: SceneMotionOrigin) {
@@ -34,7 +79,7 @@ class SceneAnimationBinding private constructor(
         basis = origin
     }
 
-    /** Advance by played seconds. Only this operation can move physical owners. */
+    /** Advance ordinary playback by played seconds, integrating displacement along the traversed intervals. */
     fun advance(
         seconds: Float, values: Map<String, Float> = emptyMap(), condition: (String) -> Boolean = { false },
     ): Float {
@@ -98,7 +143,7 @@ class SceneAnimationBinding private constructor(
     /** Updates all owners before solving cross-scene constraints. Repeating a time never advances a layer. */
     fun evaluate(seconds: Float, values: Map<String, Float> = emptyMap()) = sample(seconds, values, null)
 
-    private fun sample(seconds: Float, values: Map<String, Float>, simulation: SceneSimulationStep?) {
+    private fun sample(seconds: Float, values: Map<String, Float>, simulation: SceneSimulationStep?, pose: Set<Scene>? = null) {
         require(seconds.isFinite())
         if (!isActive) {
             close()
@@ -107,19 +152,19 @@ class SceneAnimationBinding private constructor(
         time = seconds.coerceIn(0f, animation.duration)
         data = values
         try {
-            refresh(simulation)
+            refresh(simulation, pose)
         } catch (failure: Exception) {
             runCatching { close() }.exceptionOrNull()?.let(failure::addSuppressed)
             throw failure
         }
     }
 
-    private fun refresh(simulation: SceneSimulationStep?) {
+    private fun refresh(simulation: SceneSimulationStep?, pose: Set<Scene>? = null) {
         val released = if (closed) {
             roles.asSequence().flatMap { it.claims }.filter { it.component == null }.mapNotNullTo(hashSetOf()) { it.node as? SceneObject }
         } else emptySet()
-        ScenePoseEngine.evaluateAll(scenes, simulation = simulation, shouldPose = { _, node, _, _ ->
-            roots.any { !it.isRemoved && node.isInBranch(it) }
+        ScenePoseEngine.evaluateAll(scenes, simulation = simulation, shouldPose = { scene, node, _, _ ->
+            (pose == null || scene in pose) && roots.any { !it.isRemoved && node.isInBranch(it) }
         }, beforePose = { _, _, driver, _ ->
             if (released.isNotEmpty()) driver.activeTarget?.releaseFrozen(released)
         }) { scene, _ ->
@@ -134,6 +179,7 @@ class SceneAnimationBinding private constructor(
         if (closed) return
         closed = true
         val failures = SceneFailures()
+        for (scene in staged.keys) if (!scene.isClosed) scene.keepPlacement()
         listeners.forEach { failures.capture(it::close) }
         listeners.clear()
         for (root in roots) {
@@ -143,7 +189,7 @@ class SceneAnimationBinding private constructor(
             }
         }
         if (time.isFinite()) failures.capture {
-            val release = roles.any { role ->
+            val release = staged.isEmpty() && roles.any { role ->
                 val state = role.root.scene.extensionOrNull<SceneFollowState>()
                 state?.drivingId?.let { it in role.placementConstraints } == true
             }
@@ -217,11 +263,18 @@ class SceneAnimationBinding private constructor(
         /** A self-contained stage resolves all external dependencies against its declared cast. */
         fun prepareStage(
             stage: SceneObject, animation: AnimationAsset, roles: Map<SceneAddress, SceneObject>,
-        ): Prepared = create(stage, animation, roles, preview = false, isolatedStage = true)
+            untracked: Set<UUID> = emptySet(),
+        ): Prepared {
+            require(untracked.isEmpty() || stage.scene.context.side == LogicalSide.CLIENT) {
+                "Only a client may omit owners outside entity tracking range"
+            }
+            return create(stage, animation, roles, preview = false, isolatedStage = true, untracked = untracked)
+        }
 
         private fun create(
             stage: SceneObject, animation: AnimationAsset, targets: Map<SceneAddress, SceneObject>, preview: Boolean,
             isolatedStage: Boolean = false,
+            untracked: Set<UUID> = emptySet(),
         ): Prepared {
             require(animation.duration.isFinite() && animation.duration >= 0f)
             val actors = mutableMapOf<SceneObject, AnimationActor>()
@@ -242,7 +295,7 @@ class SceneAnimationBinding private constructor(
                 }
             }
             require(actors.values.mapNotNull { it.level }.distinct().size <= 1) { "Animation owners belong to different levels" }
-            val plan = BoundAnimationPlan(stage, roles, isolatedStage).compile(animation)
+            val plan = BoundAnimationPlan(stage, roles, isolatedStage, untracked).compile(animation)
             return Prepared(animation, preview, roles, plan)
         }
     }

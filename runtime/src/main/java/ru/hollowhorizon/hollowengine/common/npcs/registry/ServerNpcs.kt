@@ -61,6 +61,18 @@ class ServerNpcs internal constructor(private val server: MinecraftServer, file:
     /** Whether the NPC's body stands in a loaded chunk. */
     fun isLoaded(uuid: UUID): Boolean = uuid in bodies
 
+    internal fun cached(uuid: UUID) = instances[uuid]?.takeUnless { it.isRemoved }
+
+    /** Publish the pose without serializing the inventory or rebuilding an off-world body. */
+    fun publishPlacement(npc: NpcEntity, save: Boolean = false) {
+        val id = npc.uuid
+        val previous = registry[id] ?: return
+        if (previous.isDead || !npc.isAlive || instances[id] !== npc) return
+        val record = if (save) capture(npc) else recordOf(npc, previous.id).also(registry::putMetadata)
+        val level = npc.level() as ServerLevel
+        if (id !in bodies && level.areEntitiesLoaded(record.chunk)) embody(record)?.let(::remount)
+    }
+
     /** The NPC's entity, built from its record when it has nobody; null once it is despawned. */
     fun resolve(uuid: UUID): NpcEntity? {
         instances[uuid]?.let { return it }
@@ -111,7 +123,7 @@ class ServerNpcs internal constructor(private val server: MinecraftServer, file:
             return
         }
         val record = registry[body.uuid]
-        if (record != null && (record.isDead || body.uuid in bodies && current?.level() === body.level())) {
+        if (record != null && (record.isDead || current?.level() === body.level() && !current.isRemoved)) {
             HollowEngine.LOGGER.warn("Discarding a second body of NPC {}", body.uuid)
             server.execute { body.discard() }
             return
@@ -173,6 +185,7 @@ class ServerNpcs internal constructor(private val server: MinecraftServer, file:
     }
 
     internal fun close() {
+        instances.filterKeys { it !in bodies }.values.filterNot { it.isRemoved }.forEach(::capture)
         registry.close()
         instances.filterKeys { it !in bodies }.values.forEach(::forget)
         instances.clear()

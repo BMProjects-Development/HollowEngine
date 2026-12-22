@@ -34,6 +34,12 @@ object EntityStateSync {
     private val deferred = LinkedHashMap<Int, DeferredBatches>()
 
     private val receivedListeners = ArrayList<(Entity) -> Unit>()
+    private val sceneListeners = mutableListOf<(Entity) -> Unit>()
+
+    fun watchScenes(listener: (Entity) -> Unit): AutoCloseable {
+        sceneListeners += listener
+        return AutoCloseable { sceneListeners.remove(listener) }
+    }
 
     /** Calls [listener] on the client with every entity a batch from the server was just applied to. */
     fun onReceived(listener: (Entity) -> Unit) {
@@ -163,6 +169,7 @@ object EntityStateSync {
         }
 
         applyData(entity, packet)
+        if (packet.full || packet.modelScene != null) sceneListeners.forEach { it(entity) }
         receivedListeners.forEach { it(entity) }
     }
 

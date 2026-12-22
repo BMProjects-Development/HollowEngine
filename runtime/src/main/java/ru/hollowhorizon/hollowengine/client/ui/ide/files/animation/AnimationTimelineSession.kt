@@ -239,7 +239,10 @@ internal class AnimationTimelineSession(
         entry: AnimationComponentEntry,
         targetAddress: SceneAddress,
     ): Boolean {
-        val computed = ChildOfKeepPose.computeAttachOffsets(node, targetAddress) ?: return false
+        sync()
+        val computed = if (key.isScene) ChildOfKeepPose.computeAttachOffsets(node.scene, targetAddress)
+            else ChildOfKeepPose.computeAttachOffsets(node, targetAddress)
+        if (computed == null) return false
         val baseSpec = entry.spec as? ChildOf ?: return false
         val keyedSpecNow = keyedSpec(key, baseSpec) as? ChildOf ?: baseSpec
         val wasEnabled = keyedComponentEnabled(key, entry.enabled)
@@ -252,9 +255,15 @@ internal class AnimationTimelineSession(
         key: AnimationComponentKey,
         entry: AnimationComponentEntry,
     ): Boolean {
-        val desiredLocal = ChildOfKeepPose.computeDetachLocalTransform(node) ?: return false
-        val restOffset = ChildOfKeepPose.computeRestRelativeOffset(node, desiredLocal)
-        val address = addressFor(node)
+        sync()
+        val address = if (key.isScene) SceneAddress.scene(key.owner) else addressFor(node)
+        val restOffset = if (address.isScene) {
+            val pose = (node.scene.transformParent as? SceneMotionPreview)?.matrix ?: return false
+            RestRelativePoseOffset(pose.getTranslation(), pose.getRotation().eulerDegreesXyz(), Vec3f.ONES)
+        } else {
+            val desiredLocal = ChildOfKeepPose.computeDetachLocalTransform(node) ?: return false
+            ChildOfKeepPose.computeRestRelativeOffset(node, desiredLocal)
+        }
         listing.touchComponent(key)
         listing.touchBone(address)
         return recorder.detach(key, address, keyedComponentEnabled(key, entry.enabled), restOffset, ::keyedValue)

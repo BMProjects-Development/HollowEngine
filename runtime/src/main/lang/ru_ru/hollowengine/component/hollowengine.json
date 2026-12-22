@@ -1,5 +1,9 @@
 {
   "animator.layer.mask.scene": "Включать движение сцены",
+  "animator.layer.mask.scene_x": "Позиция X",
+  "animator.layer.mask.scene_y": "Позиция Y",
+  "animator.layer.mask.scene_z": "Позиция Z",
+  "animator.layer.mask.scene_rotation": "Поворот",
   "entity.body.rotation": "Поворот тела",
   "entity.body.rotation.default": "По типу владельца",
   "entity.body.rotation.yaw": "Только по горизонтали",

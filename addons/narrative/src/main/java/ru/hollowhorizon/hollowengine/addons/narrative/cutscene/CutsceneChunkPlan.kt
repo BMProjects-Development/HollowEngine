@@ -1,6 +1,7 @@
 package ru.hollowhorizon.hollowengine.addons.narrative.cutscene
 
 import net.minecraft.core.BlockPos
+import ru.hollowhorizon.hollowengine.common.animation.SceneAnimationBinding
 import java.util.UUID
 import net.minecraft.world.level.ChunkPos
 import ru.hollowhorizon.hollowengine.client.models.internal.animations.AuthoredAnimationClip
@@ -25,6 +26,7 @@ internal class CutsceneChunkPlan(
     })
     private val root = scene.create("cutscene")
     private val clip: AuthoredAnimationClip
+    internal val prepared: SceneAnimationBinding.Prepared
     private val consumers = mutableListOf<SceneObject>()
     var hasCameras = false
         private set
@@ -34,7 +36,8 @@ internal class CutsceneChunkPlan(
     init {
         try {
             asset.scene.applyTo(root)
-            clip = AuthoredAnimationClip(asset.animation.previewTarget, asset.prepare(root, actors).stageAnimation)
+            prepared = asset.prepare(root, actors)
+            clip = AuthoredAnimationClip(asset.animation.previewTarget, prepared.stageAnimation)
             fun visit(node: SceneObject) {
                 if (node.spatialScope == null && node.componentOfType<SceneCamera>(includeDisabled = true) != null)
                     hasCameras = true

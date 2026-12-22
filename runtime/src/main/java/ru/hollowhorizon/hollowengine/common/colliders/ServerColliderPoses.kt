@@ -45,6 +45,7 @@ object ServerColliderPoses {
         val owners = linkedMapOf<Scene, Entity>()
         for (entity in entities) {
             val scene = entity.sceneOrNull ?: continue
+            if ((scene.context.movement as? TickSceneMovement)?.staged == true) continue
             if ((scene.context.movement as? TickSceneMovement)?.pending != null || scene.freePlacement != null ||
                 scene.activeBindings(IkChain::class).isNotEmpty() || SceneConstraintSolver.hasActiveConstraints(scene) ||
                 scene.children.any { shouldTrackEntity(entity, it) }) owners[scene] = entity

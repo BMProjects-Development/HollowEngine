@@ -128,6 +128,29 @@ class SceneMotionTest {
     }
 
     @Test
+    fun authorMasksPositionAxesAndRotationAcrossNestedPlacements() {
+        val source = AnimationAsset(nodes = listOf(
+            track(4f).copy(curves = track(4f).curves + track(3f, axis = 1).curves + track(2f, axis = 2).curves),
+            track(90f, axis = 1, rotation = true),
+        ))
+        fun nested(child: AnimationAsset, mask: BoneMask) = AnimationAsset(clips = listOf(
+            placed(child, AnimationClipPlacement(clip = "nested", mask = mask))))
+        val inner = nested(source, BoneMask(sceneX = false))
+        val outer = nested(inner, BoneMask(sceneZ = false, sceneRotation = false))
+        val route = outer.copy(nodes = listOf(track(12f)))
+        val sample = trajectory.sample(route, 1f)
+        assertEquals(Vector3d(12.0, 3.0, 0.0), sample.offset)
+        assertEquals(3, sample.axes)
+        assertFalse(sample.rotates)
+        assertTrue(trajectory.sample(inner, 1f).rotates)
+        val overlap = nested(walk, BoneMask.full()).copy(nodes = listOf(track(12f)))
+        assertEquals(1.0, trajectory.sample(overlap, 1f).offset.x, 1e-5)
+        assertEquals(13.0, trajectory.sample(overlap.copy(clips = listOf(placed(walk,
+            overlap.clips.single().copy(blendMode = LayerBlendMode.Additive)))), 1f).offset.x, 1e-5)
+        assertEquals(outer.clips.single().mask, AnimationFormat.read(AnimationFormat.write(outer)).clips.single().mask)
+    }
+
+    @Test
     fun nestedClipsRespectTimeMasksAndBlendDisplacementsInsteadOfOrigins() {
         val spec = AnimationClipPlacement(clip = "walk", start = 1f, length = 2f, trimIn = 0.25f, speed = 3f)
         fun play(vararg clips: AnimationClipPlacement) =

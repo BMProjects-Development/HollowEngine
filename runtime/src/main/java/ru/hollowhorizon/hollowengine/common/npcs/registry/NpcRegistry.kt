@@ -90,6 +90,16 @@ class NpcRegistry(private val file: Path) {
     /** A copy of the NPC's saved entity NBT. */
     fun entityNbt(uuid: UUID): CompoundTag? = entities[uuid]?.copy()
 
+    /** Reindex a moving instance. Its complete state is captured at save, release or unload. */
+    internal fun putMetadata(record: NpcRecord) {
+        val previous = records.getValue(record.uuid)
+        require(previous.id == record.id)
+        if (previous == record) return
+        unindex(record.uuid)
+        index(record)
+        changed = true
+    }
+
     /**
      * Adds or updates a record together with its entity NBT, which the registry takes over: the caller must not
      * change [entity] afterwards. A dead NPC that held the record's id gives way.

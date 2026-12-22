@@ -15,7 +15,29 @@ internal val NodeAnimationTrack.drivesScene get() = target?.isScene == true && !
     curves.any { it.visible && it.keys.isNotEmpty() }
 
 /** A bone-only inclusion mask does not move the whole actor. */
-internal val BoneMask.includesScene get() = includes.isEmpty() && includeScene
+internal val BoneMask.includesScene get() = includes.isEmpty() && includeScene && (sceneX || sceneY || sceneZ || sceneRotation)
+
+internal fun BoneMask.sceneAxis(channel: Int) = when (channel) {
+    0 -> sceneX
+    1 -> sceneY
+    2 -> sceneZ
+    else -> false
+}
+
+internal fun BoneMask.sceneChannels(parent: BoneMask?): BoneMask = if (parent == null) this else copy(
+    includeScene = includeScene && parent.includesScene,
+    sceneX = sceneX && parent.sceneX, sceneY = sceneY && parent.sceneY, sceneZ = sceneZ && parent.sceneZ,
+    sceneRotation = sceneRotation && parent.sceneRotation,
+)
+
+internal fun NodeAnimationTrack.maskedBy(mask: BoneMask?): NodeAnimationTrack? {
+    if (mask == null || target?.isScene != true) return this
+    if (!mask.includesScene) return null
+    if (property == NodeTrackProperty.ROTATION) return takeIf { mask.sceneRotation }
+    if (property != NodeTrackProperty.POSITION || mask.sceneX && mask.sceneY && mask.sceneZ) return this
+    val enabled = curves.filter { mask.sceneAxis(it.channel) }
+    return if (enabled.isEmpty()) null else copy(curves = enabled)
+}
 
 internal fun QuatF.orientation() = Quaterniond(x.toDouble(), y.toDouble(), z.toDouble(), w.toDouble()).normalize()
 internal fun Quaterniond.rotation() = QuatF(x.toFloat(), y.toFloat(), z.toFloat(), w.toFloat())
@@ -28,6 +50,15 @@ internal class SceneMotion(
     val rotates: Boolean = false,
 ) {
     val empty get() = axes == 0 && !rotates
+
+    fun maskedBy(mask: BoneMask): SceneMotion {
+        if (!mask.includesScene) return NONE
+        if (mask.sceneX && mask.sceneY && mask.sceneZ && mask.sceneRotation) return this
+        val channels = (if (mask.sceneX) 1 else 0) or (if (mask.sceneY) 2 else 0) or (if (mask.sceneZ) 4 else 0)
+        val position = Vector3d(offset)
+        for (i in 0..2) if (!mask.sceneAxis(i)) position.setComponent(i, 0.0)
+        return SceneMotion(position, if (mask.sceneRotation) turn else Quaterniond(), axes and channels, rotates && mask.sceneRotation)
+    }
 
     fun then(next: SceneMotion): SceneMotion {
         if (empty) return next
@@ -86,13 +117,19 @@ internal class SceneMotion(
 internal class SceneTrajectory(private val target: PoseTarget? = null, private val client: Boolean = false) {
     private val stack = ArrayDeque<AnimationAsset>()
 
-    fun sample(asset: AnimationAsset, time: Float): SceneMotion {
+    fun sample(asset: AnimationAsset, time: Float, initialPosition: Vector3d? = null): SceneMotion {
         val initial = keys(asset.channelView(0f, client, target), 0f)
-        return initial.then(between(asset, 0f, time.coerceIn(0f, asset.duration)))
+        val delta = between(asset, 0f, time.coerceIn(0f, asset.duration))
+        if (initialPosition == null) return initial.then(delta)
+        // A rotated local displacement can affect any stage axis. Keep the unkeyed origin in doubles.
+        val position = Vector3d(initialPosition)
+        for (i in 0..2) if (initial.axes and (1 shl i) != 0) position.setComponent(i, initial.offset[i])
+        return SceneMotion(position, initial.turn, axes = 7, rotates = initial.rotates).then(delta)
     }
 
     fun between(
         asset: AnimationAsset, from: Float, to: Float, mode: AnimationPlayMode = AnimationPlayMode.Once,
+        mask: BoneMask? = null,
     ): SceneMotion {
         val duration = asset.duration
         if (stack.size >= AnimationNla.MAX_NESTING_DEPTH || !duration.isFinite() || duration <= 0f ||
@@ -101,15 +138,15 @@ internal class SceneTrajectory(private val target: PoseTarget? = null, private v
         if (stack.any { it === asset }) return SceneMotion.NONE
         stack.addLast(asset)
         return try {
-            if (to < from) forward(asset, to, from, mode).inverse() else forward(asset, from, to, mode)
+            if (to < from) forward(asset, to, from, mode, mask).inverse() else forward(asset, from, to, mode, mask)
         } finally {
             stack.removeLast()
         }
     }
 
-    private fun forward(asset: AnimationAsset, from: Float, to: Float, mode: AnimationPlayMode): SceneMotion {
+    private fun forward(asset: AnimationAsset, from: Float, to: Float, mode: AnimationPlayMode, mask: BoneMask?): SceneMotion {
         val duration = asset.duration
-        fun span(a: Float, b: Float) = interval(asset, a, b)
+        fun span(a: Float, b: Float) = interval(asset, a, b, mask)
         return when (mode) {
             AnimationPlayMode.Once, AnimationPlayMode.ClampForever ->
                 span(from.coerceIn(0f, duration), to.coerceIn(0f, duration))
@@ -135,11 +172,12 @@ internal class SceneTrajectory(private val target: PoseTarget? = null, private v
         }
     }
 
-    private fun keys(asset: AnimationAsset, time: Float): SceneMotion {
+    private fun keys(asset: AnimationAsset, time: Float, mask: BoneMask? = null): SceneMotion {
         var axes = 0
         var offset: Vector3d? = null
         var rotation: Quaterniond? = null
-        for (track in asset.nodes) {
+        for (source in asset.nodes) {
+            val track = source.maskedBy(mask) ?: continue
             if (!track.drivesScene) continue
             if (track.property == NodeTrackProperty.POSITION) {
                 val value = track.valueAt(time)
@@ -152,9 +190,9 @@ internal class SceneTrajectory(private val target: PoseTarget? = null, private v
         return SceneMotion(offset ?: Vector3d(), rotation ?: Quaterniond(), axes, rotation != null)
     }
 
-    private fun interval(asset: AnimationAsset, from: Float, to: Float): SceneMotion {
+    private fun interval(asset: AnimationAsset, from: Float, to: Float, mask: BoneMask?): SceneMotion {
         if (from >= to) return SceneMotion.NONE
-        fun direct(a: Float, b: Float) = keys(asset, a).inverse().then(keys(asset, b))
+        fun direct(a: Float, b: Float) = keys(asset, a, mask).inverse().then(keys(asset, b, mask))
         if (asset.clips.isEmpty()) return direct(from, to)
         val active = asset.clips.filter { it.start < to && it.end > from && it.target?.isExternal != true }
         if (active.isEmpty()) return direct(from, to)
@@ -169,11 +207,9 @@ internal class SceneTrajectory(private val target: PoseTarget? = null, private v
         var start = from
         for (end in boundaries) {
             if (end <= start) continue
-            var motion = SceneMotion.NONE
-            val own = direct(start, end)
+            var motion = direct(start, end)
             val placements = rows.map { averageWeights(it, start, end) }
             for (channels in listOf(false, true)) {
-                if (channels) motion = motion.blend(own, 1f)
                 for (row in placements) {
                     var mixed = SceneMotion.NONE
                     var total = 0f
@@ -183,7 +219,7 @@ internal class SceneTrajectory(private val target: PoseTarget? = null, private v
                         val nested = placement.resolveClip(target, client)?.asset ?: AnimationAssets.of(placement.clip, client) ?: continue
                         val trim = placement.trimIn.coerceAtLeast(0f)
                         fun local(t: Float) = trim + (t - placement.start).coerceAtLeast(0f) * placement.safeSpeed
-                        val delta = between(nested, local(start), local(end), placement.playMode)
+                        val delta = between(nested, local(start), local(end), placement.playMode, placement.mask.sceneChannels(mask))
                         if (delta.empty) continue
                         total += weight
                         mixed = mixed.blend(delta, weight / total, crossfade = true)

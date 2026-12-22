@@ -121,7 +121,11 @@ object ChildOfKeepPose {
     fun computeAttachOffsets(scene: Scene, targetAddress: SceneAddress): ChildOf? {
         val target = scene.resolveOwner(targetAddress) as? SceneObject ?: return null
         if (target.scene === scene || !target.isActive || target.spatialScope != null) return null
-        val current = scene.context.worldSpace()
+        val base = scene.context.worldSpace()
+        val preview = scene.transformParent as? SceneMotionPreview
+        val current = if (preview == null) base else SceneWorldSpace(
+            base.toWorld(preview.matrix.getTranslation()), (base.rotation * preview.matrix.getRotation()).normed(),
+        )
         val space = target.scene.context.worldSpace()
         val inverse = MutableMat4f()
         if (!target.worldTransform.invert(inverse)) return null
