@@ -1,0 +1,19 @@
+{
+    "properties": [
+        {"name": "speed", "default": [1.5]}
+    ],
+    "nodes": [
+        {"id": "waves", "type": "hollowengine:shaders/graph/waves.slang/waves.float2.float", "x": -720, "y": -200,
+            "options": {"expr.uv": "uv + float2(0, 0.1 * sin(time))"}},
+        {"id": "pulse", "type": "hollowengine:shaders/graph/pulse.shadergraph", "x": -720, "y": 260,
+            "options": {"expr.speed": "speed * 2.0"}},
+        {"id": "glow", "type": "hollowengine:math/multiply", "x": -300, "y": 120},
+        {"id": "surface", "type": "hollowengine:output/surface", "x": 0}
+    ],
+    "links": [
+        {"from": "waves", "output": "Out", "to": "surface", "input": "Color"},
+        {"from": "waves", "output": "Out", "to": "glow", "input": "A"},
+        {"from": "pulse", "output": "Out", "to": "glow", "input": "B"},
+        {"from": "glow", "output": "Out", "to": "surface", "input": "Emission"}
+    ]
+}

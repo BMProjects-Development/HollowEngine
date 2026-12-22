@@ -60,7 +60,7 @@ object ShaderGraphTemplates {
     )
 
     internal val filterMaskFragment by lazy {
-        readTemplate(ROOT + "filter_mask.fsh").replace("//#profile", ShaderLibrary.LINEAR_PROFILE.code.trimIndent())
+        readTemplate(ROOT + "filter_mask.fsh")
     }
 
     /** The previews of the editor: a quad over a small target per node. */
@@ -71,94 +71,63 @@ object ShaderGraphTemplates {
         available = ShaderInput.entries.toSet(),
     )
 
-    /** [code] of a surface graph put into [template]. */
+    /** Compile only the graph stages. The engine's fixed post quad never depends on graph code. */
     fun surface(code: ShaderGraphCode, template: ShaderGraphTemplate): ShaderGraphSources {
-        val vertexSource = requireNotNull(template.vertexSource) { "${template.name} has no vertex stage" }
-        val vertex = buildString {
-            appendLine(code.vertex.text)
-            if (SurfaceOutputs.VERTEX_OFFSET in code.linkedOutputs) {
-                append("sg_out_vertex_offset = ${code.outputs.getValue(SurfaceOutputs.VERTEX_OFFSET)};")
-            }
+        val moved = SurfaceOutputs.VERTEX_OFFSET in code.linkedOutputs
+        val vertex = SlangStage(
+            code.vertex, true, code.properties, code.vertexLibraries, template.available,
+            if (moved) mapOf("sg_out_vertex_offset" to ShaderType.VEC3) else emptyMap(),
+            if (moved) "heWrite_sg_out_vertex_offset(${code.outputs.getValue(SurfaceOutputs.VERTEX_OFFSET)});" else "",
+        )
+        val emission = SurfaceOutputs.EMISSION in code.linkedOutputs
+        val outputs = linkedMapOf(
+            "sg_out_color" to ShaderType.VEC3,
+            "sg_out_alpha" to ShaderType.FLOAT,
+            "sg_out_alpha_clip" to ShaderType.FLOAT,
+        )
+        if (emission) outputs["sg_out_emission"] = ShaderType.VEC3
+        val body = buildString {
+            appendLine("heWrite_sg_out_color(${code.outputs.getValue(SurfaceOutputs.COLOR)});")
+            appendLine("heWrite_sg_out_alpha(${code.outputs.getValue(SurfaceOutputs.ALPHA)});")
+            appendLine("heWrite_sg_out_alpha_clip(${code.outputs.getValue(SurfaceOutputs.ALPHA_CLIP)});")
+            if (emission) appendLine("heWrite_sg_out_emission(${code.outputs.getValue(SurfaceOutputs.EMISSION)});")
         }
-        val fragment = buildString {
-            appendLine(code.fragment.text)
-            appendLine("sg_out_color = ${code.outputs.getValue(SurfaceOutputs.COLOR)};")
-            appendLine("sg_out_alpha = ${code.outputs.getValue(SurfaceOutputs.ALPHA)};")
-            appendLine("sg_out_alpha_clip = ${code.outputs.getValue(SurfaceOutputs.ALPHA_CLIP)};")
-            if (SurfaceOutputs.EMISSION in code.linkedOutputs) {
-                appendLine("sg_out_emission = ${code.outputs.getValue(SurfaceOutputs.EMISSION)};")
-                append("sg_has_emission = true;")
-            }
-        }
+        val fragment = SlangStage(code.fragment, false, code.properties, code.fragmentLibraries, template.available, outputs, body)
         return ShaderGraphSources(
-            vertex = fill(vertexSource, code.properties, code.vertexLibraries, "//#vertex" to vertex),
-            fragment = fill(template.fragmentSource, code.properties, code.fragmentLibraries, "//#fragment" to fragment),
+            vertex = vertex.fill(requireNotNull(template.vertexSource), "//#vertex"),
+            fragment = fragment.fill(template.fragmentSource, "//#fragment")
+                .replace("bool sg_has_emission = false;", "bool sg_has_emission = $emission;"),
         )
     }
 
-    /** [code] of a post effect graph put into the post template; it has no vertex code of its own. */
     fun post(code: ShaderGraphCode): ShaderGraphSources {
-        val fragment = buildString {
-            appendLine(code.fragment.text)
-            appendLine("sg_out_color = ${code.outputs.getValue(PostOutputs.COLOR)};")
-            append("sg_out_alpha = ${code.outputs.getValue(PostOutputs.ALPHA)};")
-        }
+        val fragment = SlangStage(
+            code.fragment, false, code.properties, code.fragmentLibraries, code.inputs + ShaderInput.UV,
+            mapOf("sg_out_color" to ShaderType.VEC3, "sg_out_alpha" to ShaderType.FLOAT),
+            """
+                heWrite_sg_out_color(${code.outputs.getValue(PostOutputs.COLOR)});
+                heWrite_sg_out_alpha(${code.outputs.getValue(PostOutputs.ALPHA)});
+            """.trimIndent(),
+        )
         return ShaderGraphSources(
             vertex = requireNotNull(POST.vertexSource),
-            fragment = fill(postTemplate(POST.fragmentSource, code.inputs), code.properties, code.fragmentLibraries, "//#fragment" to fragment),
+            fragment = fragment.fill(postTemplate(POST.fragmentSource, code.inputs), "//#fragment"),
         )
     }
 
-    /** The fragment stage of the preview program of a graph. */
-    fun preview(code: ShaderPreviewCode): String = fill(
-        PREVIEW.fragmentSource,
-        code.properties,
-        code.libraries,
-        "//#preview" to code.statements.text + "\n" + code.selection,
-        extraUniforms = previewValues(code),
-    )
+    fun preview(code: ShaderPreviewCode): String = SlangStage(
+        code.statements, false, code.properties, code.libraries, PREVIEW.available,
+        mapOf("fragColor" to ShaderType.VEC4), code.selection, preview = true,
+    ).fill(PREVIEW.fragmentSource, "//#preview", previewValues(code))
 
-    /** The vertex stage of the preview program of a graph: the offsets of the previews that move the mesh. */
-    fun previewVertex(code: ShaderPreviewCode): String {
-        val body = if (code.displaced.isEmpty()) "" else code.vertex.text + "\n" + code.vertexSelection
-        return fill(
-            requireNotNull(PREVIEW.vertexSource),
-            code.properties,
-            code.vertexLibraries,
-            "//#vertex" to body,
-            extraUniforms = previewValues(code),
-        )
-    }
+    fun previewVertex(code: ShaderPreviewCode): String = SlangStage(
+        code.vertex, true, code.properties, code.vertexLibraries, ShaderTarget.SURFACE.inputs,
+        if (code.displaced.isEmpty()) emptyMap() else mapOf("sg_out_vertex_offset" to ShaderType.VEC3),
+        code.vertexSelection, preview = true,
+    ).fill(requireNotNull(PREVIEW.vertexSource), "//#vertex", previewValues(code))
 
-    /** The array the values typed on nodes are uploaded into; both stages declare it alike, so they share it. */
     private fun previewValues(code: ShaderPreviewCode): String =
         if (code.values.isEmpty()) "" else "uniform vec4 PreviewValues[${code.values.size}];"
-
-    /**
-     * The line of [source], a preview program [preview] made out of [code], each statement of the graph
-     * starts on, counted from 1 as GLSL compilers report them.
-     */
-    fun previewStatementLines(source: String, code: ShaderPreviewCode): Int? {
-        val first = code.statements.statements.firstOrNull() ?: return null
-        val at = source.indexOf("    $first").takeIf { it >= 0 } ?: return null
-        return source.substring(0, at).count { it == '\n' } + 1
-    }
-
-    private fun fill(
-        source: String,
-        properties: List<ShaderGraphProperty>,
-        libraries: List<ShaderLibrary>,
-        body: Pair<String, String>,
-        extraUniforms: String = "",
-    ): String = source
-        .replace(
-            "//#uniforms",
-            (properties.map { "uniform ${it.type.glsl} ${propertyUniform(it.name)};" } + extraUniforms)
-                .filter { it.isNotEmpty() }
-                .joinToString("\n"),
-        )
-        .replace("//#functions", libraries.joinToString("\n") { it.code.trimIndent() })
-        .replace(body.first, body.second.prependIndent("    "))
 }
 
 private fun readTemplate(path: String): String =

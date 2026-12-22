@@ -1,0 +1,16 @@
+{
+    "properties": [
+        {"name": "speed", "default": [2.0]},
+        {"name": "amplitude", "default": [1.0]}
+    ],
+    "nodes": [
+        {"id": "level", "type": "hollowengine:input/property", "x": -660, "options": {"property": "amplitude"}},
+        {"id": "pulse", "type": "hollowengine:math/multiply", "x": -390,
+            "options": {"expr.A": "0.5 + 0.5 * sin(time * speed)"}},
+        {"id": "return", "type": "hollowengine:output/function"}
+    ],
+    "links": [
+        {"from": "level", "output": "Out", "to": "pulse", "input": "B"},
+        {"from": "pulse", "output": "Out", "to": "return", "input": "Result"}
+    ]
+}

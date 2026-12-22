@@ -8,6 +8,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.withContext
 import ru.hollowhorizon.hollowengine.client.shadergraph.ShaderMaterials
+import ru.hollowhorizon.hollowengine.client.shadergraph.FUNCTION_EXTENSION
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.HollowIdeShaderGraphDocument
 import ru.hollowhorizon.hollowengine.client.vfx.render.VfxShaders
 import ru.hollowhorizon.hollowengine.client.ui.docking.DockItem
@@ -19,6 +20,15 @@ import ru.hollowhorizon.hollowengine.common.files.DirectoryManager
 import ru.hollowhorizon.hollowengine.common.files.DirectoryManager.fromReadablePath
 import java.nio.file.Files
 import java.util.*
+
+internal fun updateShaderSource(path: String, bytes: (() -> ByteArray)? = null) {
+    if (!path.startsWith("assets/") || !(path.endsWith(".slang") || path.endsWith(FUNCTION_EXTENSION))) return
+    val location = ShaderMaterials.locationOf(path)
+    val source = bytes?.invoke()?.decodeToString()
+    RenderSystem.recordRenderCall {
+        ShaderMaterials.slangChanged(location, source, removed = bytes == null).forEach(VfxShaders::invalidate)
+    }
+}
 
 internal enum class HollowIdeFileOperationResult {
     Success, InvalidName, AlreadyExists, NotFound,
@@ -113,9 +123,14 @@ class HollowIdeOpenFile internal constructor(
         if (remote == null) onLocalSave()
     }
 
+    private fun updateSlang() {
+        if (remote == null) updateShaderSource(path) { document.encode() }
+    }
+
     private fun onLocalSave() {
+        updateSlang()
         SceneAssetDrop.onLocalFileSaved(path)
-        val saved = (document as? HollowIdeShaderGraphDocument)?.graph ?: return
+        val saved = (document as? HollowIdeShaderGraphDocument)?.takeUnless { it.function }?.graph ?: return
         val location = ShaderMaterials.locationOf(path)
         RenderSystem.recordRenderCall {
             ShaderMaterials.changed(location, saved)
@@ -125,12 +140,16 @@ class HollowIdeOpenFile internal constructor(
 
     fun markSavedIfText(savedText: String) {
         if (readOnly) return
-        if (text == savedText) dirtyState = false
+        if (text == savedText) {
+            dirtyState = false
+            updateSlang()
+        }
     }
 
     fun refresh(bytes: ByteArray) {
         if (hasUnsavedChanges) return
         document.reload(bytes)
+        updateSlang()
     }
 
     internal fun replaceRemoteContent(bytes: ByteArray) {
@@ -147,6 +166,7 @@ class HollowIdeOpenFile internal constructor(
 
     internal fun reloadExternal(): Boolean = fileSync?.reloadIfChanged { bytes ->
         document.reload(bytes)
+        updateSlang()
         dirtyState = false
         if (textOrNull != null) externalTextRevision++
     } == true

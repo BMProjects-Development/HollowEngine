@@ -13,7 +13,28 @@ uniform float SourceOpaque;
 in vec2 texCoord;
 out vec4 fragColor;
 
-//#profile
+float sg_gradient_position(vec2 uv, float degrees, vec2 size) {
+    float angle = radians(degrees - 90.0);
+    vec2 axis = vec2(cos(angle), sin(angle)) * size;
+    return clamp(0.5 + dot(uv - 0.5, axis) / max(abs(axis.x) + abs(axis.y), 0.00001), 0.0, 1.0);
+}
+
+float sg_profile(sampler2D profile, float count, float t) {
+    if (count < 0.0) return t;
+    int n = clamp(int(count), 0, textureSize(profile, 0).x);
+    if (n == 0) return 1.0;
+    int lo = 0;
+    int hi = n;
+    while (lo < hi) {
+        int mid = (lo + hi) / 2;
+        if (texelFetch(profile, ivec2(mid, 0), 0).r <= t) lo = mid + 1;
+        else hi = mid;
+    }
+    vec2 a = texelFetch(profile, ivec2(max(0, lo - 1), 0), 0).rg;
+    if (lo == 0 || lo == n) return a.y;
+    vec2 b = texelFetch(profile, ivec2(lo, 0), 0).rg;
+    return mix(a.y, b.y, (t - a.x) / (b.x - a.x));
+}
 
 void main() {
     vec4 before = texture(Source, texCoord);

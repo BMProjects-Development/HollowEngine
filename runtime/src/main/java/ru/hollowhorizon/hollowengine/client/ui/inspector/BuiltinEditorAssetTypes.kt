@@ -30,6 +30,8 @@ internal fun registerBuiltinEditorAssetTypes() {
     EditorAssetRegistry.register(ModelAssetType)
     EditorAssetRegistry.register(SimpleEditorAssetType("material", listOf("material"),
         resourceRoots = listOf("materials"), supportsVirtualResourceOpen = true))
+    EditorAssetRegistry.register(SimpleEditorAssetType("shadergraph", listOf("shadergraph"),
+        resourceRoots = listOf("shaders"), supportsVirtualResourceOpen = true))
     EditorAssetRegistry.register(PrefabAssetType)
     EditorAssetRegistry.register(VfxAssetType)
     EditorAssetRegistry.register(AnimationAssetType)

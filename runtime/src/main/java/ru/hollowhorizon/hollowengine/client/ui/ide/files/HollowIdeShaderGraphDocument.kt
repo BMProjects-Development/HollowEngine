@@ -11,14 +11,14 @@ import ru.hollowhorizon.hollowengine.client.history.UndoOwner
 import ru.hollowhorizon.hollowengine.client.shadergraph.ShaderGraph
 import ru.hollowhorizon.hollowengine.client.shadergraph.ShaderGraphFormat
 import ru.hollowhorizon.hollowengine.client.shadergraph.ShaderNodeLibrary
+import ru.hollowhorizon.hollowengine.client.shadergraph.readFunctionGraph
 import ru.hollowhorizon.hollowengine.client.ui.ChangeSignal
 import ru.hollowhorizon.hollowengine.client.ui.ide.HollowIdeFileDocument
 
-/**
- * An open `.material` file: a shader graph. An empty file reads as the default surface graph, so a file made from
- * the project tree opens as something that already draws.
- */
-class HollowIdeShaderGraphDocument(bytes: ByteArray, private val locked: Boolean = false) : HollowIdeFileDocument, UndoOwner {
+/** Materials and reusable functions share the graph editor, history and serialization. */
+class HollowIdeShaderGraphDocument(
+    bytes: ByteArray, private val locked: Boolean = false, val function: Boolean = false,
+) : HollowIdeFileDocument, UndoOwner {
     var graph by mutableStateOf(ShaderGraph())
         private set
 
@@ -89,7 +89,11 @@ class HollowIdeShaderGraphDocument(bytes: ByteArray, private val locked: Boolean
     private fun load(bytes: ByteArray) {
         original = bytes.toString(Charsets.UTF_8)
         try {
-            graph = if (original.isBlank()) ShaderNodeLibrary.defaultSurface() else ShaderGraphFormat.read(original)
+            graph = when {
+                function -> readFunctionGraph(original)
+                original.isBlank() -> ShaderNodeLibrary.defaultSurface()
+                else -> ShaderGraphFormat.readMaterial(original)
+            }
             error = null
         } catch (e: Exception) {
             graph = ShaderGraph()

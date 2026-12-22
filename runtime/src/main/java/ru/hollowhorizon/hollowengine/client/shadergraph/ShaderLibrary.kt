@@ -1,28 +1,28 @@
 package ru.hollowhorizon.hollowengine.client.shadergraph
 
 /**
- * GLSL functions nodes share. A shader gets each one it needs once, after the ones it depends on.
+ * Slang functions nodes share. A shader gets each one it needs once, after the ones it depends on.
  */
 enum class ShaderLibrary(val code: String, vararg val requires: ShaderLibrary) {
     GAUSSIAN(
         """
-        vec4 sg_weighted_source(vec2 uv) {
-            vec4 value = sg_source(uv);
-            return vec4(value.rgb * value.a, value.a);
+        float4 sg_weighted_source(float2 uv) {
+            float4 value = sg_source(uv);
+            return float4(value.rgb * value.a, value.a);
         }
 
-        vec4 sg_gaussian(vec2 uv, float radius, vec2 axis, vec2 size, vec2 pixels) {
+        float4 sg_gaussian(float2 uv, float radius, float2 axis, float2 size, float2 pixels) {
             if (radius <= 0.0 || dot(axis, axis) == 0.0) return sg_source(uv);
-            vec2 physical = normalize(axis) * pixels / size;
+            float2 physical = normalize(axis) * pixels / size;
             float span = radius * length(physical);
             float stride = max(1.0, span / 8.0);
             float sigma = max(0.5 * span / stride, 0.0001);
-            vec2 stepUv = normalize(physical) * stride / pixels;
+            float2 stepUv = normalize(physical) * stride / pixels;
             float ratio = exp(-0.5 / (sigma * sigma));
             float decay = ratio * ratio;
             float weight = 1.0;
             float total = 1.0;
-            vec4 sum = sg_weighted_source(uv);
+            float4 sum = sg_weighted_source(uv);
             for (int i = 1; i < 12; i += 2) {
                 float first = weight * ratio;
                 ratio *= decay;
@@ -30,67 +30,71 @@ enum class ShaderLibrary(val code: String, vararg val requires: ShaderLibrary) {
                 ratio *= decay;
                 float pair = first + weight;
                 if (pair < 0.000001) break;
-                vec2 delta = stepUv * (float(i) + weight / pair);
+                float2 delta = stepUv * (float(i) + weight / pair);
                 sum += (sg_weighted_source(uv - delta) + sg_weighted_source(uv + delta)) * pair;
                 total += 2.0 * pair;
             }
-            return sum.a > 0.0 ? vec4(sum.rgb / sum.a, sum.a / total) : vec4(0.0);
+            return sum.a > 0.0 ? float4(sum.rgb / sum.a, sum.a / total) : float4(0.0);
         }
         """
     ),
 
     LINEAR_PROFILE(
         """
-        float sg_gradient_position(vec2 uv, float degrees, vec2 size) {
+        float sg_gradient_position(float2 uv, float degrees, float2 size) {
             float angle = radians(degrees - 90.0);
-            vec2 axis = vec2(cos(angle), sin(angle)) * size;
+            float2 axis = float2(cos(angle), sin(angle)) * size;
             return clamp(0.5 + dot(uv - 0.5, axis) / max(abs(axis.x) + abs(axis.y), 0.00001), 0.0, 1.0);
         }
 
-        float sg_profile(sampler2D profile, float count, float t) {
+        // GetDimensions emits an implicit int-to-uint conversion that GLSL 150 rejects.
+        __target_intrinsic(glsl, "textureSize(${'$'}0, 0).x")
+        int sg_width(Sampler2D profile);
+
+        float sg_profile(Sampler2D profile, float count, float t) {
             if (count < 0.0) return t;
-            int n = clamp(int(count), 0, textureSize(profile, 0).x);
+            int n = clamp(int(count), 0, sg_width(profile));
             if (n == 0) return 1.0;
             int lo = 0;
             int hi = n;
             while (lo < hi) {
                 int mid = (lo + hi) / 2;
-                if (texelFetch(profile, ivec2(mid, 0), 0).r <= t) lo = mid + 1;
+                if (profile.Load(int3(mid, 0, 0)).r <= t) lo = mid + 1;
                 else hi = mid;
             }
-            vec2 a = texelFetch(profile, ivec2(max(0, lo - 1), 0), 0).rg;
+            float2 a = profile.Load(int3(max(0, lo - 1), 0, 0)).rg;
             if (lo == 0 || lo == n) return a.y;
-            vec2 b = texelFetch(profile, ivec2(lo, 0), 0).rg;
-            return mix(a.y, b.y, (t - a.x) / (b.x - a.x));
+            float2 b = profile.Load(int3(lo, 0, 0)).rg;
+            return lerp(a.y, b.y, (t - a.x) / (b.x - a.x));
         }
         """
     ),
 
     HASH(
         """
-        float sg_hash12(vec2 p) {
-            vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+        float sg_hash12(float2 p) {
+            float3 p3 = frac(float3(p.xyx) * 0.1031);
             p3 += dot(p3, p3.yzx + 33.33);
-            return fract((p3.x + p3.y) * p3.z);
+            return frac((p3.x + p3.y) * p3.z);
         }
 
-        vec2 sg_hash22(vec2 p) {
-            vec3 p3 = fract(vec3(p.xyx) * vec3(0.1031, 0.1030, 0.0973));
+        float2 sg_hash22(float2 p) {
+            float3 p3 = frac(float3(p.xyx) * float3(0.1031, 0.1030, 0.0973));
             p3 += dot(p3, p3.yzx + 33.33);
-            return fract((p3.xx + p3.yz) * p3.zy);
+            return frac((p3.xx + p3.yz) * p3.zy);
         }
         """
     ),
 
     VALUE_NOISE(
         """
-        float sg_value_noise(vec2 p) {
-            vec2 i = floor(p);
-            vec2 f = fract(p);
+        float sg_value_noise(float2 p) {
+            float2 i = floor(p);
+            float2 f = frac(p);
             f = f * f * (3.0 - 2.0 * f);
-            return mix(
-                mix(sg_hash12(i), sg_hash12(i + vec2(1.0, 0.0)), f.x),
-                mix(sg_hash12(i + vec2(0.0, 1.0)), sg_hash12(i + vec2(1.0, 1.0)), f.x),
+            return lerp(
+                lerp(sg_hash12(i), sg_hash12(i + float2(1.0, 0.0)), f.x),
+                lerp(sg_hash12(i + float2(0.0, 1.0)), sg_hash12(i + float2(1.0, 1.0)), f.x),
                 f.y
             );
         }
@@ -100,15 +104,15 @@ enum class ShaderLibrary(val code: String, vararg val requires: ShaderLibrary) {
 
     GRADIENT_NOISE(
         """
-        float sg_gradient_noise(vec2 p) {
-            vec2 i = floor(p);
-            vec2 f = fract(p);
-            vec2 u = f * f * (3.0 - 2.0 * f);
+        float sg_gradient_noise(float2 p) {
+            float2 i = floor(p);
+            float2 f = frac(p);
+            float2 u = f * f * (3.0 - 2.0 * f);
             float a = dot(sg_hash22(i) * 2.0 - 1.0, f);
-            float b = dot(sg_hash22(i + vec2(1.0, 0.0)) * 2.0 - 1.0, f - vec2(1.0, 0.0));
-            float c = dot(sg_hash22(i + vec2(0.0, 1.0)) * 2.0 - 1.0, f - vec2(0.0, 1.0));
-            float d = dot(sg_hash22(i + vec2(1.0, 1.0)) * 2.0 - 1.0, f - vec2(1.0, 1.0));
-            return mix(mix(a, b, u.x), mix(c, d, u.x), u.y) * 0.5 + 0.5;
+            float b = dot(sg_hash22(i + float2(1.0, 0.0)) * 2.0 - 1.0, f - float2(1.0, 0.0));
+            float c = dot(sg_hash22(i + float2(0.0, 1.0)) * 2.0 - 1.0, f - float2(0.0, 1.0));
+            float d = dot(sg_hash22(i + float2(1.0, 1.0)) * 2.0 - 1.0, f - float2(1.0, 1.0));
+            return lerp(lerp(a, b, u.x), lerp(c, d, u.x), u.y) * 0.5 + 0.5;
         }
         """,
         HASH,
@@ -116,7 +120,7 @@ enum class ShaderLibrary(val code: String, vararg val requires: ShaderLibrary) {
 
     FBM(
         """
-        float sg_fbm(vec2 p, float octaves, float roughness) {
+        float sg_fbm(float2 p, float octaves, float roughness) {
             float sum = 0.0;
             float amplitude = 0.5;
             float total = 0.0;
@@ -135,15 +139,15 @@ enum class ShaderLibrary(val code: String, vararg val requires: ShaderLibrary) {
 
     VORONOI(
         """
-        vec2 sg_voronoi(vec2 p, float jitter) {
-            vec2 cell = floor(p);
-            vec2 local = fract(p);
+        float2 sg_voronoi(float2 p, float jitter) {
+            float2 cell = floor(p);
+            float2 local = frac(p);
             float nearest = 8.0;
             float id = 0.0;
             for (int y = -1; y <= 1; y++) {
                 for (int x = -1; x <= 1; x++) {
-                    vec2 neighbor = vec2(float(x), float(y));
-                    vec2 point = neighbor + sg_hash22(cell + neighbor) * jitter;
+                    float2 neighbor = float2(float(x), float(y));
+                    float2 point = neighbor + sg_hash22(cell + neighbor) * jitter;
                     float gap = length(point - local);
                     if (gap < nearest) {
                         nearest = gap;
@@ -151,7 +155,7 @@ enum class ShaderLibrary(val code: String, vararg val requires: ShaderLibrary) {
                     }
                 }
             }
-            return vec2(nearest, id);
+            return float2(nearest, id);
         }
         """,
         HASH,
@@ -159,35 +163,35 @@ enum class ShaderLibrary(val code: String, vararg val requires: ShaderLibrary) {
 
     HASH3(
         """
-        float sg_hash13(vec3 p3) {
-            p3 = fract(p3 * 0.1031);
+        float sg_hash13(float3 p3) {
+            p3 = frac(p3 * 0.1031);
             p3 += dot(p3, p3.zyx + 31.32);
-            return fract((p3.x + p3.y) * p3.z);
+            return frac((p3.x + p3.y) * p3.z);
         }
 
-        vec3 sg_hash33(vec3 p3) {
-            p3 = fract(p3 * vec3(0.1031, 0.1030, 0.0973));
+        float3 sg_hash33(float3 p3) {
+            p3 = frac(p3 * float3(0.1031, 0.1030, 0.0973));
             p3 += dot(p3, p3.yxz + 33.33);
-            return fract((p3.xxy + p3.yxx) * p3.zyx);
+            return frac((p3.xxy + p3.yxx) * p3.zyx);
         }
         """
     ),
 
     VALUE_NOISE3(
         """
-        float sg_value_noise3(vec3 p) {
-            vec3 i = floor(p);
-            vec3 f = fract(p);
+        float sg_value_noise3(float3 p) {
+            float3 i = floor(p);
+            float3 f = frac(p);
             f = f * f * (3.0 - 2.0 * f);
-            return mix(
-                mix(
-                    mix(sg_hash13(i), sg_hash13(i + vec3(1.0, 0.0, 0.0)), f.x),
-                    mix(sg_hash13(i + vec3(0.0, 1.0, 0.0)), sg_hash13(i + vec3(1.0, 1.0, 0.0)), f.x),
+            return lerp(
+                lerp(
+                    lerp(sg_hash13(i), sg_hash13(i + float3(1.0, 0.0, 0.0)), f.x),
+                    lerp(sg_hash13(i + float3(0.0, 1.0, 0.0)), sg_hash13(i + float3(1.0, 1.0, 0.0)), f.x),
                     f.y
                 ),
-                mix(
-                    mix(sg_hash13(i + vec3(0.0, 0.0, 1.0)), sg_hash13(i + vec3(1.0, 0.0, 1.0)), f.x),
-                    mix(sg_hash13(i + vec3(0.0, 1.0, 1.0)), sg_hash13(i + vec3(1.0, 1.0, 1.0)), f.x),
+                lerp(
+                    lerp(sg_hash13(i + float3(0.0, 0.0, 1.0)), sg_hash13(i + float3(1.0, 0.0, 1.0)), f.x),
+                    lerp(sg_hash13(i + float3(0.0, 1.0, 1.0)), sg_hash13(i + float3(1.0, 1.0, 1.0)), f.x),
                     f.y
                 ),
                 f.z
@@ -199,23 +203,23 @@ enum class ShaderLibrary(val code: String, vararg val requires: ShaderLibrary) {
 
     GRADIENT_NOISE3(
         """
-        float sg_gradient_corner3(vec3 cell, vec3 local, vec3 corner) {
+        float sg_gradient_corner3(float3 cell, float3 local, float3 corner) {
             return dot(sg_hash33(cell + corner) * 2.0 - 1.0, local - corner);
         }
 
-        float sg_gradient_noise3(vec3 p) {
-            vec3 i = floor(p);
-            vec3 f = fract(p);
-            vec3 u = f * f * (3.0 - 2.0 * f);
-            return mix(
-                mix(
-                    mix(sg_gradient_corner3(i, f, vec3(0.0, 0.0, 0.0)), sg_gradient_corner3(i, f, vec3(1.0, 0.0, 0.0)), u.x),
-                    mix(sg_gradient_corner3(i, f, vec3(0.0, 1.0, 0.0)), sg_gradient_corner3(i, f, vec3(1.0, 1.0, 0.0)), u.x),
+        float sg_gradient_noise3(float3 p) {
+            float3 i = floor(p);
+            float3 f = frac(p);
+            float3 u = f * f * (3.0 - 2.0 * f);
+            return lerp(
+                lerp(
+                    lerp(sg_gradient_corner3(i, f, float3(0.0, 0.0, 0.0)), sg_gradient_corner3(i, f, float3(1.0, 0.0, 0.0)), u.x),
+                    lerp(sg_gradient_corner3(i, f, float3(0.0, 1.0, 0.0)), sg_gradient_corner3(i, f, float3(1.0, 1.0, 0.0)), u.x),
                     u.y
                 ),
-                mix(
-                    mix(sg_gradient_corner3(i, f, vec3(0.0, 0.0, 1.0)), sg_gradient_corner3(i, f, vec3(1.0, 0.0, 1.0)), u.x),
-                    mix(sg_gradient_corner3(i, f, vec3(0.0, 1.0, 1.0)), sg_gradient_corner3(i, f, vec3(1.0, 1.0, 1.0)), u.x),
+                lerp(
+                    lerp(sg_gradient_corner3(i, f, float3(0.0, 0.0, 1.0)), sg_gradient_corner3(i, f, float3(1.0, 0.0, 1.0)), u.x),
+                    lerp(sg_gradient_corner3(i, f, float3(0.0, 1.0, 1.0)), sg_gradient_corner3(i, f, float3(1.0, 1.0, 1.0)), u.x),
                     u.y
                 ),
                 u.z
@@ -227,7 +231,7 @@ enum class ShaderLibrary(val code: String, vararg val requires: ShaderLibrary) {
 
     FBM3(
         """
-        float sg_fbm3(vec3 p, float octaves, float roughness) {
+        float sg_fbm3(float3 p, float octaves, float roughness) {
             float sum = 0.0;
             float amplitude = 0.5;
             float total = 0.0;
@@ -246,16 +250,16 @@ enum class ShaderLibrary(val code: String, vararg val requires: ShaderLibrary) {
 
     VORONOI3(
         """
-        vec2 sg_voronoi3(vec3 p, float jitter) {
-            vec3 cell = floor(p);
-            vec3 local = fract(p);
+        float2 sg_voronoi3(float3 p, float jitter) {
+            float3 cell = floor(p);
+            float3 local = frac(p);
             float nearest = 8.0;
             float id = 0.0;
             for (int z = -1; z <= 1; z++) {
                 for (int y = -1; y <= 1; y++) {
                     for (int x = -1; x <= 1; x++) {
-                        vec3 neighbor = vec3(float(x), float(y), float(z));
-                        vec3 point = neighbor + sg_hash33(cell + neighbor) * jitter;
+                        float3 neighbor = float3(float(x), float(y), float(z));
+                        float3 point = neighbor + sg_hash33(cell + neighbor) * jitter;
                         float gap = length(point - local);
                         if (gap < nearest) {
                             nearest = gap;
@@ -264,7 +268,7 @@ enum class ShaderLibrary(val code: String, vararg val requires: ShaderLibrary) {
                     }
                 }
             }
-            return vec2(nearest, id);
+            return float2(nearest, id);
         }
         """,
         HASH3,
@@ -272,21 +276,21 @@ enum class ShaderLibrary(val code: String, vararg val requires: ShaderLibrary) {
 
     ROTATE(
         """
-        vec2 sg_rotate(vec2 uv, vec2 center, float degrees) {
+        float2 sg_rotate(float2 uv, float2 center, float degrees) {
             float angle = radians(degrees);
             float s = sin(angle);
             float c = cos(angle);
-            vec2 p = uv - center;
-            return vec2(p.x * c - p.y * s, p.x * s + p.y * c) + center;
+            float2 p = uv - center;
+            return float2(p.x * c - p.y * s, p.x * s + p.y * c) + center;
         }
         """
     ),
 
     POLAR(
         """
-        vec2 sg_polar(vec2 uv, vec2 center) {
-            vec2 p = uv - center;
-            return vec2(length(p) * 2.0, atan(p.y, p.x) / 6.28318530718 + 0.5);
+        float2 sg_polar(float2 uv, float2 center) {
+            float2 p = uv - center;
+            return float2(length(p) * 2.0, atan2(p.y, p.x) / 6.28318530718 + 0.5);
         }
         """
     ),
@@ -297,20 +301,20 @@ enum class ShaderLibrary(val code: String, vararg val requires: ShaderLibrary) {
      */
     NORMALS(
         """
-        vec3 sg_bump(vec3 normal, vec3 position, float height, float strength) {
-            vec3 dpdx = dFdx(position);
-            vec3 dpdy = dFdy(position);
-            float dhdx = dFdx(height);
-            float dhdy = dFdy(height);
-            vec3 r1 = cross(dpdy, normal);
-            vec3 r2 = cross(normal, dpdx);
+        float3 sg_bump(float3 normal, float3 position, float height, float strength) {
+            float3 dpdx = ddx(position);
+            float3 dpdy = ddy(position);
+            float dhdx = ddx(height);
+            float dhdy = ddy(height);
+            float3 r1 = cross(dpdy, normal);
+            float3 r2 = cross(normal, dpdx);
             float det = dot(dpdx, r1);
-            vec3 gradient = sign(det) * (dhdx * r1 + dhdy * r2);
+            float3 gradient = sign(det) * (dhdx * r1 + dhdy * r2);
             return normalize(abs(det) * normal - strength * gradient);
         }
 
-        vec3 sg_surface_normal(vec3 position, vec3 view) {
-            vec3 normal = normalize(cross(dFdx(position), dFdy(position)));
+        float3 sg_surface_normal(float3 position, float3 view) {
+            float3 normal = normalize(cross(ddx(position), ddy(position)));
             return dot(normal, view) < 0.0 ? -normal : normal;
         }
         """
@@ -322,25 +326,25 @@ enum class ShaderLibrary(val code: String, vararg val requires: ShaderLibrary) {
      */
     SHAPES(
         """
-        float sg_shape_ellipse(vec2 p, vec2 size) {
+        float sg_shape_ellipse(float2 p, float2 size) {
             return (length(p / size) - 1.0) * min(size.x, size.y);
         }
 
-        float sg_shape_rectangle(vec2 p, vec2 size, float radius) {
+        float sg_shape_rectangle(float2 p, float2 size, float radius) {
             float r = clamp(radius, 0.0, 1.0) * min(size.x, size.y);
-            vec2 d = abs(p) - size + r;
+            float2 d = abs(p) - size + r;
             return length(max(d, 0.0)) + min(max(d.x, d.y), 0.0) - r;
         }
 
-        float sg_shape_polygon(vec2 p, vec2 size, float sides) {
+        float sg_shape_polygon(float2 p, float2 size, float sides) {
             float n = max(floor(sides), 3.0);
             float half_angle = 3.14159265 / n;
-            vec2 q = p / size;
-            float angle = mod(atan(q.x, q.y) + half_angle, 2.0 * half_angle) - half_angle;
+            float2 q = p / size;
+            float angle = sg_mod(atan2(q.x, q.y) + half_angle, 2.0 * half_angle) - half_angle;
             return (length(q) * cos(angle) - cos(half_angle)) * min(size.x, size.y);
         }
 
-        float sg_shape_ring(vec2 p, vec2 size, float thickness) {
+        float sg_shape_ring(float2 p, float2 size, float thickness) {
             return abs(sg_shape_ellipse(p, size)) - thickness * 0.5;
         }
 
@@ -358,22 +362,22 @@ enum class ShaderLibrary(val code: String, vararg val requires: ShaderLibrary) {
     RAYS(
         """
         // Where the ray enters and leaves the sphere, how far it runs inside it before it stops, and 1 when it meets it at all.
-        vec4 sg_ray_sphere(vec3 position, vec3 center, float radius) {
+        float4 sg_ray_sphere(float3 position, float3 center, float radius) {
             float stop = length(position);
-            vec3 direction = position / max(stop, 0.0001);
+            float3 direction = position / max(stop, 0.0001);
             float along = dot(center, direction);
             float h = along * along - dot(center, center) + radius * radius;
-            if (h < 0.0) return vec4(-1.0, -1.0, 0.0, 0.0);
+            if (h < 0.0) return float4(-1.0, -1.0, 0.0, 0.0);
             float s = sqrt(h);
             float enter = along - s;
             float leave = along + s;
             float inside = max(min(leave, stop) - max(enter, 0.0), 0.0);
-            return vec4(enter, leave, inside, leave > 0.0 ? 1.0 : 0.0);
+            return float4(enter, leave, inside, leave > 0.0 ? 1.0 : 0.0);
         }
 
         // How far along the ray it crosses the plane through point facing normal, -1 when it never does ahead of the eye.
-        float sg_ray_plane(vec3 position, vec3 point, vec3 normal) {
-            vec3 direction = normalize(position);
+        float sg_ray_plane(float3 position, float3 point, float3 normal) {
+            float3 direction = normalize(position);
             float facing = dot(direction, normal);
             if (abs(facing) < 0.00001) return -1.0;
             float hit = dot(point, normal) / facing;

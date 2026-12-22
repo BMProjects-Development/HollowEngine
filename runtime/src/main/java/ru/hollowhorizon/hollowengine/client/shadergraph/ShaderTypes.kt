@@ -10,6 +10,12 @@ enum class ShaderType(val glsl: String, val width: Int) {
     /** A texture to sample; it only ever connects to another texture pin. */
     TEXTURE("sampler2D", 0);
 
+    val slang: String get() = when (this) {
+        FLOAT -> "float"
+        TEXTURE -> "Sampler2D"
+        else -> "float$width"
+    }
+
     val isVector: Boolean get() = width > 0
 
     companion object {
@@ -58,24 +64,24 @@ fun coerce(expression: String, from: ShaderType, to: ShaderType): String? {
     if (from == to) return expression
     if (!from.isVector || !to.isVector) return null
     return when {
-        from == ShaderType.FLOAT -> "${to.glsl}($expression)"
+        from == ShaderType.FLOAT -> "${to.slang}($expression)"
         to == ShaderType.FLOAT -> "($expression).x"
         to.width < from.width -> "($expression).${"xyzw".take(to.width)}"
-        to == ShaderType.VEC4 && from == ShaderType.VEC3 -> "vec4($expression, 1.0)"
-        to == ShaderType.VEC4 -> "vec4($expression, 0.0, 1.0)"
-        else -> "vec3($expression, 0.0)"
+        to == ShaderType.VEC4 && from == ShaderType.VEC3 -> "float4($expression, 1.0)"
+        to == ShaderType.VEC4 -> "float4($expression, 0.0, 1.0)"
+        else -> "float3($expression, 0.0)"
     }
 }
 
-/** A GLSL literal of [type] out of [values], missing components taken from the last one given. */
+/** A Slang literal of [type] out of [values], missing components taken from the last one given. */
 fun shaderLiteral(type: ShaderType, values: List<Float>): String {
     val components = (0 until type.width).map { values.getOrElse(it) { values.lastOrNull() ?: 0f } }
     if (type == ShaderType.FLOAT) return glslFloat(components.first())
-    if (components.distinct().size == 1) return "${type.glsl}(${glslFloat(components.first())})"
-    return "${type.glsl}(${components.joinToString(", ") { glslFloat(it) }})"
+    if (components.distinct().size == 1) return "${type.slang}(${glslFloat(components.first())})"
+    return "${type.slang}(${components.joinToString(", ") { glslFloat(it) }})"
 }
 
-/** A float as GLSL reads it: always with a point, never with a locale's comma. */
+/** A float as Slang reads it: always with a point, never with a locale's comma. */
 fun glslFloat(value: Float): String {
     if (value.isNaN() || value.isInfinite()) return "0.0"
     val text = value.toString()

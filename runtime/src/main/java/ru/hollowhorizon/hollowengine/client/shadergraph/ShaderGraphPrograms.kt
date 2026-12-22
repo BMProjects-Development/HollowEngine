@@ -41,8 +41,8 @@ object ShaderGraphPrograms {
                 resources.getResource(wanted)
             }
         }
-        return runCatching { ShaderInstance(provider, "$FOLDER/$name", format) }.onFailure { e ->
-            HollowEngine.LOGGER.warn("Could not build the shader graph program {}: {}", name, e.message)
+        return runCatching { GraphProgram(provider, "$FOLDER/$name", format) }.onFailure { e ->
+            HollowEngine.LOGGER.warn("Could not build the shader graph program {}", name, e)
         }
     }
 
@@ -82,4 +82,24 @@ object ShaderGraphPrograms {
 
     fun propertySamplers(properties: List<ShaderGraphProperty>): List<String> =
         properties.filter { it.type == ShaderType.TEXTURE }.map { propertyUniform(it.name) }
+}
+
+private class GraphProgram(provider: ResourceProvider, name: String, format: VertexFormat) :
+    ShaderInstance(provider, name, format) {
+    private val constants = GraphConstantBuffer.create(id)
+
+    override fun apply() {
+        super.apply()
+        constants?.bind()
+    }
+
+    override fun clear() {
+        constants?.restore()
+        super.clear()
+    }
+
+    override fun close() {
+        constants?.close()
+        super.close()
+    }
 }

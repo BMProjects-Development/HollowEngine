@@ -17,9 +17,9 @@ class ShaderGraphCompilerTest {
         val code = ShaderGraphCompiler.compile(ShaderNodeLibrary.defaultSurface())
 
         assertEquals(emptyList(), code.diagnostics)
-        assertTrue(code.fragment.text.contains("texture(Sampler0, sg_texture_uv)"))
-        assertTrue(code.fragment.text.contains("vec4 sg_1_RGBA = sg_color;"), code.fragment.text)
-        // A vec4 into the vec3 color is cut down to its first three components.
+        assertTrue(code.fragment.text.contains("Sampler0.Sample(sg_texture_uv)"))
+        assertTrue(code.fragment.text.contains("float4 sg_1_RGBA = sg_color;"), code.fragment.text)
+        // A float4 into the float3 color is cut down to its first three components.
         assertTrue(code.outputs.getValue(SurfaceOutputs.COLOR).endsWith(".xyz"))
         assertTrue(code.vertex.statements.isEmpty())
     }
@@ -34,7 +34,7 @@ class ShaderGraphCompilerTest {
         val code = ShaderGraphCompiler.compile(graph)
 
         assertEquals(ShaderType.VEC3, code.types.output("m", "Out"))
-        assertTrue(code.fragment.text.contains("vec3 sg_1_Out = sg_0_Out * vec3(0.5);"), code.fragment.text)
+        assertTrue(code.fragment.text.contains("float3 sg_1_Out = sg_0_Out * float3(0.5);"), code.fragment.text)
     }
 
     @Test
@@ -51,7 +51,7 @@ class ShaderGraphCompilerTest {
 
         assertTrue(code.vertex.text.contains("sin("))
         assertFalse(code.fragment.text.contains("sin("))
-        assertEquals("vec3(sg_1_Out)", code.outputs.getValue(SurfaceOutputs.VERTEX_OFFSET))
+        assertEquals("float3(sg_1_Out)", code.outputs.getValue(SurfaceOutputs.VERTEX_OFFSET))
     }
 
     @Test
@@ -107,7 +107,7 @@ class ShaderGraphCompilerTest {
         assertEquals(emptyList(), code.diagnostics)
         assertEquals(ShaderType.TEXTURE, code.types.output("carry", ShaderNodeLibrary.REROUTE_OUTPUT))
         assertEquals(ShaderType.FLOAT, code.types.output("pass", ShaderNodeLibrary.REROUTE_OUTPUT))
-        assertTrue(code.fragment.text.contains("texture(p_Noise, sg_texture_uv)"), code.fragment.text)
+        assertTrue(code.fragment.text.contains("p_Noise.Sample(sg_texture_uv)"), code.fragment.text)
     }
 
     @Test
@@ -127,7 +127,7 @@ class ShaderGraphCompilerTest {
         val code = ShaderGraphCompiler.compile(graph)
 
         assertEquals(emptyList(), code.diagnostics)
-        assertTrue(code.fragment.text.contains("texture(p_Noise, sg_texture_uv)"), code.fragment.text)
+        assertTrue(code.fragment.text.contains("p_Noise.Sample(sg_texture_uv)"), code.fragment.text)
         assertTrue(ShaderGraphTemplates.surface(code, ShaderGraphTemplates.PARTICLE).fragment.contains("uniform sampler2D p_Noise;"))
     }
 
@@ -150,7 +150,7 @@ class ShaderGraphCompilerTest {
         val preview = ShaderGraphCompiler.compilePreview(graph)
         val changed = ShaderGraphCompiler.compilePreview(graph.withValue("m", "B", listOf(0.75f)))
 
-        assertTrue(preview.statements.text.contains("PreviewValues["), preview.statements.text)
+        assertTrue(preview.statements.text.contains("hePreview("), preview.statements.text)
         assertEquals(ShaderGraphTemplates.preview(preview), ShaderGraphTemplates.preview(changed))
         assertTrue(ShaderGraphTemplates.preview(preview).contains("uniform vec4 PreviewValues[${preview.values.size}];"))
     }

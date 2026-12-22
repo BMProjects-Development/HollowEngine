@@ -606,6 +606,14 @@ fun EditableTextField(
                 state.clearDropPreview()
             }.onCharTyped { event ->
                 val char = event.codePoint.toChar()
+                // Some hosts deliver a modified space as a character as well as a key press.
+                if (char == ' ' && event.modifiers != 0 && completion.contributor != null &&
+                    HollowKeys.COMPLETION.matches(GLFW.GLFW_KEY_SPACE, event.modifiers)
+                ) {
+                    if (!completion.active) completion.open(explicit = true)
+                    event.consume()
+                    return@onCharTyped
+                }
                 if (event.codePoint != 0 && !char.isISOControl() && state.typeCharacter(char)) {
                     completion.onCharTyped(char)
                     event.consume()
@@ -1143,7 +1151,7 @@ internal fun handleEditableFieldKey(
         return true
     }
     if (completion != null && HollowKeys.COMPLETION.matches(input)) {
-        completion.open()
+        completion.open(explicit = true)
         return true
     }
     // Ctrl+Alt+Up/Down drops an extra caret on the line above/below the primary one.

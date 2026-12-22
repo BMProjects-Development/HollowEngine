@@ -289,7 +289,9 @@ internal class HollowIdeModel(
         if (Files.exists(target)) return HollowIdeFileOperationResult.AlreadyExists
         val outcome = runCatching {
             Files.createDirectories(target.parent)
-            writeIdeFile(target, content(target.fileName.toString()))
+            val bytes = content(target.fileName.toString())
+            writeIdeFile(target, bytes)
+            updateShaderSource(target.toReadablePathInsideRoot()) { bytes }
             HollowIdeFileOperationResult.Success
         }.getOrElse { error ->
             if (error is FileAlreadyExistsException) return HollowIdeFileOperationResult.AlreadyExists
@@ -311,6 +313,7 @@ internal class HollowIdeModel(
             onFileRemoved?.invoke(path)
             Files.createDirectories(target.parent)
             Files.write(target, bytes)
+            updateShaderSource(path) { bytes }
             tree.refresh()
             revealPath(path)
             HollowIdeFileOperationResult.Success
@@ -375,6 +378,8 @@ internal class HollowIdeModel(
         val targetPath = target.toReadablePathInsideRoot()
         EditorAssetRegistry.onLocalFileRemoved(path)
         EditorAssetRegistry.onLocalFileSaved(targetPath)
+        updateShaderSource(path)
+        if (Files.isRegularFile(target)) updateShaderSource(targetPath) { Files.readAllBytes(target) }
         files.remove(path)
         onFileRemoved?.invoke(path)
         if (opened != null) {
@@ -415,6 +420,7 @@ internal class HollowIdeModel(
         }
         targets.forEach { path ->
             path.deleteTree()
+            updateShaderSource(path.toReadablePathInsideRoot())
             EditorAssetRegistry.onLocalFileRemoved(path.toReadablePathInsideRoot())
         }
         removed.forEach { closeFile(it.path) }
@@ -524,6 +530,8 @@ internal class HollowIdeModel(
                 moved++
                 EditorAssetRegistry.onLocalFileRemoved(source.toReadablePathInsideRoot())
                 EditorAssetRegistry.onLocalFileSaved(destination.toReadablePathInsideRoot())
+                updateShaderSource(source.toReadablePathInsideRoot())
+                if (Files.isRegularFile(destination)) updateShaderSource(destination.toReadablePathInsideRoot()) { Files.readAllBytes(destination) }
                 affected.forEach { closeFile(it.path) }
             }
         }

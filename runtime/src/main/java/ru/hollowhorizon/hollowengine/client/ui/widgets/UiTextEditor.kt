@@ -98,6 +98,12 @@ fun interface UiCompletionContributor {
     fun complete(context: UiCompletionContext): List<UiTextCompletion>
 
     val triggerCharacters: String get() = ""
+
+    /** Stop suggesting identifiers after a space, operator or statement terminator. */
+    val closeOnDelimiter: Boolean get() = false
+
+    /** A complete local list available immediately on explicit invocation, even for an unknown prefix. */
+    fun explicitItems(context: UiCompletionContext): List<UiTextCompletion>? = null
 }
 
 data class UiTextSignature(

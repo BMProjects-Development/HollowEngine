@@ -13,6 +13,7 @@ enum class ShaderProblem {
     FRAGMENT_ONLY_IN_VERTEX,
     UNAVAILABLE_INPUT,
     INVALID_EXPRESSION,
+    SLANG_ERROR,
     GLSL_ERROR,
 }
 
@@ -24,8 +25,13 @@ data class ShaderDiagnostic(
     val reason: String? = null,
 )
 
-/** The GLSL of one stage: statements in order, each declaring the variables of one node's outputs. */
-class ShaderStageCode(val statements: List<String>) {
+/** The Slang of one stage: statements in order, each declaring the variables of one node's outputs. */
+class ShaderStageCode internal constructor(
+    val statements: List<String>,
+    internal val owners: List<String>,
+    internal val functions: List<SlangFunction>,
+) {
+    constructor(statements: List<String>) : this(statements, emptyList(), emptyList())
     val text: String get() = statements.joinToString("\n")
 }
 
@@ -78,7 +84,7 @@ class ShaderGraphTypes(private val outputs: Map<Pair<String, String>, ShaderType
 }
 
 /**
- * Turns a graph into GLSL.
+ * Turns a graph into Slang.
  *
  * Nodes are pure: each output is one expression over the inputs, written to a variable of its own.
  * A node runs in the vertex stage when an input of the output node listed as a vertex input depends
@@ -100,7 +106,8 @@ object ShaderGraphCompiler {
         val masterType = resolved.typeOf(master)
         val masterInputs = masterType.inputs(master)
         val vertexOutputs = masterType.master?.vertexInputs.orEmpty()
-        val linked = masterInputs.filter { graph.linkInto(master.id, it.name) != null }.map { it.name }.toSet()
+        val linked = masterInputs.filter { graph.linkInto(master.id, it.name) != null || master.pinExpression(it.name) != null }
+            .map { it.name }.toSet()
         val vertexRoots = linked.filter { it in vertexOutputs }.mapNotNull { graph.linkInto(master.id, it)?.from }
         val fragmentRoots = linked.filter { it !in vertexOutputs }.mapNotNull { graph.linkInto(master.id, it)?.from }
 
@@ -115,8 +122,8 @@ object ShaderGraphCompiler {
             vertexLibraries = ShaderLibrary.ordered(vertex.libraries),
             fragmentLibraries = ShaderLibrary.ordered(fragment.libraries),
             properties = graph.properties,
-            vertex = ShaderStageCode(vertex.statements),
-            fragment = ShaderStageCode(fragment.statements),
+            vertex = vertex.code,
+            fragment = fragment.code,
             outputs = outputs,
             linkedOutputs = linked,
             inputs = used,
@@ -136,9 +143,9 @@ object ShaderGraphCompiler {
         val previewIndex = LinkedHashMap<String, Int>()
         val branches = ArrayList<String>()
         nodes.filter { resolved.typeOf(it).showsPreview(it) }.forEach { node ->
-            val output = resolved.typeOf(node).outputs.first()
+            val output = resolved.typeOf(node).outputs(node).first()
             val value = when (resolved.outputType(node, output)) {
-                ShaderType.TEXTURE -> "texture(${resolved.variable(node, output)}, ${ShaderInput.UV.glsl})"
+                ShaderType.TEXTURE -> "${resolved.variable(node, output)}.Sample(${ShaderInput.UV.glsl})"
                 else -> resolved.variable(node, output)
             }
             previewIndex[node.id] = previewIndex.size
@@ -156,12 +163,12 @@ object ShaderGraphCompiler {
                 pin.name to resolved.inputCode(master, pin, vertex = false, sink = inputs)
             }
             previewIndex[master.id] = previewIndex.size
-            val shown = when (graph.target) {
-                ShaderTarget.SURFACE -> "sg_surface(${code[SurfaceOutputs.COLOR] ?: "vec3(1.0)"}, " +
-                        "${code[SurfaceOutputs.ALPHA] ?: "1.0"}, ${code[SurfaceOutputs.EMISSION] ?: "vec3(0.0)"}, " +
+            val shown = if (master.type == FUNCTION_RETURN) "sg_show(${code.getValue(RETURN_PIN)})" else when (graph.target) {
+                ShaderTarget.SURFACE -> "sg_surface(${code[SurfaceOutputs.COLOR] ?: "float3(1.0)"}, " +
+                        "${code[SurfaceOutputs.ALPHA] ?: "1.0"}, ${code[SurfaceOutputs.EMISSION] ?: "float3(0.0)"}, " +
                         "${code[SurfaceOutputs.ALPHA_CLIP] ?: "0.0"})"
 
-                ShaderTarget.POST -> "sg_post(${code[PostOutputs.COLOR] ?: "vec3(1.0)"}, ${code[PostOutputs.ALPHA] ?: "1.0"})"
+                ShaderTarget.POST -> "sg_post(${code[PostOutputs.COLOR] ?: "float3(1.0)"}, ${code[PostOutputs.ALPHA] ?: "1.0"})"
             }
             branches += "if (PreviewNode == ${previewIndex.getValue(master.id)}) fragColor = $shown;"
         }
@@ -172,17 +179,17 @@ object ShaderGraphCompiler {
         return ShaderPreviewCode(
             libraries = ShaderLibrary.ordered(emitted.libraries),
             vertexLibraries = ShaderLibrary.ordered(vertex.libraries),
-            vertex = ShaderStageCode(vertex.statements),
+            vertex = vertex.code,
             vertexSelection = moved.joinToString("\n") { "if (PreviewNode == ${it.index}) sg_out_vertex_offset = ${it.offset};" },
             displaced = moved.map { it.node }.toSet(),
             properties = graph.properties,
-            statements = ShaderStageCode(emitted.statements),
-            statementNodes = emitted.owners,
+            statements = emitted.code,
+            statementNodes = emitted.code.owners,
             inputs = inputs + vertex.inputs,
             previewIndex = previewIndex,
             spatial = resolved.spatial(),
             values = values.slots,
-            selection = "fragColor = vec4(0.0);\n" + branches.joinToString("\n"),
+            selection = "fragColor = float4(0.0);\n" + branches.joinToString("\n"),
             diagnostics = resolved.diagnostics.distinct(),
         )
     }
@@ -194,16 +201,17 @@ private fun previewOffsets(graph: ShaderGraph, resolved: ResolvedGraph, previewI
     val offsets = ArrayList<PreviewOffset>()
     resolved.master?.let { master ->
         val index = previewIndex[master.id] ?: return@let
-        val link = graph.linkInto(master.id, SurfaceOutputs.VERTEX_OFFSET) ?: return@let
+        val link = graph.linkInto(master.id, SurfaceOutputs.VERTEX_OFFSET)
+        if (link == null && master.pinExpression(SurfaceOutputs.VERTEX_OFFSET) == null) return@let
         val pin = resolved.typeOf(master).input(master, SurfaceOutputs.VERTEX_OFFSET) ?: return@let
-        val nodes = resolved.reachableFrom(listOf(link.from))
+        val nodes = resolved.reachableFrom(listOfNotNull(link?.from))
         if (nodes.none(resolved::needsFragment)) {
             offsets += PreviewOffset(master.id, index, resolved.inputCode(master, pin, vertex = true, sink = ArrayList()), nodes)
         }
     }
     resolved.order.filter { resolved.typeOf(it).previewStyle == ShaderPreviewStyle.DISPLACEMENT }.forEach { node ->
         val index = previewIndex[node.id] ?: return@forEach
-        val output = resolved.typeOf(node).outputs.first()
+        val output = resolved.typeOf(node).outputs(node).first()
         val offset = coerce(resolved.variable(node, output), resolved.outputType(node, output), ShaderType.VEC3) ?: return@forEach
         val nodes = resolved.reachableFrom(listOf(node.id))
         if (nodes.none(resolved::needsFragment)) offsets += PreviewOffset(node.id, index, offset, nodes)
@@ -224,10 +232,10 @@ private class PreviewValues {
             slots.size - 1
         }
         return when (type.width) {
-            1 -> "PreviewValues[$index].x"
-            2 -> "PreviewValues[$index].xy"
-            3 -> "PreviewValues[$index].xyz"
-            else -> "PreviewValues[$index]"
+            1 -> "hePreview($index).x"
+            2 -> "hePreview($index).xy"
+            3 -> "hePreview($index).xyz"
+            else -> "hePreview($index)"
         }
     }
 
@@ -239,23 +247,35 @@ private class PreviewValues {
 
 /** The code of some nodes in one stage, and what it needs from around it. */
 private class EmittedStage(
-    val statements: List<String>,
-    val owners: List<String>,
+    val code: ShaderStageCode,
     val libraries: Set<ShaderLibrary>,
     val inputs: Set<ShaderInput>,
 )
 
-/**
- * A graph with every node's kind looked up, the links checked, the nodes in dependency order and the
- * type of every pin worked out. With [values], typed values are read from the preview uniforms.
- */
-private class ResolvedGraph(private val graph: ShaderGraph, private val values: PreviewValues?) {
+/** The outer graph and all nested calls share one namespace allocator per stage. */
+private class StageFunctions {
+    val vertex = arrayListOf<SlangFunction>()
+    val fragment = arrayListOf<SlangFunction>()
+    fun forStage(vertex: Boolean) = if (vertex) this.vertex else fragment
+    var expandedNodes = 0
+}
+
+private class ResolvedGraph(
+    private val graph: ShaderGraph,
+    private val values: PreviewValues?,
+    private val helpers: StageFunctions = StageFunctions(),
+    private val bindings: Map<String, String> = emptyMap(),
+    private val path: List<String> = emptyList(),
+    private val prefix: String = "",
+    private val owner: String? = null,
+) {
     val diagnostics = ArrayList<ShaderDiagnostic>()
     private val kinds = LinkedHashMap<String, ShaderNodeType>()
     private val indices = HashMap<String, Int>()
     private val outputTypes = HashMap<Pair<String, String>, ShaderType>()
     private val inputTypes = HashMap<Pair<String, String>, ShaderType>()
     private val dynamics = HashMap<String, ShaderType>()
+    private val expressions = HashMap<Pair<String, String>, ShaderPinExpression>()
 
     val order: List<ShaderGraphNode>
     private val ordered: Set<String>
@@ -277,7 +297,7 @@ private class ResolvedGraph(private val graph: ShaderGraph, private val values: 
             if (graph.node(link.to) == null) diagnostics += ShaderDiagnostic(ShaderProblem.MISSING_NODE, link.from, link.to)
             val from = kinds[link.from]
             val to = graph.node(link.to)?.let { node -> kinds[node.id]?.let { node to it } }
-            if (from != null && from.output(link.output) == null) {
+            if (from != null && from.output(requireNotNull(graph.node(link.from)), link.output) == null) {
                 diagnostics += ShaderDiagnostic(ShaderProblem.UNKNOWN_PIN, link.from, link.output)
             }
             if (to != null && to.second.input(to.first, link.input) == null) {
@@ -306,6 +326,7 @@ private class ResolvedGraph(private val graph: ShaderGraph, private val values: 
      * textures linked into it, which is how a reroute carries one along.
      */
     fun variable(node: ShaderGraphNode, output: ShaderOutputSpec, sink: MutableCollection<ShaderInput> = ArrayList()): String {
+        if (node.type == ShaderNodeLibrary.PROPERTY) bindings[node.options["property"]]?.let { return it }
         if (outputType(node, output) == ShaderType.TEXTURE) {
             val kind = typeOf(node)
             val textures = kind.codeInputs(node).filter { inputTypes[node.id to it.name] == ShaderType.TEXTURE }
@@ -313,7 +334,7 @@ private class ResolvedGraph(private val graph: ShaderGraph, private val values: 
             val context = ShaderEmitContext(graph, node, ShaderType.FLOAT, ShaderType.TEXTURE, false, textures, emptyMap(), kind)
             return output.expression(context)
         }
-        return "sg_${indices.getValue(node.id)}_${output.name.filter { it.isLetterOrDigit() }}"
+        return "sg_$prefix${indices.getValue(node.id)}_${output.name.filter { it.isLetterOrDigit() || it == '_' }}"
     }
 
     fun types() = ShaderGraphTypes(outputTypes.toMap(), inputTypes.toMap())
@@ -323,7 +344,7 @@ private class ResolvedGraph(private val graph: ShaderGraph, private val values: 
         val link = graph.linkInto(node.id, pin) ?: return null
         if (typeOf(node).input(node, pin) == null) return null
         val from = graph.node(link.from) ?: return null
-        val output = kinds[from.id]?.output(link.output) ?: return null
+        val output = kinds[from.id]?.output(from, link.output) ?: return null
         if (from.id !in ordered) return null
         return from to output
     }
@@ -354,8 +375,16 @@ private class ResolvedGraph(private val graph: ShaderGraph, private val values: 
     private fun resolveTypes(node: ShaderGraphNode) {
         val kind = typeOf(node)
         val pins = kind.codeInputs(node)
+        for (pin in pins) {
+            val text = node.pinExpression(pin.name) ?: continue
+            if (source(node, pin.name) != null || pin.type.fixed == ShaderType.TEXTURE || kind.input(node, pin.name) == null) continue
+            val expression = ShaderPinExpression(text, graph, node.options["exprType.${pin.name}"])
+            if (expression.valid) expressions[node.id to pin.name] = expression
+            else diagnostics += ShaderDiagnostic(ShaderProblem.SLANG_ERROR, node.id, "Expected one expression for ${pin.name}")
+        }
         val incoming = pins.associateWith { pin ->
             source(node, pin.name)?.let { (from, output) -> outputType(from, output) }
+                ?: expressions[node.id to pin.name]?.resultType
                 ?: pin.fallback?.type
                 ?: pin.type.fixed
                 ?: ShaderType.ofWidth(values(node, pin).size.coerceIn(1, 4))
@@ -369,7 +398,7 @@ private class ResolvedGraph(private val graph: ShaderGraph, private val values: 
         pins.forEach { pin ->
             inputTypes[node.id to pin.name] = pin.type.fixed ?: if (pin.type.keepsLinkedType) incoming.getValue(pin) else dynamic
         }
-        kind.outputs.forEach { output ->
+        kind.outputs(node).forEach { output ->
             val declared = if (output.typeOf != null) output.typeOf.invoke(ShaderTypeContext(graph, node, typesOf(node))) else output.type
             val type = when {
                 declared == null -> ShaderType.FLOAT.also {
@@ -392,7 +421,9 @@ private class ResolvedGraph(private val graph: ShaderGraph, private val values: 
     fun needsFragment(node: ShaderGraphNode): Boolean {
         val kind = typeOf(node)
         return kind.fragmentOnly || kind.reads.any { it.fragmentOnly } ||
-                kind.inputs(node).any { pin -> pin.fallback?.fragmentOnly == true && source(node, pin.name) == null }
+                kind.inputs(node).any { pin ->
+                    expressions[node.id to pin.name]?.fragmentOnly ?: (pin.fallback?.fragmentOnly == true && source(node, pin.name) == null)
+                }
     }
 
     fun reachableFrom(roots: List<String>): List<ShaderGraphNode> {
@@ -416,7 +447,7 @@ private class ResolvedGraph(private val graph: ShaderGraph, private val values: 
         order.forEach { node ->
             val kind = typeOf(node)
             val own = kind.master != null || kind.reads.any { it in shaped } || kind.inputs(node).any { pin ->
-                pin.fallback in shaped && source(node, pin.name) == null
+                expressions[node.id to pin.name]?.inputs?.any { it in shaped } ?: (pin.fallback in shaped && source(node, pin.name) == null)
             }
             val inherited = kind.inputs(node).any { pin -> source(node, pin.name)?.first?.id in result }
             if (own || inherited) result += node.id
@@ -425,7 +456,7 @@ private class ResolvedGraph(private val graph: ShaderGraph, private val values: 
     }
 
     /**
-     * The GLSL an input of [node] reads: the output linked to it, read as the pin's type, the engine
+     * The Slang an input of [node] reads: the output linked to it, read as the pin's type, the engine
      * input it falls back on, or the value typed on the node. What it uses from the engine goes to [sink].
      */
     fun inputCode(node: ShaderGraphNode, pin: ShaderPinSpec, vertex: Boolean, sink: MutableCollection<ShaderInput>): String {
@@ -434,6 +465,13 @@ private class ResolvedGraph(private val graph: ShaderGraph, private val values: 
             val fromType = outputType(from, output)
             coerce(variable(from, output, sink), fromType, type)?.let { return it }
             diagnostics += ShaderDiagnostic(ShaderProblem.TYPE_MISMATCH, node.id, "${pin.name}: $fromType -> $type")
+        }
+        expressions[node.id to pin.name]?.let { expression ->
+            sink += expression.inputs
+            if (vertex && expression.fragmentOnly) {
+                diagnostics += ShaderDiagnostic(ShaderProblem.FRAGMENT_ONLY_IN_VERTEX, node.id, pin.name)
+            }
+            return expression.call(owner ?: node.id, type, bindings, helpers.forStage(vertex))
         }
         pin.fallback?.let { input ->
             coerce(input.glsl, input.type, type)?.let { code ->
@@ -455,10 +493,12 @@ private class ResolvedGraph(private val graph: ShaderGraph, private val values: 
     fun emit(nodes: List<ShaderGraphNode>, vertex: Boolean): EmittedStage {
         val statements = ArrayList<String>()
         val owners = ArrayList<String>()
+        val functions = helpers.forStage(vertex)
         val libraries = LinkedHashSet<ShaderLibrary>()
         val inputs = LinkedHashSet<ShaderInput>()
         nodes.forEach { node ->
             val kind = typeOf(node)
+            if (node.type == ShaderNodeLibrary.PROPERTY && node.options["property"] in bindings) return@forEach
             if (vertex && (kind.fragmentOnly || kind.reads.any { it.fragmentOnly })) {
                 diagnostics += ShaderDiagnostic(ShaderProblem.FRAGMENT_ONLY_IN_VERTEX, node.id, kind.id)
             }
@@ -466,17 +506,67 @@ private class ResolvedGraph(private val graph: ShaderGraph, private val values: 
             inputs += kind.reads
             val code = kind.codeInputs(node).associate { pin -> pin.name to inputCode(node, pin, vertex, inputs) }
             val written = LinkedHashMap<String, String>()
-            kind.outputs.forEach { output ->
+            val nested = ShaderMaterials.functions[node.type]?.graph
+            val local = "$prefix${indices.getValue(node.id)}_"
+            val returned = if (nested == null) null else {
+                fun append(line: String) {
+                    statements += line
+                    owners += owner ?: node.id
+                }
+                expand(node, nested, code, vertex, local, inputs, libraries, ::append)
+            }
+            kind.outputs(node).forEach { output ->
                 val type = outputType(node, output)
                 val name = variable(node, output)
                 if (type != ShaderType.TEXTURE) {
-                    val context = ShaderEmitContext(graph, node, dynamics.getValue(node.id), type, vertex, code, written, kind)
-                    statements += "${type.glsl} $name = ${output.expression(context)};"
-                    owners += node.id
+                    val context = ShaderEmitContext(
+                        graph, node, dynamics.getValue(node.id), type, vertex, code, written, kind,
+                        localPrefix = "heArg$local",
+                    ) { function ->
+                        val index = functions.size
+                        functions += if (owner == null) function else SlangFunction(owner, function.name, function.body, function.file)
+                        "heNode$index::${function.name}"
+                    }
+                    val expression = returned ?: output.expression(context)
+                    statements += "${context.before}${type.slang} $name = $expression;"
+                    owners += owner ?: node.id
                 }
                 written[output.name] = name
             }
         }
-        return EmittedStage(statements, owners, libraries, inputs)
+        return EmittedStage(ShaderStageCode(statements, owners, functions), libraries, inputs)
+    }
+
+    /** Inline a graph with a unique variable prefix. Only the reachable part runs in the caller's stage. */
+    private fun expand(
+        node: ShaderGraphNode, body: ShaderGraph, arguments: Map<String, String>, vertex: Boolean,
+        local: String, inputs: MutableSet<ShaderInput>, libraries: MutableSet<ShaderLibrary>, append: (String) -> Unit,
+    ): String {
+        val result = body.nodes.single { it.type == FUNCTION_RETURN }
+        fun fail(problem: ShaderProblem, message: String): String {
+            diagnostics += ShaderDiagnostic(problem, node.id, message)
+            return shaderLiteral(result.returnType, emptyList())
+        }
+        if (node.type in path) return fail(ShaderProblem.CYCLE, (path + node.type).joinToString(" → "))
+        helpers.expandedNodes += body.nodes.size
+        if (path.size >= 32 || helpers.expandedNodes > 16384) {
+            return fail(ShaderProblem.SLANG_ERROR, "Function graph expansion limit exceeded in ${node.type}")
+        }
+        val parameters = body.properties.withIndex().associate { (index, property) ->
+            val value = arguments.getValue(property.name)
+            val name = "heParam$local$index"
+            if (property.type.isVector) append("${property.type.slang} $name = $value;")
+            property.name to if (property.type.isVector) name else value
+        }
+        val child = ResolvedGraph(body, null, helpers, parameters, path + node.type, local, owner ?: node.id)
+        val root = body.linkInto(result.id, RETURN_PIN)
+        val stage = child.emit(child.reachableFrom(listOfNotNull(root?.from)), vertex)
+        stage.code.statements.forEach(append)
+        inputs += stage.inputs
+        libraries += stage.libraries
+        val pin = requireNotNull(child.typeOf(result).input(result, RETURN_PIN))
+        val value = child.inputCode(result, pin, vertex, inputs)
+        diagnostics += child.diagnostics.map { it.copy(node = node.id, detail = "${node.type} / ${it.node}: ${it.detail}") }
+        return value
     }
 }

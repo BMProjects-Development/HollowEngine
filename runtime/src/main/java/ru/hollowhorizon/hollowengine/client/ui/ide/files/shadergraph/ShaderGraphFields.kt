@@ -1,15 +1,14 @@
 package ru.hollowhorizon.hollowengine.client.ui.ide.files.shadergraph
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import org.lwjgl.glfw.GLFW
-import ru.hollowhorizon.hollowengine.client.shadergraph.ShaderGraph
-import ru.hollowhorizon.hollowengine.client.shadergraph.ShaderGraphNode
-import ru.hollowhorizon.hollowengine.client.shadergraph.ShaderOptionKind
-import ru.hollowhorizon.hollowengine.client.shadergraph.ShaderOptionSpec
+import ru.hollowhorizon.hollowengine.client.shadergraph.*
 import ru.hollowhorizon.hollowengine.client.ui.*
-import ru.hollowhorizon.hollowengine.client.ui.widgets.UiCodeInsight
-import ru.hollowhorizon.hollowengine.client.ui.widgets.UiDropdownItem
-import ru.hollowhorizon.hollowengine.client.ui.widgets.UiMenuParts
+import ru.hollowhorizon.hollowengine.client.ui.ide.toUi
+import ru.hollowhorizon.hollowengine.client.ui.widgets.*
+import ru.hollowhorizon.hollowengine.common.scripting.ide.SlangScriptingAnalyzer
+import ru.hollowhorizon.hollowengine.common.scripting.ide.SlangCompletions
 
 /** What the fields of a node change, and the menus they open; the editor answers them. */
 internal interface ShaderFieldActions {
@@ -28,6 +27,10 @@ internal fun OptionField(
     option: ShaderOptionSpec,
     actions: ShaderFieldActions,
 ) {
+    if (node.type == ShaderNodeLibrary.SLANG_FILE) {
+        SlangFileField(node, option, actions)
+        return
+    }
     val current = node.options[option.name] ?: option.default
     val id = "gn-option-${node.id}-${option.name}"
     when (option.kind) {
@@ -95,6 +98,8 @@ internal fun OptionField(
             )
         }
 
+        ShaderOptionKind.SLANG -> SlangField(node, current, id) { actions.setOption(node.id, option.name, it) }
+
         ShaderOptionKind.EXPRESSION -> TextField(
             value = current,
             id = id,
@@ -113,12 +118,14 @@ internal fun OptionField(
 
 /** What a choice is set to, which opens its menu where it was pressed. */
 @Composable
-private fun Chip(id: String, text: String, onOpen: (Float, Float) -> Unit) {
+internal fun Chip(
+    id: String, text: String, width: Float = FieldsWidth, tag: String? = null, onOpen: (Float, Float) -> Unit,
+) {
     Text(
         text,
         id = id,
-        tags = listOf("gn-chip"),
-        modifier = Modifier.size(FieldsWidth.px, UiLength.Auto).input(hoverable = true, clickable = true)
+        tags = listOfNotNull("gn-chip", tag),
+        modifier = Modifier.size(width.px, UiLength.Auto).input(hoverable = true, clickable = true)
             .onPress { event ->
                 if (event.button == GLFW.GLFW_MOUSE_BUTTON_LEFT) onOpen(event.x, event.y)
                 event.consume()
@@ -129,4 +136,73 @@ private fun Chip(id: String, text: String, onOpen: (Float, Float) -> Unit) {
 /** How wide the fields of a row are together; the name takes what is left. */
 internal const val FieldsWidth = 112f
 internal const val FieldHeight = 20f
+
+@Composable
+internal fun PinMode(node: ShaderGraphNode, pin: ShaderPinSpec, actions: ShaderNodeActions) {
+    val active = node.pinExpression(pin.name) != null
+    Chip("gn-mode-${node.id}-${pin.name}", if (active) "123" else "fx", ModeWidth, "gn-pin-mode") { _, _ ->
+        actions.editGraph { it.withPinExpression(node.id, pin.name, if (active) null else node.initialExpression(pin)) }
+    }
+}
+
+internal const val ModeWidth = 28f
+
+@Composable
+internal fun PinExpressionType(node: ShaderGraphNode, pin: String, actions: ShaderNodeActions) {
+    val key = "exprType.$pin"
+    val current = node.options[key] ?: "auto"
+    Chip("gn-expr-type-${node.id}-$pin", "$current ▾", 56f) { x, y ->
+        val types = listOf("auto") + ShaderType.entries.filter { it.isVector }.map { it.slang }
+        actions.openMenu(x, y, types.map { type ->
+            UiDropdownItem(if (type == "auto") graphText("option.type.auto") else type,
+                mark = UiMenuParts.radio(type == current)) { actions.setOption(node.id, key, type) }
+        })
+    }
+}
+
+@Composable
+internal fun PinExpressionField(graph: ShaderGraph, node: ShaderGraphNode, pin: String, actions: ShaderNodeActions) {
+    val parameters = graph.expressionPins()
+    TextField(
+        value = node.pinExpression(pin).orEmpty(), id = "gn-expr-${node.id}-$pin",
+        insight = remember(parameters) { slangInsight(parameters) },
+        fontSize = 10f, tags = listOf("gn-field", "gn-expression"),
+        modifier = Modifier.size(0.px, FieldHeight.px).grow(1f),
+        onChange = { source -> actions.editGraph { it.withPinExpression(node.id, pin, source) } },
+    )
+}
 private const val ExpressionHeight = FieldHeight
+
+internal fun slangInsight(arguments: List<SlangPin>): UiCodeInsight {
+    val pins = arguments.associate { it.name to it.type.slang }
+    val revision = pins.hashCode().toLong()
+    return UiCodeInsight(
+        highlighter = UiSyntaxHighlighter { text ->
+            SlangScriptingAnalyzer.styledTokens(text, pins.keys).mapNotNull { (token, style) ->
+                if (token.text.isBlank()) null else UiTextHighlight(token.start, token.end, style.toUi())
+            }.toList()
+        },
+        completions = object : UiCompletionContributor {
+            override val closeOnDelimiter = true
+            override fun explicitItems(context: UiCompletionContext) = complete(context)
+            override fun complete(context: UiCompletionContext): List<UiTextCompletion> {
+                if (context.intentions) return emptyList()
+                return SlangCompletions.items(context.text, context.caret, pins).map { it.toUi() }
+            }
+        },
+        highlightRevision = revision,
+        completionRevision = revision,
+    )
+}
+
+@Composable
+internal fun SlangField(node: ShaderGraphNode, value: String, id: String, changed: (String) -> Unit) {
+    val arguments = node.inlineSignature()?.arguments.orEmpty()
+    TextField(
+        value = value, id = id, mode = UiTextFieldMode.MULTI_LINE,
+        insight = remember(arguments) { slangInsight(arguments) },
+        fontSize = 11f, wrap = true, tags = listOf("gn-field", "gn-slang-code"),
+        modifier = Modifier.size(0.px, (ShaderNodeLayout.CODE_ROW - 4f).px).grow(1f),
+        onChange = changed,
+    )
+}

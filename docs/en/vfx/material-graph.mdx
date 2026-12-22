@@ -68,6 +68,59 @@ Example from `energy_orb.material`:
 local * 1.6 + vec3(0.0, time * 0.35, time * 0.2)
 ```
 
+### Expressions on inputs
+
+Click **fx** on an unconnected numeric input. For example, wire a color into A on **Multiply** and enter `0.5 + 0.5 * sin(time * speed)` on B. Add a numeric property named `speed` and set it to `2`. Completion includes properties and graph sources such as `uv` and `time`. Enter one expression without a `return` or trailing semicolon.
+
+A wire temporarily overrides the expression. Disconnect it to use the formula again. **123** clears the formula and restores the previous value or source. For dynamic inputs, use the **auto** menu to set a result type from `float` through `float4`.
+
+### Sharing functions between materials
+
+Right-click `assets/<modid>/shaders/` or one of its subfolders and create a shader graph function. Click the background of the new `.shadergraph` and add parameters under **Inputs** in the inspector. Use a property node or reference the parameter by name in an expression. Connect the result to the function return node and choose its type. Each graph returns one scalar or vector.
+
+Save and drag the file into a `.material` or another `.shadergraph`. The **Functions** menu groups these nodes by namespace and folder. Try **hollowengine → graph → pulse** with the `speed` and `amplitude` inputs and wire its output to surface emission.
+
+In the same tree, every supported top-level function in a `.slang` file gets a node with typed inputs and outputs. Overloads appear by signature. Saving in the IDE updates nested calls. After external edits reload resources with **F3 + T**. You can still link files outside `shaders/` manually using **Slang File**.
+
+Open the bundled example `hollowengine:materials/examples/pulse_waves.material`. The Slang function `waves` supplies the color and `pulse` controls emission through **Multiply**. Change the `speed` property to see the pulse rate change.
+
+### Slang code and files
+
+The engine compiles graph stages with the bundled Slang compiler and passes the result to OpenGL. Players need no SDK. Existing materials keep their **Expression** syntax.
+
+Add **Slang Code** under **Math**. Click **+ Add input** below the inputs. Choose `float`, `float2`, `float3`, `float4` or `Sampler2D`, or pick a built-in source such as `uv`, `time` or `normal`. A connection overrides the default value. Edit the name and press Enter to rename a pin. Click **×** to remove a pin and its links.
+
+Write the function body in the code field. Use the editor's configured completion shortcut for suggestions in the field or a `.slang` file. Choose the return type on the `return` row. Click **+ Add output** below the outputs to create an `out` parameter and a starter assignment such as `result1 = 0.0;`. Replace the zero with your expression. With the default `uv`, `time` inputs and a `float3` result, try
+
+```hlsl
+float pulse = 0.5 + 0.5 * sin(time + uv.x * 8.0);
+return lerp(float3(0.1, 0.2, 0.4), he.values[7].rgb, pulse);
+```
+
+To share code between graphs, save a function in `hollowengine/assets/project/shaders/tint.slang`.
+
+```hlsl
+float3 tint(float3 color) {
+    return color * he.values[7].rgb;
+}
+```
+
+Drag the file from the project tree onto the material canvas. If the file contains several functions, pick `tint` in the **Slang File** node. Pin names and types come from the selected top-level function. Numeric returns and `out` parameters become outputs. An `inout` parameter creates both an input and an output. A `void` function needs at least one output. To change the pins, edit the declaration and save the file. Reload resources with **F3 + T** after external edits. Each node has a private namespace. Keep files self-contained without imports or preprocessor directives. Use `tex.SampleLevel(uv, 0)` for vertex texture reads.
+
+### Script constants
+
+Materials, post effects and previews share 64 client-wide `float4` values in `he.values`, initially zero. **Slang Constant** under **Inputs** reads the first components of a slot at the selected width. Set a color from a client `.reload.kts` script with
+
+```kotlin
+@file:ClientSide
+
+import ru.hollowhorizon.hollowengine.client.shadergraph.ShaderGraphConstants
+
+ShaderGraphConstants.set(7, 0.2f, 0.8f, 1f, 1f)
+```
+
+Updates take effect at the next draw without recompilation. Use `ShaderGraphConstants.clear(7)` to reset the slot. Coordinate indices between scripts. For values specific to each effect instance, use **Property**.
+
 ### Values on nodes
 
 A number typed into an unconnected pin is baked into the shader as a literal. It is not a uniform, so it cannot be changed by an effect at runtime. To make a value adjustable, use a **Property**.

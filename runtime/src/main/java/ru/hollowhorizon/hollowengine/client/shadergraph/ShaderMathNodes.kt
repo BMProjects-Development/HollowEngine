@@ -26,7 +26,7 @@ internal object ShaderMathNodes {
 
         binary("minimum", "range", 0f, 0f) { a, b -> "min($a, $b)" },
         binary("maximum", "range", 0f, 0f) { a, b -> "max($a, $b)" },
-        binary("modulo", "range", 0f, 1f) { a, b -> "mod($a, $b)" },
+        binary("modulo", "range", 0f, 1f) { a, b -> "sg_mod($a, $b)" },
         shaderNode("hollowengine:math/clamp", MATH) {
             group("range")
             val value = input("In", 0f)
@@ -36,7 +36,7 @@ internal object ShaderMathNodes {
         },
         unary("saturate", "range") { "clamp($it, 0.0, 1.0)" },
         unary("floor", "range") { "floor($it)" },
-        unary("fraction", "range") { "fract($it)" },
+        unary("fraction", "range") { "frac($it)" },
         shaderNode("hollowengine:math/remap", MATH) {
             icon(graphIcon("gradient"))
             group("range")
@@ -56,7 +56,7 @@ internal object ShaderMathNodes {
             val a = input("A", 0f)
             val b = input("B", 1f)
             val t = input("T", 0.5f)
-            output("Out") { "mix(${a.code}, ${b.code}, ${t.code})" }
+            output("Out") { "lerp(${a.code}, ${b.code}, ${t.code})" }
         },
         shaderNode("hollowengine:math/step", MATH) {
             icon(graphIcon("gradient"))
@@ -115,7 +115,7 @@ internal object ShaderMathNodes {
                     .width { name -> input(name)?.width }?.let { ShaderPinType.of(ShaderType.ofWidth(it)) } ?: FLOAT
             }
         }) {
-            ShaderExpression.parse(option("expression")).glsl(::input) ?: shaderLiteral(outputType, listOf(0f))
+            ShaderExpression.parse(option("expression")).slang(::input) ?: shaderLiteral(outputType, listOf(0f))
         }
     }
 
@@ -165,7 +165,7 @@ internal object ShaderMathNodes {
             val g = input("G", 0f, type = FLOAT)
             val b = input("B", 0f, type = FLOAT)
             val a = input("A", 1f, type = FLOAT)
-            output("RGBA", VEC4) { "vec4(${r.code}, ${g.code}, ${b.code}, ${a.code})" }
+            output("RGBA", VEC4) { "float4(${r.code}, ${g.code}, ${b.code}, ${a.code})" }
             output("RGB", VEC3) { "${output("RGBA")}.rgb" }
             output("RG", VEC2) { "${output("RGBA")}.rg" }
         },
@@ -235,7 +235,7 @@ internal object ShaderMathNodes {
         val softness = input("Softness", 0.02f, type = FLOAT)
         output("Distance", FLOAT) {
             val p = "(${uv.code} * 2.0 - 1.0)"
-            val size = "vec2(${width.code}, ${height.code})"
+            val size = "float2(${width.code}, ${height.code})"
             when (option("shape")) {
                 "rectangle" -> "sg_shape_rectangle($p, $size, ${roundness.code})"
                 "polygon" -> "sg_shape_polygon($p, $size, ${sides.code})"
@@ -284,7 +284,7 @@ internal object ShaderMathNodes {
     ): String {
         val tail = rest.joinToString("") { ", $it" }
         return when (type.width) {
-            1 -> "$function(vec2($coordinates, 0.0) * $scale$tail)"
+            1 -> "$function(float2($coordinates, 0.0) * $scale$tail)"
             2 -> "$function($coordinates * $scale$tail)"
             3 -> "${function}3($coordinates * $scale$tail)"
             else -> "${function}3(($coordinates).xyz * $scale$tail)"

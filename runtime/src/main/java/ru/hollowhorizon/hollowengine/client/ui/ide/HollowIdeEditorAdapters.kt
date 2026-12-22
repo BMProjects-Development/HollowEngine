@@ -155,16 +155,25 @@ internal class HollowIdeEditorSession(
     val highlighter: UiCaretAwareSyntaxHighlighter = textAnalyzer
 
     /** Called while the UI frame is built, off the client thread: it only reads published snapshots. */
-    val completions: UiCompletionContributor = UiCompletionContributor { context ->
-        val analyzer = currentAnalyzer()
-        if (context.intentions) {
-            requestIntentions(context.text, context.caret, analyzer)
-            return@UiCompletionContributor intentionSnapshot.itemsAt(context.text, context.caret, analyzer)
+    val completions: UiCompletionContributor = object : UiCompletionContributor {
+        override val closeOnDelimiter get() = currentAnalyzer() === SlangScriptingAnalyzer
+
+        override fun explicitItems(context: UiCompletionContext): List<UiTextCompletion>? {
+            if (currentAnalyzer() !== SlangScriptingAnalyzer) return null
+            return SlangCompletions.items(context.text, context.caret).map { it.toUi() }
         }
-        requestCompletions(context.text, context.caret, analyzer)
-        completionSnapshot.itemsAt(
-            context.text, context.caret, analyzer
-        ) + contextCompletionSnapshot.itemsAt(context.text, context.caret, analyzer)
+
+        override fun complete(context: UiCompletionContext): List<UiTextCompletion> {
+            val analyzer = currentAnalyzer()
+            if (context.intentions) {
+                requestIntentions(context.text, context.caret, analyzer)
+                return intentionSnapshot.itemsAt(context.text, context.caret, analyzer)
+            }
+            requestCompletions(context.text, context.caret, analyzer)
+            return completionSnapshot.itemsAt(
+                context.text, context.caret, analyzer
+            ) + contextCompletionSnapshot.itemsAt(context.text, context.caret, analyzer)
+        }
     }
     val signatures: UiSignatureHelpProvider get() = codeInsight.signatures
     val hover: UiHoverInfoProvider get() = codeInsight.hover
@@ -865,7 +874,7 @@ private fun InlayContent.toUi(): UiInlayContent = when (this) {
     is InlayContent.Swatch -> UiInlayContent.Swatch(argb)
 }
 
-private fun CompletionItem.toUi(): UiTextCompletion {
+internal fun CompletionItem.toUi(): UiTextCompletion {
     val declaration = this as? CompletionItem.Declaration
     return UiTextCompletion(
         label = show,
@@ -928,7 +937,7 @@ private fun Severity.toUi(): UiTextDiagnosticSeverity {
     }
 }
 
-private fun SpanStyle.toUi(): UiInlineStyle {
+internal fun SpanStyle.toUi(): UiInlineStyle {
     val resolved = colorOverride?.let(UiColor::fromArgb) ?: color.toUiColor()
     var style = UiInlineStyle().withColor(resolved)
     if (highlight) style = style.withBackground(resolved.copy(alpha = 0.24f))

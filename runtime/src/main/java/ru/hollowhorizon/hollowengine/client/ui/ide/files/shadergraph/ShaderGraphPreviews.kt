@@ -46,6 +46,8 @@ internal class ShaderGraphPreviews {
     private val started = System.nanoTime()
     private var program: ShaderInstance? = null
     private var programSource: String? = null
+    private var usesConstants = false
+    private var drawnConstants: ShaderGraphConstants.Snapshot? = null
     private var code: ShaderPreviewCode? = null
     private var drawnRevision: Any? = null
     private var animated = false
@@ -63,9 +65,21 @@ internal class ShaderGraphPreviews {
     fun render() {
         val frame = latest ?: return
         val changed = frame.revision != drawnRevision
-        if (!changed && !animated) return
+        val constants = ShaderGraphConstants.snapshot
+        if (!changed && !animated && (!usesConstants || drawnConstants === constants)) return
+        drawnConstants = constants
         drawnRevision = frame.revision
-        if (changed) rebuild(frame.graph)
+        if (changed) {
+            try {
+                rebuild(frame.graph)
+            } catch (failure: SlangFailure) {
+                error = failure.diagnostic
+                program?.close()
+                program = null
+                programSource = null
+                return
+            }
+        }
         val shader = program ?: return
         val compiled = code ?: return
 
@@ -209,6 +223,7 @@ internal class ShaderGraphPreviews {
         val turning = graph.target == ShaderTarget.SURFACE && graph.preview.rotate &&
                 graph.preview.mesh != ShaderPreviewMesh.QUAD && compiled.spatial.any { it in compiled.previewIndex }
         animated = turning || ShaderInput.TIME in compiled.inputs
+        usesConstants = ShaderGraphConstants.BLOCK in vertexSource || ShaderGraphConstants.BLOCK in source
         (targets.keys - compiled.previewIndex.keys).forEach { targets.remove(it)?.destroyBuffers() }
         if (vertexSource + source == programSource) return
 
@@ -239,21 +254,9 @@ internal class ShaderGraphPreviews {
             format = meshes.format,
         )
         program = built.getOrNull()
-        error = built.exceptionOrNull()?.let { diagnose(it.message.orEmpty(), source, compiled) }
-    }
-
-    /**
-     * What the driver said, pinned to the node whose statement it points at when it names a line of
-     * the graph's code, which drivers write as `0(12)` or `0:12`.
-     */
-    private fun diagnose(message: String, source: String, compiled: ShaderPreviewCode): ShaderDiagnostic {
-        val first = ShaderGraphTemplates.previewStatementLines(source, compiled)
-        val line = ErrorLine.find(message)?.groupValues?.get(1)?.toIntOrNull()
-        val node = if (first != null && line != null) compiled.statementNodes.getOrNull(line - first) else null
-        val text =
-            message.lineSequence().firstOrNull { "error" in it.lowercase() && ErrorLine.containsMatchIn(it) }?.trim()
-                ?: message
-        return ShaderDiagnostic(ShaderProblem.GLSL_ERROR, node, text.take(ERROR_LENGTH))
+        error = built.exceptionOrNull()?.let {
+            ShaderDiagnostic(ShaderProblem.GLSL_ERROR, detail = it.message.orEmpty().take(ERROR_LENGTH))
+        }
     }
 
     /** Frees the program, the meshes and the textures; GL objects, so on the render thread. */
@@ -286,7 +289,6 @@ internal class ShaderGraphPreviews {
         const val FIELD_OF_VIEW = 34.0
         const val ERROR_LENGTH = 400
         val IDENTITY = listOf(1f, 0f, 0f, 0f, 0f, 1f, 0f, 0f, 0f, 0f, 1f, 0f, 0f, 0f, 0f, 1f)
-        val ErrorLine = Regex("""\b0[(:](\d+)""")
 
         /** Programs are cached by name, so every editor gets names of its own. */
         val Counter = AtomicInteger()

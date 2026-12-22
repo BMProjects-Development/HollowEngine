@@ -2,7 +2,7 @@ package ru.hollowhorizon.hollowengine.client.shadergraph
 
 /** An id no node of the graph has yet, readable, since it shows up in the file. */
 fun ShaderGraph.freeNodeId(type: String): String {
-    val base = type.substringAfterLast('/').ifBlank { "node" }
+    val base = type.substringAfterLast('/').substringBefore('.').ifBlank { "node" }
     var index = 1
     while (nodes.any { it.id == "${base}_$index" }) index++
     return "${base}_$index"
@@ -130,11 +130,26 @@ fun ShaderGraph.withValue(node: String, input: String, values: List<Float>): Sha
  * an expression, may lose a pin that way, and the links into a pin it lost go with it.
  */
 fun ShaderGraph.withOption(node: String, option: String, value: String): ShaderGraph {
-    val changed = mapNode(node) { it.copy(options = it.options + (option to value)) }
+    val changed = mapNode(node) {
+        var options = it.options + (option to value)
+        if (it.type == ShaderNodeLibrary.SLANG_FILE && option in setOf("file", "function")) {
+            options = options - "parameters" - "result"
+            if (option == "file" && value != it.slangLocation) {
+                val file = ShaderMaterials.slangFile(value).getOrNull()
+                val selected = file?.select(it.options) ?: file?.functions?.firstOrNull()
+                if (file != null && selected != null) options = options + ("function" to file.selector(selected))
+            }
+        }
+        it.copy(options = options)
+    }
     val updated = changed.node(node) ?: return changed
     val kind = ShaderNodeTypes.of(updated.type) ?: return changed
+    if (kind.problem(updated)?.problem == ShaderProblem.SLANG_ERROR) return changed
     val pins = kind.inputs(updated).map { it.name }.toSet()
-    return changed.copy(links = changed.links.filterNot { it.to == node && it.input !in pins })
+    val outputs = kind.outputs(updated).map { it.name }.toSet()
+    return changed.copy(links = changed.links.filterNot {
+        (it.to == node && it.input !in pins) || (it.from == node && it.output !in outputs)
+    })
 }
 
 fun ShaderGraph.withPreview(node: String, shown: Boolean): ShaderGraph = mapNode(node) { it.copy(preview = shown) }
@@ -182,11 +197,13 @@ fun ShaderGraph.withProperty(property: ShaderGraphProperty): ShaderGraph =
 fun ShaderGraph.withPropertyChanged(name: String, property: ShaderGraphProperty): ShaderGraph {
     if (property.name != name && properties.any { it.name == property.name }) return this
     val renamed = nodes.map { node ->
-        if (node.type == ShaderNodeLibrary.PROPERTY && node.options["property"] == name) {
-            node.copy(options = node.options + ("property" to property.name))
-        } else {
-            node
-        }
+        if (name == property.name) node else node.copy(options = node.options.mapValues { (key, value) ->
+            when {
+                key == "property" && node.type == ShaderNodeLibrary.PROPERTY && value == name -> property.name
+                key.startsWith("expr.") -> renamePinProperty(value, name, property.name)
+                else -> value
+            }
+        })
     }
     return copy(properties = properties.map { if (it.name == name) property else it }, nodes = renamed)
 }

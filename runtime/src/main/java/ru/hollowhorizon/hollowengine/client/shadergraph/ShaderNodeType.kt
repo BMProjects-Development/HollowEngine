@@ -73,8 +73,11 @@ enum class ShaderOptionKind {
     /** Free text. */
     TEXT,
 
-    /** GLSL, as the expression node takes it. */
+    /** Slang, as the expression node takes it. */
     EXPRESSION,
+
+    /** A multi-line Slang function body. */
+    SLANG,
 
     /** One of the properties of the graph. */
     PROPERTY,
@@ -91,7 +94,7 @@ class ShaderOptionSpec(val name: String, val kind: ShaderOptionKind, val values:
 class ShaderMasterSpec(val target: ShaderTarget, val vertexInputs: Set<String>)
 
 /**
- * One kind of node: its pins and options, and the GLSL each output is. Kinds are made with
+ * One kind of node: its pins and options, and the Slang each output is. Kinds are made with
  * [shaderNode] and live in [ShaderNodeTypes], so an addon can add its own.
  */
 class ShaderNodeType(
@@ -100,7 +103,7 @@ class ShaderNodeType(
     val group: String,
     private val declaredInputs: List<ShaderPinSpec>,
     private val pinsOf: ((ShaderGraphNode) -> List<ShaderPinSpec>)?,
-    val outputs: List<ShaderOutputSpec>,
+    outputs: List<ShaderOutputSpec>,
     val options: List<ShaderOptionSpec>,
     val reads: Set<ShaderInput>,
     val libraries: Set<ShaderLibrary>,
@@ -111,6 +114,7 @@ class ShaderNodeType(
     private val check: ((ShaderGraphNode) -> ShaderDiagnostic?)?,
     /** The icon in the title bar and the add menu, and the one of the category when a kind has none. */
     val icon: String? = null,
+    private val outputsOf: ((ShaderGraphNode) -> List<ShaderOutputSpec>)? = null,
 ) {
     val titleKey: String get() = "hollowengine.gui.shadergraph.node.${id.substringAfter(':').replace('/', '.')}"
 
@@ -123,17 +127,21 @@ class ShaderNodeType(
 
     fun input(node: ShaderGraphNode, name: String): ShaderPinSpec? = inputs(node).firstOrNull { it.name == name }
 
+    private val declaredOutputs = outputs
+    val outputs: List<ShaderOutputSpec> get() = outputs(prototype)
+    fun outputs(node: ShaderGraphNode): List<ShaderOutputSpec> = outputsOf?.invoke(node) ?: declaredOutputs
+    fun output(node: ShaderGraphNode, name: String) = outputs(node).firstOrNull { it.name == name }
     fun output(name: String): ShaderOutputSpec? = outputs.firstOrNull { it.name == name }
     fun option(name: String): ShaderOptionSpec? = options.firstOrNull { it.name == name }
 
     fun problem(node: ShaderGraphNode): ShaderDiagnostic? = check?.invoke(node)
 
     fun showsPreview(node: ShaderGraphNode): Boolean =
-        (outputs.isNotEmpty() || master != null) && (node.preview ?: previewByDefault)
+        (outputs(node).isNotEmpty() || master != null) && (node.preview ?: previewByDefault)
 }
 
 /**
- * What an output expression is written against: the GLSL of each input, already of the type the pin
+ * What an output expression is written against: the Slang of each input, already of the type the pin
  * resolved to, the node's options, and the variables of the node's earlier outputs.
  */
 class ShaderEmitContext internal constructor(
@@ -145,15 +153,25 @@ class ShaderEmitContext internal constructor(
     private val inputCode: Map<String, String>,
     private val outputVariables: Map<String, String>,
     private val kind: ShaderNodeType,
+    internal val localPrefix: String = "",
+    internal val before: StringBuilder = StringBuilder(),
+    private val declare: ((SlangFunction) -> String)? = null,
 ) {
-    /** The GLSL of this input. */
+    /** Call a private Slang function with the node's pins in declaration order. */
+    internal fun call(function: SlangFunction, args: Collection<String> = inputCode.values): String {
+        val name = requireNotNull(declare)(function)
+        return "$name(${args.joinToString()})"
+    }
+
+    /** The Slang of this input. */
     val ShaderPinSpec.code: String get() = inputCode.getValue(name)
 
-    /** The GLSL of the input named [name]. */
+    /** The Slang of the input named [name]. */
     fun input(name: String): String = inputCode.getValue(name)
 
     /** Whether something is linked into this input, rather than it taking its value or its fallback. */
-    val ShaderPinSpec.linked: Boolean get() = graph.linkInto(node.id, name) != null && kind.inputs(node).any { it.name == name }
+    val ShaderPinSpec.linked: Boolean get() = (graph.linkInto(node.id, name) != null || node.pinExpression(name) != null) &&
+        kind.inputs(node).any { it.name == name }
 
     /** The variable an earlier output of this node was written to. */
     fun output(name: String): String = outputVariables.getValue(name)
@@ -167,6 +185,11 @@ class ShaderEmitContext internal constructor(
 class ShaderNodeBuilder internal constructor(private val id: String, private val category: ShaderNodeCategory) {
     private val inputs = ArrayList<ShaderPinSpec>()
     private val outputs = ArrayList<ShaderOutputSpec>()
+    private var outputsOf: ((ShaderGraphNode) -> List<ShaderOutputSpec>)? = null
+
+    fun outputs(of: (ShaderGraphNode) -> List<ShaderOutputSpec>) {
+        outputsOf = of
+    }
     private val options = ArrayList<ShaderOptionSpec>()
     private val reads = LinkedHashSet<ShaderInput>()
     private val libraries = LinkedHashSet<ShaderLibrary>()
@@ -222,6 +245,10 @@ class ShaderNodeBuilder internal constructor(private val id: String, private val
         options += ShaderOptionSpec(name, ShaderOptionKind.EXPRESSION, emptyList(), default)
     }
 
+    fun slang(name: String, default: String) {
+        options += ShaderOptionSpec(name, ShaderOptionKind.SLANG, emptyList(), default)
+    }
+
     fun property(name: String) {
         options += ShaderOptionSpec(name, ShaderOptionKind.PROPERTY, emptyList(), "")
     }
@@ -273,6 +300,7 @@ class ShaderNodeBuilder internal constructor(private val id: String, private val
         declaredInputs = inputs.toList(),
         pinsOf = pinsOf,
         outputs = outputs.toList(),
+        outputsOf = outputsOf,
         options = options.toList(),
         reads = reads.toSet(),
         libraries = libraries.toSet(),
@@ -323,9 +351,9 @@ object ShaderNodeTypes {
     fun register(type: ShaderNodeType): ExtensionHandle = point.register(type.id.rl, type)
 
     /** Every kind, in the order they were registered, which is the order the add menu lists them in. */
-    val all: List<ShaderNodeType> get() = point.extensions
+    val all: List<ShaderNodeType> get() = point.extensions + ShaderMaterials.functions.values.map { it.kind }
 
-    fun of(id: String): ShaderNodeType? = all.firstOrNull { it.id == id }
+    fun of(id: String): ShaderNodeType? = ShaderMaterials.functions[id]?.kind ?: point.extensions.firstOrNull { it.id == id }
 
     /** The output node kind of [target]. */
     fun master(target: ShaderTarget): ShaderNodeType? = all.firstOrNull { it.master?.target == target }

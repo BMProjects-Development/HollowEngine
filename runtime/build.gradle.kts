@@ -47,6 +47,13 @@ val sourceSets = extensions.getByType<SourceSetContainer>()
 val generatedAssetsDir = layout.buildDirectory.dir("generated/sources/assets/kotlin")
 val mergedLangDir = layout.buildDirectory.dir("generated/lang/assets/$modId/lang")
 val runtimeMappingAttribute = Attribute.of("hollowengine.runtime.mapping", String::class.java)
+val slangCompilers = configurations.create("slangCompilers") {
+    isCanBeConsumed = false
+    isTransitive = false
+}
+val slangPlatforms = listOf("windows", "linux", "macos").flatMap { os ->
+    listOf("x86_64", "aarch64").map { arch -> "$os-$arch" }
+}
 val shadowBundle = configurations.create("shadowBundle") {
     isCanBeResolved = true
     isCanBeConsumed = false
@@ -102,6 +109,9 @@ loom {
 }
 
 dependencies {
+    slangPlatforms.forEach { platform ->
+        add(slangCompilers.name, "io.github.refux:slang-java-natives:0.0.13:$platform@jar")
+    }
     "minecraft"("com.mojang:minecraft:$minecraftVersion")
     "mappings"(loom.layered {
         officialMojangMappings()
@@ -205,7 +215,23 @@ val hasEngineScripts = engineScriptsDirectory.isDirectory &&
     engineScriptsDirectory.walkTopDown().any { it.isFile && it.extension == "kts" }
 apply(from = rootProject.file("gradle/runtime-scripts.gradle.kts"))
 
+val unpackSlang by tasks.registering(Sync::class) {
+    includeEmptyDirs = false
+    from(provider { slangCompilers.map { zipTree(it) } }) {
+        include("META-INF/natives/**/lib/*slang-compiler*")
+    }
+    from("src/main/slang-notices") { into("META-INF/licenses/slang") }
+    into(layout.buildDirectory.dir("generated/slang"))
+    doLast {
+        for (platform in slangPlatforms) {
+            val lib = destinationDir.resolve("META-INF/natives/${platform.replace('-', '/')}/lib")
+            check(lib.listFiles()?.singleOrNull()?.isFile == true) { "Missing Slang compiler for $platform" }
+        }
+    }
+}
+
 val runtimeShadowJar = tasks.named<ShadowJar>("shadowJar") {
+    from(unpackSlang)
     archiveClassifier.set("dev")
     configurations = listOf(shadowBundle)
     duplicatesStrategy = DuplicatesStrategy.EXCLUDE
@@ -336,6 +362,7 @@ val embeddedFabricRuntimeElements = configurations.create("embeddedFabricRuntime
 }
 
 tasks.withType<Test>().configureEach {
+    classpath += files(unpackSlang)
     useJUnitPlatform()
 }
 

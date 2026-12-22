@@ -14,7 +14,7 @@ internal fun addNodeItems(
     accepts: (ShaderNodeType) -> Boolean = { true },
     onPick: (ShaderNodeType) -> Unit,
 ): List<UiDropdownItem> = ShaderNodeCategory.entries.filter { it != ShaderNodeCategory.OUTPUT }.mapNotNull { category ->
-    val kinds = ShaderNodeTypes.all.filter {
+    val kinds = ShaderNodeTypes.point.extensions.filter {
         it.category == category && it.master == null && it.id != ShaderNodeLibrary.REROUTE &&
                 target.inputs.containsAll(it.reads) && accepts(it)
     }
@@ -30,6 +30,30 @@ internal fun addNodeItems(
             ) { onPick(kind) }
         },
     )
+} + functionItems(ShaderMaterials.functions.values.filter { accepts(it.kind) }, onPick)
+
+private fun functionItems(functions: List<ShaderFunction>, onPick: (ShaderNodeType) -> Unit): List<UiDropdownItem> {
+    if (functions.isEmpty()) return emptyList()
+    fun folder(entries: List<ShaderFunction>, depth: Int): List<UiDropdownItem> {
+        val groups = entries.groupBy { function ->
+            val path = function.location.replace(":shaders/", "/")
+            val directory = if (function.graph == null) path else path.substringBeforeLast('/')
+            directory.split('/').getOrNull(depth)
+        }
+        return buildList {
+            for ((name, children) in groups) {
+                if (name != null) {
+                    add(UiDropdownItem(name, children = folder(children, depth + 1)))
+                } else for (fn in children) {
+                    val title = fn.signature?.header ?: fn.name
+                    add(UiDropdownItem(title, mark = UiMenuParts.icon(fn.kind.displayIcon()),
+                        searchText = "$title ${fn.location}") { onPick(fn.kind) })
+                }
+            }
+        }
+    }
+    val ordered = functions.sortedWith(compareBy({ it.location }, { it.name }))
+    return listOf(UiDropdownItem(graphText("functions"), mark = UiMenuParts.icon(SLANG_ICON), children = folder(ordered, 0)))
 }
 
 /** The values of a choice, each marked when it is the current one. */
@@ -48,7 +72,7 @@ internal fun ShaderNodeType.inputFor(type: ShaderType, node: ShaderGraphNode = p
 }
 
 /** The first output of this kind that can be linked into a pin of [pin]. */
-internal fun ShaderNodeType.outputFor(pin: ShaderPinType): ShaderOutputSpec? = outputs.firstOrNull { output ->
+internal fun ShaderNodeType.outputFor(pin: ShaderPinType, node: ShaderGraphNode = prototype): ShaderOutputSpec? = outputs(node).firstOrNull { output ->
     output.type.fixed?.let(pin::accepts) ?: (output.typeOf != null || pin != ShaderPinType.TEXTURE)
 }
 
@@ -65,6 +89,7 @@ private fun readable(name: String): String = name.replace('_', ' ').replaceFirst
 
 /** The translated title of a kind, or its id made readable when nothing translates it. */
 internal fun ShaderNodeType.title(): String {
+    ShaderMaterials.functions[id]?.let { return it.name }
     val translated = titleKey.lang
     if (translated != titleKey) return translated
     return readable(id.substringAfterLast('/'))

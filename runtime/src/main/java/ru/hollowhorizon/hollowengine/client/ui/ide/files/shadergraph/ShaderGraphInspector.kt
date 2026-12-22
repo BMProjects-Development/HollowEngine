@@ -64,6 +64,18 @@ private fun NodeFields(document: HollowIdeShaderGraphDocument, node: ShaderGraph
     if (kind.options.isNotEmpty()) {
         Section(graphText("options")) {
             kind.options.forEach { option ->
+                if (node.type == ShaderNodeLibrary.SLANG_FILE && option.name == "file") {
+                    Hint(node.slangLocation)
+                    return@forEach
+                }
+                if (node.type == ShaderNodeLibrary.SLANG_FILE && option.name == "function") {
+                    val file = node.slangFile
+                    Label(optionTitle(option))
+                    file?.functions?.forEach { fn ->
+                        InspectorButton(fn.header) { document.edit { it.withOption(node.id, "function", file.selector(fn)) } }
+                    }
+                    return@forEach
+                }
                 val current = node.options[option.name] ?: option.default
                 fun set(value: String) = document.edit { it.withOption(node.id, option.name, value) }
                 val id = "gn-inspector-option-${node.id}-${option.name}"
@@ -75,6 +87,10 @@ private fun NodeFields(document: HollowIdeShaderGraphDocument, node: ShaderGraph
 
                     ShaderOptionKind.TOGGLE -> ToggleRow(optionTitle(option), current == "true") { set(it.toString()) }
                     ShaderOptionKind.TEXT -> TextRow(optionTitle(option), current, id = id, onChange = ::set)
+                    ShaderOptionKind.SLANG -> {
+                        Label(optionTitle(option))
+                        Row(tags = listOf("insp-input-row")) { SlangField(node, current, id, ::set) }
+                    }
                     ShaderOptionKind.EXPRESSION -> TextRow(
                         optionTitle(option),
                         current,
@@ -97,11 +113,23 @@ private fun NodeFields(document: HollowIdeShaderGraphDocument, node: ShaderGraph
     val unlinked = kind.inputs(node).filter { pin ->
         document.graph.linkInto(
             node.id, pin.name
-        ) == null && pin.fallback == null && pin.type.fixed != ShaderType.TEXTURE
+        ) == null && pin.type.fixed != ShaderType.TEXTURE
     }
     if (unlinked.isNotEmpty()) {
         Section(graphText("inputs")) {
-            unlinked.forEach { pin -> ValueRow(document, node, pin) }
+            unlinked.forEach { pin ->
+                val expression = node.pinExpression(pin.name)
+                fun change(source: String?) = document.edit { it.withPinExpression(node.id, pin.name, source) }
+                if (expression != null) {
+                    val insight = slangInsight(document.graph.expressionPins())
+                    TextRow(pin.name, expression, id = "gn-inspector-expr-${node.id}-${pin.name}",
+                        completions = insight.completions, highlighter = insight.highlighter, onChange = ::change)
+                } else if (pin.fallback == null) ValueRow(document, node, pin)
+                else Label("${pin.name} · ${pin.fallback.slangPreset ?: pin.fallback.name}")
+                InspectorButton(graphText(if (expression == null) "pin_expression" else "pin_value")) {
+                    change(if (expression == null) node.initialExpression(pin) else null)
+                }
+            }
         }
     }
     ToggleRow(graphText("show_preview"), kind.showsPreview(node)) { shown ->
@@ -151,7 +179,7 @@ private fun ValueRow(document: HollowIdeShaderGraphDocument, node: ShaderGraphNo
 @Composable
 private fun GraphFields(document: HollowIdeShaderGraphDocument, problems: List<ShaderDiagnostic>) {
     val preview = document.graph.preview
-    Section(graphText("target")) {
+    if (!document.function) Section(graphText("target")) {
         Pills(ShaderTarget.entries, document.graph.target, { graphText("target.${it.name.lowercase()}") }) { target ->
             document.edit { it.withTarget(target) }
         }
@@ -185,9 +213,9 @@ private fun GraphFields(document: HollowIdeShaderGraphDocument, problems: List<S
             }
         }
     }
-    Section(graphText("properties")) {
+    Section(graphText(if (document.function) "inputs" else "properties")) {
         document.graph.properties.forEachIndexed { index, property -> PropertyFields(document, index, property) }
-        InspectorButton(graphText("add_property")) {
+        InspectorButton(graphText(if (document.function) "add_parameter" else "add_property")) {
             document.edit { it.withProperty(ShaderGraphProperty(it.freePropertyName(), ShaderType.FLOAT, listOf(0f))) }
         }
     }
@@ -218,7 +246,7 @@ private fun PropertyFields(document: HollowIdeShaderGraphDocument, index: Int, p
             document.edit { it.withoutProperty(property.name) }
         }
     }
-    Pills(ShaderType.entries, property.type, { it.glsl }) { type -> change(property.copy(type = type)) }
+    Pills(ShaderType.entries, property.type, { it.slang }) { type -> change(property.copy(type = type)) }
     if (property.type == ShaderType.TEXTURE) {
         TextureRow(graphText("texture"), property.texture, id = "gn-property-texture-$index") { texture ->
             change(property.copy(texture = texture))
@@ -247,7 +275,8 @@ internal fun problemText(diagnostic: ShaderDiagnostic): String {
     val text = "hollowengine.gui.shadergraph.problem.${diagnostic.problem.name.lowercase()}".lang
     return when {
         diagnostic.reason != null -> "$text: ${expressionProblemText(diagnostic.reason, diagnostic.detail)}"
-        diagnostic.problem == ShaderProblem.GLSL_ERROR -> "$text\n${diagnostic.detail}"
+        diagnostic.problem == ShaderProblem.GLSL_ERROR || diagnostic.problem == ShaderProblem.SLANG_ERROR ->
+            "$text\n${diagnostic.detail}"
         diagnostic.detail.isBlank() -> text
         else -> "$text (${diagnostic.detail})"
     }
