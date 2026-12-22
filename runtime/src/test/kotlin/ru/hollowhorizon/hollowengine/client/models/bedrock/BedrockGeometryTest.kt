@@ -1,5 +1,11 @@
 package ru.hollowhorizon.hollowengine.client.models.bedrock
 
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.runBlocking
+import net.minecraft.resources.ResourceLocation
+import ru.hollowhorizon.hollowengine.client.models.internal.manager.ModelSide
 import ru.hollowhorizon.hollowengine.client.models.bedrock.BedrockModelLoader.toMeshData
 import ru.hollowhorizon.hollowengine.common.utils.json.JsonFormat
 import kotlin.test.Test
@@ -7,6 +13,22 @@ import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 class BedrockGeometryTest {
+    @Test
+    fun `parallel imports preserve root paths and bone indices`() = runBlocking {
+        val file = ResourceLocation.parse("test:models/numbering.geo.json")
+        val imports = List(24) {
+            async(Dispatchers.Default) {
+                BedrockModelLoader.load(file, ModelSide.SERVER).nodes.associate { it.name to it.index }
+            }
+        }.awaitAll()
+        for (indices in imports) {
+            assertEquals(0, indices[null])
+            assertEquals(1, indices["B"])
+            assertEquals(2, indices["A"])
+            assertEquals(3, indices["C"])
+        }
+    }
+
     @Test
     fun `a box with a bone pivot produces a complete mesh in engine coordinates`() {
         val file = JsonFormat.decodeFromString<BedrockFile>(

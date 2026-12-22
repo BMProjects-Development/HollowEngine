@@ -52,7 +52,7 @@ internal object ModelAnimations {
         val qualified = '#' in id && !id.endsWith(AnimationAssets.SUFFIX)
         val owner = if (qualified) id.substringBefore('#') else model
         val name = if (qualified) id.substringAfter('#') else id
-        if (owner == model && embedded != null) {
+        if (owner == model && !embedded.isNullOrEmpty()) {
             embedded[name]?.let { return it }
         } else if (qualified || ':' !in name && '#' !in name) {
             val location = owner?.let(ResourceLocation::tryParse)

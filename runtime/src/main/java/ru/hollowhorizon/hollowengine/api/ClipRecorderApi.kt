@@ -6,7 +6,7 @@ import java.nio.file.Path
 
 /** Supplies frames on demand. The caller owns rendering, the media addon owns timing and encoding. */
 interface ClipRecorderApi {
-    suspend fun record(options: ClipOptions, nextFrame: suspend () -> BufferedImage): RecordedClip
+    suspend fun record(options: ClipOptions, nextFrame: suspend () -> BufferedImage?): RecordedClip
 
     companion object {
         fun find(): ClipRecorderApi? = HollowAddonManager.find()
@@ -15,7 +15,14 @@ interface ClipRecorderApi {
 
 data class ClipOptions(val durationMillis: Int, val fps: Int, val audio: Boolean) {
     init {
-        require(durationMillis in 250..15_000 && fps in 1..30) { "Expected 250–15000 ms at 1–30 fps" }
+        require(durationMillis in DURATION_MS && fps in FRAME_RATES) {
+            "Expected $DURATION_MS ms at $FRAME_RATES fps"
+        }
+    }
+
+    companion object {
+        val DURATION_MS = 250..900_000
+        val FRAME_RATES = 1..30
     }
 }
 

@@ -1,6 +1,13 @@
 package ru.hollowhorizon.hollowengine.addons.narrative.cutscene
 
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.asCoroutineDispatcher
+import kotlinx.coroutines.launch
 import net.minecraft.client.Minecraft
+import ru.hollowhorizon.hollowengine.common.coroutines.coroutineScope
+import ru.hollowhorizon.hollowengine.common.utils.mcTranslate
 import net.minecraft.client.multiplayer.ClientLevel
 import net.minecraft.world.entity.Entity
 import ru.hollowhorizon.hollowengine.common.attachments.sync.EntityStateSync
@@ -67,13 +74,51 @@ object CutscenePlayer {
         }
     }
 
+    private class Loading(val level: ClientLevel, val stream: CutsceneStream?, val job: Job)
+    private var pending: Loading? = null
     private var showing: Showing? = null
     val current get() = showing?.run
 
     fun play(path: String, loop: Boolean, anchor: CutsceneAnchor, stream: CutsceneStream? = null) {
-        val level = Minecraft.getInstance().level ?: return
-        require(stream == null || stream.dimension == level.dimension().location().toString())
-        val asset = if (stream == null) CutsceneStorage.load(path) else CutsceneStorage.resource(path, stream.revision).asset
+        val mc = Minecraft.getInstance()
+        val level = mc.level ?: return
+        cancelLoading(CutsceneResult.REPLACED, notifyServer = true)
+        val job = mc.coroutineScope.launch(mc.asCoroutineDispatcher(), start = CoroutineStart.LAZY) {
+            try {
+                require(stream == null || stream.dimension == level.dimension().location().toString())
+                val asset = if (stream == null) CutsceneStorage.load(path) else CutsceneStorage.resource(path, stream.revision).asset
+                asset.scene.awaitCutsceneModels()
+                if (mc.level === level && pending?.job === coroutineContext[Job]) {
+                    activate(level, asset, path, loop, anchor, stream)
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                if (mc.level === level) {
+                    mc.player?.displayClientMessage("hollowengine.commands.cutscene.mismatch".mcTranslate(path), false)
+                    stream?.let { CutsceneProgressPacket(it.id, null, result = CutsceneResult.FAILED).send() }
+                }
+                HollowEngine.LOGGER.error("Could not start cutscene {}", path, failure)
+            } finally {
+                if (pending?.job === coroutineContext[Job]) pending = null
+            }
+        }
+        pending = Loading(level, stream, job)
+        job.start()
+    }
+
+    private fun cancelLoading(reason: CutsceneResult, notifyServer: Boolean) {
+        val loading = pending ?: return
+        pending = null
+        loading.job.cancel()
+        if (notifyServer && loading.level === Minecraft.getInstance().level) {
+            loading.stream?.let { CutsceneProgressPacket(it.id, null, result = reason).send() }
+        }
+    }
+
+    private fun activate(
+        level: ClientLevel, asset: CutsceneAsset, path: String, loop: Boolean, anchor: CutsceneAnchor, stream: CutsceneStream?,
+    ) {
         val ref = asset.placement.reference
         val location = if (ref != null && stream == null) CutsceneLandmarks.capture(level, ref.uuid)
             else CutsceneLocation(level.dimension().location().toString(), emptyMap())
@@ -122,16 +167,19 @@ object CutscenePlayer {
     }
 
     internal fun stop(id: UUID, reason: CutsceneResult) {
+        if (pending?.stream?.id == id) cancelLoading(reason, notifyServer = false)
         if (showing?.stream?.id == id) release(reason, notifyServer = false)
     }
 
     internal val shared get() = showing?.stream?.shared == true
 
     fun stop() {
+        if (pending?.stream?.shared != true) cancelLoading(CutsceneResult.CANCELLED, notifyServer = true)
         if (!shared) release(CutsceneResult.CANCELLED)
     }
 
     internal fun unload() {
+        cancelLoading(CutsceneResult.CANCELLED, notifyServer = false)
         release(CutsceneResult.CANCELLED, notifyServer = false)
     }
 
@@ -167,7 +215,9 @@ object CutscenePlayer {
 
     @SubscribeEvent
     fun onUnload(event: LevelEvent.Unload) {
-        if (event.level.isClientSide && event.level === showing?.level) release(CutsceneResult.CANCELLED, notifyServer = false)
+        if (!event.level.isClientSide) return
+        if (event.level === pending?.level) cancelLoading(CutsceneResult.CANCELLED, notifyServer = false)
+        if (event.level === showing?.level) release(CutsceneResult.CANCELLED, notifyServer = false)
     }
 
     @SubscribeEvent

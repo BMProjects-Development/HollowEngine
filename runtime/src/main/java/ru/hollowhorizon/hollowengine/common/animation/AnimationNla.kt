@@ -49,7 +49,10 @@ data class AnimationClipPlacement(
     internal fun bound(address: SceneAddress?, resolved: AnimationClip) =
         copy(target = address).also { it.boundClip = resolved }
 
-    internal fun resolveClip(target: PoseTarget?, client: Boolean) = boundClip ?: target?.resolveAnimation(clip, client)
+    internal fun resolveClip(target: PoseTarget?, client: Boolean): AnimationClip? = boundClip ?: when {
+        target != null -> target.resolveAnimation(clip, client)
+        else -> ModelAnimations.resolve(clip, model = null, client = client)
+    }
 
     val end: Float get() = start + length
     val safeSpeed: Float get() = speed.coerceIn(MIN_SPEED, MAX_SPEED)
@@ -388,11 +391,10 @@ object AnimationNla {
                             val node = target.root?.resolveRelative(placementPath) ?: continue
                             target.scopedTo(node)
                         }
-                        val resolvedClip = placement.resolveClip(clipTarget, client)
-                        val nestedAsset = resolvedClip?.asset ?: AnimationAssets.of(placement.clip, client) ?: continue
+                        val resolvedClip = placement.resolveClip(clipTarget, client) ?: continue
+                        val nestedAsset = resolvedClip.asset ?: continue
                         if (placement.overridesChannels && nestedAsset.clips.isEmpty() && nestedAsset.attachments.isEmpty()) continue
-                        val duration = resolvedClip?.duration ?: nestedAsset.duration
-                        val localTime = placement.localTimeAt(time, duration) ?: continue
+                        val localTime = placement.localTimeAt(time, resolvedClip.duration) ?: continue
                         val childScope = scopePath + placementPath
                         val contribution = ClipContribution(rowClips, placement.start, rowClips.indexOfFirst { it === placement })
                         collectMomentsRecursive(

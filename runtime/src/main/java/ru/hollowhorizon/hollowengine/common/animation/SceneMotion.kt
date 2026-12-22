@@ -216,7 +216,7 @@ internal class SceneTrajectory(private val target: PoseTarget? = null, private v
                     var additive = false
                     for ((placement, weight) in row) {
                         if (placement.overridesChannels != channels || !placement.mask.includesScene) continue
-                        val nested = placement.resolveClip(target, client)?.asset ?: AnimationAssets.of(placement.clip, client) ?: continue
+                        val nested = placement.resolveClip(target, client)?.asset ?: continue
                         val trim = placement.trimIn.coerceAtLeast(0f)
                         fun local(t: Float) = trim + (t - placement.start).coerceAtLeast(0f) * placement.safeSpeed
                         val delta = between(nested, local(start), local(end), placement.playMode, placement.mask.sceneChannels(mask))

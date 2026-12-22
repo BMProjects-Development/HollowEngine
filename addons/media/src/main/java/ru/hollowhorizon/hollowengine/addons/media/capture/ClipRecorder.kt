@@ -22,12 +22,12 @@ internal class ClipRecorder(
 ) : ClipRecorderApi {
     private val busy = Mutex()
 
-    override suspend fun record(options: ClipOptions, nextFrame: suspend () -> BufferedImage): RecordedClip {
+    override suspend fun record(options: ClipOptions, nextFrame: suspend () -> BufferedImage?): RecordedClip {
         check(busy.tryLock()) { "A recording is already in progress" }
         try {
             return withContext(Dispatchers.IO) {
                 val encoder = ffmpeg()
-                val first = nextFrame()
+                val first = requireNotNull(nextFrame()) { "No frames supplied" }
                 val width = first.width.coerceAtLeast(2) and -2
                 val height = first.height.coerceAtLeast(2) and -2
                 require(width <= 3840 && height <= 2160) { "Capture is too large" }
@@ -38,14 +38,14 @@ internal class ClipRecorder(
                 val log = video.resolveSibling("${video.fileName}.log")
                 try {
                     val count = (options.durationMillis * options.fps / 1000.0).roundToInt().coerceAtLeast(1)
-                    val captured = encode(encoder, width, height, options.fps, count, video, audio, log, first, nextFrame)
+                    val stats = encode(encoder, width, height, options.fps, count, video, audio, log, first, nextFrame)
                     if (audio != null) {
                         runEncoder(encoder, log, listOf("-i", video.toString(), "-f", "s16le", "-ar",
                             ProcessAudio.RATE.toString(), "-ac", "2", "-i", audio.toString(),
                             "-c:v", "copy", "-c:a", "aac", "-af", "apad", "-shortest", result.toString())) {}
                         Files.move(result, video, REPLACE_EXISTING)
                     }
-                    RecordedClip(video, width, height, count, captured, audio != null)
+                    RecordedClip(video, width, height, stats.written, stats.captured, audio != null)
                 } catch (failure: Throwable) {
                     Files.deleteIfExists(video)
                     if (result != video) Files.deleteIfExists(result)
@@ -60,12 +60,15 @@ internal class ClipRecorder(
         }
     }
 
+    private data class FrameCount(val written: Int, val captured: Int)
+
     private suspend fun encode(
         encoder: String, width: Int, height: Int, fps: Int, frames: Int,
-        video: Path, audio: Path?, log: Path, first: BufferedImage, nextFrame: suspend () -> BufferedImage,
-    ): Int {
+        video: Path, audio: Path?, log: Path, first: BufferedImage, nextFrame: suspend () -> BufferedImage?,
+    ): FrameCount {
         val raster = BufferedImage(width, height, BufferedImage.TYPE_3BYTE_BGR)
         val buffer = (raster.raster.dataBuffer as DataBufferByte).data
+        var written = 0
         var captured = 0
         val args = listOf("-f", "rawvideo", "-pixel_format", "bgr24", "-video_size", "${width}x$height",
             "-framerate", fps.toString(), "-i", "pipe:0", "-an", "-c:v", "libx264", "-preset", "veryfast",
@@ -73,7 +76,6 @@ internal class ClipRecorder(
         runEncoder(encoder, log, args) { process ->
             process.outputStream.buffered().use { out ->
                 suspend fun capture(start: Long) {
-                    var written = 0
                     fun elapsed() = (System.nanoTime() - start) / 1e9
                     fun write() {
                         out.write(buffer)
@@ -83,7 +85,7 @@ internal class ClipRecorder(
                         currentCoroutineContext().ensureActive()
                         val remaining = written.toDouble() / fps - elapsed()
                         if (remaining > 0) delay((remaining * 1000).toLong())
-                        val image = if (written == 0) first else nextFrame()
+                        val image = if (written == 0) first else nextFrame() ?: break
                         val slot = (elapsed() * fps).roundToInt().coerceAtMost(frames - 1)
                         if (written != 0) while (written < slot) write()
                         val graphics = raster.createGraphics()
@@ -101,12 +103,12 @@ internal class ClipRecorder(
                         write()
                         captured++
                     }
-                    delay(((frames.toDouble() / fps - elapsed()) * 1000).toLong().coerceAtLeast(0))
+                    delay(((written.toDouble() / fps - elapsed()) * 1000).toLong().coerceAtLeast(0))
                 }
                 if (audio == null) capture(System.nanoTime()) else ProcessAudio.record(audio, ::capture)
             }
         }
-        return captured
+        return FrameCount(written, captured)
     }
 
     private suspend fun runEncoder(executable: String, log: Path, args: List<String>, input: suspend (Process) -> Unit) {
@@ -114,7 +116,7 @@ internal class ClipRecorder(
             .redirectOutput(ProcessBuilder.Redirect.DISCARD).redirectError(log.toFile()).start()
         try {
             input(process)
-            check(runInterruptible { process.waitFor(15, TimeUnit.SECONDS) }) { "FFmpeg timed out" }
+            check(runInterruptible { process.waitFor(2, TimeUnit.MINUTES) }) { "FFmpeg timed out" }
             check(process.exitValue() == 0) { "FFmpeg: ${Files.readString(log).take(1000)}" }
         } finally {
             if (process.isAlive) process.destroyForcibly().waitFor()

@@ -370,6 +370,19 @@ class RootMotionExtractionTest {
     }
 
     @Test
+    fun embeddedClipDoesNotInheritMotionFromAnUnrelatedFileWithTheSameName() = rig { root, _, _ ->
+        val name = "embedded_stride"
+        val target = PoseTarget.forHierarchy(root, mapOf(name to AnimationClip(name, emptyMap())))
+        val wrapper = AnimationAsset(clips = listOf(AnimationClipPlacement(clip = name)))
+        AnimationAssets.put("minecraft:$name.anim", AnimationAsset(nodes = listOf(track(POSITION, axis(0, 3f), address = sceneTarget))))
+        try {
+            assertEquals(0.0, SceneTrajectory(target).sample(wrapper, 1f).offset.x, 1e-5)
+        } finally {
+            AnimationAssets.invalidate("minecraft:$name.anim")
+        }
+    }
+
+    @Test
     fun modelCompanionsOverrideEveryClipReferenceWithinTheirOwnRig() = rig { root, _, _ ->
         val builtin = AnimationClip("stride", emptyMap())
         val model = buildModel().copy(animations = listOf(builtin))
@@ -383,11 +396,15 @@ class RootMotionExtractionTest {
                 val runner = root.create("runner")
                 runner.setSceneSource(SceneSource(owner))
                 val target = PoseTarget.forHierarchy(runner, model.animationsByName)
+                val stage = PoseTarget.forHierarchy(runner)
+                assertSame(builtin, stage.resolveAnimation("stride", client = false))
+                assertSame(builtin, stage.resolveAnimation("$owner#stride", client = false))
                 val other = PoseTarget.forHierarchy(root, model.animationsByName)
                 assertSame(builtin, target.resolveAnimation("stride"))
                 try {
                     AnimationAssets.put(id, authored)
                     AnimationAssets.put(roll, authored.copy(duration = 2f))
+                    assertEquals(authored, stage.resolveAnimation("stride", client = false)?.asset)
                     for (client in listOf(false, true)) {
                         for (name in listOf("stride", "$owner#stride", id, "$owner.hemeta/stride.anim")) {
                             assertEquals(authored, target.resolveAnimation(name, client)?.asset, name)

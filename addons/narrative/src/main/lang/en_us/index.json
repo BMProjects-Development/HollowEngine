@@ -4,7 +4,7 @@
   "hollowengine.commands.cutscene.failed": "Could not start cutscene. %s",
   "hollowengine.commands.cutscene.refused": "No matching show or action unavailable. Shared shows with multiple viewers cannot be skipped.",
   "hollowengine.commands.cutscene.changed": "Updated %s show(s).",
-  "hollowengine.commands.cutscene.mismatch": "Could not load cutscene %s. Check the resource version.",
+  "hollowengine.commands.cutscene.mismatch": "Could not load cutscene %s. See the log for details.",
   "hollowengine.commands.dialogue_no_such_option": "There is no option %s in the dialogue you are in.",
   "hollowengine.commands.dialogue_not_in_dialogue": "You are not taking part in a dialogue right now.",
   "hollowengine.commands.story.checkpoint": "%s. %s (%s)",
