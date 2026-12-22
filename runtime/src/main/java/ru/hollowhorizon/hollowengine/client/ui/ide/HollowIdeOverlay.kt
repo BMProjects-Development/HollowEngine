@@ -1668,7 +1668,6 @@ object HollowIdeOverlay {
             if (focus) dock.focus(file.id)
             return
         }
-        val previous = dock.focusedItemId
         val target = editorTarget(file)
         if (file.type.openBesideGame) dock.focus(GameViewportId)
         dock.open(file.dockItem(), target)
