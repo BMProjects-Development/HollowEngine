@@ -7,6 +7,7 @@ import ru.hollowhorizon.hollowengine.client.models.internal.animator.*
 import ru.hollowhorizon.hollowengine.common.attachments.api.sceneObjectOrNull
 import ru.hollowhorizon.hollowengine.common.events.LogicalSide
 import ru.hollowhorizon.hollowengine.common.models.LayerBlendMode
+import ru.hollowhorizon.hollowengine.common.npcs.actions.NpcActionOwner
 import ru.hollowhorizon.hollowengine.common.scene.*
 import ru.hollowhorizon.hollowengine.common.scene.pose.*
 
@@ -113,8 +114,8 @@ class SceneAnimationBinding private constructor(
 
     val isActive: Boolean get() = !closed && ownership.active && roles.all { it.actor.isAvailable() }
 
-    private fun install() {
-        ownership.acquire(roles, ::close)
+    private fun install(npcOwner: NpcActionOwner?) {
+        ownership.acquire(roles, npcOwner, ::close)
         check(!closed && ownership.active) { "A channel was lost during animation binding" }
         val nodes = roles.flatMap { role -> role.claims.map { it.node } + role.root }.distinct()
         for (node in nodes.filterIsInstance<SceneObject>()) listeners += node.onRemoval(::close)
@@ -209,6 +210,9 @@ class SceneAnimationBinding private constructor(
         private val plan: Map<AnimationRole, AnimationAsset>,
     ) {
         val stageAnimation = plan[roles.first()] ?: AnimationAsset(duration = animation.duration)
+        /** External scenes written by this plan, excluding references used only for reading. */
+        val animatedParticipants = roles.filter { it.address.isExternal && it.claims.isNotEmpty() }
+            .associate { it.root.scene to it.actor.actions }
         private var installed = false
 
         fun validateReplacement(previous: SceneAnimationBinding?) {
@@ -217,14 +221,14 @@ class SceneAnimationBinding private constructor(
         }
 
         /** An isolated stage may already be driven by SceneAnimationPlayback, including its VFX clock. */
-        fun activate(stageSampledSeparately: Boolean = false): SceneAnimationBinding {
+        fun activate(stageSampledSeparately: Boolean = false, npcOwner: NpcActionOwner? = null): SceneAnimationBinding {
             check(!installed) { "Animation plan has already been activated" }
             validateReplacement(null)
             val bound = if (stageSampledSeparately) roles.drop(1) else roles
             val layers = if (stageSampledSeparately) plan - roles.first() else plan
             val binding = SceneAnimationBinding(animation, preview, bound, layers)
             try {
-                binding.install()
+                binding.install(npcOwner)
                 installed = true
                 return binding
             } catch (failure: Exception) {

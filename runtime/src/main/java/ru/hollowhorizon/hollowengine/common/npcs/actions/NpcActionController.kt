@@ -13,10 +13,45 @@ import kotlin.coroutines.CoroutineContext
  * The suspending calls ([act], [perform], [queue]) take their owner from the coroutine context (see
  * [actingAs]); the others take it as an argument and default to [NpcActionOwner.SCRIPT].
  */
-class NpcActionController(private val scope: CoroutineScope) {
+class NpcActionController(private val scope: CoroutineScope, private val onControl: () -> Unit = {}) {
     private val channels = mutableMapOf<NpcActionKey, NpcChannel>()
     private val ownerLeases = mutableMapOf<NpcActionOwner, NpcActionLease>()
     private val bundles = linkedSetOf<NpcActionLease>()
+
+    val isControlled: Boolean get() = channels[NpcActionKeys.MOVEMENT]?.holder?.exclusive == true
+
+    fun controlledBy(owner: NpcActionOwner): Boolean = isControlled && channels[NpcActionKeys.MOVEMENT]?.holder?.owner === owner
+
+    fun canTakeControl(owner: NpcActionOwner): Boolean = NpcActionKeys.standard.all { key ->
+        val holder = channels[key]?.holder
+        holder == null || !holder.exclusive && holder.priority < owner.priority
+    }
+
+    /** Reserve all standard actions before any interrupted coroutine can run its cleanup. */
+    fun takeControl(owner: NpcActionOwner) {
+        require(owner.job == null) { "Exclusive control requires an explicitly released owner" }
+        check(canTakeControl(owner)) { "NPC actions are already controlled" }
+        change { effects -> reserve(owner, effects) }
+        try {
+            onControl()
+        } catch (failure: Exception) {
+            release(owner)
+            throw failure
+        }
+    }
+
+    private fun reserve(owner: NpcActionOwner, effects: NpcActionEffects) {
+        val control = NpcActionLease.exclusive(owner)
+        for (key in NpcActionKeys.standard) {
+            val channel = channels.getOrPut(key) { NpcChannel(key) }
+            val reason = Preempted(key, owner.priority)
+            channel.holder?.takeIf { it.isBundle }?.let { release(it, reason, effects) }
+            channel.running.forEach { effects.cancel(it, reason) }
+            channel.waiting.filter { it.lease.priority == NpcActionPriority.SCHEDULE }
+                .forEach { release(it.lease, reason, effects) }
+            channel.holder = control
+        }
+    }
 
     /** Starts [block] on [key], replacing what [owner] or its equals run there. */
     fun <R> start(
@@ -132,6 +167,10 @@ class NpcActionController(private val scope: CoroutineScope) {
     private fun admit(channel: NpcChannel, action: NpcActionImpl<*>, effects: NpcActionEffects): Preempted? {
         val lease = action.lease
         if (!lease.active) return lease.preemption ?: Preempted(channel.key, lease.priority)
+        val holder = channel.holder
+        if (holder?.exclusive == true && (!lease.queued || lease.priority == NpcActionPriority.SCHEDULE)) {
+            return Preempted(channel.key, holder.priority)
+        }
         if (lease.queued) {
             if (channel.waiting.isEmpty() && admitsQueued(channel, lease)) {
                 take(channel, action, effects)
@@ -142,7 +181,6 @@ class NpcActionController(private val scope: CoroutineScope) {
             return null
         }
 
-        val holder = channel.holder
         when {
             holder == null || lease.isWithin(holder) -> take(channel, action, effects)
             lease.priority > holder.priority || lease.priority == holder.priority && !action.concurrent -> {
@@ -159,6 +197,7 @@ class NpcActionController(private val scope: CoroutineScope) {
     private fun admitsQueued(channel: NpcChannel, lease: NpcActionLease): Boolean {
         if (channel.running.any { it.lease !== lease }) return false
         val holder = channel.holder ?: return true
+        if (holder.exclusive) return false
         return lease.isWithin(holder) || !holder.isBundle && holder.priority <= lease.priority
     }
 

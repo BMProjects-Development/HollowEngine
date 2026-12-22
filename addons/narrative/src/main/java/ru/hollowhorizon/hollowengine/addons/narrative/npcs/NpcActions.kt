@@ -126,6 +126,7 @@ fun NpcEntity.startMove(points: List<Vec3>, options: MoveOptions = MoveOptions()
 @EditorCategory(StoryCategory.NAVIGATION)
 @SimpleAction("stop-moving")
 fun NpcEntity.stopMoving() {
+    if (isControlled) return
     actions.cancel(NpcActionKeys.MOVEMENT)
     navigation.stop()
 }
@@ -253,11 +254,13 @@ suspend infix fun NpcEntity.lookAt(entity: Entity) {
 @EditorCategory(StoryCategory.NAVIGATION)
 @SimpleAction("stop-looking")
 fun NpcEntity.clearLookTarget() {
+    if (isControlled) return
     actions.cancel(NpcActionKeys.LOOK)
 }
 
 /** Puts the NPC at [position] at once, as a fast-forwarded move ends. */
 private fun NpcEntity.arriveAt(position: Vec3): MoveResult {
+    if (isControlled) return MoveResult.Unreachable
     navigation.stop()
     place(position, yRot, xRot)
     return MoveResult.Arrived
@@ -286,6 +289,7 @@ private fun NpcEntity.faceAt(target: Vec3) {
 @Serializable
 internal class NpcPlacement(val x: Double, val y: Double, val z: Double, val rotation: NpcRotation) {
     fun applyTo(npc: NpcEntity) {
+        if (npc.isControlled) return
         npc.actions.cancel(NpcActionKeys.MOVEMENT)
         npc.navigation.stop()
         npc.place(Vec3(x, y, z), rotation.body, rotation.pitch)
@@ -301,6 +305,7 @@ internal class NpcPlacement(val x: Double, val y: Double, val z: Double, val rot
 @Serializable
 internal class NpcRotation(val body: Float, val head: Float, val pitch: Float) {
     fun applyTo(npc: NpcEntity) {
+        if (npc.isControlled) return
         npc.yRot = body
         npc.yBodyRot = body
         npc.yHeadRot = head

@@ -132,8 +132,9 @@ internal object CutsceneStreams {
                 if (session.run != null) {
                     val previous = sessions.values.lastOrNull { it.player === player && it.run?.started == true }
                     for (other in sessions.values) {
-                        if (other.player === player || other.level !== level) continue
-                        require(other.asset.participants.none { it in asset.participants }) { "Cutscene participant is already in use" }
+                        if (other.player === player || other.level !== level || other.run?.result != null) continue
+                        val controlled = other.run?.controlledIds ?: continue
+                        require(session.run.controlledIds.none { it in controlled }) { "Cutscene participant is already in use" }
                     }
                     session.run.validate(previous?.run)
                 }
@@ -173,14 +174,14 @@ internal object CutsceneStreams {
     fun tick(event: TickEvent.Server) {
         if (sessions.isEmpty()) return
         val now = event.server.tickCount
-        val iterator = sessions.values.iterator()
-        while (iterator.hasNext()) {
-            val session = iterator.next()
+        for (session in sessions.values.toList()) {
+            val id = session.stream.id
+            if (sessions[id] !== session) continue
             val player = session.player
             if (session.level.server !== event.server) continue
             if (player.level() !== session.level || player.hasDisconnected() || !player.isAlive ||
                 now - session.lastReport > REPORT_TIMEOUT_TICKS) {
-                iterator.remove()
+                sessions.remove(id)
                 session.close()
                 if (session.run != null && player.level() === session.level && !player.hasDisconnected()) {
                     CutsceneClockPacket(session.stream.id, session.run.ticks, CutsceneResult.CANCELLED).send(player)
@@ -191,10 +192,11 @@ internal object CutsceneStreams {
             try {
                 if (run != null && session.ready) {
                     run.tick()
+                    if (sessions[id] !== session) continue
                     if (run.result != null || run.ticks % UPDATE_TICKS == 0L)
                         CutsceneClockPacket(session.stream.id, run.ticks, run.result).send(player)
                     if (run.result != null) {
-                        iterator.remove()
+                        sessions.remove(id)
                         session.close()
                         continue
                     }
@@ -205,7 +207,7 @@ internal object CutsceneStreams {
                 session.lastUpdate = now
                 session.update(run?.seconds ?: seconds)
             } catch (failure: Exception) {
-                iterator.remove()
+                sessions.remove(id)
                 session.close()
                 if (run != null) CutsceneClockPacket(session.stream.id, run.ticks, CutsceneResult.FAILED).send(player)
                 HollowEngine.LOGGER.error("Failed to play cutscene for {}", player.uuid, failure)
@@ -213,19 +215,22 @@ internal object CutsceneStreams {
         }
     }
 
-    fun skip(player: ServerPlayer) {
+    fun endShow(player: ServerPlayer, skip: Boolean) {
         val owned = sessions.values.filter { it.player === player }
-        val session = owned.lastOrNull()
+        // Release callbacks can start another show. Stop only the presentations we found on entry.
         try {
-            for (previous in owned.dropLast(1)) sessions.remove(previous.stream.id)?.close()
-            session?.run?.skip()
-        } finally {
-            stop(player)
             StopCutscenePacket.send(player)
+        } finally {
+            for (session in owned) {
+                if (sessions.remove(session.stream.id) == null) continue
+                session.use {
+                    if (skip && session === owned.last()) session.run?.skip()
+                }
+            }
         }
     }
 
-    fun stop(player: ServerPlayer) {
+    private fun stop(player: ServerPlayer) {
         sessions.values.filter { it.player === player }.forEach { sessions.remove(it.stream.id)?.close() }
     }
 

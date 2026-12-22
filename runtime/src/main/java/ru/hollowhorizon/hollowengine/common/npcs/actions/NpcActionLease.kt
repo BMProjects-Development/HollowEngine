@@ -17,6 +17,7 @@ internal class NpcActionLease private constructor(
     val parent: NpcActionLease?,
     val job: Job?,
     val queued: Boolean,
+    val exclusive: Boolean = false,
 ) {
     var active = true
 
@@ -25,8 +26,7 @@ internal class NpcActionLease private constructor(
 
     val isBundle: Boolean get() = parent != null
 
-    /** Keeps its channels between actions, until [job] ends. */
-    val keepsChannels: Boolean get() = job != null
+    val keepsChannels: Boolean get() = job != null || exclusive
 
     /** Leases of one jobless owner are created per call, so they are told apart by the owner they share. */
     private val identity: Any get() = if (isBundle) this else owner ?: this
@@ -56,6 +56,9 @@ internal class NpcActionLease private constructor(
 
     companion object {
         fun of(owner: NpcActionOwner, job: Job?) = NpcActionLease(owner.priority, owner, null, job, queued = false)
+
+        fun exclusive(owner: NpcActionOwner) =
+            NpcActionLease(owner.priority, owner, null, null, queued = false, exclusive = true)
 
         fun bundle(parent: NpcActionLease, job: Job, queued: Boolean) =
             NpcActionLease(parent.priority, null, parent, job, queued)

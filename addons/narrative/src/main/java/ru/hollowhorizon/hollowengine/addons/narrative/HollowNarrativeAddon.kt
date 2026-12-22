@@ -59,6 +59,9 @@ class HollowNarrativeAddon : HollowAddonEntrypoint {
         val STORY_PACKAGES = listOf(
             "ru.hollowhorizon.hollowengine.addons.narrative.story.*",
             "ru.hollowhorizon.hollowengine.addons.narrative.npcs.*",
+            "ru.hollowhorizon.hollowengine.addons.narrative.cutscene.CutsceneControlled",
+            "ru.hollowhorizon.hollowengine.addons.narrative.cutscene.CutsceneParticipantReleased",
+            "ru.hollowhorizon.hollowengine.addons.narrative.cutscene.cutsceneRunId",
         )
 
         val RELOAD_IMPORTS = listOf(DIALOGUE_PACKAGE)
@@ -69,6 +72,7 @@ class HollowNarrativeAddon : HollowAddonEntrypoint {
             "playCutsceneAt",
             "playCutsceneNear",
             "playCutsceneHere",
+            "skipCutscene",
             "stopCutscene"
         ).map { "ru.hollowhorizon.hollowengine.addons.narrative.cutscene.$it" }
     }

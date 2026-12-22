@@ -19,6 +19,7 @@ import net.minecraft.world.item.ItemStack
 import net.minecraft.world.level.GameType
 import net.minecraft.world.level.Level
 import net.minecraft.world.phys.Vec3
+import ru.hollowhorizon.hollowengine.common.animation.AnimationPlayback
 import ru.hollowhorizon.hollowengine.common.scene.hasStagedMotion
 import ru.hollowhorizon.hollowengine.common.coroutines.coroutineScope
 import ru.hollowhorizon.hollowengine.common.npcs.actions.NpcActionController
@@ -67,7 +68,19 @@ class NpcEntity : PathfinderMob {
 
     val goals: GoalSelector get() = goalSelector
 
-    val actions by lazy { NpcActionController(coroutineScope) }
+    private val actionController = lazy { NpcActionController(coroutineScope, ::interruptActions) }
+    val actions by actionController
+    val isControlled: Boolean get() = actionController.isInitialized() && actions.isControlled
+
+    private fun interruptActions() {
+        goalSelector.availableGoals.filter { it.isRunning }.forEach { it.stop() }
+        targetSelector.availableGoals.filter { it.isRunning }.forEach { it.stop() }
+        npcNavigation.interrupt()
+        AnimationPlayback.interrupt(this)
+    }
+
+    override fun isEffectiveAi(): Boolean = super.isEffectiveAi() && !isControlled
+
     val inventory = NpcInventory()
 
     private var cachedFakePlayer: ServerPlayer? = null
@@ -133,7 +146,6 @@ class NpcEntity : PathfinderMob {
     override fun travel(input: Vec3) {
         if (hasStagedMotion) deltaMovement = Vec3.ZERO else super.travel(input)
     }
-
 
     override fun aiStep() {
         updateSwingTime()

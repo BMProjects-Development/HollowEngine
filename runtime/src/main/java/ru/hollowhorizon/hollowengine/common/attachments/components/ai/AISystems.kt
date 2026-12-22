@@ -8,6 +8,7 @@ import net.minecraft.world.entity.PathfinderMob
 import net.minecraft.world.entity.item.ItemEntity
 import net.minecraft.world.phys.Vec3
 import ru.hollowhorizon.hollowengine.common.attachments.api.removeComponent
+import ru.hollowhorizon.hollowengine.common.entities.NpcEntity
 import ru.hollowhorizon.hollowengine.common.npcs.navigation.NpcPathNavigation
 import ru.hollowhorizon.hollowengine.common.npcs.navigation.faceTowards
 import ru.hollowhorizon.hollowengine.common.scene.Scene
@@ -26,6 +27,7 @@ object AIComponentSystems {
     private const val PATROL_LOOKAHEAD = 4
 
     fun tickEntity(entity: Entity, scene: Scene?) {
+        if (entity is NpcEntity && entity.isControlled) return
         if (scene == null) {
             cleanupMissing(entity.uuid, null, null, null)
             return
