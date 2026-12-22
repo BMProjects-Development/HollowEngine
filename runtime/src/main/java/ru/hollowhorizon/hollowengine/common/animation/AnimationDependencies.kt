@@ -6,9 +6,10 @@ import ru.hollowhorizon.hollowengine.common.models.IkChain
 import ru.hollowhorizon.hollowengine.common.scene.*
 import ru.hollowhorizon.hollowengine.common.utils.stronglyConnectedComponents
 import kotlin.math.floor
+import java.util.UUID
 
 /** Read-only dependency check. A prefab constraint and an attachment use the same address space. */
-internal class AnimationDependencies(private val roles: List<AnimationRole>) {
+internal class AnimationDependencies(private val roles: List<AnimationRole>, private val untracked: Set<UUID>) {
     private val stage = roles.first().root
     private val edges = linkedMapOf<ComponentOwner, MutableSet<ComponentOwner>>()
     private val timed = mutableListOf<Link>()
@@ -23,7 +24,7 @@ internal class AnimationDependencies(private val roles: List<AnimationRole>) {
                 if (strict) {
                     val payload = SceneComponentData.encode(value, true)
                     if (payload != null) SceneAddress.remapBindings(payload.getCompound("data")) { address ->
-                        if (address.isExternal) resolve(owner, address)
+                        if (address.isExternal && address.owner !in untracked) resolve(owner, address)
                         address
                     }
                 }
@@ -80,7 +81,7 @@ internal class AnimationDependencies(private val roles: List<AnimationRole>) {
         clock: AnimationWindowClock? = null,
     ) {
         fun link(source: ComponentOwner, address: SceneAddress?) {
-            if (address == null) return
+            if (address == null || address.owner in untracked) return
             val target = if (strict) resolve(owner, address) as? SceneObject else owner.resolveOwner(address) as? SceneObject
             if (target == null) {
                 require(!strict) { "A constraint requires a node at '$address'" }
@@ -89,6 +90,7 @@ internal class AnimationDependencies(private val roles: List<AnimationRole>) {
             require((source as? SceneObject)?.spatialScope === target.spatialScope) {
                 "Constraint target '$address' is outside the animation space"
             }
+            if (source.scene !== target.scene) roles.filter { it.root.scene === target.scene }.forEach { it.suppliesPose = true }
             if (windows == null) edges.getOrPut(source, ::linkedSetOf).add(target)
             else for (window in windows) timed += Link(source, target, window, clock)
             var node: SceneObject = target

@@ -5,6 +5,7 @@ import ru.hollowhorizon.hollowengine.client.models.internal.animations.AuthoredA
 import ru.hollowhorizon.hollowengine.client.models.internal.animator.PoseTarget
 import ru.hollowhorizon.hollowengine.common.events.LogicalSide
 import ru.hollowhorizon.hollowengine.common.models.ComponentFields
+import ru.hollowhorizon.hollowengine.common.models.BoneMask
 import ru.hollowhorizon.hollowengine.common.scene.*
 import ru.hollowhorizon.hollowengine.common.scene.pose.poseEngineOrNull
 import java.util.Collections
@@ -14,9 +15,10 @@ import java.util.UUID
 /** Projects each clip into owner-local coordinates once, before installing any pose contributor. */
 internal class BoundAnimationPlan(
     stage: SceneObject, private val roles: List<AnimationRole>, isolatedStage: Boolean,
+    private val untracked: Set<UUID> = emptySet(),
 ) {
     private val client = stage.scene.context.side == LogicalSide.CLIENT
-    private val dependencies = if (isolatedStage) AnimationDependencies(roles) else null
+    private val dependencies = if (isolatedStage) AnimationDependencies(roles, untracked) else null
     private val stack = Collections.newSetFromMap(IdentityHashMap<AnimationAsset, Boolean>())
     private val temporary = mutableMapOf<Pair<ComponentOwner, UUID>, Component>()
     private val checks = mutableListOf<() -> Unit>()
@@ -82,6 +84,7 @@ internal class BoundAnimationPlan(
     }
 
     private fun reference(scope: Scope, owner: AnimationRole, address: SceneAddress): SceneAddress {
+        if (address.owner in untracked) return address
         val dest = resolve(scope, address)
         val base = scope.base(owner)
         if (address.isScene) {
@@ -100,7 +103,7 @@ internal class BoundAnimationPlan(
     }
 
     private fun project(
-        asset: AnimationAsset, scope: Scope, includeScene: Boolean = true, clock: AnimationWindowClock? = null,
+        asset: AnimationAsset, scope: Scope, mask: BoneMask? = null, clock: AnimationWindowClock? = null,
     ): Map<AnimationRole, AnimationAsset> {
         require(stack.size < AnimationNla.MAX_NESTING_DEPTH && stack.add(asset)) {
             "Cyclic or too deeply nested animation at '${scope.path}'"
@@ -108,6 +111,7 @@ internal class BoundAnimationPlan(
         val parts = linkedMapOf<AnimationRole, Part>()
         fun part(role: AnimationRole) = parts.getOrPut(role, ::Part)
         for (binding in asset.attachments) {
+            if (binding.target.owner in untracked) continue
             val dest = resolve(scope, binding.target)
             val payload = binding.component.copy()
             SceneAddressRewriter.remapBindings(payload.getCompound("data")) { reference(scope, dest.role, it) }
@@ -129,6 +133,7 @@ internal class BoundAnimationPlan(
             part(dest.role).attachments += binding.copy(target = scope.relative(dest), component = payload)
         }
         for (track in asset.properties) {
+            if (track.target?.owner in untracked) continue
             val dest = resolve(scope, track.target)
             val id = requireNotNull(track.componentId) { "Missing component ID at '${dest.path}'" }
             checks += { validateField(dest, id, track) }
@@ -137,8 +142,9 @@ internal class BoundAnimationPlan(
             }
             part(dest.role).fields += track.copy(target = scope.relative(dest), discrete = steps)
         }
-        for (track in asset.nodes) {
-            if (track.target?.isScene == true && !includeScene) continue
+        for (source in asset.nodes) {
+            if (source.target?.owner in untracked) continue
+            val track = source.maskedBy(mask) ?: continue
             val dest = when {
                 track.target != null || track.node.isBlank() -> resolve(scope, track.target)
                 else -> {
@@ -152,6 +158,7 @@ internal class BoundAnimationPlan(
             part(dest.role).nodes += track.copy(target = scope.relative(dest), node = dest.node.name)
         }
         for (placement in asset.clips) {
+            if (placement.target?.owner in untracked) continue
             require(placement.target?.isScene != true) { "A clip placement requires a node" }
             require(placement.start.isFinite() && placement.end.isFinite() && placement.length >= 0f &&
                 placement.trimIn.isFinite() && placement.speed.isFinite()) { "Invalid timing for clip '${placement.clip}'" }
@@ -167,7 +174,7 @@ internal class BoundAnimationPlan(
                 part(dest.role).clips += placement.bound(scope.relative(dest).takeUnless { it.isSelfRoot }, resolved)
             } else {
                 val window = if (dependencies != null) AnimationWindowClock(asset, placement, child.duration, clock) else null
-                for ((role, projected) in project(child, dest, includeScene && placement.mask.includesScene, window)) {
+                for ((role, projected) in project(child, dest, placement.mask.sceneChannels(mask), window)) {
                     val relative = if (role === dest.role) scope.relative(dest).takeUnless { it.isSelfRoot } else null
                     part(role).clips += placement.bound(relative, AuthoredAnimationClip(placement.clip, projected))
                 }

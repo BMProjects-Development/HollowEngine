@@ -66,14 +66,6 @@ internal fun Participant.initial(property: NodeTrackProperty): Vec3f = when (pro
     else -> Vec3f(property.rest, property.rest, property.rest)
 }
 
-private fun Participant.initialTracks() = listOf(NodeTrackProperty.POSITION, NodeTrackProperty.ROTATION).map { property ->
-    val value = initial(property)
-    NodeAnimationTrack(property = property, target = SceneAddress.scene(id),
-        curves = listOf(value.x, value.y, value.z).mapIndexed { index, v ->
-            TrackCurve(index, true, listOf(CurveKey(0f, v)))
-        })
-}
-
 /** Only document-owned client scenes enter the animation plan. Live entities never receive a pose. */
 internal class SceneParticipants(
     private val loaded: (SceneWorldSpace) -> Boolean = { space ->
@@ -135,20 +127,12 @@ internal class SceneParticipants(
             add(AnimationRole(SceneAddress.self(), AnimationActor(root, true)))
             for ((id, actor) in actors) add(AnimationRole(SceneAddress.external(id), AnimationActor(actor.root, true)))
         }
-        val nodes = asset.nodes.toMutableList()
-        for (initial in sources.flatMap { it.initialTracks() }) {
-            val index = nodes.indexOfFirst { it.target == initial.target && it.property == initial.property }
-            if (index < 0) {
-                nodes.add(initial)
-                continue
-            }
-            val track = nodes[index]
-            if (track.rotationChannels != RotationChannels.XYZ) continue
-            val keyed = track.curves.filter { it.visible && it.keys.isNotEmpty() }
-            nodes[index] = track.copy(curves = keyed + initial.curves.filter { axis -> keyed.none { it.channel == axis.channel } })
+        val result = BoundAnimationPlan(root, roles, isolatedStage = true).compile(asset)
+        return roles.associate { role ->
+            val projected = result[role] ?: AnimationAsset(duration = asset.duration)
+            val actor = actors[role.address.owner]
+            role.root to if (actor == null) projected else projected.withSceneDefaults(actor.source.placement, includePosition = true)
         }
-        val result = BoundAnimationPlan(root, roles, isolatedStage = true).compile(asset.copy(nodes = nodes))
-        return roles.associate { it.root to (result[it] ?: AnimationAsset(duration = asset.duration)) }
     }
 
     fun evaluate(player: SceneAnimationPlayback, root: SceneObject, timeline: AnimationTimelineSession, data: Map<String, Float>) {

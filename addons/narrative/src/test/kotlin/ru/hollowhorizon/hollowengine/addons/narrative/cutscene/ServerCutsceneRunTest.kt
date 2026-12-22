@@ -1,0 +1,171 @@
+package ru.hollowhorizon.hollowengine.addons.narrative.cutscene
+
+import org.joml.Vector3d
+import ru.hollowhorizon.hollowengine.common.animation.*
+import ru.hollowhorizon.hollowengine.common.scene.*
+import ru.hollowhorizon.hollowengine.common.utils.math.QuatF
+import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
+import ru.hollowhorizon.hollowengine.common.utils.math.deg
+import java.util.UUID
+import kotlin.test.*
+
+class ServerCutsceneRunTest {
+    private val id = UUID.randomUUID()
+    private val key = CutsceneLandmark(id, LandmarkKind.NPC)
+    private val at = CutsceneBasis(100.0, 60.0, 6.0)
+    private fun track(target: SceneAddress, end: Float): NodeAnimationTrack = NodeAnimationTrack(
+        target = target, property = NodeTrackProperty.POSITION, curves = listOf(TrackCurve(keys = listOf(
+            CurveKey(0f, 0f, CurveInterpolation.LINEAR), CurveKey(1f, end, CurveInterpolation.LINEAR),
+        ))),
+    )
+    private val route = track(SceneAddress.scene(id), 20f)
+    private val gesture = track(SceneAddress.external(id, "Hand"), 2f)
+    private val scene: CutsceneAsset = CutsceneAsset(animation = AnimationAsset(duration = 1f, nodes = listOf(route, gesture)),
+        participants = listOf(key))
+
+    private class Body : SceneContext by SceneContext.SERVER_DATA, AutoCloseable {
+        var pose = SceneWorldSpace(Vector3d(35.0, 70.0, 9.0))
+        var writes = 0
+        override fun worldSpace() = pose
+        override val movement = SceneMovement { desired, collision ->
+            assertEquals(SceneCollision.IGNORE, collision)
+            writes++
+            pose = desired
+            pose
+        }
+        val scene = Scene(this)
+        val root = scene.create("Smith")
+        val hand = root.create("Hand")
+        override fun close() = scene.close()
+    }
+
+    @Test
+    fun `a chunk transition rebinds once at the current time without resetting the route`() {
+        Body().use { previous ->
+            Body().use { current ->
+                var body = previous
+                var live = false
+                var lookups = 0
+                val saves = mutableListOf<Double>()
+                ServerCutsceneRun(scene, at, false, {
+                    lookups++
+                    mapOf(id to body.root)
+                }, { live },
+                    { _, save -> if (save) saves += body.pose.position.x }).use { run ->
+                    assertEquals(0, body.writes)
+                    repeat(6) { run.tick() }
+                    assertEquals(Vector3d(105.0, 70.0, 9.0), body.pose.position)
+                    assertEquals(0f, body.hand.localTransform.translation.x)
+                    assertEquals(1, lookups)
+                    live = true
+                    repeat(5) { run.tick() }
+                    assertEquals(1f, body.hand.localTransform.translation.x, 0.0001f)
+                    previous.close()
+                    body = current
+                    run.tick()
+                    assertEquals(111.0, current.pose.position.x, 0.0001)
+                    assertEquals(2, lookups)
+                    assertEquals(1, current.writes)
+                    live = false
+                    run.skip()
+                    assertEquals(CutsceneResult.COMPLETED, run.result)
+                    assertEquals(120.0, current.pose.position.x)
+                    assertEquals(listOf(120.0), saves)
+                }
+            }
+        }
+    }
+
+    @Test
+    fun `a long timeline ends or loops on the exact server tick`() {
+        val long = scene.copy(animation = scene.animation.copy(duration = 120f))
+        for (loop in listOf(false, true)) Body().use { body ->
+            ServerCutsceneRun(long, at, loop, { mapOf(id to body.root) }, { false }, { _, _ -> }).use { run ->
+                repeat(2400) { run.tick() }
+                assertNull(run.result)
+                assertEquals(119.95f, run.seconds)
+                run.tick()
+                assertEquals(if (loop) 0f else 120f, run.seconds)
+                assertEquals(if (loop) null else CutsceneResult.COMPLETED, run.result)
+                assertEquals(if (loop) 100.0 else 120.0, body.pose.position.x)
+            }
+        }
+    }
+
+    @Test
+    fun `cancellation keeps the last pose while natural completion reaches the final key`() {
+        for (cancel in listOf(false, true)) Body().use { body ->
+            val run = ServerCutsceneRun(scene, at, false, { mapOf(id to body.root) }, { true }, { _, _ -> })
+            run.use {
+                repeat(11) { run.tick() }
+                val accepted = body.pose
+                if (cancel) run.close() else repeat(12) { run.tick() }
+                assertEquals(if (cancel) accepted.position.x else 120.0, body.pose.position.x)
+                assertEquals(if (cancel) CutsceneResult.CANCELLED else CutsceneResult.COMPLETED, run.result)
+                assertEquals(0f, body.hand.localTransform.translation.x)
+            }
+        }
+    }
+
+    @Test
+    fun `a single stage axis is independent of the initial facing and authored turns compose with the origin`() {
+        val facing = QuatF(90f.deg, Vec3f.Y_AXIS)
+        val basis = at.copy(rotation = facing)
+        Body().use { body ->
+            ServerCutsceneRun(scene, basis, false, { mapOf(id to body.root) }, { true }, { _, _ -> }).use { it.skip() }
+            assertEquals(35.0, body.pose.position.x, 0.0001)
+            assertEquals(-14.0, body.pose.position.z, 0.0001)
+            assertEquals(QuatF.IDENTITY, body.pose.rotation)
+        }
+        Body().use { body ->
+            val turn = track(SceneAddress.scene(id), 90f).copy(property = NodeTrackProperty.ROTATION)
+            val rotated = scene.copy(animation = scene.animation.copy(nodes = listOf(turn)))
+            ServerCutsceneRun(rotated, at, false, { mapOf(id to body.root) }, { true }, { _, _ -> }).use { it.skip() }
+            assertEquals(QuatF(90f.deg, Vec3f.X_AXIS).x, body.pose.rotation.x, 0.0001f)
+            assertEquals(Vector3d(35.0, 70.0, 9.0), body.pose.position)
+        }
+    }
+
+    @Test
+    fun `a gesture alone has no authority over the body`() {
+        Body().use { body ->
+            val gestureOnly = scene.copy(animation = scene.animation.copy(nodes = listOf(gesture)))
+            ServerCutsceneRun(gestureOnly, at, false, { mapOf(id to body.root) }, { true }, { _, _ -> fail("Unexpected body update") }).use { run ->
+                repeat(11) { run.tick() }
+                assertEquals(1f, body.hand.localTransform.translation.x, 0.0001f)
+                assertEquals(0, body.writes)
+            }
+        }
+    }
+
+    @Test
+    fun `a viewer can lose and regain the entity without creating a copy or resetting time`() {
+        Scene(SceneContext.CLIENT_DATA).use { client ->
+            val actor = client.create("Smith")
+            val hand = actor.create("Hand")
+            CutsceneRun("cutscenes/test.dat", scene, context = SceneContext.CLIENT_DATA, serverDriven = true).use { run ->
+                run.advance(0.5f)
+                run.rebind(mapOf(id to actor))
+                assertEquals(1f, hand.localTransform.translation.x, 0.0001f)
+                run.rebind(emptyMap())
+                assertEquals(0f, hand.localTransform.translation.x)
+                assertTrue(run.root.children.isEmpty())
+                run.advance(0.25f)
+                run.rebind(mapOf(id to actor))
+                assertEquals(1.5f, hand.localTransform.translation.x, 0.0001f)
+            }
+        }
+    }
+
+    @Test
+    fun `viewer interpolation waits for the server and ignores stale reports`() {
+        val clock = CutsceneClock()
+        assertEquals(0f, clock.advance(10f))
+        clock.report(0)
+        assertEquals(0.025f, clock.advance(0.5f))
+        clock.report(6)
+        assertEquals(0.275f, clock.advance(0f))
+        clock.report(1)
+        assertEquals(0f, clock.advance(0f))
+    }
+}

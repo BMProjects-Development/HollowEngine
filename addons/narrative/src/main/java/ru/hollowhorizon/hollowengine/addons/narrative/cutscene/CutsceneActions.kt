@@ -175,6 +175,13 @@ fun Player.playCutsceneHere(
     )
 }
 
+/** Apply the final authored pose and release the presentation. */
+fun Player.skipCutscene() {
+    val player = this as? ServerPlayer ?: return
+    player.serverLevel().server.execute { CutsceneStreams.skip(player) }
+}
+
+/** Cancel at the last accepted placement. */
 fun Player.stopCutscene() {
     val player = this as? ServerPlayer ?: return
     player.serverLevel().server.execute {

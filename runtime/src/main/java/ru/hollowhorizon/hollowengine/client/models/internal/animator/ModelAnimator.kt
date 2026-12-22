@@ -1,6 +1,5 @@
 package ru.hollowhorizon.hollowengine.client.models.internal.animator
 
-import ru.hollowhorizon.hollowengine.common.animation.includesScene
 import ru.hollowhorizon.hollowengine.common.models.Animator
 import ru.hollowhorizon.hollowengine.common.models.AnimatorLayerSpec
 import ru.hollowhorizon.hollowengine.common.models.LayerBlendMode
@@ -96,8 +95,9 @@ class ModelAnimator {
             val finalWeight = weight * sampled.weightScale
             if (finalWeight <= 0f) return@forEach
 
-            if (layer !is SpecLayer || layer.spec.mask.includesScene) {
-                context.motionFrame?.add(sampled.pose.motion, finalWeight, layer.blendMode)
+            context.motionFrame?.let { frame ->
+                val motion = sampled.pose.motion
+                frame.add(if (layer is SpecLayer) motion.maskedBy(layer.spec.mask) else motion, finalWeight, layer.blendMode)
             }
             target.apply(sampled.pose, layer.blendMode, finalWeight, sampled.reference)
         }

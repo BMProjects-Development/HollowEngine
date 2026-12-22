@@ -23,6 +23,7 @@ data class CutsceneStream(
     @Serializable(with = ForUuid::class) val id: UUID,
     val dimension: String,
     val basis: CutsceneBasis,
+    val physical: Boolean = false,
 )
 
 /** A distant entity can be outside the viewer's entity tracking range even while its chunks are visible. */
@@ -43,26 +44,42 @@ internal class CutsceneAnchorPacket(
 internal class CutsceneProgressPacket(
     @Serializable(with = ForUuid::class) val id: UUID,
     val seconds: Float?,
+    val ready: Boolean = false,
 ) : HollowAddonPacket {
     override fun handle(player: Player) {
-        if (player is ServerPlayer) CutsceneStreams.progress(player, id, seconds)
+        if (player is ServerPlayer) CutsceneStreams.progress(player, id, seconds, ready)
+    }
+}
+
+@Serializable
+@HollowPacketHandler(HollowPacketHandler.Direction.TO_CLIENT)
+internal class CutsceneClockPacket(
+    @Serializable(with = ForUuid::class) val id: UUID,
+    val ticks: Long, val result: CutsceneResult? = null,
+) : HollowAddonPacket {
+    override fun handle(player: Player) {
+        if (isPhysicalClient && player.level().isClientSide) CutscenePlayer.clock(id, ticks, result)
     }
 }
 
 /** Owned by the server thread. A replacement gets a fresh ID even when replaying the same file. */
 internal object CutsceneStreams {
     private const val REPORT_TIMEOUT_TICKS = 20 * 15
-    private const val UPDATE_TICKS = 4
+    internal const val UPDATE_TICKS = 4
     private val sessions = mutableMapOf<UUID, Session>()
 
     private class Session(
-        val player: ServerPlayer, val stream: CutsceneStream, asset: CutsceneAsset, loop: Boolean,
+        val player: ServerPlayer, val stream: CutsceneStream, val asset: CutsceneAsset, loop: Boolean,
         val anchor: CutsceneAnchor,
     ) : AutoCloseable {
         val level = player.serverLevel()
         val duration = asset.duration
-        val plan = CutsceneChunkPlan(asset, stream.basis, loop,
-            asset.resolveCast(level, asset.participants.mapNotNull { level.getEntity(it.uuid) }))
+        val run = if (stream.physical) ServerCutsceneRun(asset, stream.basis, loop,
+            { asset.serverCast(level) }, { it.isEmbodied(level) }, { scene, save -> scene.publishPlacement(level, save) }
+        ) else null
+        private val localPlan = if (run == null) CutsceneChunkPlan(asset, stream.basis, loop) else null
+        val plan get() = run?.plan ?: checkNotNull(localPlan)
+        var ready = false
         var lastReport = level.server.tickCount
         var lastUpdate = lastReport - UPDATE_TICKS
         var pending: Float? = null
@@ -83,7 +100,7 @@ internal object CutsceneStreams {
             try {
                 if (level === player.level() && !player.hasDisconnected()) player.trackCameraChunks(stream.id, emptyList())
             } finally {
-                plan.close()
+                if (run != null) run.close() else localPlan?.close()
             }
         }
     }
@@ -99,19 +116,38 @@ internal object CutsceneStreams {
             null
         }
         val next = asset?.let {
-            val location = CutsceneLandmarks.capture(level, asset.placement.reference?.uuid)
+            val location = CutsceneLandmarks.capture(level, asset.placement.reference)
             val authored = asset.placement.resolve(location)
             val basis = requireNotNull(authored.basis) { "Cannot place $path: ${authored.problem}" }
-            val binding = if (asset.placement.reference == null) anchor else CutsceneAnchor.WHERE_RECORDED
+            val followsActor = asset.participants.any { it.uuid.toString() == anchor.entityUuid }
+            val binding = when {
+                asset.placement.reference != null -> CutsceneAnchor.WHERE_RECORDED
+                followsActor -> anchor.copy(follow = false)
+                else -> anchor
+            }
             val placement = CutsceneAnchors.place(basis, binding, CutsceneAnchors.target(binding, player))
-            val session = Session(player, CutsceneStream(UUID.randomUUID(), location.dimension, placement), asset, loop, binding)
-            if (session.plan.hasCameras) session else {
+            val stream = CutsceneStream(UUID.randomUUID(), location.dimension, placement, asset.participants.isNotEmpty())
+            val session = Session(player, stream, asset, loop, binding)
+            try {
+                if (session.run != null) {
+                    val previous = sessions.values.lastOrNull { it.player === player && it.run?.started == true }
+                    for (other in sessions.values) {
+                        if (other.player === player || other.level !== level) continue
+                        require(other.asset.participants.none { it in asset.participants }) { "Cutscene participant is already in use" }
+                    }
+                    session.run.validate(previous?.run)
+                }
+                if (session.run != null || session.plan.hasCameras) session else {
+                    session.close()
+                    null
+                }
+            } catch (failure: Exception) {
                 session.close()
-                null
+                throw failure
             }
         }
         try {
-            PlayCutscenePacket(path, loop, anchor, next?.stream).send(player)
+            PlayCutscenePacket(path, loop, next?.anchor ?: anchor, next?.stream).send(player)
         } catch (failure: Exception) {
             next?.close()
             throw failure
@@ -120,7 +156,7 @@ internal object CutsceneStreams {
         if (next != null) sessions[next.stream.id] = next
     }
 
-    fun progress(player: ServerPlayer, id: UUID, seconds: Float?) {
+    fun progress(player: ServerPlayer, id: UUID, seconds: Float?, ready: Boolean) {
         val session = sessions[id] ?: return
         if (player !== session.player || player.level() !== session.level) return
         if (seconds == null) {
@@ -129,10 +165,11 @@ internal object CutsceneStreams {
         }
         if (seconds !in 0f..session.duration) return
         session.lastReport = session.level.server.tickCount
-        session.pending = seconds
+        if (ready) session.ready = true
+        session.pending = session.run?.seconds ?: seconds
     }
 
-    @SubscribeEvent
+    @SubscribeEvent(priority = 1)
     fun tick(event: TickEvent.Server) {
         if (sessions.isEmpty()) return
         val now = event.server.tickCount
@@ -145,19 +182,46 @@ internal object CutsceneStreams {
                 now - session.lastReport > REPORT_TIMEOUT_TICKS) {
                 iterator.remove()
                 session.close()
+                if (session.run != null && player.level() === session.level && !player.hasDisconnected()) {
+                    CutsceneClockPacket(session.stream.id, session.run.ticks, CutsceneResult.CANCELLED).send(player)
+                }
                 continue
             }
-            val seconds = session.pending ?: continue
-            if (now - session.lastUpdate < UPDATE_TICKS) continue
-            session.pending = null
-            session.lastUpdate = now
+            val run = session.run
             try {
-                session.update(seconds)
+                if (run != null && session.ready) {
+                    run.tick()
+                    if (run.result != null || run.ticks % UPDATE_TICKS == 0L)
+                        CutsceneClockPacket(session.stream.id, run.ticks, run.result).send(player)
+                    if (run.result != null) {
+                        iterator.remove()
+                        session.close()
+                        continue
+                    }
+                }
+                val seconds = session.pending ?: continue
+                if (now - session.lastUpdate < UPDATE_TICKS) continue
+                session.pending = null
+                session.lastUpdate = now
+                session.update(run?.seconds ?: seconds)
             } catch (failure: Exception) {
                 iterator.remove()
                 session.close()
-                HollowEngine.LOGGER.error("Failed to stream cutscene cameras for {}", player.uuid, failure)
+                if (run != null) CutsceneClockPacket(session.stream.id, run.ticks, CutsceneResult.FAILED).send(player)
+                HollowEngine.LOGGER.error("Failed to play cutscene for {}", player.uuid, failure)
             }
+        }
+    }
+
+    fun skip(player: ServerPlayer) {
+        val owned = sessions.values.filter { it.player === player }
+        val session = owned.lastOrNull()
+        try {
+            for (previous in owned.dropLast(1)) sessions.remove(previous.stream.id)?.close()
+            session?.run?.skip()
+        } finally {
+            stop(player)
+            StopCutscenePacket.send(player)
         }
     }
 

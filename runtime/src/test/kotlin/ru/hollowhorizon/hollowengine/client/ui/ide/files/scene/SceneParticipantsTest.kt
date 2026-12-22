@@ -138,6 +138,37 @@ class SceneParticipantsTest : SceneEditorFixture() {
     }
 
     @Test
+    fun `detaching a physical prop records its placement without keying the model or scale`() = TestComponentTypes().use { types ->
+        types.registerConstraints()
+        val actors = listOf(participant(first, 8.0, ScenePrefab.empty()), participant(second, 2.0, ScenePrefab.empty()))
+        val document = EditableAnimation(AnimationAsset(duration = 4f), UndoHistory())
+        Scene(ClientSceneContext()).use { stage ->
+            val root = stage.create("stage")
+            val session = AnimationTimelineSession(document) { root }
+            session.sync()
+            SceneAnimationPlayback().use { player ->
+                SceneParticipants().use { cast ->
+                    cast.sync(root, actors, session)
+                    val key = assertNotNull(session.addComponent(emptyList(), ChildOf(model), isScene = true, owner = second))
+                    val entry = assertNotNull(session.componentEntry(key))
+                    session.timeline.applyCurrentTime(1f)
+                    cast.evaluate(player, root, session, emptyMap())
+                    assertNull(cast.error)
+                    val prop = cast.actors.getValue(second).root
+                    assertEquals(8f, prop.worldTransform.m03, 0.001f)
+                    assertTrue(session.detachChildOfKeepingPose(prop, key, entry))
+                    assertTrue(document.animation.nodes.all { it.target == SceneAddress.scene(second) && it.property != NodeTrackProperty.SCALE })
+                    session.timeline.applyCurrentTime(2f)
+                    cast.evaluate(player, root, session, emptyMap())
+                    assertNull(cast.error)
+                    assertFalse(prop.scene.componentEnabled(key.id))
+                    assertEquals(8f, prop.worldTransform.m03, 0.001f)
+                }
+            }
+        }
+    }
+
+    @Test
     fun `identical component IDs are keyed only on the chosen owner and attachments are temporary`() {
         val cameraId = UUID.randomUUID()
         val prefab = Scene(SceneContext.SERVER_DATA).use { scene ->

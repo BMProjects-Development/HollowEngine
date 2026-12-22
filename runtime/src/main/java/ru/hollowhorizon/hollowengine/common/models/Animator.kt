@@ -321,6 +321,14 @@ data class BoneMask(
     val excludes: Set<String> = emptySet(),
     @EditorName("$LAYER_LANG.mask.scene")
     val includeScene: Boolean = true,
+    @EditorName("$LAYER_LANG.mask.scene_x")
+    val sceneX: Boolean = true,
+    @EditorName("$LAYER_LANG.mask.scene_y")
+    val sceneY: Boolean = true,
+    @EditorName("$LAYER_LANG.mask.scene_z")
+    val sceneZ: Boolean = true,
+    @EditorName("$LAYER_LANG.mask.scene_rotation")
+    val sceneRotation: Boolean = true,
 ) {
     companion object {
         fun full() = BoneMask(emptySet(), emptySet())

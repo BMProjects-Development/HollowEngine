@@ -1,6 +1,7 @@
 package ru.hollowhorizon.hollowengine.addons.narrative.cutscene
 
 import net.minecraft.client.Minecraft
+import kotlinx.serialization.Serializable
 import ru.hollowhorizon.hollowengine.client.models.internal.animator.AnimatorEvaluationContext
 import ru.hollowhorizon.hollowengine.client.models.internal.animator.AnimatorExpressionEvaluator
 import ru.hollowhorizon.hollowengine.client.scene.ClientSceneContext
@@ -15,6 +16,7 @@ import ru.hollowhorizon.hollowengine.common.scene.Scene
 import ru.hollowhorizon.hollowengine.common.scene.SceneContext
 import java.util.UUID
 
+@Serializable
 enum class CutsceneResult { COMPLETED, CANCELLED, REPLACED, FAILED }
 
 /** One isolated client timeline. Only its owner advances time, never an individual view. */
@@ -28,26 +30,28 @@ class CutsceneRun(
     serverPlacement: CutsceneBasis? = null,
     actors: Map<UUID, SceneObject> = emptyMap(),
     deferred: Boolean = false,
+    private val serverDriven: Boolean = false,
 ) : AutoCloseable {
     val id: UUID = UUID.randomUUID()
     internal val follows = asset.placement.reference == null && CutsceneAnchors.follows(anchor)
     var placement: CutsceneBasis = serverPlacement ?: resolvePlacement(asset.placement, location, anchor, path)
         private set
     private var space = placement.space
+    private val cast = actors.toMutableMap()
     private val scene = Scene(when (context) {
         null -> ClientSceneContext(placement = { space })
         is ClientSceneContext -> ClientSceneContext(context.hostEntity, context.preserveUnresolvedBindings) { space }
         else -> object : SceneContext by context {
             override fun worldSpace() = space
-            override fun resolveExternalScene(ownerId: UUID) = actors[ownerId]
-            override fun resolveExternalOwner(ownerId: UUID) = actors[ownerId]?.scene
+            override fun resolveExternalScene(ownerId: UUID) = cast[ownerId]
+            override fun resolveExternalOwner(ownerId: UUID) = cast[ownerId]?.scene
         }
-    }.also { if (it is ClientSceneContext) it.externalRoots = actors })
+    }.also { if (it is ClientSceneContext) it.externalRoots = cast })
     val root = scene.create("cutscene")
     private val playback = SceneAnimationPlayback()
     private val views = mutableSetOf<CutsceneView>()
     private val expressions = AnimatorEvaluationContext()
-    private val prepared: SceneAnimationBinding.Prepared
+    private var prepared: SceneAnimationBinding.Prepared
     private var binding: SceneAnimationBinding? = null
     private val cursor = ClipCursor()
     var onMarker: ((TimelineEvent) -> Unit)? = null
@@ -66,7 +70,7 @@ class CutsceneRun(
         try {
             require(scene.context.side == LogicalSide.CLIENT)
             asset.scene.applyTo(root)
-            prepared = asset.prepare(root, actors)
+            prepared = asset.prepare(root, cast, partial = serverDriven)
             if (deferred) playback.seek(root, prepared.stageAnimation, 0f) else activate()
         } catch (failure: Exception) {
             runCatching { finish(CutsceneResult.FAILED) }.exceptionOrNull()?.let(failure::addSuppressed)
@@ -75,6 +79,17 @@ class CutsceneRun(
     }
 
     internal fun validateReplacement(previous: CutsceneRun?) = prepared.validateReplacement(previous?.binding)
+
+    internal fun rebind(next: Map<UUID, SceneObject>) {
+        check(serverDriven && result == null)
+        if (next == cast && binding?.isActive == true) return
+        binding?.close()
+        cast.clear()
+        cast.putAll(next)
+        prepared = asset.prepare(root, cast, partial = true)
+        binding = prepared.activate(stageSampledSeparately = true)
+        sample(seconds)
+    }
 
     internal fun activate() {
         check(binding == null && result == null)
@@ -109,7 +124,10 @@ class CutsceneRun(
         require(deltaSeconds.isFinite() && deltaSeconds >= 0f)
         if (result != null || paused || speed == 0f) return
         val duration = asset.duration
-        if (duration == 0f) return finish(CutsceneResult.COMPLETED)
+        if (duration == 0f || !loop && seconds >= duration) {
+            if (!serverDriven) finish(CutsceneResult.COMPLETED)
+            return
+        }
         val delta = speed * deltaSeconds
         require(delta.isFinite())
         if (delta == 0f) return
@@ -122,7 +140,7 @@ class CutsceneRun(
             if (result != null) return
             onMarker?.invoke(marker)
         }
-        if (!loop && step.time >= duration) finish(CutsceneResult.COMPLETED)
+        if (!serverDriven && !loop && step.time >= duration) finish(CutsceneResult.COMPLETED)
     }
 
     private fun sample(time: Float) {

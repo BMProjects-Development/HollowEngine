@@ -105,14 +105,14 @@ internal class AnimationKeyRecorder(
         val enabled = tracks.propertyOf(fieldId(key, ComponentFields.ENABLED_PROPERTY)) ?: return false
         val position = tracks.propertyOf(boneId(address, NodeTrackProperty.POSITION)) ?: return false
         val rotation = tracks.propertyOf(boneId(address, NodeTrackProperty.ROTATION)) ?: return false
-        val scale = tracks.propertyOf(boneId(address, NodeTrackProperty.SCALE)) ?: return false
-        if (listOf(enabled, position, rotation, scale).any(timeline::isLocked)) return false
+        val scale = if (address.isScene) null else tracks.propertyOf(boneId(address, NodeTrackProperty.SCALE)) ?: return false
+        if (listOfNotNull(enabled, position, rotation, scale).any(timeline::isLocked)) return false
         timeline.edit(UndoLabel(animationKey("child_of_detach_keep_pose"))) {
             transition(enabled, floatArrayOf(0f), floatArrayOf(wasEnabled.channel()))
             transition(position, offset.position.channels(), previous(address, NodeTrackProperty.POSITION).channels())
             transition(rotation, rotation.channelsFor(offset.rotationEulerDeg, timeline.currentTime),
                 rotation.channelsFor(previous(address, NodeTrackProperty.ROTATION), timeline.currentTime))
-            transition(scale, offset.scale.channels(), previous(address, NodeTrackProperty.SCALE).channels())
+            if (scale != null) transition(scale, offset.scale.channels(), previous(address, NodeTrackProperty.SCALE).channels())
         }
         preview.releaseEnabled(key)
         preview.releaseBone(address)

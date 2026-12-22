@@ -37,6 +37,7 @@ internal class AnimationRole(val address: SceneAddress, val actor: AnimationActo
     val label get() = address.owner?.toString() ?: address.path.joinToString("/").ifEmpty { "<stage>" }
     val claims = linkedSetOf<AnimationChannel>()
     val placementConstraints = linkedSetOf<UUID>()
+    var suppliesPose = false
 
     fun claim(node: ComponentOwner, property: String, component: UUID? = null) {
         claims += AnimationChannel(node, component, property)

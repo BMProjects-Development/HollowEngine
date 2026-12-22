@@ -19,8 +19,8 @@ internal object CutsceneLandmarks {
     fun capture(level: ClientLevel, only: UUID? = null): CutsceneLocation =
         capture(level, level.entitiesForRendering(), only)
 
-    fun capture(level: ServerLevel, only: UUID?): CutsceneLocation =
-        capture(level, listOfNotNull(only?.let(level::getEntity)), only)
+    fun capture(level: ServerLevel, landmark: CutsceneLandmark?): CutsceneLocation =
+        capture(level, listOfNotNull(landmark?.resolve(level)), landmark?.uuid)
 
     private fun capture(level: Level, entities: Iterable<Entity>, only: UUID?): CutsceneLocation {
         val invalid = mutableSetOf<UUID>()

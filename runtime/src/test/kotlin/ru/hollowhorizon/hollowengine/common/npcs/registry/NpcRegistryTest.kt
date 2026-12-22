@@ -16,6 +16,7 @@ import kotlin.io.path.writeText
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertTrue
 
 class NpcRegistryTest {
     @TempDir
@@ -23,6 +24,19 @@ class NpcRegistryTest {
 
     private val file: Path get() = directory.resolve("npcs.dat")
     private val uuid = UUID.randomUUID()
+
+    @Test
+    fun movingAnInstanceUpdatesTheChunkIndexWithoutReplacingItsData() {
+        val registry = load()
+        val start = record()
+        val moved = start.copy(position = Vec3(-37.0, 83.0, 21.0))
+        registry.put(start, entity(42))
+        registry.putMetadata(moved)
+        assertTrue(registry.inChunk(OVERWORLD, start.chunk).isEmpty())
+        assertEquals(moved, registry.inChunk(OVERWORLD, moved.chunk).single())
+        assertEquals(entity(42), registry.entityNbt(uuid))
+        registry.close()
+    }
 
     @Test
     fun `an unsupported scene survives a registry rewrite`() {

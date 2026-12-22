@@ -53,6 +53,16 @@ class ServerWorldObjects internal constructor(
     /** Whether the object's live body currently stands in a loaded chunk. */
     fun isLoaded(uuid: UUID): Boolean = uuid in bodies
 
+    internal fun cached(uuid: UUID) = instances[uuid]?.takeUnless { it.isRemoved }
+
+    fun publishPlacement(entity: WorldObjectEntity, save: Boolean = false) {
+        val previous = index[entity.uuid] ?: return
+        if (instances[entity.uuid] !== entity || entity.isRemoved) return
+        val record = if (save) capture(entity) else recordOf(entity, previous.id).also(index::putMetadata)
+        val level = entity.level() as ServerLevel
+        if (entity.uuid !in bodies && level.areEntitiesLoaded(record.chunk)) embody(record)
+    }
+
     /** The live body in a loaded chunk, or `null` when unloaded or absent; never loads chunks. */
     fun loadedEntity(uuid: UUID): WorldObjectEntity? = instances[uuid]?.takeIf { uuid in bodies && !it.isRemoved }
 
