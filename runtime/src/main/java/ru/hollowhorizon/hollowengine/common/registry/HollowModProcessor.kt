@@ -45,24 +45,6 @@ object HollowModProcessor {
             else HollowEngine.LOGGER.warn("Unsupported packet: ${type.simpleName}")
         }
 
-        registerClassHandler<ConfigName> { type, _ ->
-            (type.kotlin.objectInstance as Config).initialize()
-        }
-
-        registerClassHandler<Polymorphic> { type, annotation ->
-            NBT_TAGS.computeIfAbsent(annotation.baseClass) { ArrayList() }.add(type.kotlin)
-        }
-
-        registerClassHandler<Registerable> { type, _ ->
-            ComponentRegistry.registerAnnotated(type)
-        }
-
-        registerClassHandler<HollowPacketHandler> { type, _ ->
-            @Suppress("UNCHECKED_CAST")
-            if (HollowPacket::class.java.isAssignableFrom(type)) registerPacket(type as Class<HollowPacket>)
-            else HollowEngine.LOGGER.warn("Unsupported packet: ${type.simpleName}")
-        }
-
         registerMethodHandler<SubscribeEvent> { method, _ ->
             val listener = if (method.isStatic()) {
                 handles.createStaticEventListener(method)
