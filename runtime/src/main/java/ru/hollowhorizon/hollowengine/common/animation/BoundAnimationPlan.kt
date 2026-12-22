@@ -134,6 +134,7 @@ internal class BoundAnimationPlan(
         }
         for (track in asset.properties) {
             if (track.target?.owner in untracked) continue
+            if ((!track.discreteVisible || track.discrete.isEmpty()) && track.curves.none { it.visible && it.keys.isNotEmpty() }) continue
             val dest = resolve(scope, track.target)
             val id = requireNotNull(track.componentId) { "Missing component ID at '${dest.path}'" }
             checks += { validateField(dest, id, track) }
@@ -153,7 +154,7 @@ internal class BoundAnimationPlan(
                     resolve(scope, path)
                 }
             }
-            if (dest.path.isScene && track.curves.none { it.visible && it.keys.isNotEmpty() }) continue
+            if (track.curves.none { it.visible && it.keys.isNotEmpty() }) continue
             dest.role.claim(dest.owner, track.property.name)
             part(dest.role).nodes += track.copy(target = scope.relative(dest), node = dest.node.name)
         }

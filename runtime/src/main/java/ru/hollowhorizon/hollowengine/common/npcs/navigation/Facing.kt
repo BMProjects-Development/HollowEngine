@@ -73,6 +73,12 @@ internal class WalkFacing(private val mob: Mob) {
 
     val isBackstepping: Boolean get() = backstep != null
 
+    fun reset() {
+        setMove(Facing.Path)
+        look = null
+        backstep = null
+    }
+
     fun setMove(facing: Facing) {
         move = facing
         moveSince = mob.level().gameTime

@@ -37,6 +37,7 @@ internal class ServerCutsceneRun(
     private val embodied: (Scene) -> Boolean,
     private val publish: (Scene, Boolean) -> Unit,
 ) : AutoCloseable {
+    private val control = CutsceneControl()
     private val cursor = ClipCursor()
     private val mode = if (loop) AnimationPlayMode.Loop else AnimationPlayMode.Once
     private val expressions = AnimatorEvaluationContext()
@@ -53,10 +54,18 @@ internal class ServerCutsceneRun(
     var result: CutsceneResult? = null
         private set
 
-    fun validate(previous: ServerCutsceneRun?) = plan.prepared.validateReplacement(previous?.binding)
+    val controlledIds = actors.filterValues { it.scene in plan.prepared.animatedParticipants }.keys
+
+    fun validate(previous: ServerCutsceneRun?) {
+        plan.prepared.validateReplacement(previous?.binding)
+        control.validate(plan.prepared.animatedParticipants, previous?.control)
+    }
 
     private fun activate() {
-        val next = plan.prepared.activate(stageSampledSeparately = true)
+        val prepared = plan.prepared
+        prepared.validateReplacement(null)
+        control.bind(prepared.animatedParticipants)
+        val next = prepared.activate(stageSampledSeparately = true, npcOwner = control.owner)
         try {
             next.beginStage(origin, actors.entries.associate { (id, root) -> root.scene to initial.getValue(id) })
             binding = next
@@ -66,8 +75,7 @@ internal class ServerCutsceneRun(
         }
     }
 
-    private fun place(time: Float) {
-        check(result == null)
+    private fun place(time: Float) = try {
         if (binding?.isActive != true) {
             if (actors.values.any { it.isRemoved || it.scene.isClosed }) {
                 binding?.close()
@@ -80,6 +88,9 @@ internal class ServerCutsceneRun(
         val active = checkNotNull(binding)
         active.placeAt(time, embodied = embodied)
         active.stagedScenes.forEach { publish(it, false) }
+    } catch (failure: Exception) {
+        runCatching { finish(CutsceneResult.FAILED) }.exceptionOrNull()?.let(failure::addSuppressed)
+        throw failure
     }
 
     fun tick() {
@@ -110,11 +121,15 @@ internal class ServerCutsceneRun(
     fun finish(reason: CutsceneResult) {
         if (result != null) return
         result = reason
-        plan.use {
-            val active = binding ?: return@use
-            active.close()
-            for (scene in active.stagedScenes) {
-                if (!scene.isClosed) publish(scene, true)
+        control.use {
+            plan.use {
+                val active = binding
+                if (active != null) {
+                    active.close()
+                    for (scene in active.stagedScenes) {
+                        if (!scene.isClosed) publish(scene, true)
+                    }
+                }
             }
         }
     }

@@ -6,12 +6,62 @@ import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class NpcActionControllerTest {
+    @Test
+    fun `exclusive control preempts standard actions together and cannot be displaced by another run`() = runTest {
+        val controller = NpcActionController(backgroundScope)
+        val owner = NpcActionOwner(NpcActionPriority.CUTSCENE)
+        val other = NpcActionOwner(NpcActionPriority.CUTSCENE)
+        val running = NpcActionKeys.standard.map { key -> controller.start(key) { awaitCancellation() } }
+        val custom = controller.start(NpcActionKey("test:custom")) { awaitCancellation() }
+        runCurrent()
+        controller.takeControl(owner)
+        runCurrent()
+        assertTrue(running.all { it.status == NpcActionStatus.PREEMPTED })
+        assertTrue(custom.isActive)
+        assertFailsWith<IllegalStateException> { controller.takeControl(other) }
+        for (key in NpcActionKeys.standard) {
+            controller.cancel(key)
+            assertEquals(NpcActionPriority.CUTSCENE, controller.holder(key))
+            val denied = controller.startConcurrent(key, other) { error("must not start") }
+            assertFailsWith<Preempted> { denied.await() }
+        }
+        controller.release(owner)
+        controller.takeControl(other)
+        controller.release(owner)
+        assertTrue(controller.controlledBy(other))
+        controller.release(other)
+        assertTrue(NpcActionKeys.standard.all { controller.holder(it) == null })
+    }
+
+    @Test
+    fun `release resumes queued scripts but never replays an obsolete schedule`() = runTest {
+        val controller = NpcActionController(backgroundScope)
+        val owner = NpcActionOwner(NpcActionPriority.CUTSCENE)
+        val started = mutableListOf<String>()
+        controller.start(NpcActionKeys.MOVEMENT) { awaitCancellation() }
+        suspend fun scheduled() = actingAs(NpcActionPriority.SCHEDULE) {
+            controller.queue { controller.act(NpcActionKeys.MOVEMENT) { started += "obsolete" } }
+        }
+        val old = async { scheduled() }
+        runCurrent()
+        controller.takeControl(owner)
+        val queued = async { controller.queue { controller.act(NpcActionKeys.MOVEMENT) { started += "script" } } }
+        runCurrent()
+        assertFailsWith<Preempted> { old.await() }
+        assertFailsWith<Preempted> { scheduled() }
+        assertTrue(started.isEmpty())
+        controller.release(owner)
+        queued.await()
+        assertEquals(listOf("script"), started)
+    }
+
     @Test
     fun `starting an action cancels the previous action in the same channel`() = runTest {
         val dispatcher = StandardTestDispatcher(testScheduler)

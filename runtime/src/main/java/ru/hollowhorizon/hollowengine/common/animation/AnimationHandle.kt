@@ -11,6 +11,7 @@ import ru.hollowhorizon.hollowengine.client.models.internal.animator.wrapTime
 import ru.hollowhorizon.hollowengine.common.attachments.api.AttachmentRegistry
 import ru.hollowhorizon.hollowengine.common.attachments.api.sceneObject
 import ru.hollowhorizon.hollowengine.common.attachments.api.sceneObjectOrNull
+import ru.hollowhorizon.hollowengine.common.entities.NpcEntity
 import ru.hollowhorizon.hollowengine.common.events.SubscribeEvent
 import ru.hollowhorizon.hollowengine.common.events.tick.TickEvent
 import ru.hollowhorizon.hollowengine.common.models.AnimationExpression
@@ -131,7 +132,7 @@ class AnimationHandle internal constructor(
         }
     }
 
-    private fun isThis(spec: ClipAnimationLayerSpec) = spec.id == layer.id && spec.startGameTime == layer.startGameTime
+    internal fun isThis(spec: ClipAnimationLayerSpec) = spec.id == layer.id && spec.startGameTime == layer.startGameTime
 
     private fun fire(name: String) {
         listeners[name]?.toList()?.forEach { action ->
@@ -178,6 +179,7 @@ object AnimationPlayback {
         playMode: AnimationPlayMode = AnimationPlayMode.Once,
     ): AnimationHandle? {
         check(!entity.level().isClientSide) { "Animations are started on the server" }
+        if (entity is NpcEntity && entity.isControlled) return null
         require(speed.isFinite() && fadeIn.isFinite() && fadeOut.isFinite())
         val model = entity.sceneObjectOrNull?.firstModelLocation()
         val id = ModelAnimations.playbackId(animation, model)
@@ -213,6 +215,7 @@ object AnimationPlayback {
 
     /** Stops [animation] on [entity] however it was started. */
     fun stop(entity: Entity, animation: String, fadeOut: Float) {
+        if (entity is NpcEntity && entity.isControlled) return
         val model = entity.sceneObjectOrNull?.firstModelLocation()
         val id = ModelAnimations.playbackId(animation, model)
         val handles = playing.filter { it.entity === entity && it.layerId == id && it.isPlaying }
@@ -231,10 +234,23 @@ object AnimationPlayback {
     }
 
     fun clear(entity: Entity) {
+        if (entity is NpcEntity && entity.isControlled) return
         edit(entity, createIfMissing = false) { component ->
             component.withLayers(component.layers.filterNot { it is ClipAnimationLayerSpec })
         }
         playing.filter { it.entity === entity }.forEach(AnimationHandle::replaced)
+    }
+
+    /** Remove script playback while preserving authored animator layers. */
+    internal fun interrupt(entity: Entity) {
+        val handles = playing.filter { it.entity === entity && it.isPlaying }
+        if (handles.isEmpty()) return
+        edit(entity, createIfMissing = false) { component ->
+            component.withLayers(component.layers.filterNot { layer ->
+                layer is ClipAnimationLayerSpec && handles.any { it.isThis(layer) }
+            })
+        }
+        handles.forEach(AnimationHandle::replaced)
     }
 
     internal fun animatorOf(entity: Entity): AnimatorComponent? = entity.sceneObjectOrNull?.rootAnimator()

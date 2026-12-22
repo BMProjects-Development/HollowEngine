@@ -1,7 +1,10 @@
 package ru.hollowhorizon.hollowengine.addons.narrative.cutscene
 
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.test.runTest
 import org.joml.Vector3d
 import ru.hollowhorizon.hollowengine.common.animation.*
+import ru.hollowhorizon.hollowengine.common.npcs.actions.*
 import ru.hollowhorizon.hollowengine.common.scene.*
 import ru.hollowhorizon.hollowengine.common.utils.math.QuatF
 import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
@@ -40,6 +43,81 @@ class ServerCutsceneRunTest {
     }
 
     @Test
+    fun `a reference alone stays free and an animated gesture controls all standard actions until release`() = runTest {
+        Body().use { smith ->
+            Body().use { observer ->
+                val witness = UUID.randomUUID()
+                val actions = NpcActionController(backgroundScope)
+                val other = NpcActionController(backgroundScope)
+                smith.scene.setExtension(actions)
+                observer.scene.setExtension(other)
+                val walk = actions.start(NpcActionKeys.MOVEMENT) { awaitCancellation() }
+                val otherWalk = other.start(NpcActionKeys.MOVEMENT) { awaitCancellation() }
+                val muted = gesture.copy(target = SceneAddress.external(witness, "Hand"),
+                    curves = gesture.curves.map { it.copy(visible = false) })
+                val asset = scene.copy(animation = scene.animation.copy(nodes = listOf(gesture, muted)),
+                    participants = listOf(key, CutsceneLandmark(witness, LandmarkKind.NPC)))
+                fun create() = ServerCutsceneRun(asset, at, false, { mapOf(id to smith.root, witness to observer.root) },
+                    { true }, { _, _ -> })
+                val released = mutableListOf<UUID>()
+                CutsceneParticipantReleased.register { event ->
+                    if (event.scene === smith.scene && !actions.isControlled && smith.scene.cutsceneRunId == null)
+                        released += event.runId
+                }.use {
+                    val run = create()
+                    run.validate(null)
+                    assertNull(smith.scene.extensionOrNull<CutsceneControlled>())
+                    assertTrue(walk.isActive)
+                    run.tick()
+                    val active = assertNotNull(smith.scene.cutsceneRunId)
+                    assertTrue(actions.isControlled)
+                    assertFalse(walk.isActive)
+                    assertNull(observer.scene.extensionOrNull<CutsceneControlled>())
+                    assertTrue(otherWalk.isActive)
+                    create().use { next ->
+                        assertFailsWith<IllegalArgumentException> { next.validate(null) }
+                        next.validate(run)
+                        run.close()
+                        assertEquals(listOf(active), released)
+                        next.tick()
+                        run.close()
+                        assertNotEquals(active, assertNotNull(smith.scene.cutsceneRunId))
+                        next.skip()
+                    }
+                    assertEquals(2, released.size)
+                    assertNull(smith.scene.cutsceneRunId)
+                    assertTrue(otherWalk.isActive)
+                }
+            }
+        }
+    }
+
+    @Test
+    fun `failure to interrupt the second actor releases the first actor and both markers`() = runTest {
+        Body().use { smith ->
+            Body().use { helper ->
+                val second = UUID.randomUUID()
+                val actions = NpcActionController(backgroundScope)
+                val refused = NpcActionController(backgroundScope) { error("interrupted") }
+                smith.scene.setExtension(actions)
+                helper.scene.setExtension(refused)
+                val asset = scene.copy(animation = scene.animation.copy(nodes = listOf(gesture,
+                    gesture.copy(target = SceneAddress.external(second, "Hand")))),
+                    participants = listOf(key, CutsceneLandmark(second, LandmarkKind.NPC)))
+                ServerCutsceneRun(asset, at, false, { mapOf(id to smith.root, second to helper.root) },
+                    { true }, { _, _ -> }).use { run ->
+                    assertFailsWith<IllegalStateException> { run.tick() }
+                    assertEquals(CutsceneResult.FAILED, run.result)
+                    assertFalse(actions.isControlled)
+                    assertFalse(refused.isControlled)
+                    assertNull(smith.scene.cutsceneRunId)
+                    assertNull(helper.scene.cutsceneRunId)
+                }
+            }
+        }
+    }
+
+    @Test
     fun `a chunk transition rebinds once at the current time without resetting the route`() {
         Body().use { previous ->
             Body().use { current ->
@@ -54,6 +132,8 @@ class ServerCutsceneRunTest {
                     { _, save -> if (save) saves += body.pose.position.x }).use { run ->
                     assertEquals(0, body.writes)
                     repeat(6) { run.tick() }
+                    val oldState = assertNotNull(previous.scene.extensionOrNull<CutsceneControlled>())
+                    val runId = assertNotNull(oldState.runId)
                     assertEquals(Vector3d(105.0, 70.0, 9.0), body.pose.position)
                     assertEquals(0f, body.hand.localTransform.translation.x)
                     assertEquals(1, lookups)
@@ -64,10 +144,13 @@ class ServerCutsceneRunTest {
                     body = current
                     run.tick()
                     assertEquals(111.0, current.pose.position.x, 0.0001)
+                    assertEquals(runId, current.scene.cutsceneRunId)
+                    assertNull(oldState.runId)
                     assertEquals(2, lookups)
                     assertEquals(1, current.writes)
                     live = false
                     run.skip()
+                    assertNull(current.scene.cutsceneRunId)
                     assertEquals(CutsceneResult.COMPLETED, run.result)
                     assertEquals(120.0, current.pose.position.x)
                     assertEquals(listOf(120.0), saves)

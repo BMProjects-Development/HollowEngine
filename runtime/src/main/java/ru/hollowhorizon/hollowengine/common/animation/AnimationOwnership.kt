@@ -110,7 +110,7 @@ internal class AnimationOwnership : AutoCloseable {
     private val actions = mutableListOf<NpcAction<Unit>>()
     val active get() = actions.all { it.isActive }
 
-    fun acquire(roles: List<AnimationRole>, onLost: () -> Unit) {
+    fun acquire(roles: List<AnimationRole>, npcOwner: NpcActionOwner?, onLost: () -> Unit) {
         val controllers = linkedMapOf<NpcActionController, MutableSet<NpcActionKey>>()
         for (role in roles) {
             for (key in role.claims) {
@@ -118,6 +118,10 @@ internal class AnimationOwnership : AutoCloseable {
             }
             if (role.claims.isEmpty()) continue
             val controller = role.actor.actions ?: continue
+            if (npcOwner != null) {
+                check(controller.controlledBy(npcOwner)) { "NPC control was lost for '${role.label}'" }
+                continue
+            }
             val channels = controllers.getOrPut(controller) { linkedSetOf(NpcActionKeys.ANIMATION) }
             if (role.placementConstraints.isNotEmpty() || role.claims.any { it.node is Scene && it.component == null }) {
                 channels += NpcActionKeys.MOVEMENT

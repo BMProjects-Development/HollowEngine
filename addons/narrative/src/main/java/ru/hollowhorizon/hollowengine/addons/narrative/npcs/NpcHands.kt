@@ -71,6 +71,7 @@ fun NpcEntity.useBlockNow(
     reach: Double = DEFAULT_INTERACTION_REACH,
     face: Direction? = null,
 ): InteractionResult {
+    if (isControlled) return InteractionResult.FAIL
     val blockPos = BlockPos.containing(pos)
     val target = Vec3.atCenterOf(blockPos)
     if (eyePosition.distanceToSqr(target) > reach * reach) return InteractionResult.FAIL
@@ -165,6 +166,7 @@ fun NpcEntity.interactNow(
     hand: InteractionHand = InteractionHand.MAIN_HAND,
     reach: Double = DEFAULT_INTERACTION_REACH,
 ): InteractionResult {
+    if (isControlled) return InteractionResult.FAIL
     if (target.level() !== level() || distanceToSqr(target) > reach * reach) return InteractionResult.FAIL
     syncFakePlayer()
     val result = fakePlayer.interactOn(target, hand)
