@@ -25,13 +25,22 @@ data class UiGutterMarker(
     val tint: UiColor? = null,
 )
 
-/** Keep a marker column and a fold column available even between asynchronous analysis results. */
+/** Keep marker capacity stable while asynchronous analysis is pending. */
 internal class TextFieldGutterCapacity {
     private var markerColumns by mutableIntStateOf(1)
 
-    fun width(markers: List<UiGutterMarker>, lines: List<EditableFieldLine>, fontSize: Float): Float {
+    fun width(
+        markers: List<UiGutterMarker>,
+        lines: List<EditableFieldLine>,
+        fontSize: Float,
+        preserveCapacity: Boolean,
+    ): Float {
         val required = markers.groupingBy { lines.lineIndex(it.offset) }.eachCount().values.maxOrNull() ?: 0
-        markerColumns = maxOf(markerColumns, required)
+        markerColumns = if (preserveCapacity) {
+            maxOf(markerColumns, required)
+        } else {
+            required.coerceAtLeast(1)
+        }
         return (markerColumns + 1) * gutterSlotSize(fontSize)
     }
 }

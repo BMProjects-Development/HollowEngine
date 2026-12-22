@@ -28,6 +28,7 @@ import ru.hollowhorizon.hollowengine.client.ui.ide.preview.*
 import ru.hollowhorizon.hollowengine.client.ui.ide.remote.RemoteProjectEditorStatus
 import ru.hollowhorizon.hollowengine.client.ui.ide.remote.RemoteProjectPanelController
 import ru.hollowhorizon.hollowengine.client.ui.ide.remote.RemoteProjectSourceDropdown
+import ru.hollowhorizon.hollowengine.client.ui.ide.remote.RemoteProjectTokenDialog
 import ru.hollowhorizon.hollowengine.client.ui.ide.remote.RemoteProjectWorkspace
 import ru.hollowhorizon.hollowengine.client.ui.ide.timeline.ui.TimelineDock
 import ru.hollowhorizon.hollowengine.client.ui.inspector.AssetPickerDialog
@@ -182,6 +183,9 @@ object HollowIdeOverlay {
         tabChanged = { dock.updateItem(it.dockItem()) },
         analysisChanged = { editorAnalysisRevision++ },
     )
+    private val previewDocuments = HollowIdePreviewDocuments(model, remoteProject, ::openFileDockItem) { file, next, label, mergeKey ->
+        applyEditorText(file, next, editorState(file).caret, label, mergeKey)
+    }
     private val remotePanel = RemoteProjectPanelController(remoteProject, ::focusProjectTree) {
         activeRuntime().let { it.mouseX to it.mouseY }
     }
@@ -1101,6 +1105,15 @@ object HollowIdeOverlay {
         IdeInspectorHost.pending?.let { request -> AssetPickerDialog(request) { IdeInspectorHost.pending = null } }
         codeRename.Dialog()
         if (!expanded) return
+        if (remoteTokenDialog) {
+            RemoteProjectTokenDialog(
+                onUnlocked = {
+                    remoteTokenDialog = false
+                    selectProjectSource(true)
+                },
+                onDismiss = { remoteTokenDialog = false },
+            )
+        }
         HollowIdeFileContextMenu(fileContextMenu, ::runFileAction, onDismiss = { fileContextMenu = null })
         HollowIdeSearchDialog(search, ::openSearchResult)
         HollowIdeProjectDialogs(packaging)
@@ -1474,12 +1487,16 @@ object HollowIdeOverlay {
 
     @Composable
     private fun ProjectSourceDropdown() {
-        RemoteProjectSourceDropdown(remoteProject) { remote ->
-            project.closePopups()
-            remotePanel.closePopups()
-            projectFilter.close()
-            remoteProject.select(remote)
-        }
+        RemoteProjectSourceDropdown(remoteProject, { remoteTokenDialog = true }, ::selectProjectSource)
+    }
+
+    private var remoteTokenDialog by mutableStateOf(false)
+
+    private fun selectProjectSource(remote: Boolean) {
+        project.closePopups()
+        remotePanel.closePopups()
+        projectFilter.close()
+        remoteProject.select(remote)
     }
 
     @Composable
@@ -1491,6 +1508,7 @@ object HollowIdeOverlay {
         val analysisRevision = editorAnalysisRevision.toLong() + editorSession.revision
         val diagnostics = editorSession.diagnostics(file.text)
         val structure = editorSession.structure(file.text)
+        val preserveGutterCapacity = editorSession.isAnalysisPending(file.text)
         val gutterMarkers = ideGutterMarkers(file, structure, { model.save(file.path) }) { offset ->
             editorSession.resolveGutterTargets(file.text, offset) { targets ->
                 if (targets.size == 1) openDefinition(targets.single().location, file)
@@ -1548,7 +1566,11 @@ object HollowIdeOverlay {
                         completionRevision = analysisRevision,
                         inlayRevision = analysisRevision,
                     ),
-                    view = UiCodeView(folds = structure.folds, markers = gutterMarkers),
+                    view = UiCodeView(
+                        folds = structure.folds,
+                        markers = gutterMarkers,
+                        preserveGutterCapacity = preserveGutterCapacity,
+                    ),
                     search = UiTextSearch(matches, find?.let { matches.getOrNull(it.currentIndex) }),
                     syntax = KotlinCodeSyntax.takeIf { (remotePath ?: file.path).isKotlinSource() },
                     readOnly = file.readOnly,
@@ -1595,9 +1617,7 @@ object HollowIdeOverlay {
         val preview = view.preview
         val editor = editorState(file)
         val context = remember(file, view, preview) {
-            HollowIdePreviewContext(file, view, preview, editor.history) { next, label, mergeKey ->
-                applyEditorText(file, next, editor.caret.coerceAtMost(next.length), label, mergeKey)
-            }
+            HollowIdePreviewContext(file, view, preview, editor.history, previewDocuments)
         }
         Box(modifier = Modifier.size(100.percent, 100.percent)) {
             Column(modifier = Modifier.size(100.percent, 100.percent)) {
@@ -1642,10 +1662,10 @@ object HollowIdeOverlay {
         }
     }
 
-    private fun openFileDockItem(file: HollowIdeOpenFile) {
+    private fun openFileDockItem(file: HollowIdeOpenFile, focus: Boolean = true) {
         if (dock.contains(file.id)) {
             dock.updateItem(file.dockItem())
-            dock.focus(file.id)
+            if (focus) dock.focus(file.id)
             return
         }
         val target = editorTarget(file)

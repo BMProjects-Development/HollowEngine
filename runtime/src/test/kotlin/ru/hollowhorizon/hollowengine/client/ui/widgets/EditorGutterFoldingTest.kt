@@ -17,6 +17,22 @@ class EditorGutterFoldingTest {
         CodeFold(text.indexOf('{', text.indexOf("inner")), text.indexOf("\n}"), " … }"))
 
     @Test
+    fun `gutter capacity is retained while analysis is pending and shrinks on fresh results`() {
+        val lines = editableFieldLines("first\nsecond")
+        val markers = List(4) { UiGutterMarker("marker-$it", 0, "icon.svg", "Marker") }
+        val capacity = TextFieldGutterCapacity()
+        val fontSize = 12f
+        val slotSize = fontSize + 4f
+        val crowdedWidth = (markers.size + 1) * slotSize
+        val minimalWidth = 2 * slotSize
+
+        assertEquals(crowdedWidth, capacity.width(markers, lines, fontSize, preserveCapacity = false))
+        assertEquals(crowdedWidth,
+            capacity.width(emptyList(), lines, fontSize, preserveCapacity = true))
+        assertEquals(minimalWidth, capacity.width(emptyList(), lines, fontSize, preserveCapacity = false))
+    }
+
+    @Test
     fun `folded braces are one editable symbol and boundary typing retains folding`() {
         val text = "onStart {\n work()\n}.next()"
         val fold = CodeFold(text.indexOf('{'), text.indexOf('}') + 1)

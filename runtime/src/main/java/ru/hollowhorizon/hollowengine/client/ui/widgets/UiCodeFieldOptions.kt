@@ -52,6 +52,7 @@ data class UiCodeView(
     val lineNumberColor: UiColor? = null,
     val indentGuides: Boolean = true,
     val indentGuideColor: UiColor? = null,
+    val preserveGutterCapacity: Boolean = false,
 )
 
 /** Search hits to mark in the text, and the one the search is on. */

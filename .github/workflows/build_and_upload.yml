@@ -1,135 +1,97 @@
 name: build
+
 on:
   push:
-    branches: [ "dev", "v2.3" ]
+    branches: [dev, v2.3]
     paths-ignore:
-      - "docs/**"
+      - 'docs/**'
 
 jobs:
-  create_tag:
-    runs-on: ubuntu-latest
-
-    steps:
-      - name: Checkout the repository
-        uses: actions/checkout@v3
-
-      - name: Get the mod version from gradle.properties
-        id: get_version
-        run: |
-          MOD_VERSION=$(grep '^modVersion=' gradle.properties | cut -d'=' -f2)
-          echo "MOD_VERSION=$MOD_VERSION" >> $GITHUB_ENV
-
-      - name: Delete existing tag if it exists
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          # Удаляем тег, если он уже существует
-          git tag -d "$MOD_VERSION" || true
-          git push origin --delete "$MOD_VERSION" || true
-
-      - name: Create and push new tag
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          # Создаём новый тег с версией мода
-          git tag "$MOD_VERSION"
-          git push origin "$MOD_VERSION"
-
   build:
-    strategy:
-      matrix:
-        java: [ 21 ]
-        os: [ ubuntu-latest ]
-    runs-on: ${{ matrix.os }}
-    needs: create_tag
-    if: |
-      !contains(github.event.head_commit.message, '[no ci]')
+    if: ${{ !contains(github.event.head_commit.message, '[no ci]') }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    concurrency:
+      group: hollowengine-build-${{ github.ref }}
+      cancel-in-progress: true
+
     steps:
-      - name: checkout repository
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           lfs: true
           submodules: recursive
 
-      - name: Install jq
-        run: sudo apt-get update && sudo apt-get install -y jq
-
-      - name: Get the mod version from gradle.properties
-        id: get_version
+      - name: Read and validate mod version
         run: |
-          MOD_VERSION=$(grep '^modVersion=' gradle.properties | cut -d'=' -f2)
-          echo "mod_version=$MOD_VERSION" >> $GITHUB_OUTPUT
-          echo "MOD_VERSION=$MOD_VERSION" >> $GITHUB_ENV
+          version=$(sed -n 's/^modVersion=//p' gradle.properties | tr -d '\r')
+          if [[ ! "$version" =~ ^[0-9][0-9A-Za-z._+-]*$ ]]; then
+            echo "::error::Expected one modVersion starting with a digit in gradle.properties"
+            exit 1
+          fi
+          git check-ref-format "refs/tags/v$version"
+          echo "TAG=v$version" >> "$GITHUB_ENV"
 
-      - name: setup jdk ${{ matrix.java }}
-        uses: actions/setup-java@v1
+      - uses: actions/setup-java@v6
         with:
-          java-version: ${{ matrix.java }}
+          distribution: temurin
+          java-version: '21'
 
-      - name: make gradle wrapper executable
-        run: chmod +x ./gradlew
+      - uses: gradle/actions/setup-gradle@v6
 
-      - name: Release to GitHub
-        uses: gradle/gradle-build-action@v2
-        with:
-          arguments: buildAndCollect
+      - name: Build and collect release JARs
+        run: |
+          chmod +x ./gradlew
+          ./gradlew buildAndCollect
+          mkdir -p release-jars
+          find merged -maxdepth 1 -type f -name '*.jar' \
+            ! -name '*-dev.jar' ! -name '*-sources.jar' \
+            -exec cp -t release-jars -- {} +
 
-      - name: capture build artifacts
-        if: ${{ runner.os == 'Linux' && matrix.java == '21' }}
-        uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: Artifacts
-          path: |
-            merged/*.jar
-            !merged/*-dev.jar
-            !merged/*-sources.jar
+          path: release-jars/*.jar
+          if-no-files-found: error
 
-      - name: Create Release
-        id: create_release
+      - name: Create or move release tag
+        run: git push --force origin "$GITHUB_SHA:refs/tags/$TAG"
+
+      - name: Create or update GitHub release
+        id: release
         uses: ncipollo/release-action@v1
         with:
-          name: "[HollowEngine 1.21.1 | v${{ steps.get_version.outputs.mod_version }}]"
-          token: ${{ secrets.GITHUB_TOKEN }}
-          tag: "v${{ steps.get_version.outputs.mod_version }}"
-          removeArtifacts: true
+          name: '[HollowEngine 1.21.1 | ${{ env.TAG }}]'
+          tag: ${{ env.TAG }}
           allowUpdates: true
-          artifacts: "merged/*.jar"
+          removeArtifacts: true
+          artifactErrorsFailBuild: true
+          artifacts: 'release-jars/*.jar'
           artifactContentType: application/java-archive
 
-      - name: Notify Telegram about Release
-        if: ${{ success() && runner.os == 'Linux' && matrix.java == '21' }}
+      - name: Notify Telegram
         env:
           TG_BOT_TOKEN: ${{ secrets.TG_BOT_TOKEN }}
           TG_CHAT_ID: ${{ secrets.TG_CHAT_ID }}
           TG_THREAD_ID: ${{ secrets.TG_THREAD_ID }}
-          MOD_VERSION: ${{ env.MOD_VERSION }}
-          VERSION: ${{ steps.get_version.outputs.mod_version }}
+          RELEASE_URL: ${{ steps.release.outputs.html_url }}
         run: |
-          REPO_NAME="${GITHUB_REPOSITORY#*/}"
-          RELEASE_URL="https://github.com/$GITHUB_REPOSITORY/releases/tag/v$VERSION"
-          
-          HEADER="<b>📦 <a href=\"$RELEASE_URL\">[$REPO_NAME] Build Success</a></b>"
-          
-          # Формируем тело сообщения
-          DETAILS="Версия: <code>$MOD_VERSION</code>
-          Ветка: <code>${GITHUB_REF#refs/heads/}</code>
-          
-          <i>Мод был обновлён на GitHub Releases.</i>"
-          
-          FINAL_TEXT="<blockquote>$HEADER"$'\n'"$DETAILS</blockquote>"
-          
           jq -n \
-            --arg chat_id "$TG_CHAT_ID" \
-            --arg thread_id "$TG_THREAD_ID" \
-            --arg text "$FINAL_TEXT" \
-            '{
-              chat_id: $chat_id,
-              message_thread_id: $thread_id,
+            --arg chat "$TG_CHAT_ID" \
+            --arg thread "$TG_THREAD_ID" \
+            --arg repo "${GITHUB_REPOSITORY#*/}" \
+            --arg url "$RELEASE_URL" \
+            --arg version "${TAG#v}" \
+            --arg branch "$GITHUB_REF_NAME" '
+            {
+              chat_id: $chat,
               parse_mode: "HTML",
-              disable_web_page_preview: true,
-              text: $text
-            }' > payload.json
-          
-          curl -s -X POST "https://api.telegram.org/bot$TG_BOT_TOKEN/sendMessage" \
-            -H "Content-Type: application/json" \
-            -d @payload.json
+              link_preview_options: {is_disabled: true},
+              text: ("<blockquote><b>📦 <a href=\"\($url | @html)\">[\($repo | @html)] Build Success</a></b>\n" +
+                     "Версия: <code>\($version | @html)</code>\nВетка: <code>\($branch | @html)</code>\n\n" +
+                     "<i>Мод был обновлён на GitHub Releases.</i></blockquote>")
+            }
+            + (if $thread == "" then {} else {message_thread_id: ($thread | tonumber)} end)
+          ' > payload.json
+          curl -fsS "https://api.telegram.org/bot$TG_BOT_TOKEN/sendMessage" \
+            -H 'Content-Type: application/json' -d @payload.json | jq -e '.ok == true'

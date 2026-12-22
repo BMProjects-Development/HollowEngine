@@ -527,8 +527,9 @@ fun EditableTextField(
     val hiddenLines = foldProjection.hiddenLines
     val displayedHints = presentation.inlayHints + foldProjection.placeholders
     val uiViewport = LocalUiViewport.current
-    val actionGutterWidth = remember(text, fontSize, folds, gutterMarkers) {
-        state.gutter.width(gutterMarkers, foldProjection.lines, fontSize)
+    val preserveGutterCapacity = view?.preserveGutterCapacity == true
+    val actionGutterWidth = remember(text, fontSize, folds, gutterMarkers, preserveGutterCapacity) {
+        state.gutter.width(gutterMarkers, foldProjection.lines, fontSize, preserveGutterCapacity)
     }
     val gutterPanelWidth = if (view != null && state.multiline) {
         editableFieldGutterWidth(text, fontSize) + actionGutterWidth
