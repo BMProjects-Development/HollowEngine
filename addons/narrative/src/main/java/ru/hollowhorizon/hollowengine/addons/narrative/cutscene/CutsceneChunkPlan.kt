@@ -1,6 +1,7 @@
 package ru.hollowhorizon.hollowengine.addons.narrative.cutscene
 
 import net.minecraft.core.BlockPos
+import net.minecraft.world.phys.Vec3
 import ru.hollowhorizon.hollowengine.common.animation.SceneAnimationBinding
 import java.util.UUID
 import net.minecraft.world.level.ChunkPos
@@ -28,7 +29,9 @@ internal class CutsceneChunkPlan(
     private val clip: AuthoredAnimationClip
     internal val prepared: SceneAnimationBinding.Prepared
     private val consumers = mutableListOf<SceneObject>()
-    var hasCameras = false
+    private val cameras = mutableListOf<SceneObject>()
+    val hasCameras get() = cameras.isNotEmpty()
+    var listeners = emptyList<Vec3>()
         private set
     private var sampledTime = Float.NaN
     private var sampledCenters = emptySet<ChunkPos>()
@@ -40,7 +43,7 @@ internal class CutsceneChunkPlan(
             clip = AuthoredAnimationClip(asset.animation.previewTarget, prepared.stageAnimation)
             fun visit(node: SceneObject) {
                 if (node.spatialScope == null && node.componentOfType<SceneCamera>(includeDisabled = true) != null)
-                    hasCameras = true
+                    cameras += node
                 if (node.components.values.any { it is UiImage || it is UiFilter || it is UiBackground }) consumers += node
                 node.children.forEach(::visit)
             }
@@ -94,6 +97,17 @@ internal class CutsceneChunkPlan(
         if (sampledTime == seconds) return sampledCenters
         val result = linkedSetOf<ChunkPos>()
         sample(seconds, result)
+        listeners = buildList {
+            for (node in cameras) {
+                if ((node.listenerVolume() ?: 0f) > 0f) {
+                    val p = node.worldPosition()
+                    if (p.isFinite) {
+                        add(Vec3(p.x, p.y, p.z))
+                        if (result.size < MAX_CHUNK_CAMERAS) result.add(ChunkPos(BlockPos.containing(p.x, p.y, p.z)))
+                    }
+                }
+            }
+        }
         if (result.size < MAX_CHUNK_CAMERAS && clip.duration > 0f) {
             val ahead = seconds + PRELOAD_SECONDS
             val next = if (loop) ahead % clip.duration else ahead.coerceAtMost(clip.duration)

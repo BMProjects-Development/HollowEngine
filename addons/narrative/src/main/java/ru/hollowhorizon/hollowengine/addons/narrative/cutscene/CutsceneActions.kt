@@ -15,11 +15,13 @@ import ru.hollowhorizon.hollowengine.common.entities.objects.registry.worldObjec
 import ru.hollowhorizon.hollowengine.common.network.HollowAddonPacket
 import ru.hollowhorizon.hollowengine.common.network.HollowPacketHandler
 import ru.hollowhorizon.hollowengine.common.utils.isPhysicalClient
+import ru.hollowhorizon.hollowengine.common.utils.mcTranslate
+import ru.hollowhorizon.hollowengine.common.utils.nbt.ForUuid
 import java.util.UUID
 
-fun Player.playCutscene(path: String, loop: Boolean = false) {
-    sendCutscene(path, loop, CutsceneAnchor.WHERE_RECORDED)
-}
+fun Player.playCutscene(
+    path: String, loop: Boolean = false, shared: Boolean = false, stopWhenEmpty: Boolean = loop,
+): CutsceneHandle = sendCutscene(path, loop, CutsceneAnchor.WHERE_RECORDED, shared, stopWhenEmpty)
 
 /**
  * Plays cutscene around the block's position. The [yaw] parameter rotates the entire scene.
@@ -30,8 +32,8 @@ fun Player.playCutsceneAt(
     yaw: Float = 0f,
     loop: Boolean = false,
     rotate: Boolean = true,
-) {
-    playCutsceneAt(path, Vec3(pos.x + 0.5, pos.y.toDouble(), pos.z + 0.5), yaw, loop, rotate)
+): CutsceneHandle {
+    return playCutsceneAt(path, Vec3(pos.x + 0.5, pos.y.toDouble(), pos.z + 0.5), yaw, loop, rotate)
 }
 
 fun Player.playCutsceneAt(
@@ -40,8 +42,8 @@ fun Player.playCutsceneAt(
     yaw: Float = 0f,
     loop: Boolean = false,
     rotate: Boolean = true,
-) {
-    sendCutscene(
+): CutsceneHandle {
+    return sendCutscene(
         path, loop,
         CutsceneAnchor(
             kind = CutsceneAnchorKind.BLOCK,
@@ -63,8 +65,8 @@ fun Player.playCutsceneNear(
     loop: Boolean = false,
     follow: Boolean = true,
     rotate: Boolean = true,
-) {
-    sendCutscene(
+): CutsceneHandle {
+    return sendCutscene(
         path, loop,
         CutsceneAnchor(
             kind = CutsceneAnchorKind.ENTITY,
@@ -168,8 +170,8 @@ fun Player.playCutsceneHere(
     loop: Boolean = false,
     follow: Boolean = false,
     rotate: Boolean = true,
-) {
-    sendCutscene(
+): CutsceneHandle {
+    return sendCutscene(
         path, loop,
         CutsceneAnchor(kind = CutsceneAnchorKind.PLAYER, follow = follow, rotate = rotate),
     )
@@ -187,15 +189,11 @@ fun Player.stopCutscene() {
     player.serverLevel().server.execute { CutsceneStreams.endShow(player, skip = false) }
 }
 
-private fun Player.sendCutscene(path: String, loop: Boolean, anchor: CutsceneAnchor) {
-    val player = this as? ServerPlayer ?: return
-    player.serverLevel().server.execute {
-        try {
-            CutsceneStreams.start(player, path, loop, anchor)
-        } catch (failure: Exception) {
-            HollowEngine.LOGGER.error("Could not start cutscene {} for {}", path, player.uuid, failure)
-        }
-    }
+private fun Player.sendCutscene(
+    path: String, loop: Boolean, anchor: CutsceneAnchor, shared: Boolean = false, stopWhenEmpty: Boolean = loop,
+): CutsceneHandle {
+    require(this is ServerPlayer) { "Cutscene playback requires a server player" }
+    return CutsceneStreams.start(serverLevel(), path, listOf(this), loop, anchor, shared, stopWhenEmpty)
 }
 
 @HollowPacketHandler(HollowPacketHandler.Direction.TO_CLIENT)
@@ -204,14 +202,15 @@ class PlayCutscenePacket(
     val path: String,
     val loop: Boolean = false,
     val anchor: CutsceneAnchor = CutsceneAnchor.WHERE_RECORDED,
-    val stream: CutsceneStream? = null,
+    val stream: CutsceneStream,
 ) : HollowAddonPacket {
     override fun handle(player: Player) {
         if (!isPhysicalClient || !player.level().isClientSide) return
         try {
             CutscenePlayer.play(path, loop, anchor, stream)
         } catch (failure: Exception) {
-            stream?.let { CutsceneProgressPacket(it.id, null).send() }
+            player.displayClientMessage("hollowengine.commands.cutscene.mismatch".mcTranslate(path), false)
+            CutsceneProgressPacket(stream.id, null, result = CutsceneResult.FAILED).send()
             HollowEngine.LOGGER.error("Could not start cutscene {}", path, failure)
         }
     }
@@ -219,8 +218,11 @@ class PlayCutscenePacket(
 
 @HollowPacketHandler(HollowPacketHandler.Direction.TO_CLIENT)
 @Serializable
-object StopCutscenePacket : HollowAddonPacket {
+internal class StopCutscenePacket(
+    @Serializable(with = ForUuid::class) val id: UUID,
+    val reason: CutsceneResult,
+) : HollowAddonPacket {
     override fun handle(player: Player) {
-        if (isPhysicalClient && player.level().isClientSide) CutscenePlayer.stop()
+        if (isPhysicalClient && player.level().isClientSide) CutscenePlayer.stop(id, reason)
     }
 }

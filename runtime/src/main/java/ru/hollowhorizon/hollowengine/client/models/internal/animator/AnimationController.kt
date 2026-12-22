@@ -131,14 +131,12 @@ class AnimationController(initialSpec: AnimationControllerLayerSpec) {
 /** Plays one clip (virtual model clip or authored `.anim` asset) while the controller stays in the state. */
 class ClipState(private var spec: ClipStateSpec) : AnimationState {
     private val playback = ClipPlayback()
-    private val sections = SectionClock()
     private var currentTime = 0f
 
     override val time: Float get() = currentTime
 
     override fun enter(from: AnimationPose?) {
         playback.reset()
-        sections.reset()
         currentTime = 0f
     }
 
@@ -158,14 +156,9 @@ class ClipState(private var spec: ClipStateSpec) : AnimationState {
         val speed = evaluator.float(spec.speed, context, 1f)
         val authored = animation.asset
         val motion = context.playedMotion(authored, target)
-        val sampleTime = if (authored != null && authored.hasRules) {
-            sections.advance(authored, context.deltaTime * speed, spec.playMode, motion) {
-                evaluator.condition(it, context)
-            }.coerceAtMost(authored.duration)
-        } else {
-            playback.advance(animation.duration, spec.playMode, speed, context.deltaTime).also { playback.collect(motion) }
-        }
-        currentTime = if (authored != null && authored.hasRules) sampleTime else playback.time
+        val sampleTime = playback.advance(animation.duration, spec.playMode, speed, context.deltaTime)
+        playback.collect(motion)
+        currentTime = playback.time
         return animation.sampleAt(target, context, sampleTime, allowed, 1f).also {
             if (motion != null) it.motion = motion.delta
         }

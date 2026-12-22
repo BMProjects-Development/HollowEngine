@@ -175,18 +175,16 @@ class SceneMotionTest {
     }
 
     @Test
-    fun sectionSkipDoesNotIncludeTheGapOrMoveOtherRoles() {
+    fun onlyTheAnimatedRoleMovesDuringThePlayedInterval() {
         val id = UUID.randomUUID()
-        val asset = AnimationAsset(nodes = listOf(track(address = SceneAddress.scene(id))), sections = listOf(
-            PlaybackSection("cut", start = 0.25f, end = 0.75f, before = listOf(PlaybackRule(action = PlaybackAction.SKIP))),
-        ))
+        val asset = AnimationAsset(nodes = listOf(track(address = SceneAddress.scene(id))))
         val stageHost = Host()
         val roleHost = Host()
         Scene(stageHost).use { stage ->
             Scene(roleHost).use { role ->
                 val roles = mapOf(SceneAddress.external(id) to role.create("model"))
                 SceneAnimationBinding.bind(stage.create("stage"), asset, roles).use { binding ->
-                    assertEquals(1f, binding.advance(0.5f), 1e-6f)
+                    assertEquals(0.5f, binding.advance(0.5f), 1e-6f)
                     assertEquals(27_000_000.5, roleHost.position.position.x, 1e-6)
                     assertEquals(0, stageHost.writes)
                 }
@@ -222,9 +220,9 @@ class SceneMotionTest {
     fun authoredPlaybackReportsTheSameSpansForEventsAndMotionAcrossTurns() {
         val spans = mutableListOf<Triple<Float, Float, Boolean>>()
         val cursor = ClipCursor()
-        fun step(by: Float, mode: AnimationPlayMode) = cursor.advance(walk, by, mode, { true }) { from, to, landed ->
+        fun step(by: Float, mode: AnimationPlayMode) = cursor.advance(walk, by, mode) { from, to, landed ->
             spans.add(Triple(from, to, landed))
-        }.time
+        }
         assertEquals(0.25f, step(1.25f, AnimationPlayMode.Loop))
         assertEquals(listOf(Triple(0f, 1f, true), Triple(0f, 0.25f, true)), spans)
         cursor.seek(0.75f)
@@ -244,7 +242,7 @@ class SceneMotionTest {
             fun sample(tick: Long, clip: ClipAnimationLayerSpec, asset: AnimationAsset = walk): Double {
                 val context = AnimatorEvaluationContext().apply { gameTicks = tick }
                 val played = PlayedMotion(asset, target)
-                clock.advance(clip, asset, context, 1f, played) { true }
+                clock.advance(clip, asset, context, 1f, played)
                 return played.delta.offset.x
             }
             assertEquals(0.0, sample(100, layer))

@@ -5,10 +5,7 @@ import kotlinx.serialization.Serializable
 import net.minecraft.nbt.NbtIo
 import ru.hollowhorizon.hollowengine.api.schema.SchemaCopyable
 import ru.hollowhorizon.hollowengine.api.SchemaType
-import ru.hollowhorizon.hollowengine.common.animation.AnimationAsset
-import ru.hollowhorizon.hollowengine.common.animation.ClipCursor
 import ru.hollowhorizon.hollowengine.common.attachments.editor.*
-import ru.hollowhorizon.hollowengine.common.playback.PlaybackStep
 import ru.hollowhorizon.hollowengine.common.utils.nbt.NBTFormat
 import ru.hollowhorizon.hollowengine.common.utils.nbt.save
 import java.io.ByteArrayInputStream
@@ -109,8 +106,6 @@ data class ClipAnimationLayerSpec(
     val anchorGameTime: Long? = null,
     @EditorHidden
     val anchorTime: Float = 0f,
-    @EditorHidden
-    val anchorEntering: Boolean = true,
 ) : AnimatorLayerSpec() {
     override fun withCommon(
         id: String,
@@ -126,31 +121,6 @@ data class ClipAnimationLayerSpec(
     )
 
     override fun expressions() = listOf(weight, speed)
-
-    /**
-     * Where [animation] is at [gameTime] + [partialTick], played forward from its anchor or start tick.
-     * Null when this layer is not bound to game time (e.g. preview playback).
-     */
-    fun played(
-        animation: AnimationAsset,
-        gameTime: Long,
-        partialTick: Float,
-        speed: Float,
-        condition: (String) -> Boolean,
-    ): PlaybackStep? {
-        val origin = anchorGameTime ?: startGameTime ?: return null
-        val elapsed = (((gameTime - origin).toFloat() + partialTick) / 20f).coerceAtLeast(0f)
-        return advanceFromAnchor(animation, elapsed * speed.coerceAtLeast(0.01f), condition) { _, _, _ -> }
-    }
-
-    internal fun advanceFromAnchor(
-        animation: AnimationAsset, elapsed: Float, condition: (String) -> Boolean,
-        onSpan: (Float, Float, Boolean) -> Unit,
-    ): PlaybackStep {
-        val from = if (anchorGameTime != null) anchorTime else 0f
-        val entering = if (anchorGameTime != null) anchorEntering else true
-        return ClipCursor(from, entering).advance(animation, elapsed, playMode, condition, onSpan)
-    }
 }
 
 @Serializable

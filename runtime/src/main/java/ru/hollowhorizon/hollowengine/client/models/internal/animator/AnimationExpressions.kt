@@ -207,10 +207,7 @@ object AnimatorExpressionEvaluator {
         return ready.eval(context)
     }
 
-    /**
-     * Whether [source] holds, compiled on the spot the first time rather than in the background: a rule of a
-     * section is asked once, at its boundary, and has no later frame to get it right.
-     */
+    /** Resolve a one-shot condition synchronously, including on its first evaluation. */
     fun condition(source: String, context: AnimatorEvaluationContext): Boolean {
         if (source.isBlank()) return true
         source.toFloatOrNull()?.let { return it != 0f }

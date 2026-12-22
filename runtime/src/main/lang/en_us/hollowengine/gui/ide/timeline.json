@@ -16,7 +16,7 @@
   "tracks.search_hint": "Filter tracks by name; pinned tracks stay visible",
   "tracks.scope_all": "Scope: All",
   "tracks.scope_clips": "Scope: Clips",
-  "tracks.scope_playback": "Scope: Events & Sections",
+  "tracks.scope_playback": "Events",
   "tracks.scope_bones": "Scope: Bones & Pose",
   "tracks.scope_components": "Scope: Components",
   "view.dope_sheet": "Dope sheet",

@@ -38,12 +38,9 @@ import ru.hollowhorizon.hollowengine.common.models.ComponentFields
 import ru.hollowhorizon.hollowengine.common.models.Mesh
 import ru.hollowhorizon.hollowengine.common.models.SharedAssetsReload
 import ru.hollowhorizon.hollowengine.common.utils.math.TrsTransformF
-import ru.hollowhorizon.hollowengine.common.playback.PlaybackAction
-import ru.hollowhorizon.hollowengine.common.playback.PlaybackRule
 import ru.hollowhorizon.hollowengine.common.utils.Color
 import ru.hollowhorizon.hollowengine.common.utils.ColorGradient
 import ru.hollowhorizon.hollowengine.common.utils.ColorGradientStop
-import ru.hollowhorizon.hollowengine.common.playback.PlaybackSection
 import ru.hollowhorizon.hollowengine.common.playback.TimelineEvent
 import ru.hollowhorizon.hollowengine.common.scene.*
 import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
@@ -232,11 +229,6 @@ class VfxFormatTests {
             val clip = assertNotNull(AnimationAssets.of(layer.animation, client = true))
             assertEquals(3f, clip.duration)
             assertEquals(listOf(TimelineEvent(1f, "impact")), clip.events)
-            val loop = clip.sections.single()
-            assertEquals("loop", loop.id)
-            assertEquals(0.5f, loop.start)
-            assertEquals(2.5f, loop.end)
-            assertEquals(listOf(PlaybackRule("e.age > 0", PlaybackAction.REPEAT)), loop.after)
 
             val sources = root.collectExpressions()
             val diagnostics = VfxExpressionLanguage.compile(sources).diagnostics
@@ -445,15 +437,6 @@ class VfxFormatTests {
                     ),
                 ),
                 events = listOf(TimelineEvent(1f, "impact")),
-                sections = listOf(
-                    PlaybackSection(
-                        id = "loop",
-                        name = "Loop",
-                        start = 0.5f,
-                        end = 2.5f,
-                        after = listOf(PlaybackRule("e.age > 0", PlaybackAction.REPEAT)),
-                    ),
-                ),
             ),
         )
         root.attach(

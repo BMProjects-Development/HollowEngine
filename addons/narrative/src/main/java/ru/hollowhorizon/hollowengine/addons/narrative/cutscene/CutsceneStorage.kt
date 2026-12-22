@@ -6,6 +6,7 @@ import net.minecraft.resources.ResourceLocation
 import ru.hollowhorizon.hollowengine.addons.narrative.cutscene.migration.CutsceneMigrations
 import ru.hollowhorizon.hollowengine.common.events.SubscribeEvent
 import ru.hollowhorizon.hollowengine.common.files.DirectoryManager
+import ru.hollowhorizon.hollowengine.common.files.CompanionMeta
 import ru.hollowhorizon.hollowengine.common.files.ProjectFileReplacement
 import ru.hollowhorizon.hollowengine.common.files.writeProjectFile
 import ru.hollowhorizon.hollowengine.common.scene.ScenePrefabs
@@ -15,9 +16,17 @@ import ru.hollowhorizon.hollowengine.common.utils.serialization.serialize
 import java.io.ByteArrayOutputStream
 import java.io.DataInputStream
 import java.io.File
+import java.io.DataOutputStream
+import java.io.OutputStream
+import java.security.DigestOutputStream
+import java.security.MessageDigest
+import java.util.HexFormat
+import java.nio.file.LinkOption.NOFOLLOW_LINKS
 import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.StandardOpenOption.CREATE_NEW
+
+internal data class CutsceneResource(val asset: CutsceneAsset, val revision: String)
 
 object CutsceneStorage {
     const val ROOT_READABLE_PATH = "cutscenes"
@@ -72,6 +81,39 @@ object CutsceneStorage {
     fun load(readablePath: String): CutsceneAsset {
         val file = resolveReadablePath(withExtension(readablePath))
         return file.inputStream().buffered().let(::DataInputStream).use { read(NbtIo.read(it), readablePath) }
+    }
+
+    internal fun names(): List<String> = root.walkTopDown()
+        .onEnter { !Files.isSymbolicLink(it.toPath()) && !CompanionMeta.isCompanionFolderName(it.name) }
+        .filter { it.extension == EXTENSION && Files.isRegularFile(it.toPath(), NOFOLLOW_LINKS) }
+        .map { it.relativeTo(root).invariantSeparatorsPath.removeSuffix(".$EXTENSION") }.sorted().toList()
+
+    internal fun resource(path: String, expected: String? = null): CutsceneResource {
+        val file = resolveReadablePath(withExtension(path))
+        require(file.toPath().toRealPath().startsWith(root.toPath().toRealPath())) { "Invalid cutscene path: $path" }
+        return resource(file, path, expected)
+    }
+
+    /** Hash the bytes being decoded and the owner's companion files in a stable order. */
+    internal fun resource(file: File, path: String, expected: String? = null): CutsceneResource {
+        val bytes = file.readBytes()
+        val digest = MessageDigest.getInstance("SHA-256")
+        DataOutputStream(DigestOutputStream(OutputStream.nullOutputStream(), digest)).use { output ->
+            output.writeLong(bytes.size.toLong())
+            output.write(bytes)
+            val folder = file.resolveSibling(CompanionMeta.companionFolderName(file.name))
+            val files = folder.walkTopDown().onEnter { !Files.isSymbolicLink(it.toPath()) }
+                .filter { Files.isRegularFile(it.toPath(), NOFOLLOW_LINKS) }
+                .sortedBy { it.relativeTo(folder).invariantSeparatorsPath }
+            for (child in files) {
+                output.writeUTF(child.relativeTo(folder).invariantSeparatorsPath)
+                output.writeLong(child.length())
+                child.inputStream().use { it.copyTo(output) }
+            }
+        }
+        val revision = HexFormat.of().formatHex(digest.digest())
+        require(expected == null || revision == expected) { "Cutscene revision mismatch: $path" }
+        return CutsceneResource(read(bytes, path), revision)
     }
 
     fun read(bytes: ByteArray, readablePath: String): CutsceneAsset =

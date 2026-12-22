@@ -9,7 +9,6 @@ import ru.hollowhorizon.hollowengine.client.ui.ide.*
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.HollowIdePrefabDocument
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.HollowIdeVfxDocument
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.animation.*
-import ru.hollowhorizon.hollowengine.client.ui.ide.files.animator.AnimationExpressionEditing
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.vfx.*
 import ru.hollowhorizon.hollowengine.client.ui.ide.timeline.playback.PreviewDataSection
 import ru.hollowhorizon.hollowengine.client.ui.ide.timeline.playback.playbackInspectorTarget
@@ -63,7 +62,6 @@ internal fun sceneEditorInspectorTarget(state: SceneEditorState, title: String):
         return playbackInspectorTarget(
             lanes = activeSession.playback,
             pick = playbackPick,
-            conditions = AnimationExpressionEditing,
             eventHint = "hollowengine.gui.montage_editor.event_hint".lang,
             history = activeSession.timeline.history,
             onRemoved = { state.animations.playbackPick = null },

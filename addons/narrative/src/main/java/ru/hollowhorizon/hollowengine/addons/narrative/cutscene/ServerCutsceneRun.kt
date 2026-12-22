@@ -1,20 +1,22 @@
 package ru.hollowhorizon.hollowengine.addons.narrative.cutscene
 
-import ru.hollowhorizon.hollowengine.client.models.internal.animator.AnimatorEvaluationContext
-import ru.hollowhorizon.hollowengine.client.models.internal.animator.AnimatorExpressionEvaluator
-import ru.hollowhorizon.hollowengine.common.animation.ClipCursor
 import ru.hollowhorizon.hollowengine.common.animation.SceneAnimationBinding
 import ru.hollowhorizon.hollowengine.common.animation.SceneMotionOrigin
-import ru.hollowhorizon.hollowengine.common.models.AnimationPlayMode
 import ru.hollowhorizon.hollowengine.common.scene.Scene
 import ru.hollowhorizon.hollowengine.common.scene.SceneCollision
 import ru.hollowhorizon.hollowengine.common.scene.SceneObject
+import ru.hollowhorizon.hollowengine.common.playback.TimelineEvent
 import java.util.UUID
 
 /** Interpolate between server reports. Delayed reports never rewind or replay markers. */
 internal class CutsceneClock {
     private var confirmed = -1L
     private var elapsed = 0.0
+
+    fun align(ticks: Long) {
+        confirmed = ticks
+        elapsed = ticks.toDouble()
+    }
 
     fun report(ticks: Long) {
         confirmed = maxOf(confirmed, ticks)
@@ -38,16 +40,21 @@ internal class ServerCutsceneRun(
     private val publish: (Scene, Boolean) -> Unit,
 ) : AutoCloseable {
     private val control = CutsceneControl()
-    private val cursor = ClipCursor()
-    private val mode = if (loop) AnimationPlayMode.Loop else AnimationPlayMode.Once
-    private val expressions = AnimatorEvaluationContext()
+    val id get() = control.id
+    var onMarker: (TimelineEvent) -> Unit = {}
+    private val markers = asset.animation.events.sortedBy { it.time }
+    private var startTick = 0L
+    private var startTime = 0f
+    var generation = 0L
+        private set
     private val origin = SceneMotionOrigin(basis.space, SceneCollision.IGNORE)
     private var actors = resolve()
     private val initial = actors.mapValues { it.value.scene.context.worldSpace() }
     var plan = CutsceneChunkPlan(asset, basis, loop, actors)
         private set
     private var binding: SceneAnimationBinding? = null
-    val seconds get() = cursor.time.coerceIn(0f, asset.duration)
+    var seconds = 0f
+        private set
     val started get() = binding != null
     var ticks = 0L
         private set
@@ -95,26 +102,50 @@ internal class ServerCutsceneRun(
 
     fun tick() {
         if (result != null) return
-        if (!started) {
-            place(0f)
-        } else {
-            ticks++
-            if (asset.animation.hasRules) {
-                cursor.advance(asset.animation, 1f / TICKS_PER_SECOND, mode,
-                    { AnimatorExpressionEvaluator.condition(it, expressions) }) { _, _, _ -> }
-            } else {
-                val elapsed = ticks.toDouble() / TICKS_PER_SECOND
-                cursor.seek(if (loop) (elapsed % asset.duration).toFloat() else elapsed.toFloat())
+        val before = seconds
+        val first = !started
+        if (!first) ticks++
+        val elapsed = startTime + (ticks - startTick).toDouble() / TICKS_PER_SECOND
+        val duration = asset.duration
+        val cycle = loop && duration > 0f
+        seconds = if (cycle) (elapsed % duration).toFloat() else elapsed.toFloat().coerceAtMost(duration)
+        place(seconds)
+        val version = generation
+        fun emit(from: Float, to: Float, entering: Boolean): Boolean {
+            for (event in markers) {
+                if (event.time > to) break
+                if (event.time > from || entering && event.time == from) onMarker(event)
+                if (result != null || version != generation) return false
             }
-            place(seconds)
+            return true
         }
-        if (asset.duration == 0f || !loop && seconds >= asset.duration) finish(CutsceneResult.COMPLETED)
+        if (cycle && !first) {
+            val previous = startTime + (ticks - startTick - 1).toDouble() / TICKS_PER_SECOND
+            val wraps = (elapsed / duration).toLong() - (previous / duration).toLong()
+            if (wraps > 0 && markers.isNotEmpty()) {
+                if (!emit(before, duration, false)) return
+                for (i in 1 until wraps) if (!emit(0f, duration, true)) return
+            }
+            if (!emit(if (wraps > 0) 0f else before, seconds, wraps > 0)) return
+        } else if (!emit(before, seconds, first)) return
+        if (duration == 0f || !loop && seconds >= duration) finish(CutsceneResult.COMPLETED)
+    }
+
+    /** Seeking never emits skipped events or recursively triggers the destination. */
+    fun seek(time: Float) {
+        check(result == null)
+        require(time in 0f..asset.duration)
+        startTime = time
+        startTick = ticks
+        seconds = time
+        generation++
+        if (started) place(time)
     }
 
     fun skip() {
         if (result != null) return
-        cursor.seek(asset.duration)
-        place(asset.duration)
+        seconds = asset.duration
+        place(seconds)
         finish(CutsceneResult.COMPLETED)
     }
 

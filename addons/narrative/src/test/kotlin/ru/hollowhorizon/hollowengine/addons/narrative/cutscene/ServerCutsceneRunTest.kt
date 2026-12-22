@@ -5,6 +5,7 @@ import kotlinx.coroutines.test.runTest
 import org.joml.Vector3d
 import ru.hollowhorizon.hollowengine.common.animation.*
 import ru.hollowhorizon.hollowengine.common.npcs.actions.*
+import ru.hollowhorizon.hollowengine.common.playback.TimelineEvent
 import ru.hollowhorizon.hollowengine.common.scene.*
 import ru.hollowhorizon.hollowengine.common.utils.math.QuatF
 import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
@@ -236,6 +237,29 @@ class ServerCutsceneRunTest {
                 run.advance(0.25f)
                 run.rebind(mapOf(id to actor))
                 assertEquals(1.5f, hand.localTransform.translation.x, 0.0001f)
+            }
+        }
+    }
+
+    @Test
+    fun `a shared marker can rewind the clock without firing skipped markers or advancing per viewer`() {
+        val markers = listOf(TimelineEvent(0f, "start"), TimelineEvent(0.2f, "again"), TimelineEvent(0.21f, "after"))
+        val asset = scene.copy(animation = scene.animation.copy(events = markers))
+        Body().use { body ->
+            val seen = mutableListOf<String>()
+            ServerCutsceneRun(asset, at, false, { mapOf(id to body.root) }, { true }, { _, _ -> }).use { run ->
+                run.onMarker = {
+                    seen += it.name
+                    if (it.name == "again") run.seek(0f)
+                }
+                repeat(9) {
+                    run.tick()
+                    repeat(3) { run.plan.centers(run.seconds) }
+                }
+                assertEquals(listOf("start", "again", "again"), seen)
+                assertEquals(8, run.ticks)
+                assertEquals(100.0, body.pose.position.x)
+                assertEquals(2, run.generation)
             }
         }
     }

@@ -18,6 +18,8 @@
   "camera.matchViewport": "Пропорции окна просмотра",
   "scene_replacement": "Визуальная замена",
   "scene_replacement.original": "UUID оригинала",
+  "audio_listener": "Слушатель",
+  "audio_listener.volume": "Громкость",
   "camera_visibility": "Видимость в кадре",
   "camera_visibility.viewer": "Зритель",
   "camera_visibility.otherPlayers": "Другие игроки",

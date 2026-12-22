@@ -193,6 +193,7 @@ object ClientSounds {
         sounds.values.forEach { it.onEnd = null; it.close() }
         sounds.clear()
         SoundListener.reset()
+        CameraAudio.reset()
         SoundEfx.reset()
     }
 
@@ -201,10 +202,14 @@ object ClientSounds {
         val now = System.nanoTime()
         val seconds = if (lastFrame == 0L) 0f else ((now - lastFrame) / NANOS_PER_SECOND).coerceIn(0f, MAX_FRAME)
         lastFrame = now
-        if (!engineHeld) SoundListener.update(seconds)
+        if (!engineHeld) {
+            SoundListener.update(seconds)
+            CameraAudio.update(seconds)
+        }
         channels.forEach { (instance, channel) ->
-            if (instance !is ManagedSound || instance.isStopped) return@forEach
-            instance.frame(channel, executor, seconds, engineHeld)
+            if (instance is ManagedSound) {
+                if (!instance.isStopped) instance.frame(channel, executor, seconds, engineHeld)
+            } else if (!engineHeld) CameraAudio.apply(instance, channel)
         }
     }
 

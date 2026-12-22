@@ -427,7 +427,7 @@ private fun Toolbar(state: AnimationEditorState) {
 internal class AnimationEditorState(val document: HollowIdeAnimationDocument, val path: String) {
     val title: String = HollowIdeVirtualSubfiles.displayName(path).substringBeforeLast('.')
 
-    /** The clips, the events or the sections, when the scene picked them in place of a node; null otherwise. */
+    /** The clips or events, when the scene picked them in place of a node; null otherwise. */
     var sceneLane by mutableStateOf<String?>(null)
 
     /** Where the insert-key menu is open, at the pointer over the preview; null while it is closed. */
@@ -465,13 +465,8 @@ internal class AnimationEditorState(val document: HollowIdeAnimationDocument, va
         }
     }
 
-    /** The data the preview plays the animation with, in place of an entity, which its sections' rules read. */
+    /** The data the preview plays the animation with, in place of an entity, for evaluating expressions. */
     val preview = PlaybackPreview().also { preview ->
-        val context = AnimatorEvaluationContext()
-        session.playback.condition = { source ->
-            context.data = preview.values
-            AnimatorExpressionEvaluator.condition(source, context)
-        }
         preview.onReset = {
             playback.close()
             viewer.resetPreviewScene()
@@ -556,15 +551,13 @@ internal class AnimationEditorState(val document: HollowIdeAnimationDocument, va
 
 private const val ClipsItem = "anim-clips"
 private const val EventsItem = "anim-events"
-private const val SectionsItem = "anim-sections"
 private const val NodePrefix = "node:"
 private const val CompPrefix = "comp:"
 private const val ClipsIcon = "hollowengine:textures/gui/icons/timeline/film.svg"
 private const val EventsIcon = "hollowengine:textures/gui/icons/timeline/key_add.svg"
-private const val SectionsIcon = "hollowengine:textures/gui/icons/loops.svg"
 
 /**
- * The scene tree of the animation editor: clips, events, sections, and the preview model's scene nodes and components.
+ * The scene tree of the animation editor: clips, events, and the preview model's scene nodes and components.
  */
 private fun animationSceneTarget(state: AnimationEditorState, filePath: String, readOnly: Boolean): SceneTarget {
     val session = state.session
@@ -582,7 +575,6 @@ private fun animationSceneTarget(state: AnimationEditorState, filePath: String, 
 
     items += laneItem(ClipsItem, animationText("group_clips"), ClipsIcon)
     items += laneItem(EventsItem, animationText("group_events"), EventsIcon)
-    items += laneItem(SectionsItem, playbackText("sections"), SectionsIcon)
 
     fun appendNode(node: SceneObject, path: List<String>, label: String, depth: Int) {
         if (node.isRemoved) return
@@ -634,7 +626,6 @@ private fun animationSceneTarget(state: AnimationEditorState, filePath: String, 
             when (id) {
                 ClipsItem -> pickLane(id, session.clips.rootLane)
                 EventsItem -> pickLane(id, session.playback.eventLane)
-                SectionsItem -> pickLane(id, session.playback.sectionLane)
                 else -> compById[id]?.let { entry ->
                     state.pick = null
                     state.select(entry.key.path, entry.key)
@@ -656,7 +647,6 @@ private fun animationSceneTarget(state: AnimationEditorState, filePath: String, 
             when (id) {
                 ClipsItem -> buildClipContextMenu(session.clips, session.timeline.currentTime, null)
                 EventsItem -> listOf(UiDropdownItem(playbackText("add_event")) { session.playback.addEvent(session.timeline.currentTime) })
-                SectionsItem -> listOf(UiDropdownItem(playbackText("add_section")) { session.playback.addSection(session.timeline.currentTime) })
                 else -> null
             }?.let { return@menu it }
 

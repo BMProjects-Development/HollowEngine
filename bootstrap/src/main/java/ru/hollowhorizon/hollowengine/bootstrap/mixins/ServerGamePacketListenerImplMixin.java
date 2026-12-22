@@ -31,6 +31,14 @@ public abstract class ServerGamePacketListenerImplMixin implements ScenePlayerPo
 
     @Unique private boolean hollowengine$sceneStep;
 
+    @Inject(method = {"handleInteract", "handlePlayerAction", "handleUseItem", "handleUseItemOn"},
+            at = @At(value = "INVOKE", shift = At.Shift.AFTER, target =
+                    "Lnet/minecraft/network/protocol/PacketUtils;ensureRunningOnSameThread(Lnet/minecraft/network/protocol/Packet;Lnet/minecraft/network/PacketListener;Lnet/minecraft/server/level/ServerLevel;)V"),
+            cancellable = true)
+    private void hollowengine$interaction(CallbackInfo ci) {
+        if (BootstrapRuntimeManager.bridge().blocksGameplayInput(player)) ci.cancel();
+    }
+
     @Override
     public void hollowengine$syncScenePosition() {
         hollowengine$sceneStep = true;

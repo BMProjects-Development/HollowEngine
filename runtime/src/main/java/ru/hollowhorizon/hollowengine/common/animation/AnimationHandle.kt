@@ -5,8 +5,6 @@ import net.minecraft.server.MinecraftServer
 import net.minecraft.world.entity.Entity
 import ru.hollowhorizon.hollowengine.HollowEngine
 import ru.hollowhorizon.hollowengine.client.models.internal.animations.AnimationClip
-import ru.hollowhorizon.hollowengine.client.models.internal.animator.AnimatorExpressionEvaluator
-import ru.hollowhorizon.hollowengine.client.models.internal.animator.EntityConditions
 import ru.hollowhorizon.hollowengine.client.models.internal.animator.wrapTime
 import ru.hollowhorizon.hollowengine.common.attachments.api.AttachmentRegistry
 import ru.hollowhorizon.hollowengine.common.attachments.api.sceneObject
@@ -41,7 +39,7 @@ class AnimationHandle internal constructor(
     private val done = CompletableDeferred<Boolean>()
     private val listeners = HashMap<String, MutableList<() -> Unit>>()
 
-    private val cursor = ClipCursor(layer.anchorTime, layer.anchorEntering)
+    private val cursor = ClipCursor(layer.anchorTime)
     private var tickedAt = layer.startGameTime ?: entity.level().gameTime
 
     /** Whether the animation is still playing; false once it has ended, however it did. */
@@ -59,17 +57,18 @@ class AnimationHandle internal constructor(
     /** Waits until the animation ends: true if it played through, false if it was stopped or cut short. */
     suspend fun await(): Boolean = done.await()
 
-    /**
-     * Moves the animation to the event [name] and plays on from there, its actions run as it arrives;
-     * false when the animation has no such event or no longer plays.
-     */
     fun jumpTo(name: String): Boolean {
-        if (!isPlaying) return false
-        val target = asset?.events?.firstOrNull { it.name == name }?.time ?: return false
-        val now = entity.level().gameTime
-        cursor.seek(target)
-        tickedAt = now
-        anchor(now, target, entering = true)
+        val target = asset?.events?.firstOrNull { it.name == name } ?: return false
+        return seek(target.time)
+    }
+
+    /** Seek an authored animation without firing events at or before the destination. */
+    fun seek(seconds: Float): Boolean {
+        if (!isPlaying || asset == null || seconds !in 0f..duration) return false
+        cursor.seek(seconds)
+        cursor.entering = false
+        tickedAt = entity.level().gameTime
+        anchor(tickedAt, seconds)
         return true
     }
 
@@ -99,16 +98,20 @@ class AnimationHandle internal constructor(
     }
 
     private fun advance(by: Float, now: Long) {
-        if (asset == null || !asset.hasRules && asset.events.isEmpty()) {
-            val elapsed = (now - requireNotNull(layer.startGameTime)) / TICKS_PER_SECOND * pace
+        if (asset == null || asset.events.isEmpty()) {
+            val origin = layer.anchorGameTime ?: requireNotNull(layer.startGameTime)
+            val elapsed = layer.anchorTime + (now - origin) / TICKS_PER_SECOND * pace
             cursor.time = if (duration > 0f) wrapTime(elapsed, duration, layer.playMode, false).sampleTime else 0f
             cursor.entering = false
             return
         }
         val events = mutableListOf<String>()
-        val step = cursor.advanceWithEvents(asset, by, layer.playMode, EntityConditions(entity)) { events += it.name }
-        if (step.decided) anchor(now, cursor.time, cursor.entering)
-        for (event in events) if (isPlaying) fire(event)
+        cursor.advanceWithEvents(asset, by, layer.playMode) { events += it.name }
+        val before = layer
+        for (event in events) {
+            if (!isPlaying || before !== layer) break
+            fire(event)
+        }
     }
 
     internal val layerId get() = layer.id
@@ -120,8 +123,8 @@ class AnimationHandle internal constructor(
         done.complete(false)
     }
 
-    private fun anchor(gameTime: Long, time: Float, entering: Boolean) = edit {
-        it.copy(anchorGameTime = gameTime, anchorTime = time, anchorEntering = entering, removeAtGameTime = null)
+    private fun anchor(gameTime: Long, time: Float) = edit {
+        it.copy(anchorGameTime = gameTime, anchorTime = time, removeAtGameTime = null)
     }
 
     private fun edit(change: (ClipAnimationLayerSpec) -> ClipAnimationLayerSpec) {
@@ -190,7 +193,6 @@ object AnimationPlayback {
         val pace = speed.coerceAtLeast(MIN_SPEED)
         val active = playing.firstOrNull { it.entity === entity && it.layerId == id && it.isPlaying }
         if (playMode != AnimationPlayMode.Once && active?.continues(playMode, pace) == true) return active
-        clip.asset?.let { AnimatorExpressionEvaluator.prepareNow(it.conditions()) }
         val now = entity.level().gameTime
         val once = playMode == AnimationPlayMode.Once
         val layer = ClipAnimationLayerSpec(
@@ -203,7 +205,7 @@ object AnimationPlayback {
             fadeOut = fadeOut,
             removeOnEnd = once,
             startGameTime = now,
-            removeAtGameTime = if (!once || clip.asset?.hasRules == true) null
+            removeAtGameTime = if (!once) null
                 else now + AnimationHandle.ticks(clip.duration / pace + fadeOut.coerceAtLeast(0f)).coerceAtLeast(1L),
         )
         edit(entity) { it.withLayer(layer) }

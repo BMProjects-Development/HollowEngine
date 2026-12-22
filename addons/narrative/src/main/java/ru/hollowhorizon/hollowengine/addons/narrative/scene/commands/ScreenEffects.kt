@@ -9,7 +9,7 @@ import net.minecraft.resources.ResourceLocation
 import net.minecraft.server.level.ServerPlayer
 import net.minecraft.world.phys.Vec3
 import ru.hollowhorizon.hollowengine.addons.narrative.cutscene.playCutscene
-import ru.hollowhorizon.hollowengine.addons.narrative.cutscene.stopCutscene
+import ru.hollowhorizon.hollowengine.addons.narrative.cutscene.CutsceneHandle
 import ru.hollowhorizon.hollowengine.addons.narrative.speech.StoryAudience
 import ru.hollowhorizon.hollowengine.addons.narrative.story.*
 import ru.hollowhorizon.hollowengine.common.events.SubscribeEvent
@@ -132,8 +132,8 @@ suspend fun ServerPlayer.releaseCamera(time: Duration = DEFAULT_CAMERA) {
 @EditorCategory(StoryCategory.CAMERA)
 @SimpleAction("cutscene")
 suspend fun ServerPlayer.showCutscene(name: String, time: Duration? = null) {
-    ScreenEffects.borrow(this)?.cutscene = true
-    playCutscene(name)
+    val handle = playCutscene(name)
+    ScreenEffects.borrow(this)?.cutscenes?.put(uuid, handle)
     time?.let { delay(it) }
 }
 
@@ -149,7 +149,7 @@ internal object ScreenEffects {
     class Borrowed {
         var fade = false
         var camera = false
-        var cutscene = false
+        val cutscenes = mutableMapOf<UUID, CutsceneHandle>()
         val players = LinkedHashSet<ServerPlayer>()
 
         /** What each player had hidden before the scene touched the HUD. */
@@ -195,10 +195,8 @@ internal object ScreenEffects {
 
     private fun giveBack(player: ServerPlayer, state: Borrowed) {
         if (state.fade) setFade(player, null)
-        if (state.camera || state.cutscene) {
-            StoryReleaseCameraPacket(0L).send(player)
-            player.stopCutscene()
-        }
+        if (state.camera) StoryReleaseCameraPacket(0L).send(player)
+        state.cutscenes.remove(player.uuid)?.removeViewer(player)
         if (state.hudBefore.containsKey(player.uuid)) giveHudBack(player, state.hudBefore.remove(player.uuid))
     }
 
