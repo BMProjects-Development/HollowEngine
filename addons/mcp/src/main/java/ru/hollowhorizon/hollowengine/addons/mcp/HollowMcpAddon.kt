@@ -42,7 +42,7 @@ class HollowMcpAddon : HollowAddonEntrypoint {
             if (isPhysicalClient) {
                 add(screenshotTool())
                 add(uiTestTool())
-                add(recordClipTool())
+                add(recordClipTool(scope))
             }
         }
         val instructions = McpInstructions(context.classLoader)

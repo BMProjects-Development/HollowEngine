@@ -8,14 +8,12 @@ import net.minecraft.world.entity.Entity
 import net.minecraft.world.entity.player.Player
 import net.minecraft.world.level.Level
 import net.minecraft.world.phys.Vec3
-import ru.hollowhorizon.hollowengine.HollowEngine
 import ru.hollowhorizon.hollowengine.common.entities.objects.registry.WorldObjectRecord
 import ru.hollowhorizon.hollowengine.common.entities.objects.registry.WorldObjectRef
 import ru.hollowhorizon.hollowengine.common.entities.objects.registry.worldObjectsOrNull
 import ru.hollowhorizon.hollowengine.common.network.HollowAddonPacket
 import ru.hollowhorizon.hollowengine.common.network.HollowPacketHandler
 import ru.hollowhorizon.hollowengine.common.utils.isPhysicalClient
-import ru.hollowhorizon.hollowengine.common.utils.mcTranslate
 import ru.hollowhorizon.hollowengine.common.utils.nbt.ForUuid
 import java.util.UUID
 
@@ -206,13 +204,7 @@ class PlayCutscenePacket(
 ) : HollowAddonPacket {
     override fun handle(player: Player) {
         if (!isPhysicalClient || !player.level().isClientSide) return
-        try {
-            CutscenePlayer.play(path, loop, anchor, stream)
-        } catch (failure: Exception) {
-            player.displayClientMessage("hollowengine.commands.cutscene.mismatch".mcTranslate(path), false)
-            CutsceneProgressPacket(stream.id, null, result = CutsceneResult.FAILED).send()
-            HollowEngine.LOGGER.error("Could not start cutscene {}", path, failure)
-        }
+        CutscenePlayer.play(path, loop, anchor, stream)
     }
 }
 

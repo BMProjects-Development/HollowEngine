@@ -11,6 +11,20 @@ import kotlin.test.*
 
 class ClipRecorderTest {
     @Test
+    fun `a fifteen minute capture can be finalized after two frames`(@TempDir dir: Path) = runBlocking {
+        assertFailsWith<IllegalArgumentException> { ClipOptions(900_001, 30, false) }
+        assumeTrue(System.getenv("HOLLOW_TEST_FFMPEG") == "1")
+        val image = BufferedImage(64, 64, BufferedImage.TYPE_INT_RGB)
+        var reads = 0
+        val clip = ClipRecorder(dir).record(ClipOptions(900_000, 10, false)) {
+            if (++reads <= 2) image else null
+        }
+        assertEquals(2, clip.uniqueFrames)
+        assertTrue(clip.frames in 2..10)
+        assertTrue(Files.size(clip.path) > 0)
+    }
+
+    @Test
     fun `recording handles an odd size and removes scratch files`(@TempDir dir: Path) = runBlocking {
         assumeTrue(System.getenv("HOLLOW_TEST_FFMPEG") == "1")
         val audio = System.getenv("HOLLOW_TEST_PROCESS_AUDIO") == "1"

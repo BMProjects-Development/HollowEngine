@@ -53,6 +53,6 @@ Animation clips, materials and bones are named by each model; there is no clip e
 
 For isolated widgets use `target=preview` and optional inline HSS in `hss`. Call `content { ... }` once. Use `frames(2)` after a change, `check(...)` for assertions, `log(...)` for the reply, and `capture()` when a picture helps. Preview frames advance the UI clock by 1/60 s. Code may start with imports. No widgets or coroutines need to survive the call.
 
-`record_clip` writes a short local MP4 using Media and the FFmpeg executable. It returns a file path. Check timing, frame count and audio with ffprobe, then inspect a few relevant frames. Enable `audio=true` only when game audio is requested and Windows process loopback is available. The capture excludes the microphone and unrelated apps.
+`record_clip` writes a local MP4 up to 15 minutes long using Media and the FFmpeg executable. It returns a file path. For long takes use `action=start`, then `action=status` or `action=stop` to finish early and get the path. Check timing, frame count and audio with ffprobe, then inspect a few relevant frames. Enable `audio=true` only when game audio is requested and Windows process loopback is available. The capture excludes the microphone and unrelated apps.
 
 Entities are picked with selectors, e.g. `@e[type=hollowengine:npc_entity,sort=nearest,limit=1]`.
