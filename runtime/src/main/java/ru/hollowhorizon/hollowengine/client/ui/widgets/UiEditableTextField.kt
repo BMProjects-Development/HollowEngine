@@ -55,7 +55,8 @@ internal class EditableFieldLayout(
     val hiddenLines: Set<Int> = emptySet(),
 ) {
     private val trailingMargin = if (verticalOverscroll) fontSize else 0f
-    val height: Float get() = (offsets.lastOrNull() ?: 0f) + trailingMargin
+    val documentHeight: Float get() = offsets.lastOrNull() ?: 0f
+    val height: Float get() = documentHeight + trailingMargin
 
     fun lineTop(index: Int): Float = offsets[index]
 
@@ -94,6 +95,24 @@ internal class EditableFieldLayout(
 
     /** Content-space point -> document offset. */
     fun offsetAt(x: Float, y: Float): Int = caretHitAt(x, y).offset
+
+    /** A character under the pointer, excluding inlays and the blank area past a line. */
+    fun characterAt(x: Float, y: Float): Int? {
+        if (lines.isEmpty() || x < 0f || y < 0f || y >= offsets.last()) return null
+        val index = lineAtY(y)
+        val line = lines[index]
+        val local = lineLayouts[index]
+        val localY = y - offsets[index]
+        if (local != null) {
+            val visual = local.lines.firstOrNull { localY >= it.y && localY < it.y + it.height } ?: return null
+            if (x < visual.x || x >= visual.x + visual.naturalWidth || local.inlayCaretHitAt(x, localY) != null) return null
+        } else if (x >= UiTextLayouter.measureTextWidth(line.text, fontSize, fontFamily)) return null
+
+        val hit = caretHitAt(x, y)
+        val offset = if (x < caretAt(hit.offset, hit.inlayAffinity).x) hit.offset - 1 else hit.offset
+        val column = offset - line.start
+        return offset.takeIf { column in line.text.indices && !line.text[column].isWhitespace() }
+    }
 
     fun caretHitAt(x: Float, y: Float): EditableFieldCaretHit {
         if (lines.isEmpty()) return EditableFieldCaretHit(0)
@@ -568,6 +587,7 @@ fun EditableTextField(
     }
     var hoverTooltip by remember { mutableStateOf<EditableFieldDiagnosticTooltip?>(null) }
     var codeHoverTarget by remember { mutableStateOf<EditableFieldHoverTarget?>(null) }
+    val definitionRange = codeInsight.definitionRange(text, codeHoverTarget)
     val pointerState = remember { EditableFieldPointerState() }
     DisposableEffect(state) {
         onDispose {
@@ -597,7 +617,8 @@ fun EditableTextField(
         tags = listOf("text-field", "editable-text-field") + tags,
         attributes = attributes,
         modifier = Modifier.focus().input(hoverable = true, clickable = true, draggable = true)
-            .cursor(UiCursorShape.TEXT).whitespace(UiWhitespace.PRESERVE).fontSize(fontSize)
+            .cursor(if (definitionRange != null) UiCursorShape.HAND else UiCursorShape.TEXT)
+            .whitespace(UiWhitespace.PRESERVE).fontSize(fontSize)
             .let { if (fontFamily != null) it.fontFamily(fontFamily) else it }.onFocus { state.focus() }.onUnfocus {
                 state.unfocus()
                 completion.close()
@@ -654,7 +675,24 @@ fun EditableTextField(
                 val hit = event.frame?.hitTest(event.x, event.y)?.node
                 val inside = generateSequence(hit) { it.layoutState.parentNode }.any { it === event.node }
                 if (handleEditableFieldRelease(state, offset, event.modifiers, pointerState, inside)) event.consume()
+            }.onClick { event ->
+                val navigate = insight.onDefinitionClick ?: return@onClick
+                if (!HollowKeys.DEFINITION_MOUSE.matchesMouse(event.button, event.modifiers)) return@onClick
+                if (event.frame?.hitTest(event.x, event.y)?.node !== event.node) return@onClick
+                val offset = definitionClickOffset(event, layout, gutterWidth) ?: return@onClick
+                completion.close()
+                navigate(offset)
+                event.consume()
             }.onHover { event ->
+                if (insight.onDefinitionClick != null && insight.hover != null &&
+                    HollowKeys.DEFINITION_MOUSE.matchesMouse(GLFW.GLFW_MOUSE_BUTTON_LEFT, event.modifiers)
+                ) {
+                    hoverTooltip = null
+                    val target = definitionClickOffset(event, layout, gutterWidth)?.let { EditableFieldHoverTarget(it, definitionLink = true) }
+                    // Keep the resolved reference while the pointer moves within its name.
+                    if (codeInsight.definitionRange(text, target) == null) codeHoverTarget = target
+                    return@onHover
+                }
                 hoverTooltip = if (diagnostics.isEmpty() || !insight.diagnosticTooltips) null else {
                     val viewport = scrollState.viewport
                     val surface = uiViewport.takeIf { it.width > 0f && it.height > 0f } ?: viewport
@@ -717,6 +755,7 @@ fun EditableTextField(
                         layout = layout,
                         rowDiagnostics = diagnosticsByLine.getOrNull(index).orEmpty(),
                         rowSearchMatches = matchesByLine.getOrNull(index).orEmpty(),
+                        definitionRange = definitionRange,
                         indentGuides = view?.indentGuides == true,
                         indentGuideColor = view?.indentGuideColor ?: EditableFieldIndentGuideColor,
                         inlayMetrics = inlayMetrics,
@@ -778,6 +817,7 @@ private fun EditableFieldRow(
     layout: EditableFieldLayout,
     rowDiagnostics: List<UiTextDiagnostic> = emptyList(),
     rowSearchMatches: List<EditableFieldSearchMatch> = emptyList(),
+    definitionRange: IntRange? = null,
     indentGuides: Boolean = false,
     indentGuideColor: UiColor = EditableFieldIndentGuideColor,
     inlayMetrics: EditableFieldInlayMetrics,
@@ -857,6 +897,21 @@ private fun EditableFieldRow(
                 .let { if (fontFamily != null) it.fontFamily(fontFamily) else it }.textEffects(*effects.toTypedArray())
                 .textWrap(false),
         )
+    }
+
+    if (definitionRange != null && definitionRange.first < line.end && definitionRange.last >= line.start) {
+        val start = (definitionRange.first - line.start).coerceIn(0, line.text.length)
+        val end = (definitionRange.last + 1 - line.start).coerceIn(start, line.text.length)
+        selectionRectsForRow(line, lineLayout, start, end, false, fontSize, fontFamily, layout.contentWidth)
+            .forEachIndexed { rectIndex, rect ->
+                key("definition-link", rectIndex) {
+                    Box(
+                        tags = listOf("code-editor-definition-link"),
+                        modifier = Modifier.position(rect.x.px, (top + rect.y + rect.height - 1f).px)
+                            .size(rect.width.px, 1.px).background(UiColor(0.35f, 0.65f, 1f, 1f)).inputTransparent(),
+                    )
+                }
+            }
     }
 
     if (rowDiagnostics.isNotEmpty()) {
@@ -1095,6 +1150,14 @@ private fun clickHit(event: UiEvent, layout: EditableFieldLayout, gutterWidth: F
 
 private fun clickOffset(event: UiEvent, layout: EditableFieldLayout, gutterWidth: Float = 0f): Int =
     clickHit(event, layout, gutterWidth).offset
+
+private fun definitionClickOffset(event: UiEvent, layout: EditableFieldLayout, gutterWidth: Float): Int? {
+    val fieldLayout = event.frame?.layout?.nodes?.get(event.node) ?: return null
+    val x = event.localX - (fieldLayout.content.x - fieldLayout.rect.x) - gutterWidth
+    val y = event.localY - (fieldLayout.content.y - fieldLayout.rect.y)
+    if (x < 0f || y < 0f) return null
+    return layout.characterAt(x + fieldLayout.scrollOffset.x, y + fieldLayout.scrollOffset.y)
+}
 
 
 private class EditableFieldLayoutHolder {

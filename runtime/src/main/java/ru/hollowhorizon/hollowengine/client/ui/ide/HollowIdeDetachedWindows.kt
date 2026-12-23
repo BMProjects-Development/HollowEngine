@@ -17,6 +17,9 @@ internal class HollowIdeDetachedWindows(
     private val beforeClose: (List<DockItem>) -> Boolean,
     private val onFocus: () -> Unit,
     private val onUnhandledKey: (Int, Int) -> Unit,
+    private val onSearchEverywhere: () -> Unit,
+    private val onNavigationMouse: (Int, Int) -> Boolean,
+    private val onNavigationKey: (Int, Int) -> Boolean,
     private val cancelInteraction: () -> Boolean,
     private val onFailure: (String) -> Unit,
     private val mainRuntime: HollowUiRuntime,
@@ -104,7 +107,24 @@ internal class HollowIdeDetachedWindows(
     fun requestFocus(itemId: String) {
         val window =
             dock.floatingWindows.firstOrNull { it.detached && it.stack.items.any { item -> item.id == itemId } }
-        if (window != null && window.id != focusedWindowId) focusRequest = window.id
+        if (window != null) {
+            focusMain = false
+            focusRequest = window.id.takeIf { it != focusedWindowId }
+        }
+    }
+
+    /** The surface the opened editor belongs to, which may be different from the one issuing the jump. */
+    fun runtimeForEditor(itemId: String): HollowUiRuntime {
+        val window = dock.floatingWindows.firstOrNull { it.detached && it.stack.items.any { item -> item.id == itemId } }
+        if (window != null) {
+            requestFocus(itemId)
+            return windows[window.id]?.surface?.runtime ?: mainRuntime
+        }
+        if (focusedWindowId != null && revealMainDock()) {
+            focusRequest = null
+            focusMain = true
+        }
+        return mainRuntime
     }
 
     fun returnToIde(windowId: String) {
@@ -201,6 +221,9 @@ internal class HollowIdeDetachedWindows(
                 beforeInput = beforeInput,
                 onFocus = { focused -> updateFocus(window.id, focused) },
                 onUnhandledKey = onUnhandledKey,
+                onSearchEverywhere = onSearchEverywhere,
+                onNavigationMouse = onNavigationMouse,
+                onNavigationKey = onNavigationKey,
                 cancelInteraction = cancelInteraction,
                 onDockRelease = { finishNativeDrag(window.id) },
             ) { content(window.id, opened) }

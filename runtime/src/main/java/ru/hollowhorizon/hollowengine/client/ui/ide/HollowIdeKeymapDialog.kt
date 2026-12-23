@@ -195,7 +195,9 @@ private fun CaptureChip(capture: KeymapCapture, onEnd: () -> Unit) {
                 }
             }.onPress { event ->
                 event.consume()
-                if (HollowInputKind.MOUSE in action.kinds && event.button != GLFW.GLFW_MOUSE_BUTTON_LEFT) {
+                if (HollowInputKind.MOUSE in action.kinds &&
+                    (event.button != GLFW.GLFW_MOUSE_BUTTON_LEFT || HollowKeyChord.normalize(event.modifiers) != 0)
+                ) {
                     take(HollowKeyChord.mouse(event.button, event.modifiers))
                 }
             }.onScroll { event ->

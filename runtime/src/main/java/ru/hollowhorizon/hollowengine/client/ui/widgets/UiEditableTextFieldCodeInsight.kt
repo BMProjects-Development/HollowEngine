@@ -9,7 +9,7 @@ import ru.hollowhorizon.hollowengine.client.ui.scroll.UiScrollHandle
 import ru.hollowhorizon.hollowengine.client.ui.style.parseColor
 import ru.hollowhorizon.hollowengine.common.scripting.ide.TokenType
 
-internal data class EditableFieldHoverTarget(val offset: Int)
+internal data class EditableFieldHoverTarget(val offset: Int, val definitionLink: Boolean = false)
 
 internal class EditableFieldCodeInsightState {
     private var signatureIdentity: SignatureIdentity? = null
@@ -17,6 +17,20 @@ internal class EditableFieldCodeInsightState {
 
     var signatureHelp by mutableStateOf<UiTextSignatureHelp?>(null)
         private set
+    private var definition by mutableStateOf<HoveredDefinition?>(null)
+
+    fun publishDefinition(text: String, target: EditableFieldHoverTarget?, info: UiTextHoverInfo?) {
+        definition = if (target?.definitionLink == true && info != null &&
+            info.start in 0 until info.end && info.end <= text.length && target.offset in info.start until info.end
+        ) HoveredDefinition(text, info.start until info.end) else null
+    }
+
+    fun definitionRange(text: String, target: EditableFieldHoverTarget?): IntRange? {
+        if (target?.definitionLink != true) return null
+        return definition?.takeIf { it.text == text && target.offset in it.range }?.range
+    }
+
+    private data class HoveredDefinition(val text: String, val range: IntRange)
 
     fun publishSignature(
         text: String,
@@ -89,21 +103,24 @@ internal fun EditableFieldCodeInsight(
 
     var hoverReady by remember { mutableStateOf(false) }
     var hoverInfo by remember { mutableStateOf<UiTextHoverInfo?>(null) }
-    LaunchedEffect(text, hoverTarget?.offset, hoverProvider, completionVisible) {
+    LaunchedEffect(text, hoverTarget, hoverProvider, completionVisible) {
         hoverReady = false
         hoverInfo = null
+        state.publishDefinition(text, null, null)
         if (completionVisible || hoverTarget == null || hoverProvider == null) return@LaunchedEffect
-        delay(EditorHoverDelayMillis)
+        if (!hoverTarget.definitionLink) delay(EditorHoverDelayMillis)
         hoverReady = true
     }
-    LaunchedEffect(text, hoverTarget?.offset, hoverReady, hoverProvider, revision, completionVisible) {
-        hoverInfo = if (!completionVisible && hoverReady && hoverTarget != null && hoverProvider != null) {
+    LaunchedEffect(text, hoverTarget, hoverReady, hoverProvider, revision, completionVisible) {
+        val info = if (!completionVisible && hoverReady && hoverTarget != null && hoverProvider != null) {
             hoverProvider.hover(UiCompletionContext(text, hoverTarget.offset))
         } else {
             null
         }
+        hoverInfo = info
+        state.publishDefinition(text, hoverTarget, info)
     }
-    hoverInfo?.let { info ->
+    hoverInfo?.takeUnless { hoverTarget?.definitionLink == true }?.let { info ->
         EditableFieldHoverPopup(info, layout, scrollState, contentOffsetX, !completionVisible)
     }
 }

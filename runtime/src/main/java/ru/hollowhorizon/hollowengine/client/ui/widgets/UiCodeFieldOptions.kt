@@ -25,6 +25,7 @@ data class UiCodeEditing(
  * @param inlayRevision the same for the hints of [inlayHintsProvider].
  * @param highlightRevision the same for the colors of [highlighter], which stay on screen until the new ones are ready.
  * @param diagnosticTooltips whether hovering a problem tells of it; a field that tells of them itself turns this off.
+ * @param onDefinitionClick opens the definition at the clicked document offset.
  */
 data class UiCodeInsight(
     val highlighter: UiSyntaxHighlighter? = null,
@@ -40,6 +41,7 @@ data class UiCodeInsight(
     val inlayRevision: Long = 0L,
     val highlightRevision: Long = 0L,
     val diagnosticTooltips: Boolean = true,
+    val onDefinitionClick: ((Int) -> Unit)? = null,
 )
 
 /**

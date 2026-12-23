@@ -26,6 +26,7 @@ internal class HollowIdeNativeWindow(
     private var lastTitle = ""
     private var pointer = HollowIdeOverlayPoint(-1f, -1f)
     private var pointerScale = HollowIdeOverlayPoint(1f, 1f)
+    private val doubleShift = DoubleShiftGesture()
 
     fun consumeCloseRequest(): Boolean {
         if (!GLFW.glfwWindowShouldClose(handle)) return false
@@ -51,6 +52,9 @@ internal class HollowIdeNativeWindow(
         beforeInput: () -> Unit,
         onFocus: (Boolean) -> Unit,
         onUnhandledKey: (Int, Int) -> Unit,
+        onSearchEverywhere: () -> Unit,
+        onNavigationMouse: (Int, Int) -> Boolean,
+        onNavigationKey: (Int, Int) -> Boolean,
         cancelInteraction: () -> Boolean,
         onDockRelease: () -> Boolean,
         content: HollowUiContent,
@@ -60,6 +64,7 @@ internal class HollowIdeNativeWindow(
             beforeInput()
             onFocus(focused)
             if (!focused) {
+                doubleShift.reset()
                 pressedButton = null
                 chrome.end()
                 surface.runtime.cancelPointerInput()
@@ -86,6 +91,8 @@ internal class HollowIdeNativeWindow(
             pointer = cursorPosition(handle, ::localPointer)
             when {
                 action == GLFW.GLFW_PRESS -> {
+                    doubleShift.reset()
+                    if (onNavigationMouse(button, modifiers)) return@glfwSetMouseButtonCallback
                     onFocus(true)
                     if (surface.runtime.mouseClicked(pointer.x, pointer.y, button, modifiers)) pressedButton = button
                 }
@@ -106,6 +113,7 @@ internal class HollowIdeNativeWindow(
         }
         GLFW.glfwSetScrollCallback(handle) { _, dx, dy ->
             beforeInput()
+            doubleShift.reset()
             pointer = cursorPosition(handle, ::localPointer)
             surface.runtime.mouseScrolled(
                 pointer.x,
@@ -116,9 +124,15 @@ internal class HollowIdeNativeWindow(
             )
         }
         GLFW.glfwSetKeyCallback(handle) { _, key, scanCode, action, modifiers ->
+            if (doubleShift.key(key, action, modifiers)) {
+                beforeInput()
+                onSearchEverywhere()
+                return@glfwSetKeyCallback
+            }
             if (action == GLFW.GLFW_PRESS || action == GLFW.GLFW_REPEAT) {
                 beforeInput()
                 val repeat = action == GLFW.GLFW_REPEAT
+                if (!repeat && onNavigationKey(key, modifiers)) return@glfwSetKeyCallback
                 if (!repeat && key == GLFW.GLFW_KEY_ESCAPE && cancelInteraction()) return@glfwSetKeyCallback
                 if (!surface.runtime.keyPressed(key, scanCode, modifiers, repeat) && !repeat) {
                     onUnhandledKey(key, modifiers)
@@ -174,8 +188,9 @@ internal class HollowIdeNativeWindow(
                 HollowIdeOverlayPoint(-1f, -1f)
             }
             val now = System.nanoTime()
+            val modifiers = currentUiKeyModifiers(handle).takeIf { focused } ?: 0
             val frame = PipelinedUiFrameBuilder.buildSerialized {
-                surface.frame(logicalWidth, logicalHeight, pointer.x, pointer.y, now)
+                surface.frame(logicalWidth, logicalHeight, pointer.x, pointer.y, now, modifiers)
             }
             presenter.render(frame, framebufferWidth, framebufferHeight, logicalWidth, logicalHeight)
             val cursor = surface.runtime.cursor

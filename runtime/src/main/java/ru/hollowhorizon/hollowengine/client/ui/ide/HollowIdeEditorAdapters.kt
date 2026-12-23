@@ -318,10 +318,9 @@ internal class HollowIdeEditorSession(
 
     /** Fills a read-only document whose text the language produces, such as a restored decompiled class. */
     fun loadDocument(onLoaded: (String?) -> Unit) {
-        val analyzer = currentAnalyzer()
         val publicationDispatcher = Minecraft.getInstance().dispatcher
         scope.launch {
-            val text = runCatching { analyzer.documentText(path) }.getOrElse { failure ->
+            val text = runCatching { currentAnalyzer().documentText(path) }.getOrElse { failure ->
                 reportAnalysisFailure("document", failure)
                 null
             }

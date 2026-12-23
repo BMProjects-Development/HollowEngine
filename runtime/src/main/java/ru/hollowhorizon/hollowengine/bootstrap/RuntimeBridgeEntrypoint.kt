@@ -686,6 +686,7 @@ class RuntimeBridgeEntrypoint : RuntimeBridge {
 
     override fun onClientCreated(client: Minecraft) {
         RuntimeDispatcherState.createClient(client)
+        HollowIdeOverlay.loadRestoredDocuments()
         DiscordRichPresence.start()
     }
 

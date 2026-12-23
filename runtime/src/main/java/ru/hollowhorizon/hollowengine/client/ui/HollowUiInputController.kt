@@ -180,9 +180,10 @@ class HollowUiInputController {
         mouseX: Float,
         mouseY: Float,
         dispatch: (UiEvent) -> Boolean,
+        modifiers: Int = 0,
     ): Boolean {
         val node = hoveredNode?.takeIf { it in frame.nodes } ?: return false
-        return dispatch(frame.pointerEvent(UiEventKind.HOVER, node, mouseX, mouseY))
+        return dispatch(frame.pointerEvent(UiEventKind.HOVER, node, mouseX, mouseY, modifiers))
     }
 
     fun focus(
@@ -677,13 +678,14 @@ private fun HollowUiFrame.parentOf(node: UiNode): UiNode? {
     return node.layoutState.parentNode?.takeIf { node !== root }
 }
 
-private fun HollowUiFrame.pointerEvent(kind: UiEventKind, node: UiNode, x: Float, y: Float): UiEvent {
+private fun HollowUiFrame.pointerEvent(kind: UiEventKind, node: UiNode, x: Float, y: Float, modifiers: Int = 0): UiEvent {
     val layoutNode = layout[node]
     val local = layoutNode.inputTransform.inverse()?.transform(x, y, 0f)
     return UiEvent(
         kind = kind,
         node = node,
         frame = this,
+        modifiers = modifiers,
         x = x,
         y = y,
         localX = local?.x ?: 0f,

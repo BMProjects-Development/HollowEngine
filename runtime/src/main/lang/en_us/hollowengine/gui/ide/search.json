@@ -1,4 +1,7 @@
 {
+  "all": "All",
+  "all_hint": "Match file names, paths and contents (Tab)",
+  "double_shift": "Double Shift",
   "empty": "Type to search",
   "failed": "Search failed: %s",
   "files": "Files",

@@ -2,6 +2,7 @@ package ru.hollowhorizon.hollowengine.client.ui.widgets
 
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
+import org.lwjgl.glfw.GLFW
 import ru.hollowhorizon.hollowengine.client.ui.*
 import ru.hollowhorizon.hollowengine.client.ui.style.scrollable
 import ru.hollowhorizon.hollowengine.client.ui.text.UiTextFonts
@@ -10,6 +11,42 @@ import ru.hollowhorizon.hollowengine.common.scripting.ide.TokenType
 import kotlin.test.*
 
 class CodeInsightPopupLayoutTest {
+    @Test
+    fun `ctrl hovering a resolved reference underlines it until the modifier is released`() = runBlocking {
+        val text = "call() missing()"
+        val state = TextFieldState(text, multiline = true, fontSize = 10f, fontFamily = TestFontFamily)
+        val provider = UiHoverInfoProvider { context ->
+            if (context.caret in 0 until 4) UiTextHoverInfo(0, 4, "fun call()") else null
+        }
+        HollowUiSurface().use { surface ->
+            surface.setContent {
+                EditableTextField(
+                    state = state,
+                    modifier = Modifier.size(300.px, 100.px),
+                    insight = UiCodeInsight(hover = provider, onDefinitionClick = {}),
+                )
+            }
+            var tick = 0L
+            suspend fun frames(x: Float, modifiers: Int): HollowUiFrame {
+                repeat(6) {
+                    surface.frame(400f, 160f, x, 4f, ++tick * 16_000_000L, modifiers)
+                    delay(5)
+                }
+                return assertNotNull(surface.runtime.lastFrame)
+            }
+
+            assertNull(frames(8f, 0).nodeByIdentifier("code-editor-definition-link"))
+            val linked = frames(8f, GLFW.GLFW_MOD_CONTROL)
+            val underline = assertNotNull(linked.nodeByIdentifier("code-editor-definition-link"))
+            assertEquals(UiTextLayouter.measureTextWidth("call", state.fontSize, state.fontFamily), linked.layout[underline].rect.width, 0.5f)
+            assertEquals(UiCursorShape.HAND, surface.runtime.cursor)
+            assertNull(linked.nodeByIdentifier("editable-text-field-hover-info"))
+            assertNull(frames(8f, 0).nodeByIdentifier("code-editor-definition-link"))
+            assertNull(frames(60f, GLFW.GLFW_MOD_CONTROL).nodeByIdentifier("code-editor-definition-link"))
+            assertNotNull(frames(8f, GLFW.GLFW_MOD_CONTROL).nodeByIdentifier("code-editor-definition-link"))
+            assertNull(frames(-1f, GLFW.GLFW_MOD_CONTROL).nodeByIdentifier("code-editor-definition-link"))
+        }
+    }
     @Test
     fun `signature presentation omits callable name and preserves syntax colors`() {
         val label = "create(name: String = ..., count: Int): Result"
