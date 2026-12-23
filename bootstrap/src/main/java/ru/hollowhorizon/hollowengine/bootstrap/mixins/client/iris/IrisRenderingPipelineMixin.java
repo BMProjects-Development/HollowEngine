@@ -2,21 +2,29 @@ package ru.hollowhorizon.hollowengine.bootstrap.mixins.client.iris;
 
 import com.mojang.blaze3d.vertex.VertexFormat;
 import net.irisshaders.iris.gl.blending.AlphaTest;
+import net.irisshaders.iris.gl.buffer.ShaderStorageBufferHolder;
 import net.irisshaders.iris.gl.state.FogMode;
+import net.irisshaders.iris.pathways.CenterDepthSampler;
+import net.irisshaders.iris.pipeline.CompositeRenderer;
+import net.irisshaders.iris.pipeline.FinalPassRenderer;
+import net.irisshaders.iris.targets.RenderTargets;
 import net.irisshaders.iris.pipeline.IrisRenderingPipeline;
 import net.irisshaders.iris.shaderpack.loading.ProgramId;
 import net.irisshaders.iris.shaderpack.programs.ProgramSet;
 import net.irisshaders.iris.shaderpack.programs.ProgramSource;
 import net.minecraft.client.renderer.ShaderInstance;
+import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.Unique;
+import org.spongepowered.asm.mixin.gen.Accessor;
 import org.spongepowered.asm.mixin.gen.Invoker;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import ru.hollowhorizon.hollowengine.bootstrap.impl.BootstrapRuntimeManager;
 import ru.hollowhorizon.hollowengine.fabric.internal.accessors.IrisRenderingPipelineAccessor;
+import ru.hollowhorizon.hollowengine.fabric.internal.accessors.IrisTargetAccess;
 
 import java.io.IOException;
 
@@ -24,6 +32,39 @@ import java.io.IOException;
 public abstract class IrisRenderingPipelineMixin implements IrisRenderingPipelineAccessor {
     @Shadow
     private boolean initializedBlockIds;
+
+    @Shadow private ShaderStorageBufferHolder shaderStorageBufferHolder;
+
+    @Override
+    public void hollowengine$bindStorage() {
+        if (shaderStorageBufferHolder != null) shaderStorageBufferHolder.setupBuffers();
+    }
+
+    @Shadow @Final private CompositeRenderer beginRenderer;
+    @Shadow @Final private CompositeRenderer prepareRenderer;
+    @Shadow @Final private CompositeRenderer deferredRenderer;
+    @Shadow @Final private CompositeRenderer compositeRenderer;
+
+    @Override
+    public void hollowengine$refreshSizes() {
+        RenderTargets targets = hollowengine$renderTargets();
+        ((IrisTargetAccess.Composite) beginRenderer).hollowengine$refreshSize(targets);
+        ((IrisTargetAccess.Composite) prepareRenderer).hollowengine$refreshSize(targets);
+        ((IrisTargetAccess.Composite) deferredRenderer).hollowengine$refreshSize(targets);
+        ((IrisTargetAccess.Composite) compositeRenderer).hollowengine$refreshSize(targets);
+    }
+
+    @Override
+    @Accessor("renderTargets")
+    public abstract RenderTargets hollowengine$renderTargets();
+
+    @Override
+    @Accessor("finalPassRenderer")
+    public abstract FinalPassRenderer hollowengine$finalPass();
+
+    @Override
+    @Accessor("centerDepthSampler")
+    public abstract CenterDepthSampler hollowengine$centerDepth();
 
     @Unique
     private ProgramSet hollowengine$programSet;

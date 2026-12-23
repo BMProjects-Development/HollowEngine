@@ -52,7 +52,6 @@ internal object WorldCameraPreviewRenderer {
     private val chunkStreaming = WorldPreviewChunkStreaming()
     private val playerSections = ObjectArrayList<SectionRenderDispatcher.RenderSection>()
     private val sodium by lazy { ModList.isLoaded("sodium") }
-    private var shadersInvalidated = false
     var activeCamera: Camera? = null
         private set
     var isRendering: Boolean = false
@@ -75,7 +74,7 @@ internal object WorldCameraPreviewRenderer {
     }
 
     fun invalidateShaderPipelines() {
-        shadersInvalidated = true
+        resources.values.forEach { it.shader.close() }
     }
 
     fun markSectionDirty(x: Int, y: Int, z: Int, immediate: Boolean) {
@@ -110,6 +109,7 @@ internal object WorldCameraPreviewRenderer {
             PipelinedUiFrameBuilder.awaitPendingBuilds()
         }
         SceneCameraImages.beginFrame(minecraft.level)
+        if (minecraft.level != null && IrisPreviewPipeline.enabled) IrisPreviewPipeline.preparePlayer()
         if (views.isEmpty() && resources.isEmpty() && !SceneCameraImages.pending) return
         status = when {
             minecraft.level == null -> WorldCameraPreviewStatus.NO_WORLD
@@ -120,16 +120,12 @@ internal object WorldCameraPreviewRenderer {
         val iterator = resources.iterator()
         while (iterator.hasNext()) {
             val (view, resources) = iterator.next()
-            if (enabled && (view.output || editor) && view in views) {
-                if (shadersInvalidated) resources.shader.close()
-                continue
-            }
+            if (enabled && (view.output || editor) && view in views) continue
             view.texture = 0
             view.guide = null
             resources.close()
             iterator.remove()
         }
-        shadersInvalidated = false
         if (!enabled || views.isEmpty() && !SceneCameraImages.pending) {
             chunkStreaming.update(minecraft, emptyList())
             camera.reset()
@@ -189,7 +185,7 @@ internal object WorldCameraPreviewRenderer {
                     }
                     targets.bind()
                     try {
-                        shader.prepare()
+                        shader.prepare(targets.target())
                     } finally {
                         targets.unbind()
                     }
@@ -213,7 +209,7 @@ internal object WorldCameraPreviewRenderer {
                         if (editor && view.editorChunks) centers.add(ChunkPos(camera.blockPosition))
                         activeCamera = camera
                         targets.bind()
-                        shader.bind()
+                        shader.bind(main, targets.target())
                         if (restoreEnvironment != null) lightState.`hollowengine$setDirty`(true)
                         light.updateLightTexture(partialTick)
                         val viewMatrix = Matrix4f().rotation(camera.rotation().conjugate(Quaternionf()))

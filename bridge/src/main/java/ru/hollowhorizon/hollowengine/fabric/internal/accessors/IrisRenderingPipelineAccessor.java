@@ -4,6 +4,9 @@ import com.mojang.blaze3d.vertex.VertexFormat;
 import net.minecraft.client.renderer.ShaderInstance;
 import net.irisshaders.iris.gl.blending.AlphaTest;
 import net.irisshaders.iris.gl.state.FogMode;
+import net.irisshaders.iris.pathways.CenterDepthSampler;
+import net.irisshaders.iris.pipeline.FinalPassRenderer;
+import net.irisshaders.iris.targets.RenderTargets;
 import net.irisshaders.iris.shaderpack.loading.ProgramId;
 import net.irisshaders.iris.shaderpack.programs.ProgramSet;
 import net.irisshaders.iris.shaderpack.programs.ProgramSource;
@@ -12,6 +15,11 @@ import java.io.IOException;
 
 public interface IrisRenderingPipelineAccessor {
     ProgramSet getProgramSet();
+    RenderTargets hollowengine$renderTargets();
+    void hollowengine$refreshSizes();
+    void hollowengine$bindStorage();
+    FinalPassRenderer hollowengine$finalPass();
+    CenterDepthSampler hollowengine$centerDepth();
 
     boolean hollowengine$blockIdsReady();
 

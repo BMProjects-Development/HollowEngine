@@ -28,6 +28,7 @@ private enum class IrisProgramVariant(
 
 object IrisInstancingPrograms {
     private class PipelinePrograms {
+        var prepared = false
         val shaders = EnumMap<IrisProgramVariant, ShaderInstance>(IrisProgramVariant::class.java)
         val failures = EnumSet.noneOf(IrisProgramVariant::class.java)
     }
@@ -35,6 +36,15 @@ object IrisInstancingPrograms {
     private val byPipeline = IdentityHashMap<IrisRenderingPipeline, PipelinePrograms>()
     private val patchedSources = HashMap<String, String>()
     private var shaderCounter = 0
+
+    fun prepare(pipeline: IrisRenderingPipeline) {
+        val programs = byPipeline.getOrPut(pipeline) { PipelinePrograms() }
+        if (programs.prepared) return
+        programs.prepared = true
+        for (variant in IrisProgramVariant.entries) {
+            if (!variant.shadow || pipeline.hasShadowRenderTargets()) resolve(pipeline, programs, variant)
+        }
+    }
 
     fun shaderFor(translucent: Boolean, shadow: Boolean): ShaderInstance? {
         val currentPipeline = IrisHelper.currentPipeline() as? IrisRenderingPipeline ?: return null
@@ -46,6 +56,12 @@ object IrisInstancingPrograms {
             else -> IrisProgramVariant.OPAQUE
         }
 
+        return resolve(currentPipeline, programs, variant)
+    }
+
+    private fun resolve(
+        currentPipeline: IrisRenderingPipeline, programs: PipelinePrograms, variant: IrisProgramVariant,
+    ): ShaderInstance? {
         programs.shaders[variant]?.let { return it }
         if (variant in programs.failures) return null
 
