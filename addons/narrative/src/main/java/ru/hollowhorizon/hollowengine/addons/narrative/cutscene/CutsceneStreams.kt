@@ -85,7 +85,9 @@ internal object CutsceneStreams {
         }
     }
 
-    private class Session(val player: ServerPlayer, val stream: CutsceneStream, val show: Show) {
+    private class Session(
+        val player: ServerPlayer, val stream: CutsceneStream, val show: Show, val initial: Boolean,
+    ) {
         var ready = false
         var accepted = false
         var lastReport = show.level.server.tickCount
@@ -151,7 +153,7 @@ internal object CutsceneStreams {
             run.onMarker = handle::emit
             run.onPlacementCut = ::sendPlacementCut
             runs[run.id] = show
-            for (player in audience) attach(show, player)
+            for (player in audience) attach(show, player, initial = true)
             return handle
         } catch (failure: Exception) {
             close(show, CutsceneResult.FAILED)
@@ -159,10 +161,10 @@ internal object CutsceneStreams {
         }
     }
 
-    private fun attach(show: Show, player: ServerPlayer) {
+    private fun attach(show: Show, player: ServerPlayer, initial: Boolean) {
         val stream = CutsceneStream(UUID.randomUUID(), show.level.dimension().location().toString(),
             show.placement, show.handle.shared, show.resource.revision, show.seconds)
-        val session = Session(player, stream, show)
+        val session = Session(player, stream, show, initial)
         PlayCutscenePacket(show.handle.path, show.loop, show.anchor, stream).send(player)
         sessions[session.id] = session
         show.audience += session
@@ -172,8 +174,19 @@ internal object CutsceneStreams {
         val show = runs[id] ?: return false
         if (!show.handle.shared || show.closing || show.level !== player.level() || !player.isAlive ||
             player.hasDisconnected() || show.audience.any { it.player === player }) return false
-        attach(show, player)
+        attach(show, player, initial = false)
         return true
+    }
+
+    /** Relinquish only the sessions created by the caller, even if a viewer left and rejoined. */
+    fun releaseInitialAudience(id: UUID) {
+        val show = runs[id] ?: return
+        check(show.level.server.isSameThread)
+        if (show.audience.all { it.initial }) {
+            close(show, CutsceneResult.CANCELLED)
+        } else {
+            for (session in show.audience.filter { it.initial }) detach(session, CutsceneResult.CANCELLED)
+        }
     }
 
     fun leave(id: UUID, player: ServerPlayer): Boolean {

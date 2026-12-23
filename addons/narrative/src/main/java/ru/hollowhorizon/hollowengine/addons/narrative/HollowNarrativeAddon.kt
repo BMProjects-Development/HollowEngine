@@ -66,6 +66,8 @@ class HollowNarrativeAddon : HollowAddonEntrypoint {
             "ru.hollowhorizon.hollowengine.addons.narrative.npcs.*",
             "ru.hollowhorizon.hollowengine.addons.narrative.cutscene.CutsceneControlled",
             "ru.hollowhorizon.hollowengine.addons.narrative.cutscene.CutsceneHandle",
+            "ru.hollowhorizon.hollowengine.addons.narrative.cutscene.CutsceneResult",
+            "ru.hollowhorizon.hollowengine.addons.narrative.scene.commands.showCutscene",
             "ru.hollowhorizon.hollowengine.addons.narrative.cutscene.currentCutscene",
             "ru.hollowhorizon.hollowengine.addons.narrative.cutscene.CutsceneParticipantReleased",
             "ru.hollowhorizon.hollowengine.addons.narrative.cutscene.cutsceneRunId",

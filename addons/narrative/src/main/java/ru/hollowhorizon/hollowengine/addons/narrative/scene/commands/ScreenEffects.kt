@@ -8,8 +8,6 @@ import kotlinx.serialization.Serializable
 import net.minecraft.resources.ResourceLocation
 import net.minecraft.server.level.ServerPlayer
 import net.minecraft.world.phys.Vec3
-import ru.hollowhorizon.hollowengine.addons.narrative.cutscene.playCutscene
-import ru.hollowhorizon.hollowengine.addons.narrative.cutscene.CutsceneHandle
 import ru.hollowhorizon.hollowengine.addons.narrative.speech.StoryAudience
 import ru.hollowhorizon.hollowengine.addons.narrative.story.*
 import ru.hollowhorizon.hollowengine.common.events.SubscribeEvent
@@ -128,15 +126,6 @@ suspend fun ServerPlayer.releaseCamera(time: Duration = DEFAULT_CAMERA) {
     delay(time)
 }
 
-/** Plays the cutscene [name] to [this]; waits [time] when given. */
-@EditorCategory(StoryCategory.CAMERA)
-@SimpleAction("cutscene")
-suspend fun ServerPlayer.showCutscene(name: String, time: Duration? = null) {
-    val handle = playCutscene(name)
-    ScreenEffects.borrow(this)?.cutscenes?.put(uuid, handle)
-    time?.let { delay(it) }
-}
-
 /**
  * The screens scenes borrow. A scene that faded the screen out, hid the HUD or took the camera gives them back when it
  * ends for any reason, a crash and a server stop included, and when the player dies: nobody may be left staring at a
@@ -149,7 +138,6 @@ internal object ScreenEffects {
     class Borrowed {
         var fade = false
         var camera = false
-        val cutscenes = mutableMapOf<UUID, CutsceneHandle>()
         val players = LinkedHashSet<ServerPlayer>()
 
         /** What each player had hidden before the scene touched the HUD. */
@@ -196,7 +184,6 @@ internal object ScreenEffects {
     private fun giveBack(player: ServerPlayer, state: Borrowed) {
         if (state.fade) setFade(player, null)
         if (state.camera) StoryReleaseCameraPacket(0L).send(player)
-        state.cutscenes.remove(player.uuid)?.removeViewer(player)
         if (state.hudBefore.containsKey(player.uuid)) giveHudBack(player, state.hudBefore.remove(player.uuid))
     }
 
