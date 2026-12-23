@@ -240,6 +240,7 @@ private fun PropertyFields(document: HollowIdeShaderGraphDocument, index: Int, p
             }
         }
     }
+    ShaderConditionFields(document.graph, index, property, ::change)
 }
 
 /** What a problem of the compiler says, in words. */

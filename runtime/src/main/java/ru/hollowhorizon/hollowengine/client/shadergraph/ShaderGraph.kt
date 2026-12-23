@@ -93,6 +93,7 @@ data class ShaderGraphProperty(
     val type: ShaderType = ShaderType.FLOAT,
     val default: List<Float> = emptyList(),
     val texture: String = "",
+    val conditions: List<ShaderCondition> = emptyList(),
 )
 
 /**
@@ -111,6 +112,8 @@ data class ShaderGraph(
     val groups: List<ShaderGraphGroup> = emptyList(),
     val filterLabel: String = "",
 ) {
+    internal val usage by lazy { ShaderConditions(properties) }
+
     fun node(id: String): ShaderGraphNode? = nodes.firstOrNull { it.id == id }
 
     fun group(id: String): ShaderGraphGroup? = groups.firstOrNull { it.id == id }

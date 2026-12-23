@@ -6,6 +6,9 @@ import net.minecraft.resources.ResourceLocation
 import java.util.UUID
 import ru.hollowhorizon.hollowengine.common.ui.hud.HudLayerRegistry
 import net.minecraft.world.entity.Entity
+import ru.hollowhorizon.hollowengine.client.shadergraph.ShaderMaterials
+import ru.hollowhorizon.hollowengine.client.shadergraph.ShaderTarget
+import ru.hollowhorizon.hollowengine.client.shadergraph.ShaderType
 import ru.hollowhorizon.hollowengine.client.ui.*
 import ru.hollowhorizon.hollowengine.client.ui.ide.preview.SceneCameraImages
 import ru.hollowhorizon.hollowengine.client.ui.layout.UiLayoutAnchor
@@ -269,22 +272,41 @@ class SceneUiPresentation internal constructor(
         val filters: List<UiFilter>,
         val create: (String?, UiPaint?, Map<Boolean, UiFilterChain>) -> WidgetFrame,
     ) {
-        private val links = buildSet {
-            image?.provider?.let(::add)
-            (background as? UiPaint.Shader)?.material?.providers?.values?.let(::addAll)
-            (background as? UiPaint.Image)?.provider?.let(::add)
+        private val links = linkedMapOf<TextureSource.Output, CameraConsumer>()
+        private val surfaces = linkedSetOf<SceneAddress>()
+        private var catalog: Any? = null
+
+        private fun collectInputs() {
+            links.clear()
+            surfaces.clear()
+            fun include(shader: UiFilterEffect.Shader, legacy: Map<String, SceneAddress> = emptyMap()) {
+                if (shader.providers.isEmpty() && legacy.isEmpty()) return
+                val graph = ShaderMaterials.read(shader.name)?.takeIf { it.target == ShaderTarget.POST } ?: return
+                fun required(key: String) = graph.property(key)?.type == ShaderType.TEXTURE &&
+                        graph.usage.active(key, shader.arguments, shader.bindings.keys)
+                val consumer = CameraConsumer.Material(shader.name)
+                for ((key, link) in shader.providers) {
+                    if (required(key) && links[link] != CameraConsumer.Image) links[link] = consumer
+                }
+                for ((key, address) in legacy) if (required(key)) surfaces.add(address)
+            }
+            image?.provider?.let { links[it] = CameraConsumer.Image }
+            oldImage?.let(surfaces::add)
+            (background as? UiPaint.Image)?.provider?.let { links[it] = CameraConsumer.Image }
+            (background as? UiPaint.Shader)?.let { include(it.material) }
             for (filter in filters) {
-                (filter.effect as? UiFilterEffect.Shader)?.providers?.values?.let(::addAll)
-                filter.mask?.provider?.let(::add)
+                (filter.effect as? UiFilterEffect.Shader)?.let { include(it, filter.surfaces) }
+                filter.mask?.provider?.let { links.putIfAbsent(it, CameraConsumer.Auxiliary) }
             }
         }
+
         private val oldImage = image?.takeIf { it.provider == null }?.refAddress("surface")
-        private val surfaces = buildSet {
-            oldImage?.let(::add)
-            filters.forEach { addAll(it.surfaces.values) }
-        }
         private var localImage: String? = null
-        val dynamic get() = cameraView != null || links.isNotEmpty() || surfaces.isNotEmpty()
+        val dynamic = cameraView != null || oldImage != null || image?.provider != null ||
+                (background as? UiPaint.Image)?.provider != null ||
+                (background as? UiPaint.Shader)?.material?.providers?.isNotEmpty() == true ||
+                filters.any { it.surfaces.isNotEmpty() || it.mask?.provider != null ||
+                        (it.effect as? UiFilterEffect.Shader)?.providers?.isNotEmpty() == true }
         private val textures = mutableMapOf<TextureSource.Output, String>()
         private val legacy = mutableMapOf<SceneAddress, String>()
         var frame = build()
@@ -307,22 +329,27 @@ class SceneUiPresentation internal constructor(
 
                 override fun camera(camera: SceneCamera) = SceneCameraImages.image(camera)
             }
-            fun cameraRequest(camera: SceneCamera?, displayed: Boolean) =
-                CameraImageRequest(camera, nodeId, contentId, host.editorPreview, context, displayed)
-            var changed = false
+            fun cameraRequest(camera: SceneCamera?, consumer: CameraConsumer) =
+                CameraImageRequest(camera, nodeId, contentId, host.editorPreview, context, consumer)
+            var changed = catalog !== ShaderMaterials.version
+            if (changed) {
+                catalog = ShaderMaterials.version
+                textures.clear()
+                legacy.clear()
+                collectInputs()
+            }
             if (cameraView != null) {
                 val camera = cameraView.localCamera()
-                val next = if (camera != null) request(cameraRequest(camera, false)) else null
+                val next = if (camera != null) request(cameraRequest(camera, CameraConsumer.Auxiliary)) else null
                 if (next != localImage) changed = true
                 localImage = next
             }
-            for (link in links) {
+            for ((link, consumer) in links) {
                 val provider = link.resolve(node)
                 val target = provider?.takeIf { it is Component && it.availableTexture(node.scene) }
-                val displayed = image?.provider == link || (background as? UiPaint.Image)?.provider == link
                 val location = when {
-                    provider is SceneCamera || (provider == null && displayed) ->
-                        request(cameraRequest(target as? SceneCamera, displayed))
+                    provider is SceneCamera || (provider == null && consumer != CameraConsumer.Auxiliary) ->
+                        request(cameraRequest(target as? SceneCamera, consumer))
                     else -> request {
                         target?.takeIf { it is Component && it.availableTexture(node.scene) }?.texture(link.output, context)
                     }

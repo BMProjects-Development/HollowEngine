@@ -58,6 +58,27 @@
     text-overflow: dots;
 }
 
+.material-property { size: 100% fit; }
+.material-fields { size: 100% fit; gap: 3px; }
+.material-fields.inactive { opacity: 0.45; }
+
+.dropdown-button.condition {
+    height: 21px;
+    padding: 0px 5px;
+    gap: 3px;
+}
+
+.dropdown-button.condition-driver { width: 0px; grow: 1.6; }
+.dropdown-button.condition-operator { width: 42px; }
+.dropdown-button.condition-add { width: 100%; background: transparent; }
+.dropdown-button.condition-add:hover { background: $bg-hover; }
+.dropdown-button.condition .dropdown-button-label {
+    size: 0px fit;
+    grow: 1;
+    wrap: false;
+    text-overflow: dots;
+}
+
 .insp-subtitle {
     size: fit fit;
     foreground: $text-faint;

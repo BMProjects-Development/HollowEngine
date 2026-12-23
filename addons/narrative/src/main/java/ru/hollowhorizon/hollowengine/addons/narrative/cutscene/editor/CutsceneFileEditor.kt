@@ -46,22 +46,23 @@ internal fun createCutsceneItem(ide: HollowIdeContext): UiDropdownItem =
     )
 
 internal enum class CutsceneTemplate(private val key: String) {
-    OVERLAY("overlay"), CAMERA("camera_scene"), EXAMPLE("example");
+    OVERLAY("overlay"), CAMERA("camera_scene"), TRANSITION("transition"), EXAMPLE("example");
 
     val label get() = "hollowengine.gui.ide.cutscene.$key".lang
 
     fun create(placement: CutscenePlacement): CutsceneAsset = when (this) {
         OVERLAY -> CutsceneTemplates.blank()
         EXAMPLE -> CutsceneTemplates.example()
-        CAMERA -> {
+        CAMERA, TRANSITION -> {
             val client = Minecraft.getInstance()
             val camera = client.gameRenderer.mainCamera
-            if (client.level == null || !camera.isInitialized) CutsceneTemplates.camera()
+            val build = if (this == CAMERA) CutsceneTemplates::camera else CutsceneTemplates::transition
+            if (client.level == null || !camera.isInitialized) build(Vec3f(0f, 1.62f, 0f), QuatF.IDENTITY)
             else {
                 val point = camera.position
                 val origin = placement.offset
                 val q = camera.rotation()
-                CutsceneTemplates.camera(
+                build(
                     Vec3f((point.x - origin.x).toFloat(), (point.y - origin.y).toFloat(), (point.z - origin.z).toFloat()),
                     QuatF(q.x, q.y, q.z, q.w),
                 )

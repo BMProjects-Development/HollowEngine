@@ -1,8 +1,10 @@
 package ru.hollowhorizon.hollowengine.client.ui.render
 
+import com.mojang.blaze3d.platform.NativeImage
 import com.mojang.blaze3d.systems.RenderSystem
 import net.minecraft.client.Minecraft
 import net.minecraft.client.renderer.ShaderInstance
+import net.minecraft.client.renderer.texture.DynamicTexture
 import net.minecraft.client.renderer.texture.MissingTextureAtlasSprite
 import net.minecraft.resources.ResourceLocation
 import org.joml.Matrix4f
@@ -20,7 +22,16 @@ internal class PostOutput(val image: UiFramebuffer, val applied: Boolean)
 internal class UiPostProcessor(private val pool: UiFramebufferPool) : AutoCloseable {
     private val profile = UiMaskProfile()
     private val compositor = UiFilterCompositor(pool, profile, ::location)
-    override fun close() = profile.close()
+    private var transparent: DynamicTexture? = null
+
+    override fun close() {
+        transparent?.close()
+        transparent = null
+        profile.close()
+    }
+
+    private fun emptySampler(): Int =
+        (transparent ?: DynamicTexture(NativeImage(1, 1, true)).also { transparent = it }).id
 
     private var images: Map<String, ResourceLocation> = emptyMap()
 
@@ -163,12 +174,22 @@ internal class UiPostProcessor(private val pool: UiFramebufferPool) : AutoClosea
         shader: ShaderInstance, properties: List<ShaderGraphProperty>, material: UiFilterEffect.Shader,
         time: Float, samplers: Map<String, Int>,
     ) {
+        val usage = ShaderMaterials.read(material.name)?.usage
+        val scalars = if (material.bindings.isEmpty()) material.arguments else material.arguments.toMutableMap().apply {
+            for ((key, binding) in material.bindings) {
+                if (binding is MaterialBinding.Scalar) binding.read(time).takeIf(Float::isFinite)?.let { put(key, it) }
+            }
+        }
         for (property in properties) {
             val name = property.name
             val binding = material.bindings[name]?.takeIf { it.accepts(property.type) }
             val glsl = propertyUniform(name)
             when (property.type) {
                 ShaderType.TEXTURE -> {
+                    if (usage?.active(name, scalars) == false) {
+                        shader.setSampler(glsl, emptySampler())
+                        continue
+                    }
                     val supplied = samplers[name]
                     if (supplied != null) {
                         shader.setSampler(glsl, supplied)
@@ -181,8 +202,7 @@ internal class UiPostProcessor(private val pool: UiFramebufferPool) : AutoClosea
                     shader.setSampler(glsl, Minecraft.getInstance().textureManager.getTexture(id).id)
                 }
                 ShaderType.FLOAT -> shader.safeGetUniform(glsl).set(
-                    (binding as? MaterialBinding.Scalar)?.read?.invoke(time)?.takeIf(Float::isFinite)
-                        ?: material.arguments[name] ?: property.default.firstOrNull() ?: 0f
+                    scalars[name] ?: property.default.firstOrNull() ?: 0f
                 )
                 else -> {
                     val color = (binding as? MaterialBinding.Color)?.read?.invoke(time)

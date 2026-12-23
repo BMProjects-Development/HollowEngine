@@ -256,7 +256,7 @@ class ShaderGraphCompilerTest {
 
     @Test
     fun `every post effect the engine ships compiles into the post template`() {
-        val files = listOf("post", "ui").flatMap { path ->
+        val files = listOf("post", "ui", "transitions").flatMap { path ->
             val folder = File(requireNotNull(javaClass.getResource("/assets/hollowengine/materials/$path")).toURI())
             folder.listFiles { file -> file.name.endsWith(ShaderGraph.EXTENSION) }.orEmpty().toList()
         }

@@ -457,7 +457,8 @@ class RuntimeBridgeEntrypoint : RuntimeBridge {
         RenderArmEvent.post { RenderArmEvent(stack, multiBufferSource, packedLight, player, arm) }?.isCanceled ?: false
 
     override fun onRenderItemInHand(camera: Camera, partialTick: Float, projectionMatrix: Matrix4f): Boolean =
-        RenderItemInHandEvent.post { RenderItemInHandEvent(camera, partialTick, projectionMatrix) }?.isCanceled ?: false
+        HollowIdeGameViewport.hidden ||
+            RenderItemInHandEvent.post { RenderItemInHandEvent(camera, partialTick, projectionMatrix) }?.isCanceled == true
 
     override fun hideFirstPersonHand(hand: InteractionHand): Boolean = EngineHudLayers.hides(hand)
 
@@ -572,10 +573,11 @@ class RuntimeBridgeEntrypoint : RuntimeBridge {
     }
 
     override fun shouldRenderPlayerWorld(): Boolean {
-        val view = PlayerViewEvent.post { PlayerViewEvent() } ?: return true
-        return view.shouldRender || WorldPostInputs.pending || HollowIdeOverlay.showsEditorSurfaces() ||
-            EditorMode.isActive() || CameraDirector.heldPose != null ||
-            (IrisHelper.areShadersEnabled() && !IrisPreviewPipeline.active)
+        val visible = !HollowIdeGameViewport.hidden
+        val view = PlayerViewEvent.post { PlayerViewEvent(visible) }
+        if (WorldPostInputs.pending || (view?.shouldRender ?: visible)) return true
+        return visible && (HollowIdeOverlay.showsEditorSurfaces() || EditorMode.isActive() ||
+            CameraDirector.heldPose != null || (IrisHelper.areShadersEnabled() && !IrisPreviewPipeline.active))
     }
 
     override fun isRenderingWorldPreview(): Boolean = WorldCameraPreviewRenderer.isRendering
@@ -589,7 +591,7 @@ class RuntimeBridgeEntrypoint : RuntimeBridge {
     override fun onPlayerViewReady(camera: Camera, projection: Matrix4f) {
         if (WorldCameraPreviewRenderer.isRendering || IrisHelper.isShadowRendering()) return
         UiHudHost.current()?.prepareWorld(Minecraft.getInstance(), camera, projection)
-        WorldCameraPreviewRenderer.drawGuides(camera, projection)
+        if (!HollowIdeGameViewport.hidden) WorldCameraPreviewRenderer.drawGuides(camera, projection)
     }
 
     override fun isWorldEntityVisible(entity: Entity): Boolean =

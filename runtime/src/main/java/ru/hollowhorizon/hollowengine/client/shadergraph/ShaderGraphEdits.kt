@@ -188,7 +188,14 @@ fun ShaderGraph.withPropertyChanged(name: String, property: ShaderGraphProperty)
             node
         }
     }
-    return copy(properties = properties.map { if (it.name == name) property else it }, nodes = renamed)
+    val updated = properties.map { entry ->
+        val next = if (entry.name == name) property else entry
+        if (name == property.name || next.conditions.none { it.property == name }) next
+        else next.copy(conditions = next.conditions.map {
+            if (it.property == name) it.copy(property = property.name) else it
+        })
+    }
+    return copy(properties = updated, nodes = renamed)
 }
 
 fun ShaderGraph.withoutProperty(name: String): ShaderGraph = copy(properties = properties.filterNot { it.name == name })

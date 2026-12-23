@@ -18,6 +18,7 @@ import ru.hollowhorizon.hollowengine.api.extensions.ExtensionHandle
 import ru.hollowhorizon.hollowengine.client.ui.DrawBoxCommand
 import ru.hollowhorizon.hollowengine.client.ui.DrawTextCommand
 import ru.hollowhorizon.hollowengine.client.ui.UiCommandRenderer
+import ru.hollowhorizon.hollowengine.client.ui.style.UiPaint
 import ru.hollowhorizon.hollowengine.client.ui.style.UiProps
 import ru.hollowhorizon.hollowengine.common.animation.*
 import ru.hollowhorizon.hollowengine.common.models.ComponentFields
@@ -152,6 +153,23 @@ class CutsceneAssetTest {
         assertFalse(ready(13_000_000_000L))
         assertTrue(gate.waiting)
         assertEquals(12, reads)
+    }
+
+    @Test
+    fun `transition keeps both camera links while seeking the background parameter`() {
+        val asset = saved(CutsceneTemplates.transition())
+        run(asset).use { run ->
+            val box = requireNotNull(run.root.child("Screen")?.child("View"))
+            val background = requireNotNull(box.componentOfType<UiBackground>())
+            for ((time, progress) in listOf(0f to 0f, 3f to 0.5f, 6f to 1f, 1f to 0f)) {
+                run.seek(time)
+                val paint = assertIs<UiPaint.Shader>(SceneStyleModifiers.read(background, UiProps.Background))
+                assertEquals(progress, paint.material.arguments["Progress"])
+                for ((input, camera) in listOf("ImageA" to "Day", "ImageB" to "Dusk")) {
+                    assertSame(run.root.child(camera)?.componentOfType<SceneCamera>(), paint.material.providers.getValue(input).resolve(box))
+                }
+            }
+        }
     }
 
     @Test

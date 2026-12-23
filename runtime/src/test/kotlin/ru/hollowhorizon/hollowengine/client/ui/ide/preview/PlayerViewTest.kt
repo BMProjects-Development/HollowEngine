@@ -5,6 +5,7 @@ import ru.hollowhorizon.hollowengine.client.shadergraph.*
 import ru.hollowhorizon.hollowengine.client.ui.percent
 import ru.hollowhorizon.hollowengine.client.ui.scene.*
 import ru.hollowhorizon.hollowengine.client.ui.style.UiFilterEffect
+import ru.hollowhorizon.hollowengine.client.ui.style.UiPaint
 import ru.hollowhorizon.hollowengine.client.ui.style.UiProps
 import ru.hollowhorizon.hollowengine.common.events.client.render.PlayerViewEvent
 import ru.hollowhorizon.hollowengine.common.scene.*
@@ -23,6 +24,15 @@ class PlayerViewTest : UiSceneFixture() {
         view.replacePlayerView()
         assertTrue(view.shouldRender)
         assertTrue(PlayerViewEvent().shouldRender)
+    }
+
+    @Test
+    fun `a hidden viewport still serves an explicit world capture for just the requested frame`() {
+        val capture = PlayerViewEvent(visible = false)
+        assertFalse(capture.shouldRender)
+        capture.requirePlayerView()
+        assertTrue(capture.shouldRender)
+        assertFalse(PlayerViewEvent(visible = false).shouldRender)
     }
 
     @Test
@@ -80,6 +90,52 @@ class PlayerViewTest : UiSceneFixture() {
         } finally {
             ShaderMaterials.changed(path, null)
             WorldPostInputs.clear()
+        }
+    }
+
+    @Test
+    fun `live background and filter inputs honor conditions before merging shared cameras and on reload`() {
+        val path = "test:materials/transition.material"
+        val file = requireNotNull(javaClass.getResource("/assets/hollowengine/materials/transitions/wipe.material"))
+        val graph = ShaderGraphFormat.read(file.readText())
+        ShaderMaterials.changed(path, graph)
+        try {
+            Scene(ClientSceneContext()).use { scene ->
+                val root = scene.create("stage")
+                val a = root.create("a").addComponent<SceneCamera>()
+                val b = root.create("b").addComponent<SceneCamera>()
+                val screen = root.create("screen")
+                val surface = screen.addComponent<UiSurface>()
+                val box = screen.create("box")
+                box.addComponent<UiBox>()
+                val size = box.addComponent<UiSize>()
+                SceneStyleModifiers.write(size, UiProps.Width, 100.percent)
+                SceneStyleModifiers.write(size, UiProps.Height, 100.percent)
+                val background = box.addComponent<UiBackground>()
+                val inputs = mapOf("ImageA" to box.textureSource(a), "ImageB" to box.textureSource(b))
+                fun material(p: Float) = UiFilterEffect.Shader(path, mapOf("Progress" to p), providers = inputs)
+                fun progress(p: Float) = SceneStyleModifiers.write(background, UiProps.Background, UiPaint.Shader(material(p)))
+                progress(0f)
+                SceneUiHost().use { host ->
+                    host.show("test", surface)
+                    fun cameras() = buildList { host.draw().forEachVisibleWorldCamera { add(it) } }
+                    assertEquals(listOf(a), cameras())
+                    progress(0.5f)
+                    assertEquals(listOf(a, b), cameras())
+                    progress(1f)
+                    assertEquals(listOf(b), cameras())
+                    box.attach(UiFilter(effect = material(0f)))
+                    assertEquals(setOf(a, b), cameras().toSet())
+                    progress(0f)
+                    assertEquals(listOf(a), cameras())
+                    ShaderMaterials.changed(path, graph.copy(properties = graph.properties.map { it.copy(conditions = emptyList()) }))
+                    assertEquals(listOf(a, b), cameras())
+                    ShaderMaterials.changed(path, graph.copy(properties = graph.properties.filter { it.type != ShaderType.TEXTURE }))
+                    assertTrue(cameras().isEmpty())
+                }
+            }
+        } finally {
+            ShaderMaterials.changed(path, null)
         }
     }
 }

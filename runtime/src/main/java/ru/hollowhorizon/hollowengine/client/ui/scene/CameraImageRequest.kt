@@ -1,6 +1,7 @@
 package ru.hollowhorizon.hollowengine.client.ui.scene
 
 import net.minecraft.resources.ResourceLocation
+import ru.hollowhorizon.hollowengine.client.shadergraph.ShaderMaterials
 import ru.hollowhorizon.hollowengine.client.ui.HollowUiFrame
 import ru.hollowhorizon.hollowengine.client.ui.UiNode
 import ru.hollowhorizon.hollowengine.client.ui.ide.preview.SceneCameraImages
@@ -23,11 +24,17 @@ internal fun UiNode.hasVisibleOpacity(): Boolean {
     return true
 }
 
+internal sealed interface CameraConsumer {
+    data object Image : CameraConsumer
+    data object Auxiliary : CameraConsumer
+    class Material(val path: String) : CameraConsumer
+}
+
 /** Only render-thread consumers measure camera outputs or resolve their GL textures. */
 internal class CameraImageRequest(
     private val camera: SceneCamera?, private val nodeId: String, private val contentId: String,
     private val editor: Boolean, private val context: TextureContext,
-    private val displayed: Boolean,
+    private val consumer: CameraConsumer,
 ) : () -> ResourceLocation? {
     private var prepared = false
     private var visible = false
@@ -68,10 +75,12 @@ internal class CameraImageRequest(
     }
 
     fun presentation(): CameraPresentation {
-        if (!prepared || !displayed || !visible || editor || camera?.sceneObject?.spatialScope != null)
+        if (!prepared || consumer == CameraConsumer.Auxiliary || !visible || editor || camera?.sceneObject?.spatialScope != null)
             return CameraPresentation.NONE
-        return if (camera != null && SceneCameraImages.worldReady(camera)) CameraPresentation.READY
-        else CameraPresentation.UNAVAILABLE
+        if (camera == null || !SceneCameraImages.worldReady(camera)) return CameraPresentation.UNAVAILABLE
+        if (consumer is CameraConsumer.Material && ShaderMaterials.postProgram(consumer.path) == null)
+            return CameraPresentation.UNAVAILABLE
+        return CameraPresentation.READY
     }
 
     fun visibleWorldCamera(frame: HollowUiFrame): SceneCamera? {
@@ -91,7 +100,7 @@ fun HollowUiFrame.forEachVisibleWorldCamera(visit: (SceneCamera) -> Unit) {
     }
 }
 
-/** A crossfade can still display one available shot. Samplers and hidden warmups never replace the player. */
+/** Images and material inputs can present a shot. Masks, local previews and hidden warmups cannot. */
 fun HollowUiFrame.cameraPresentation(): CameraPresentation {
     var result = CameraPresentation.NONE
     for (request in textureRequests.values) {

@@ -3,15 +3,20 @@ package ru.hollowhorizon.hollowengine.client.ui.ide.files.scene
 import androidx.compose.runtime.*
 import ru.hollowhorizon.hollowengine.client.shadergraph.*
 import ru.hollowhorizon.hollowengine.client.ui.*
-import ru.hollowhorizon.hollowengine.client.ui.inspector.AssetPathField
-import ru.hollowhorizon.hollowengine.client.ui.style.UiFilterPresets
+import ru.hollowhorizon.hollowengine.client.ui.ide.files.shadergraph.graphText
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.vfx.VfxTextureExtensions
+import ru.hollowhorizon.hollowengine.client.ui.inspector.AssetPathField
 import ru.hollowhorizon.hollowengine.client.ui.style.UiFilterEffect.Shader
+import ru.hollowhorizon.hollowengine.client.ui.style.UiFilterPresets
+import ru.hollowhorizon.hollowengine.client.ui.style.UiPaint
+import ru.hollowhorizon.hollowengine.client.ui.style.UiProps
 import ru.hollowhorizon.hollowengine.client.ui.style.problems
 import ru.hollowhorizon.hollowengine.client.ui.widgets.*
 import ru.hollowhorizon.hollowengine.common.models.ComponentFields
 import ru.hollowhorizon.hollowengine.common.scene.*
+import ru.hollowhorizon.hollowengine.common.ui.scene.SceneStyleModifiers
 import ru.hollowhorizon.hollowengine.common.ui.scene.TextureSource
+import ru.hollowhorizon.hollowengine.common.ui.scene.UiBackground
 import ru.hollowhorizon.hollowengine.common.ui.scene.UiFilter
 import java.util.UUID
 
@@ -41,6 +46,16 @@ internal fun MaterialPicker(id: UUID, name: String, backdrop: Boolean = false, c
             exists = { accepts(it, ShaderMaterials.read(it)) },
             onChange = change,
         )
+    }
+}
+
+private fun SceneEditorState.sampledShader(node: SceneObject, id: UUID): Shader? {
+    val session = animations.session ?: return null
+    val base = node.component(id) ?: return null
+    return when (val shown = session.shownSpec(animations.componentKey(node, id), base)) {
+        is UiBackground -> (SceneStyleModifiers.read(shown, UiProps.Background) as? UiPaint.Shader)?.material
+        is UiFilter -> shown.effect as? Shader
+        else -> null
     }
 }
 
@@ -92,6 +107,7 @@ internal fun MaterialFields(
     }
     if (unmatched.isNotEmpty()) surfaceHint(surfaceText("stale") + " " + unmatched.joinToString { it.property })
 
+    val sampled = state.sampledShader(node, id)?.takeIf { it.name == effect.name } ?: effect
     val typeTags = if (samplers.isEmpty()) listOf("insp-shader-type") else listOf("insp-shader-type", "with-samplers")
     for (property in graph.properties) {
         val key = property.name
@@ -105,53 +121,67 @@ internal fun MaterialFields(
             else -> "$prefix.arguments.$segment"
         }
         val tracked = tracks.firstOrNull { it.property == path || it.property.startsWith("$path.") }
-        Row(tags = listOf("insp-input-row")) {
-            Checkbox(overridden, id = "material-override-$id-$key", onCheckedChange = {
-                if (it) set(effect.override(property)) else update(effect.without(key), sources - key)
-            })
-            Text("$key:", tags = listOf("insp-shader-name"), modifier = Modifier.tooltipOnHover(key))
-            Text(property.type.glsl, tags = typeTags, modifier = Modifier.tooltipOnHover(property.type.glsl))
-            if (!overridden) {
-                val value = when (property.type) {
-                    ShaderType.TEXTURE -> property.texture.substringAfterLast('/')
-                    else -> property.defaults().joinToString(", ") { it.toString().removeSuffix(".0") }
+        val active = graph.usage.active(key, sampled.arguments, effect.bindings.keys)
+        if (graph.usage.invalid(key)) surfaceHint("$key • " + graphText("invalid_condition"))
+        val hint = property.conditions.joinToString(" ∧ ") { "${it.property} ${it.operator.symbol} ${it.value}" }
+        val outer = if (hint.isEmpty()) Modifier else Modifier.tooltipOnHover(hint)
+        Column(modifier = outer, tags = listOf("material-property")) {
+            Column(id = "material-property-$id-$key", modifier = if (active) Modifier else PassiveSubtree,
+                tags = if (active) listOf("material-fields") else listOf("material-fields", "inactive")) fields@{
+                Row(tags = listOf("insp-input-row")) {
+                    Checkbox(overridden, id = "material-override-$id-$key", onCheckedChange = {
+                        if (it) set(effect.override(property)) else update(effect.without(key), sources - key)
+                    })
+                    Text("$key:", tags = listOf("insp-shader-name"), modifier = Modifier.tooltipOnHover(key))
+                    Text(property.type.glsl, tags = typeTags, modifier = Modifier.tooltipOnHover(property.type.glsl))
+                    if (!overridden) {
+                        val value = when (property.type) {
+                            ShaderType.TEXTURE -> property.texture.substringAfterLast('/')
+                            else -> property.defaults().joinToString(", ") { it.toString().removeSuffix(".0") }
+                        }
+                        Text(value, tags = listOf("insp-shader-value"), modifier = Modifier.tooltipOnHover(property.defaultLiteral()))
+                    } else Box(tags = listOf("insp-shader-value"))
+                    if (tracked != null) IconButton("hollowengine:textures/gui/icons/timeline/filter.svg", key, "track-$id-$key") {
+                        state.animations.focusField(node, id, tracked.property)
+                    }
                 }
-                Text(value, tags = listOf("insp-shader-value"), modifier = Modifier.tooltipOnHover(property.defaultLiteral()))
-            } else Box(tags = listOf("insp-shader-value"))
-            if (tracked != null) IconButton("hollowengine:textures/gui/icons/timeline/filter.svg", key, "track-$id-$key") {
-                state.animations.focusField(node, id, tracked.property)
-            }
-        }
-        if (!overridden) continue
-        if (property.type == ShaderType.TEXTURE) {
-            TextureSourceField(state, node, "material-$id-$key", key, effect.source(key), sources[key],
-                VfxTextureExtensions, path) { next ->
-                update(effect.withSource(key, next), sources - key)
-            }
-        }
-        effect.colors[key]?.let { color ->
-            ColorSwatch("material-$id-$key", key, color, showAlpha = property.type.width == 4) {
-                set(if (it == null) effect.without(key) else effect.copy(colors = effect.colors + (key to it)))
-            }
-        }
-        if (vector != null && vector.size in 3..4) {
-            val color = UiColor(vector[0], vector[1], vector[2], vector.getOrElse(3) { 1f })
-            ColorSwatch("vector-$id-$key", key, color, clearable = false, showAlpha = vector.size == 4) { next ->
-                if (next != null) {
-                    val channels = listOf(next.red, next.green, next.blue, next.alpha).take(vector.size)
-                    set(effect.copy(vectors = effect.vectors + (key to channels)))
+                if (!overridden) return@fields
+                if (property.type == ShaderType.TEXTURE) {
+                    TextureSourceField(state, node, "material-$id-$key", key, effect.source(key), sources[key],
+                        VfxTextureExtensions, path) { next ->
+                        update(effect.withSource(key, next), sources - key)
+                    }
                 }
-            }
-        }
-        val values = vector ?: listOfNotNull(effect.arguments[key])
-        for ((channel, value) in values.withIndex()) {
-            val field = if (vector == null) path else "$path.$channel"
-            NumberField(value.toDouble(), "material-$id-$field", if (vector == null) key else "XYZW"[channel].toString(),
-                step = 0.01, onGestureStart = { state.animations.focusField(node, id, field) },
-            ) {
-                val next = it.toFloat()
-                if (vector == null) set(effect.copy(arguments = effect.arguments + (key to next)))
-                else set(effect.copy(vectors = effect.vectors + (key to vector.toMutableList().apply { set(channel, next) })))
+                effect.colors[key]?.let { color ->
+                    ColorSwatch("material-$id-$key", key, color, showAlpha = property.type.width == 4) {
+                        set(if (it == null) effect.without(key) else effect.copy(colors = effect.colors + (key to it)))
+                    }
+                }
+                if (vector != null && vector.size in 3..4) {
+                    val color = UiColor(vector[0], vector[1], vector[2], vector.getOrElse(3) { 1f })
+                    ColorSwatch("vector-$id-$key", key, color, clearable = false, showAlpha = vector.size == 4) { next ->
+                        if (next != null) {
+                            val channels = listOf(next.red, next.green, next.blue, next.alpha).take(vector.size)
+                            set(effect.copy(vectors = effect.vectors + (key to channels)))
+                        }
+                    }
+                }
+                val values = if (vector == null) listOfNotNull(sampled.arguments[key] ?: effect.arguments[key])
+                    else sampled.vectors[key] ?: vector
+                for ((channel, value) in values.withIndex()) {
+                    val field = if (vector == null) path else "$path.$channel"
+                    NumberField(value.toDouble(), "material-$id-$field", if (vector == null) key else "XYZW"[channel].toString(),
+                        step = 0.01, onGestureStart = { state.animations.focusField(node, id, field) },
+                    ) {
+                        val next = it.toFloat()
+                        val driven = state.animations.drivenValue(node, id, field)
+                        when {
+                            driven?.drives(0) == true -> driven.write(mapOf(0 to next))
+                            vector == null -> set(effect.copy(arguments = effect.arguments + (key to next)))
+                            else -> set(effect.copy(vectors = effect.vectors + (key to vector.toMutableList().apply { set(channel, next) })))
+                        }
+                    }
+                }
             }
         }
     }

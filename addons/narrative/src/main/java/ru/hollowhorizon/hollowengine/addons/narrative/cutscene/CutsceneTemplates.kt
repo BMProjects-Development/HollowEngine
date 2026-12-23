@@ -3,10 +3,13 @@ package ru.hollowhorizon.hollowengine.addons.narrative.cutscene
 import ru.hollowhorizon.hollowengine.common.animation.*
 import ru.hollowhorizon.hollowengine.common.scene.*
 import ru.hollowhorizon.hollowengine.client.ui.percent
+import ru.hollowhorizon.hollowengine.client.ui.style.UiFilterEffect
+import ru.hollowhorizon.hollowengine.client.ui.style.UiPaint
 import ru.hollowhorizon.hollowengine.client.ui.style.UiProps
 import ru.hollowhorizon.hollowengine.common.ui.scene.*
 import ru.hollowhorizon.hollowengine.common.utils.math.QuatF
 import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
+import ru.hollowhorizon.hollowengine.common.utils.math.deg
 import java.util.UUID
 
 /** Templates are copied into a new document so every component and key stays editable. */
@@ -14,20 +17,57 @@ internal object CutsceneTemplates {
     fun blank() = create { AnimationAsset(duration = 5f) }
 
     fun camera(eye: Vec3f = Vec3f(0f, 1.62f, 0f), rotation: QuatF = QuatF.IDENTITY) = create { surface ->
-        val root = requireNotNull(surface.parent)
-        val node = root.create("Camera")
+        cameraOutput(surface, surface.camera("Camera", eye, rotation))
+        AnimationAsset(duration = 5f)
+    }.copy(playerBackground = false)
+
+    private fun SceneObject.camera(
+        name: String, eye: Vec3f, rotation: QuatF, time: Float? = null, viewer: Boolean = true,
+    ): SceneCamera {
+        val node = requireNotNull(parent).create(name)
         node.localTransform.translate(eye).rotate(rotation)
         val camera = node.addComponent<SceneCamera>()
-        node.addComponent<SceneEnvironment>()
-        node.addComponent<SceneCameraVisibility>()
-        cameraOutput(surface, camera)
-        AnimationAsset(duration = 5f)
+        val environment = node.addComponent<SceneEnvironment>()
+        if (time != null) {
+            environment.overrideTime = true
+            environment.timeOfDay = time
+        }
+        node.addComponent<SceneCameraVisibility>().viewer = viewer
+        return camera
+    }
+
+    fun transition(eye: Vec3f = Vec3f(0f, 1.62f, 0f), rotation: QuatF = QuatF.IDENTITY) = create { surface ->
+        val day = surface.camera("Day", eye, rotation, time = 6000f, viewer = false)
+        val dusk = surface.camera("Dusk", eye, rotation * QuatF(22f.deg, Vec3f.Y_AXIS), time = 12700f, viewer = false)
+        dusk.fov = 38f
+
+        val view = surface.create("View")
+        view.addComponent<UiBox>()
+        val background = view.addComponent<UiBackground>()
+        val material = UiFilterEffect.Shader(
+            "hollowengine:materials/transitions/wipe.material",
+            arguments = mapOf("Progress" to 0f),
+            providers = mapOf("ImageA" to view.textureSource(day), "ImageB" to view.textureSource(dusk)),
+        )
+        SceneStyleModifiers.write(background, UiProps.Background, UiPaint.Shader(material))
+        fill(view.addComponent<UiSize>())
+        val progress = PropertyAnimationTrack(
+            SceneAddress.self(surface.name, view.name), background.componentId, "background.material.arguments.Progress",
+            curves = listOf(TrackCurve(keys = listOf(
+                CurveKey(2f, 0f, CurveInterpolation.LINEAR),
+                CurveKey(4f, 1f, CurveInterpolation.LINEAR),
+            ))),
+        )
+        AnimationAsset(duration = 6f, properties = listOf(progress))
     }.copy(playerBackground = false)
 
     internal fun cameraOutput(surface: SceneObject, camera: SceneCamera, id: (String) -> UUID = { UUID.randomUUID() }) {
         val image = surface.create("View")
         image.attach(UiImage(provider = image.textureSource(camera)), id("image"))
-        val size = image.addComponent<UiSize>(id("size"))
+        fill(image.addComponent<UiSize>(id("size")))
+    }
+
+    private fun fill(size: UiSize) {
         SceneStyleModifiers.write(size, UiProps.Width, 100.percent)
         SceneStyleModifiers.write(size, UiProps.Height, 100.percent)
     }

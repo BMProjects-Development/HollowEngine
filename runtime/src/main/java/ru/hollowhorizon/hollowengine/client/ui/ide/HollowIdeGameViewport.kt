@@ -43,6 +43,9 @@ internal object HollowIdeGameViewport {
     /** Whether a docked panel is showing the game, which is the only case the game is cut down for. */
     fun isEmbedded(): Boolean = panel != null
 
+    /** Use this frame's measured dock, including an unfocused split pane. A collapsed IDE shows the game directly. */
+    val hidden get() = HollowIdeOverlay.expanded && windowMetrics == null
+
     fun windowWidth(): Int = windowWidth.takeIf { it > 0 } ?: Minecraft.getInstance().window.width
 
     fun windowHeight(): Int = windowHeight.takeIf { it > 0 } ?: Minecraft.getInstance().window.height

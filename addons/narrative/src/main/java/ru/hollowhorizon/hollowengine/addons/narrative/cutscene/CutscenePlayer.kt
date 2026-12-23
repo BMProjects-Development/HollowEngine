@@ -254,6 +254,7 @@ object CutscenePlayer {
 
     @SubscribeEvent
     fun onPlayerView(event: PlayerViewEvent) = present { active ->
+        if (!event.visible) return@present
         val frame = active.frame ?: return@present
         if (active.run.asset.playerBackground) {
             event.requirePlayerView()
