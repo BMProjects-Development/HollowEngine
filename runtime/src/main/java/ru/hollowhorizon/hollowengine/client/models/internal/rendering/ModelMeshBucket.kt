@@ -16,6 +16,8 @@ import ru.hollowhorizon.hollowengine.client.render.*
 import ru.hollowhorizon.hollowengine.client.scene.ClientModelMount
 import ru.hollowhorizon.hollowengine.client.utils.shouldOverrideShaders
 import ru.hollowhorizon.hollowengine.common.models.poseIndex
+import java.util.Collections
+import java.util.IdentityHashMap
 
 /** Per-view draw parameters for model meshes executed inside [RenderPasses.OPAQUE]. */
 data class ModelRenderParams(
@@ -70,6 +72,8 @@ class ModelMeshBucket : RenderBucket {
     private val mountedDraws = ArrayList<MountedDraw>()
     private val standaloneDraws = ArrayList<StandaloneDraw>()
     private val lazyDraws = ArrayList<LazyStandaloneDraw>()
+    private val frustum = ModelFrustum()
+    private val visibleMounts = Collections.newSetFromMap(IdentityHashMap<ClientModelMount, Boolean>())
 
     override val passes: Set<RenderPass> = PASSES
 
@@ -102,10 +106,22 @@ class ModelMeshBucket : RenderBucket {
 
         for (action in preparations) action()
 
+        val cull = frame.worldGeometry && !view.isPreview && !view.isShadow
+        if (cull) {
+            frustum.set(view.projection, view.modelView)
+            visibleMounts.clear()
+            for (draw in mountedDraws) {
+                if (draw.mount !in visibleMounts && draw.surface.isVisible && frustum.visible(draw.surface, draw.sceneToView)) {
+                    visibleMounts.add(draw.mount)
+                }
+            }
+        }
+
         val staticGroups = LinkedHashMap<StaticGroupKey, StaticGroup>()
         val resolved = ArrayList<StandaloneDraw>(standaloneDraws.size + lazyDraws.size)
 
         for (draw in mountedDraws) {
+            if (cull && draw.mount !in visibleMounts) continue
             val surface = draw.surface
             if (!surface.primitive.isDynamic) {
                 val geometry = draw.mount.model.staticGeometry
@@ -138,11 +154,13 @@ class ModelMeshBucket : RenderBucket {
         }
 
         for (draw in standaloneDraws) {
-            if (draw.surface.isVisible) resolved += draw
+            if (draw.surface.isVisible && (!cull || frustum.visible(draw.surface, draw.sceneToView))) resolved += draw
         }
         for (lazy in lazyDraws) {
             val surface = lazy.resolve() ?: continue
-            if (surface.isVisible) resolved += StandaloneDraw(surface, lazy.sceneToView, lazy.light)
+            if (surface.isVisible && (!cull || frustum.visible(surface, lazy.sceneToView))) {
+                resolved += StandaloneDraw(surface, lazy.sceneToView, lazy.light)
+            }
         }
         if (resolved.isNotEmpty()) renderStandalone(resolved, params)
     }
@@ -206,6 +224,7 @@ class ModelMeshBucket : RenderBucket {
     }
 
     override fun clear() {
+        visibleMounts.clear()
         preparations.clear()
         mountedDraws.clear()
         standaloneDraws.clear()

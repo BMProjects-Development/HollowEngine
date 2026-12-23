@@ -21,7 +21,7 @@ private enum class IrisProgramVariant(
     val shadow: Boolean,
     val fallbackAlpha: AlphaTest,
 ) {
-    OPAQUE(ProgramId.Entities, false, AlphaTests.OFF),
+    OPAQUE(ProgramId.Entities, false, AlphaTests.ONE_TENTH_ALPHA),
     BLEND(ProgramId.EntitiesTrans, false, AlphaTests.ONE_TENTH_ALPHA),
     SHADOW(ProgramId.Shadow, true, AlphaTests.ONE_TENTH_ALPHA),
 }
@@ -33,6 +33,7 @@ object IrisInstancingPrograms {
     }
 
     private val byPipeline = IdentityHashMap<IrisRenderingPipeline, PipelinePrograms>()
+    private val patchedSources = HashMap<String, String>()
     private var shaderCounter = 0
 
     fun shaderFor(translucent: Boolean, shadow: Boolean): ShaderInstance? {
@@ -59,6 +60,7 @@ object IrisInstancingPrograms {
 
     fun invalidate() {
         byPipeline.clear()
+        patchedSources.clear()
     }
 
     fun forget(pipeline: IrisRenderingPipeline) {
@@ -73,7 +75,8 @@ object IrisInstancingPrograms {
                 return null
             }
 
-        val patchedVertexSource = source.vertexSource.orElse(null)?.let(IrisInstancingShaderPatcher::patch) ?: return null
+        val vertex = source.vertexSource.orElse(null) ?: return null
+        val patchedVertexSource = patchedSources.getOrPut(vertex) { IrisInstancingShaderPatcher.patch(vertex) }
         val recreated = recreateProgramSource(source, patchedVertexSource)
         val name = "hollowengine_instanced_${variant.name.lowercase()}_${shaderCounter++}"
 
@@ -111,7 +114,7 @@ object IrisInstancingPrograms {
     private fun recreateProgramSource(source: ProgramSource, patchedVertexSource: String): ProgramSource {
         val accessor = source as ProgramSourceAccessor
         return ProgramSource(
-            source.name + "_hollowengine_instanced",
+            source.name,
             patchedVertexSource,
             source.geometrySource.orElse(null),
             source.tessControlSource.orElse(null),

@@ -2,6 +2,8 @@ package ru.hollowhorizon.hollowengine.addons.mcp.client
 
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.asCoroutineDispatcher
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import net.minecraft.client.Minecraft
@@ -46,6 +48,8 @@ object FrameCapture {
         val startedAt = System.currentTimeMillis()
     }
 
+    private val requests = Mutex()
+
     /** The capture being waited for. Touched only on the render thread. */
     private var pending: Request? = null
 
@@ -54,9 +58,15 @@ object FrameCapture {
      * Null when no frame was drawn in time, as happens while the window is minimized.
      */
     internal suspend fun capture(source: CaptureSource, pose: CameraPose?, region: PixelRegion?): FramePixels? {
-        val minecraft = Minecraft.getInstance()
+        return withTimeoutOrNull(CAPTURE_TIMEOUT) {
+            requests.withLock { captureFrame(Minecraft.getInstance(), source, pose, region) }
+        }
+    }
+
+    private suspend fun captureFrame(
+        minecraft: Minecraft, source: CaptureSource, pose: CameraPose?, region: PixelRegion?,
+    ): FramePixels {
         return withContext(minecraft.asCoroutineDispatcher()) {
-            check(pending == null) { "Another capture is in progress" }
             if (source == CaptureSource.WORLD && minecraft.level == null) error("No world is open, so there is nothing to capture but the menu")
             val request = Request(source, region, waitForSections = pose != null)
             val previousScreen = minecraft.screen
@@ -67,7 +77,7 @@ object FrameCapture {
             if (pose != null) CameraDirector.heldPose = pose
             pending = request
             try {
-                withTimeoutOrNull(CAPTURE_TIMEOUT) { request.image.await() }
+                request.image.await()
             } finally {
                 pending = null
                 if (pose != null && CameraDirector.heldPose === pose) CameraDirector.heldPose = previousPose

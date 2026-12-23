@@ -7,7 +7,7 @@ import ru.hollowhorizon.hollowengine.client.models.internal.rendering.StaticInst
 
 object IrisInstancingShaderPatcher {
     private val versionPattern = Regex("#version\\s+(\\d+)([^\\n]*)")
-    private val extensionPattern = Regex("(?m)^\\s*#extension[^\\n]*$")
+    private val extensionPattern = Regex("""(?m)^[ \t]*#[ \t]*extension\b[^\r\n]*""")
 
     fun patch(source: String): String {
         val match = versionPattern.find(source) ?: return source
