@@ -62,8 +62,31 @@ Do not share the token or commit `hollowengine-mcp.toml`.
 | `symbol_search`, `symbol_source` | Look up the engine's API by name and read its source. |
 | `docs_search`, `docs_read` | Search and read this documentation, bundled into the addon. |
 | `screenshot` | Takes a picture of the game: the player's view, the world without the GUI, or a view from a chosen camera position. |
+| `ui_test` | Runs a Kotlin UI scenario, checks elements and returns logs and screenshots. |
+| `record_clip` | Records a video from the game's framebuffer and returns a local MP4 path. |
 
 There are no separate tools to list, compile, or reload scripts. An agent uses the same commands you do, such as `he scripting run`, `he scripting attach`, and `reload`, so anything it learns works for players too. Server snippets need a dedicated server or cheats enabled for the host.
+
+### UI testing and video capture
+
+Available on the game client (not on a dedicated server) in builds that include these tools.
+
+**`ui_test`** requires the Kotlin compiler addon. The default `target=preview` creates an isolated UI surface. For example, pass this Kotlin body as `code`:
+
+```kotlin
+content { Text("Hello", id = "greeting") }
+frames(2)
+check(find("#greeting").size == 1)
+capture("result")
+```
+
+Selectors can use `#id`, `.tag` or exact text. Use `tree()` to inspect elements, `node(selector)` for a single match and `find(selector)` for multiple matches. Simulate input with functions such as `click`, `type`, `key` and `dragTo`. Coordinates are logical pixels. Each call returns logs and up to four PNG captures; `capture(label, selector)` can crop to an element. Preview size defaults to 640×360; pass `width`, `height` or inline `hss` to customize it.
+
+To test the actual editor, open the IDE and use `target=ide`. Its actions affect real documents, so work on a disposable document for tests that edit data. Input is sent directly to the UI, not to the operating system.
+
+**`record_clip`** requires the Media addon and FFmpeg with the `libx264` encoder on PATH. The default records the whole game window for 3 seconds at 15 fps, downscaled to a maximum width of 960 pixels, without audio. Set `source=game` for the game panel or `source=world` for the world without the hand and UI. Set `duration_ms` (250–900000) and `fps` (1–30) to change length and frame rate. Audio capture (`audio=true`) is supported on Windows for the game process only.
+
+The result includes the path to the saved MP4 under `hollowengine/exports/captures` on the machine running Minecraft, not an inline video. For longer recordings, use `action=start` and then `action=status` to check progress or `action=stop` to finish early.
 
 ## How agents are told to work
 
