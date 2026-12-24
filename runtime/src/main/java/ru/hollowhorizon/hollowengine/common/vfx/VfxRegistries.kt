@@ -10,6 +10,7 @@ import ru.hollowhorizon.hollowengine.api.extensions.ExtensionPoints
 import ru.hollowhorizon.hollowengine.common.utils.nbt.TagModuleRevision
 import ru.hollowhorizon.hollowengine.common.utils.rl
 import ru.hollowhorizon.hollowengine.common.vfx.modules.*
+import ru.hollowhorizon.hollowengine.common.scene.ComponentConfig
 import kotlin.reflect.KClass
 
 /**
@@ -21,7 +22,7 @@ class VfxModuleType<S : VfxModuleSpec>(
     val serializer: KSerializer<S>,
     val titleKey: String,
     val createDefault: (() -> S)? = null,
-    val appliesTo: (VfxEmitterSpec) -> Boolean = { true },
+    val appliesTo: (ComponentConfig) -> Boolean = { true },
     val repeatable: Boolean = false,
 ) {
     val key: ResourceLocation = id.rl
@@ -87,7 +88,7 @@ object VfxModuleTypes {
 
     fun of(spec: VfxModuleSpec): VfxModuleType<*>? = all.firstOrNull { it.specClass.isInstance(spec) }
 
-    fun forEmitter(emitter: VfxEmitterSpec): List<VfxModuleType<*>> = all.filter { it.appliesTo(emitter) }
+    fun forEmitter(emitter: ComponentConfig): List<VfxModuleType<*>> = all.filter { it.appliesTo(emitter) }
 
     fun registerInto(builder: SerializersModuleBuilder) {
         builder.polymorphic(VfxModuleSpec::class) {

@@ -33,17 +33,17 @@ internal class SurfaceGesture(
         private set
     var guideY: AxisSnap? = null
         private set
-    private val component: Component? = when (kind) {
+    private val component = when (kind) {
         SurfaceHandle.SLICE_LEFT, SurfaceHandle.SLICE_RIGHT, SurfaceHandle.SLICE_TOP, SurfaceHandle.SLICE_BOTTOM ->
-            node.componentOfType<UiImage>()
-        SurfaceHandle.ORBIT -> node.componentOfType<UiSceneView>()
-        SurfaceHandle.SELF, SurfaceHandle.TARGET -> node.componentOfType<UiAnchor>()
-        SurfaceHandle.PIVOT -> node.componentOfType<UiPivot>()
-        else -> if (resizing) node.componentOfType<UiSize>() else null
+            node.configEntry<UiImage>()
+        SurfaceHandle.ORBIT -> node.configEntry<UiSceneView>()
+        SurfaceHandle.SELF, SurfaceHandle.TARGET -> node.configEntry<UiAnchor>()
+        SurfaceHandle.PIVOT -> node.configEntry<UiPivot>()
+        else -> if (resizing) node.configEntry<UiSize>() else null
     }
-    private val id = component?.componentId ?: if (resizing) UUID.randomUUID() else null
-    private val start = component?.let { (state.animations.inspectorSpec(node, it.componentId, it) as Component).cloneConfig() }
-        ?: if (resizing) UiSize() else null
+    private val id = component?.key ?: if (resizing) UUID.randomUUID() else null
+    private val start = component?.let { state.config(node, it.key) }
+        ?: if (resizing) ComponentConfig.of<UiSize>() else null
     private val handle = if (resizing) item.inputTransform.project(
         item.rect.width * (kind.horizontal + 1) / 2f, item.rect.height * (kind.vertical + 1) / 2f,
     ) else null
@@ -91,11 +91,11 @@ internal class SurfaceGesture(
         }
         val end = UiVec3(press.x + dx, press.y + dy)
         when (kind) {
-            SurfaceHandle.ORBIT -> if (start is UiSceneView && id != null) {
-                val turn = start.cameraRotation
-                state.ui.edits.change(node, id, start.edited {
-                    cameraRotation = Vec3f((turn.x + totalY * 0.35f).coerceIn(-89f, 89f), turn.y + totalX * 0.35f, turn.z)
-                })
+            SurfaceHandle.ORBIT -> if (start?.isType<UiSceneView>() == true && start.complete && id != null) {
+                val turn = start[UiSceneView::cameraRotation]
+                state.ui.edits.change(node, id, start.with(UiSceneView::cameraRotation,
+                    Vec3f((turn.x + totalY * 0.35f).coerceIn(-89f, 89f), turn.y + totalX * 0.35f, turn.z)
+                ))
             }
             SurfaceHandle.MOVE -> {
                 val a = inverse?.project(press.x, press.y) ?: return
@@ -134,8 +134,9 @@ internal class SurfaceGesture(
             val step = (v * 2f).roundToInt() / 2f
             return if (abs(step - v) * length * image.view.scale < 5f) step else v
         }
-        val next = when (start) {
-            is UiSize -> start.edited {
+        val start = start ?: return
+        val next = when (start.type.type) {
+            UiSize::class -> {
                 var dw = dx * kind.horizontal
                 var dh = dy * kind.vertical
                 if (uniform && rect.width > 0 && rect.height > 0) {
@@ -156,56 +157,60 @@ internal class SurfaceGesture(
                     return pixels.px
                 }
                 with(SceneStyleModifiers) {
-                    if (kind.horizontal != 0 || fillHeight) write(this@edited, UiProps.Width,
+                    var result = start
+                    if (kind.horizontal != 0 || fillHeight) result = write(result, UiProps.Width,
                         resize(read(start, UiProps.Width), w, available.width, fillWidth, fillHeight))
-                    if (kind.vertical != 0 || fillWidth) write(this@edited, UiProps.Height,
+                    if (kind.vertical != 0 || fillWidth) result = write(result, UiProps.Height,
                         resize(read(start, UiProps.Height), h, available.height, fillHeight, fillWidth))
+                    result
                 }
             }
-            is UiImage -> start.edited {
-                val value = start.slice ?: item.node.resolvedSnapshot.imageSlice
+            UiImage::class -> {
+                val value = start[UiImage::slice] ?: item.node.resolvedSnapshot.imageSlice
                 fun moved(v: UiLength, opposite: UiLength, delta: Float, length: Float): UiLength {
                     val limit = (length - opposite.resolve(length)).coerceAtLeast(0f)
                     val px = (v.resolve(length) + delta).coerceIn(0f, limit)
                     return if (v is UiLength.Percent && length > 0) UiLength.Percent(px / length) else px.px
                 }
-                slice = when (kind) {
+                start.with(UiImage::slice, when (kind) {
                     SurfaceHandle.SLICE_LEFT -> value.copy(left = moved(value.left, value.right, dx, rect.width))
                     SurfaceHandle.SLICE_RIGHT -> value.copy(right = moved(value.right, value.left, -dx, rect.width))
                     SurfaceHandle.SLICE_TOP -> value.copy(top = moved(value.top, value.bottom, dy, rect.height))
                     SurfaceHandle.SLICE_BOTTOM -> value.copy(bottom = moved(value.bottom, value.top, -dy, rect.height))
                     else -> value
-                }
+                })
             }
-            is UiAnchor -> start.edited {
-                val p = if (target) targetPoint else selfPoint
+            UiAnchor::class -> {
+                if (!start.complete) return
+                val field = if (target) UiAnchor::targetPoint else UiAnchor::selfPoint
+                val p = start[field]
                 val point = AnchorPoint(fraction(p.x, dx, rect.width), fraction(p.y, dy, rect.height))
-                if (target) targetPoint = point else selfPoint = point
+                start.with(field, point)
             }
-            is UiPivot -> start.edited {
+            UiPivot::class -> {
                 if (rect.width <= 0 || rect.height <= 0) return
                 val p = geometry.pivot
                 val pivot = SceneStyleModifiers.read(start, UiProps.Pivot) ?: UiTransformPivot.Center
-                SceneStyleModifiers.write(this, UiProps.Pivot, pivot.copy(
+                SceneStyleModifiers.write(start, UiProps.Pivot, pivot.copy(
                     UiLength.Percent(fraction(p.x / rect.width, dx, rect.width)),
                     UiLength.Percent(fraction(p.y / rect.height, dy, rect.height)),
                 ))
             }
             else -> return
         }
-        val offset = if (state.ui.keep && (next is UiAnchor || next is UiPivot)) {
+        val offset = if (state.ui.keep && (next.isType<UiAnchor>() || next.isType<UiPivot>())) {
             geometry.compensation(node, next, image) ?: run {
                 state.ui.warning = "locked"
                 return
             }
         } else null
-        if (next is UiSize) {
+        if (next.isType<UiSize>()) {
             val width = SceneStyleModifiers.read(next, UiProps.Width)?.resolve(available.width, rect.width) ?: rect.width
             val height = SceneStyleModifiers.read(next, UiProps.Height)?.resolve(available.height, rect.height) ?: rect.height
             state.ui.edits.write(node, id, next)
             geometry.resizeOffset(width, height, kind)?.let { pose.move(it.x, it.y) }
         }
-        else state.gizmoHost(address)?.editComponent(node, id, next, "surface:$id")
+        else state.editConfig(node, id, next, "surface:$id")
         if (offset != null) pose.move(offset.x, offset.y)
     }
 }

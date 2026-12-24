@@ -1,6 +1,7 @@
 package ru.hollowhorizon.hollowengine.client.ui.ide
 
 import androidx.compose.runtime.*
+import kotlin.reflect.KClass
 import com.mojang.blaze3d.systems.RenderSystem
 import kotlinx.serialization.ExperimentalSerializationApi
 import ru.hollowhorizon.hollowengine.client.history.UndoHistory
@@ -22,17 +23,20 @@ import ru.hollowhorizon.hollowengine.common.utils.math.eulerRotationXyz
 import ru.hollowhorizon.hollowengine.common.vfx.*
 
 internal fun componentLabel(value: Any): String {
-    val type = ComponentRegistry.ofOrNull(value::class)
+    val type = ComponentRegistry.typeOf(value)
     return type?.let { ComponentLabels.componentName(it.id, it.codec.descriptor) }
         ?: value::class.simpleName.orEmpty()
 }
 
+internal fun componentIcon(type: KClass<out Component>): String =
+    ComponentRegistry.ofOrNull(type)?.codec?.descriptor?.let(ComponentLabels::componentIcon) ?: PartIcons.ATTACHMENT
+
 internal fun componentIcon(value: Any): String {
-    val codec = ComponentRegistry.ofOrNull(value::class)?.codec
+    val codec = ComponentRegistry.typeOf(value)?.codec
     return codec?.descriptor?.let(ComponentLabels::componentIcon) ?: PartIcons.ATTACHMENT
 }
 
-internal fun sceneComponentChoices(owner: ComponentOwner, syncOnly: Boolean): List<Any> =
+internal fun sceneComponentChoices(owner: ComponentOwner, syncOnly: Boolean): List<ComponentType<*>> =
     ComponentRegistry.mapNotNull { holder ->
         val type = holder.value
         if (syncOnly && !type.synced || ComponentLabels.isHidden(type.codec.descriptor) ||
@@ -40,9 +44,7 @@ internal fun sceneComponentChoices(owner: ComponentOwner, syncOnly: Boolean): Li
         ) {
             return@mapNotNull null
         }
-        runCatching { type.create() }.getOrNull()?.takeIf {
-            it !is ComponentValidation || it.configurationProblem(owner) == null
-        }
+        type
     }
 
 internal fun sceneComponentInspector(
@@ -53,16 +55,20 @@ internal fun sceneComponentInspector(
     fieldFocus: (String) -> Unit = {},
     fieldDriven: (String) -> VfxDrivenValue? = { null },
     headerExtra: (@Composable () -> Unit)? = null,
-    fields: (@Composable (Component) -> Unit)? = null,
-    footerExtra: (@Composable (Any) -> Unit)? = null,
-    change: (Any) -> Unit,
+    fields: (@Composable (ComponentConfig) -> Unit)? = null,
+    footerExtra: (@Composable (ComponentConfig) -> Unit)? = null,
+    change: (ComponentConfig) -> Unit,
 ): InspectorTarget? {
     val value = read() ?: return null
-    val descriptor = ComponentRegistry.ofOrNull(value::class) ?: return null
+    val descriptor = ComponentRegistry.typeOf(value) ?: return null
     val serializer = if (syncOnly) descriptor.syncCodec else descriptor.codec
     return InspectorTarget(key, componentLabel(value), componentIcon(value), history = history) {
-        val current = read() ?: return@InspectorTarget
-        if (current is VfxNodeSpec && (fields == null || ComponentEditors.sceneEditor(current) == null)) {
+        val current = when (val input = read()) {
+            is ComponentConfig -> input
+            is Component -> ComponentConfig.snapshot(input, syncOnly)
+            else -> return@InspectorTarget
+        }
+        if (current.isType<VfxNodeSpec>() && (fields == null || ComponentEditors.sceneEditor(current) == null)) {
             val state = remember { VfxInspectorState() }
             DisposableEffect(state) {
                 onDispose {
@@ -70,7 +76,7 @@ internal fun sceneComponentInspector(
                     RenderSystem.recordRenderCall { previous.close() }
                 }
             }
-            val underEmitter = (owner as? SceneObject)?.parent?.let { VfxBranch.settings(it) is VfxEmitterSpec } == true
+            val underEmitter = (owner as? SceneObject)?.parent?.let { it.hasType<VfxEmitterSpec>() } == true
             val editing = remember(key, owner, history, change) {
                 SceneVfxNodeEditing(key, owner as? SceneObject, history, change)
             }
@@ -93,9 +99,11 @@ internal fun sceneComponentInspector(
             Column(tags = listOf("insp-section")) {
                 ComponentLabels.componentDescription(serializer.descriptor)?.let { Hint(it) }
                 headerExtra?.invoke()
-                if (fields != null && current is Component) {
+                if (fields != null) {
                     fields(current)
-                } else AutoFields(descriptor.id, serializer.descriptor, current, "/$key", onChange = change)
+                } else {
+                    AutoFields(descriptor.id, serializer.descriptor, current, "/$key", allowReset = !syncOnly, onChange = change)
+                }
                 footerExtra?.invoke(current)
             }
         }
@@ -154,9 +162,9 @@ private class SceneVfxNodeEditing(
     override val fieldKey: String,
     private val owner: SceneObject?,
     override val history: UndoHistory,
-    private val change: (Any) -> Unit,
+    private val change: (ComponentConfig) -> Unit,
 ) : VfxNodeEditing {
-    override fun editSpec(spec: VfxNodeSpec, mergeKey: String?, label: UndoLabel?) = change(spec)
+    override fun editSpec(spec: ComponentConfig, mergeKey: String?, label: UndoLabel?) = change(spec)
 
     override fun beamTargets(): List<Pair<SceneAddress, String>> {
         val node = owner ?: return emptyList()

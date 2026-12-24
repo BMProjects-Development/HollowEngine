@@ -27,8 +27,18 @@ sealed interface TextureSource : SchemaCopyable {
 
 /** Stable output keys are available to the editor and server. Only a client presentation requests pixels. */
 interface TextureProvider {
-    val textureOutputs: Set<String>
+    val textureOutputs: Set<String> get() = COLOR
     fun texture(output: String, context: TextureContext): ResourceLocation?
+
+    companion object {
+        internal val COLOR = setOf("color")
+    }
+}
+
+internal fun Any.declaredTextureOutputs(): Set<String> = when {
+    this is TextureProvider -> textureOutputs
+    this is ComponentConfig && isType<TextureProvider>() -> TextureProvider.COLOR
+    else -> emptySet()
 }
 
 fun interface TextureContext {

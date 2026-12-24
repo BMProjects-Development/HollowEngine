@@ -28,6 +28,7 @@ internal fun ComponentOwner.isUnchangedDefault(id: UUID, value: Any): Boolean {
 
 internal fun sameComponentConfig(a: Any, b: Any): Boolean {
     if (a === b) return true
+    if (a is ComponentConfig && b is ComponentConfig) return a.sameFields(b)
     if (a is Component && b is Component) {
         if (ComponentRegistry.canonicalType(a::class) != ComponentRegistry.canonicalType(b::class)) {
             return false
@@ -54,18 +55,17 @@ internal fun ComponentOwner.setDefaultComponent(id: UUID, definition: ComponentD
         if (attached == null) componentSet.restoreUnknown(value, id)
         return true
     }
-    val component = value as Component
     if (attached == null) {
-        if (previous == null) attach(component, id, enabled)
+        if (previous == null) attach(value, id, enabled)
         return true
     }
     val previousDefault = previous?.create() ?: return true
-    if (attached is Component &&
-        ComponentRegistry.canonicalType(attached::class) == ComponentRegistry.canonicalType(component::class)
+    if (attached is Component && value is Component &&
+        ComponentRegistry.canonicalType(attached::class) == ComponentRegistry.canonicalType(value::class)
     ) {
         val prev = previousDefault.data as? GeneratedAccess
         val current = attached as? GeneratedAccess
-        val incoming = component as? GeneratedAccess
+        val incoming = value as? GeneratedAccess
         if (prev != null && current != null && incoming != null) {
             var anyUpdated = false
             for (field in attached.schema().configuration) {
@@ -78,7 +78,7 @@ internal fun ComponentOwner.setDefaultComponent(id: UUID, definition: ComponentD
                     anyUpdated = true
                 }
             }
-            if (anyUpdated) setComponent(id, component)
+            if (anyUpdated) setComponent(id, value)
             if (componentEnabled(id) == previousDefault.enabled && previousDefault.enabled != enabled) {
                 setComponentEnabled(id, enabled)
             }
@@ -89,7 +89,7 @@ internal fun ComponentOwner.setDefaultComponent(id: UUID, definition: ComponentD
         componentEnabled(id) == previousDefault.enabled
     if (wasDefault) {
         detachInternal(id, recordDefaultRemoval = false)
-        attach(component, id, enabled)
+        attach(value, id, enabled)
     }
     return true
 }

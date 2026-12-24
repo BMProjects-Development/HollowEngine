@@ -85,23 +85,28 @@ object SceneConstraintSolver {
             target.scene !== scene && target.isActive && link.weight.isFinite() && link.weight > 0f
         }
 
+    private fun Any.constraintTarget(owner: ComponentOwner): SceneObject? = when {
+        this is ChildOf -> target
+        this is ComponentConfig && isType<ChildOf>() -> refAddress("target")?.let(owner::resolveTarget) as? SceneObject
+        else -> null
+    }
+
     /** Check both ends, including disabled constraints and data-only editor components. */
     internal fun splitProblem(branch: SceneObject, descendantsOnly: Boolean): String? {
         if (!branch.scene.dependencies.hasConstraints || descendantsOnly && branch.children.isEmpty()) return null
-        val space = branch.spatialScope
+        val space = branch.spatialBoundary
         fun moves(node: SceneObject) = (!descendantsOnly || node !== branch) && node.isInBranch(branch)
         fun split(node: SceneObject): Boolean {
-            if (node.spatialScope === space) {
+            if (node.spatialBoundary === space) {
                 for (value in node.components.values) {
-                    if (value !is ChildOf) continue
-                    val target = value.target ?: continue
-                    if (target.spatialScope === space && moves(node) != moves(target)) return true
+                    val target = value.constraintTarget(node) ?: continue
+                    if (target.spatialBoundary === space && moves(node) != moves(target)) return true
                 }
             }
             return node.children.any(::split)
         }
         val splitsOwner = space == null && branch.scene.components.values.any { value ->
-            value is ChildOf && value.target?.let(::moves) == true
+            value.constraintTarget(branch.scene)?.let(::moves) == true
         }
         return if (splitsOwner || branch.scene.children.any(::split)) "Child Of cannot span coordinate spaces" else null
     }

@@ -157,39 +157,35 @@ private fun addNodeItems(state: SceneEditorState, node: SceneObject): List<UiDro
 
     val attachments = mutableListOf<UiDropdownItem>()
     if (path.canCreateChild(UiSurface::class.java)) {
-        fun preset(key: String, icon: String, configure: SceneObject.() -> Unit) =
+        fun preset(key: String, icon: String, components: () -> List<ComponentConfig>) =
             UiDropdownItem(surfaceText(key), mark = UiMenuParts.icon(icon)) {
-                val prefab = Scene(SceneContext.SERVER_DATA).use { scene ->
-                    val root = scene.create(key).apply(configure)
-                    ScenePrefab.capture(root)
-                }
+                val prefab = ScenePrefab.of(ops = components().map { it.operation() })
                 insertBranch(state, node, prefab.insertion(node, key))
             }
+        fun surface(width: Int, height: Int) =
+            ComponentConfig.of<UiSurface>().with("resolution", SurfaceResolution(width, height))
         val surfaces = buildList {
-            add(preset("panel", componentIcon(UiPanel())) {
-                attach(UiSurface(SurfaceResolution(640, 360)))
-                attach(UiPanel())
+            add(preset("panel", componentIcon(UiPanel::class)) {
+                listOf(surface(640, 360), ComponentConfig.of<UiPanel>())
             })
             if (path.canCreateChild(ScreenProjection::class.java)) {
-                add(preset("hud", componentIcon(ScreenProjection())) {
-                    attach(UiSurface())
-                    attach(ScreenProjection())
+                add(preset("hud", componentIcon(ScreenProjection::class)) {
+                    listOf(ComponentConfig.of<UiSurface>(), ComponentConfig.of<ScreenProjection>())
                 })
-                add(preset("marker", componentIcon(UiMarker())) {
-                    attach(UiSurface(SurfaceResolution(128, 64)))
-                    attach(ScreenProjection(audience = SurfaceAudience.Spatial))
-                    attach(UiMarker())
+                add(preset("marker", componentIcon(UiMarker::class)) {
+                    listOf(surface(128, 64), ComponentConfig.of<ScreenProjection>().with("audience", SurfaceAudience.Spatial),
+                        ComponentConfig.of<UiMarker>())
                 })
             }
         }
-        attachments.add(UiDropdownItem(surfaceText("surface"), mark = UiMenuParts.icon(componentIcon(UiSurface())), children = surfaces))
+        attachments.add(UiDropdownItem(surfaceText("surface"), mark = UiMenuParts.icon(componentIcon(UiSurface::class)), children = surfaces))
     } else if (node.isUiNode()) {
         val widgets = ComponentRegistry.map { it.value }.filter {
             UiWidget::class.java.isAssignableFrom(it.type.java) && path.canCreateChild(it.type.java)
         }
         addAll(componentTypeItems(widgets) { type ->
             val label = ComponentLabels.componentName(type.id, type.codec.descriptor)
-            insertWidget(state, node, type.id.path.substringAfterLast('/'), type.create() as UiWidget, label)
+            insertWidget(state, node, type.id.path.substringAfterLast('/'), ComponentConfig(type), label)
         })
         if (path.canCreateChild(UiBox::class.java)) {
             for (template in state.animations.embedded?.widgetTemplates.orEmpty()) {
@@ -222,11 +218,8 @@ private fun addNodeItems(state: SceneEditorState, node: SceneObject): List<UiDro
             "hollowengine.gui.rig_editor.attach_effect_part".lang,
             mark = UiMenuParts.icon(PartIcons.EFFECT),
             children = componentTypeItems(effects) { descriptor ->
-                val spec = runCatching { descriptor.create() as? VfxNodeSpec }.getOrNull() ?: return@componentTypeItems
-                state.vfxDocument.addChildNode(address, spec)?.let { created ->
-                    state.revealNode(address)
-                    state.selectNode(created)
-                }
+                val prefab = VfxBranch.singleNodePrefab(descriptor)
+                insertBranch(state, node, prefab.insertion(node, VfxBranch.defaultNodeName(descriptor.type)))
             },
         ),
     )
@@ -236,8 +229,8 @@ private fun addNodeItems(state: SceneEditorState, node: SceneObject): List<UiDro
         if (sceneChoices.isNotEmpty()) add(UiDropdownItem(
             "hollowengine.gui.rig_editor.attach_scene".lang,
             mark = UiMenuParts.icon(PartIcons.ADD),
-            children = componentItems(sceneChoices) { value ->
-                val data = SceneComponentData.encode(value, enabled = true) ?: return@componentItems
+            children = componentTypeItems(sceneChoices) { value ->
+                val data = SceneComponentData.initial(value)
                 val id = UUID.randomUUID()
                 if (document.edit(SceneEdit.Component(SceneAddress.scene(), id, null, data))) {
                     state.revealNode(null)
@@ -247,15 +240,17 @@ private fun addNodeItems(state: SceneEditorState, node: SceneObject): List<UiDro
         ))
         return@buildList
     }
-    val choices = sceneComponentChoices(node, syncOnly = false).filterNot { it is UiWidget || it is UiWidgetModifier }
+    val choices = sceneComponentChoices(node, syncOnly = false).filterNot {
+        UiWidget::class.java.isAssignableFrom(it.type.java) || UiWidgetModifier::class.java.isAssignableFrom(it.type.java)
+    }
     if (choices.isNotEmpty() || attachments.isNotEmpty()) {
         add(
             UiDropdownItem(
                 "hollowengine.gui.rig_editor.attach".lang,
                 mark = UiMenuParts.icon(PartIcons.ADD),
-                children = attachments + componentItems(choices) { value ->
+                children = attachments + componentTypeItems(choices) { value ->
                     val id = UUID.randomUUID()
-                    val data = SceneComponentData.encode(value, enabled = true) ?: return@componentItems
+                    val data = SceneComponentData.initial(value)
                     if (document.edit(SceneEdit.Component(node.address, id, null, data))) {
                         state.revealNode(address)
                         state.selectComponent(node.address, id)

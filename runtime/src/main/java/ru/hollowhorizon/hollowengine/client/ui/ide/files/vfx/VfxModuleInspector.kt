@@ -1,5 +1,6 @@
 package ru.hollowhorizon.hollowengine.client.ui.ide.files.vfx
 
+import ru.hollowhorizon.hollowengine.common.scene.*
 import androidx.compose.runtime.*
 import ru.hollowhorizon.hollowengine.client.ui.*
 import ru.hollowhorizon.hollowengine.client.ui.inspector.*
@@ -8,7 +9,6 @@ import ru.hollowhorizon.hollowengine.client.ui.widgets.ContextMenu
 import ru.hollowhorizon.hollowengine.client.ui.widgets.UiDropdownItem
 import ru.hollowhorizon.hollowengine.client.ui.widgets.UiMenuParts
 import ru.hollowhorizon.hollowengine.client.utils.lang
-import ru.hollowhorizon.hollowengine.common.scene.edited
 import ru.hollowhorizon.hollowengine.common.vfx.VfxEmitterSpec
 import ru.hollowhorizon.hollowengine.common.vfx.VfxModuleTypes
 import ru.hollowhorizon.hollowengine.common.vfx.VfxSimulationSpace
@@ -19,8 +19,8 @@ import kotlin.reflect.KClass
  * The modules of an emitter, one folding section each, and a menu of what can still be added.
  */
 @Composable
-internal fun VfxModuleSections(document: VfxNodeEditing, state: VfxInspectorState, emitter: VfxEmitterSpec) {
-    emitter.modules.forEachIndexed { index, module ->
+internal fun VfxModuleSections(document: VfxNodeEditing, state: VfxInspectorState, emitter: ComponentConfig) {
+    emitter[VfxEmitterSpec::modules].forEachIndexed { index, module ->
         val type = VfxModuleTypes.of(module)
         val typeId = type?.id ?: (module as? UnknownVfxModuleSpec)?.typeId ?: module.javaClass.name
         val name = type?.titleKey?.lang ?: typeId
@@ -52,10 +52,10 @@ internal fun VfxModuleSections(document: VfxNodeEditing, state: VfxInspectorStat
 }
 
 @Composable
-private fun AddModuleButton(document: VfxNodeEditing, emitter: VfxEmitterSpec) {
+private fun AddModuleButton(document: VfxNodeEditing, emitter: ComponentConfig) {
     val addable = VfxModuleTypes.forEmitter(emitter)
         .filter { it.createDefault != null }
-        .filter { type -> type.repeatable || emitter.modules.none { type.specClass.isInstance(it) } }
+        .filter { type -> type.repeatable || emitter[VfxEmitterSpec::modules].none { type.specClass.isInstance(it) } }
     if (addable.isEmpty()) return
 
     var open by remember { mutableStateOf(false) }
@@ -92,7 +92,7 @@ private fun moduleIcon(kind: KClass<out VfxModuleSpec>): String = when (kind) {
 @Composable
 private fun ModuleFields(
     document: VfxNodeEditing,
-    emitter: VfxEmitterSpec,
+    emitter: ComponentConfig,
     index: Int,
     module: VfxModuleSpec,
 ) {
@@ -188,18 +188,18 @@ private fun ModuleFields(
     }
 }
 
-private fun VfxNodeEditing.replaceModule(emitter: VfxEmitterSpec, index: Int, module: VfxModuleSpec) {
-    val modules = emitter.modules.toMutableList()
+private fun VfxNodeEditing.replaceModule(emitter: ComponentConfig, index: Int, module: VfxModuleSpec) {
+    val modules = emitter[VfxEmitterSpec::modules].toMutableList()
     if (index !in modules.indices) return
     modules[index] = module
-    replace(emitter.edited { this.modules = modules })
+    replace(emitter.with(VfxEmitterSpec::modules, modules))
 }
 
-private fun VfxNodeEditing.removeModule(emitter: VfxEmitterSpec, index: Int) {
-    val modules = emitter.modules.filterIndexed { at, _ -> at != index }
-    replace(emitter.edited { this.modules = modules })
+private fun VfxNodeEditing.removeModule(emitter: ComponentConfig, index: Int) {
+    val modules = emitter[VfxEmitterSpec::modules].filterIndexed { at, _ -> at != index }
+    replace(emitter.with(VfxEmitterSpec::modules, modules))
 }
 
-private fun VfxNodeEditing.addModule(emitter: VfxEmitterSpec, module: VfxModuleSpec) {
-    replace(emitter.edited { modules = emitter.modules + module })
+private fun VfxNodeEditing.addModule(emitter: ComponentConfig, module: VfxModuleSpec) {
+    replace(emitter.with(VfxEmitterSpec::modules, emitter[VfxEmitterSpec::modules] + module))
 }

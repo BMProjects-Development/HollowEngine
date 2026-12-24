@@ -12,6 +12,7 @@ import ru.hollowhorizon.hollowengine.client.ui.ide.files.scene.SceneComponentSco
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.scene.registerSurfaceEditors
 import ru.hollowhorizon.hollowengine.client.ui.inspector.withField
 import ru.hollowhorizon.hollowengine.common.scene.Component
+import ru.hollowhorizon.hollowengine.common.scene.ComponentConfig
 import kotlin.reflect.KClass
 
 internal val LocalEntityEditorSession: ProvidableCompositionLocal<EntityEditorSession?> = compositionLocalOf { null }
@@ -65,10 +66,10 @@ object ComponentEditors {
     }
 
     @Suppress("UNCHECKED_CAST")
-    internal fun <T : Component> sceneEditor(value: T): SceneComponentEditor<T>? {
-        var type: Class<*>? = value.javaClass
+    internal fun sceneEditor(value: ComponentConfig): SceneComponentEditor<Component>? {
+        var type: Class<*>? = value.type.type.java
         while (type != null && Component::class.java.isAssignableFrom(type)) {
-            sceneEditors[type.asSubclass(Component::class.java).kotlin]?.let { return it as SceneComponentEditor<T> }
+            sceneEditors[type.asSubclass(Component::class.java).kotlin]?.let { return it as SceneComponentEditor<Component> }
             type = type.superclass
         }
         return null

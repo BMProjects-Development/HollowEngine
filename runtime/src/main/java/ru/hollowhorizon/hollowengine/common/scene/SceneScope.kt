@@ -23,7 +23,25 @@ val SceneObject.spatialScope: SceneScope?
     }
 
 internal val SceneObject.transformParent: SceneObject?
-    get() = physicalParent?.takeUnless { it.childScope is LocalSceneScope }
+    get() = physicalParent?.takeUnless {
+        it.childScope is LocalSceneScope || it.scene.context is ComponentDocument &&
+            it.components.values.any { value -> value.hasComponentType<LocalSceneScope>() }
+    }
+
+/** A document has the scope declaration, but no service object. Use the owning node for spatial checks. */
+internal fun SceneObject.enclosingBoundary(spatial: Boolean = false): SceneObject? {
+    var current = parent
+    while (current != null) {
+        if (current.components.values.any { value ->
+                value.hasComponentType<SceneScope>() && (!spatial || !value.hasComponentType<TemplateChildrenOwner>())
+            }) return current
+        current = current.parent
+    }
+    return null
+}
+
+internal val SceneObject.spatialBoundary: SceneObject?
+    get() = if (scene.context is ComponentDocument) enclosingBoundary(spatial = true) else spatialScope?.sceneObject
 
 /** Parent matrix in the same coordinate system as this node. */
 val SceneObject.parentTransform
@@ -36,7 +54,7 @@ internal val SceneObject.parentRotation: QuatF
         return parent.parentRotation * parent.localTransform.rotation
     }
 
-fun SceneObject.sharesSpaceWith(other: SceneObject): Boolean = spatialScope === other.spatialScope
+fun SceneObject.sharesSpaceWith(other: SceneObject): Boolean = spatialBoundary === other.spatialBoundary
 
 /** When editing a viewport its children are top-level 3D objects. The widget itself is in UI space. */
 internal inline fun SceneObject.forEachSpatialRoot(visit: (SceneObject) -> Unit) {

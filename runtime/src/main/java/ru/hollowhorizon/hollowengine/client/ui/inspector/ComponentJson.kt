@@ -10,6 +10,8 @@ import kotlinx.serialization.modules.SerializersModule
 import net.minecraft.resources.ResourceLocation
 import ru.hollowhorizon.hollowengine.common.attachments.editor.VirtualComponentRegistry
 import ru.hollowhorizon.hollowengine.common.scene.ComponentRegistry
+import ru.hollowhorizon.hollowengine.common.scene.ComponentConfig
+import ru.hollowhorizon.hollowengine.common.scene.componentClass
 import ru.hollowhorizon.hollowengine.common.ui.scene.SceneStyleModifiers
 import ru.hollowhorizon.hollowengine.common.ui.scene.UiStyleModifier
 import ru.hollowhorizon.hollowengine.common.utils.math.VectorDescriptors
@@ -53,16 +55,21 @@ internal object ComponentJson {
 
     @Suppress("UNCHECKED_CAST")
     fun serializerOf(component: Any, syncOnly: Boolean = false): KSerializer<Any>? {
-        if (!syncOnly) return serializerOf(component::class)
-        val type = ComponentRegistry.ofOrNull(component::class) ?: return null
+        if (!syncOnly) return serializerOf(component.componentClass.kotlin)
+        val type = ComponentRegistry.typeOf(component) ?: return null
         return type.syncCodec as KSerializer<Any>
     }
 
     fun idOf(component: Any): ResourceLocation? =
-        ComponentRegistry.idFor(component::class)
+        ComponentRegistry.typeOf(component)?.id
             ?: VirtualComponentRegistry.descriptor(component::class)?.id
 
     fun encode(component: Any, serializer: KSerializer<Any>? = serializerOf(component)): JsonObject? {
+        if (component is ComponentConfig) return buildJsonObject {
+            for (field in component.type.schema.configuration) {
+                if (field in component) put(field.key, format.encodeToJsonElement(requireNotNull(field.codec), component[field]))
+            }
+        }
         if (serializer == null) return null
         return runCatching { format.encodeToJsonElement(serializer, component) as? JsonObject }.getOrNull()
     }
@@ -70,16 +77,13 @@ internal object ComponentJson {
     fun decode(serializer: KSerializer<Any>, json: JsonElement): Any? =
         runCatching { format.decodeFromJsonElement(serializer, json) }.getOrNull()
 
-    /**
-     * A component with everything at its declared default. Decoding an empty object is what picks up
-     * the constructor defaults; the descriptor walk is the fallback for components that declare fields
-     * without one.
-     */
-    fun defaultOf(serializer: KSerializer<Any>): Any? =
-        decode(serializer, JsonObject(emptyMap()))
-            ?: decode(serializer, defaultJson(serializer.descriptor))
+    fun edit(config: ComponentConfig, fields: JsonObject): ComponentConfig? = runCatching {
+        fields.entries.fold(config) { result, (key, value) ->
+            val field = requireNotNull(config.type.schema[key])
+            result.with(field, format.decodeFromJsonElement(requireNotNull(field.codec), value))
+        }
+    }.getOrNull()
 
-    /** A minimal value of this shape; optional members keep their constructor defaults on decode. */
     fun defaultJson(descriptor: SerialDescriptor): JsonElement {
         if (descriptor.isNullable) return JsonNull
         return when (descriptor.kind) {

@@ -60,13 +60,13 @@ internal class SurfaceEdits(private val state: SceneEditorState) {
     fun handles(image: EditorSurfaceFrame): List<SurfaceKnob> {
         val node = selected ?: return emptyList()
         val widget = geometry(image, node) ?: return emptyList()
-        val resize = node.componentOfType<UiSize>(true) == null || node.hasEnabledComponent<UiSize>()
-        return widget.handles(image.view.scale, resize, node.hasEnabledComponent<UiPivot>(), ui.scaling)
+        val resize = !node.hasType<UiSize>(true) || node.hasType<UiSize>()
+        return widget.handles(image.view.scale, resize, node.hasType<UiPivot>(), ui.scaling)
             .sortedBy { it.kind != preferred }
     }
 
     private fun geometry(image: EditorSurfaceFrame, node: SceneObject): WidgetGeometry? {
-        if (!node.hasEnabledComponent<UiWidget>()) return null
+        if (!node.hasType<UiWidget>()) return null
         val item = image.layouts[node.address] ?: return null
         val parent = image.parentOf(node) ?: return null
         val anchor = state.preview.node(node.address)?.componentOfType<UiAnchor>()
@@ -77,7 +77,7 @@ internal class SurfaceEdits(private val state: SceneEditorState) {
     fun begin(image: EditorSurfaceFrame, address: SceneAddress, press: UiVec3, kind: SurfaceHandle): SurfaceGesture? {
         val node = state.vfxDocument.node(address) ?: return null
         val geometry = geometry(image, node) ?: return null
-        if (SceneConstraintSolver.hasEffectiveConstraint(node) || geometry.basis.inverse() == null) {
+        if (state.preview.node(node.address)?.let(SceneConstraintSolver::hasEffectiveConstraint) == true || geometry.basis.inverse() == null) {
             ui.warning = "locked"
             return null
         }
@@ -87,7 +87,7 @@ internal class SurfaceEdits(private val state: SceneEditorState) {
     private fun live(node: SceneObject) = !node.isRemoved && !node.scene.isClosed &&
         state.vfxDocument.node(node.address) === node
 
-    fun write(node: SceneObject, id: UUID, next: Component) {
+    fun write(node: SceneObject, id: UUID, next: ComponentConfig) {
         if (!live(node)) return
         if (node.component(id) != null) change(node, id, next)
         else {
@@ -98,16 +98,16 @@ internal class SurfaceEdits(private val state: SceneEditorState) {
 
     fun retarget(target: SceneObject) {
         val node = selected ?: return
-        val anchor = node.componentOfType<UiAnchor>() ?: return
+        val id = node.configEntry<UiAnchor>()?.key ?: return
         if (dependsOn(target, node) || UiHierarchy.surfaceOf(node) !== UiHierarchy.surfaceOf(target) ||
-            target !== node.parent && target.componentOfType<UiWidget>(true) == null
+            target !== node.parent && !target.hasType<UiWidget>(true)
         ) {
             ui.warning = "bad_target"
             return
         }
         val address = if (target === node.parent) null else node.targetAddressOf(target)
-        val shown = state.animations.inspectorSpec(node, anchor.componentId, anchor) as UiAnchor
-        change(node, anchor.componentId, shown.edited { setRefAddress("target", address) })
+        val shown = state.config(node, id) ?: return
+        change(node, id, shown.with("target", address))
     }
 
     private fun dependsOn(target: SceneObject, node: SceneObject): Boolean {
@@ -115,31 +115,31 @@ internal class SurfaceEdits(private val state: SceneEditorState) {
         fun visit(current: SceneObject?): Boolean {
             if (current == null || !visited.add(current)) return false
             if (current === node || visit(current.parent)) return true
-            val anchor = current.componentOfType<UiAnchor>() ?: return false
-            return (anchor.inheritPosition || anchor.inheritRotation || anchor.inheritScale) && visit(anchor.target)
+            val anchor = current.config<UiAnchor>() ?: return false
+            return (listOf("inheritPosition", "inheritRotation", "inheritScale").any { anchor[it] != false }) &&
+                visit(anchor.refAddress("target")?.let(current::resolveAddress))
         }
         return visit(target)
     }
 
-    fun change(node: SceneObject, id: UUID, next: Any, mergeKey: String? = "value") {
+    fun change(node: SceneObject, id: UUID, next: ComponentConfig, mergeKey: String? = "value") {
         if (!live(node) || node.component(id) == null) return
         val image = ui.current
-        val offset = if (ui.mode == SurfaceMode.UI && ui.keep && (next is UiAnchor || next is UiPivot)) {
+        val offset = if (ui.mode == SurfaceMode.UI && ui.keep && (next.isType<UiAnchor>() || next.isType<UiPivot>())) {
             val delta = image?.let { geometry(it, node)?.compensation(node, next, it) }
-            if (delta == null || SceneConstraintSolver.hasEffectiveConstraint(node)) {
+            if (delta == null || state.preview.node(node.address)?.let(SceneConstraintSolver::hasEffectiveConstraint) == true) {
                 ui.warning = "locked"
                 return
             }
             delta
         } else null
         ui.warning = null
-        val host = state.gizmoHost(node.address) ?: return
         val key = mergeKey?.let { "surface:${node.address}:$id:$it" }
         if (offset == null) {
-            host.editComponent(node, id, next, key)
+            state.editConfig(node, id, next, key)
         } else state.prefabDocument.history.transaction {
             val pose = SurfacePose(state, node)
-            host.editComponent(node, id, next, key)
+            state.editConfig(node, id, next, key)
             pose.move(offset.x, offset.y)
         }
     }
@@ -259,20 +259,20 @@ internal class WidgetGeometry(
             after.project(x * width, y * height) ?: return null)
     }
 
-    fun compensation(node: SceneObject, next: Any, image: EditorSurfaceFrame): UiVec3? {
+    fun compensation(node: SceneObject, next: ComponentConfig, image: EditorSurfaceFrame): UiVec3? {
         val rect = item.rect
-        val placement = if (next is UiAnchor) {
+        val placement = if (next.isType<UiAnchor>()) {
             val ref = next.refAddress("target")
             val dest = if (ref == null) parent else node.resolveAddress(ref)?.let { image.layouts[it.address] }
-            UiLayoutAnchor(dest?.node?.inputId, next.targetPoint, next.selfPoint,
-                next.inheritPosition, next.inheritRotation, next.inheritScale).resolve(item, parent, dest, false)
+            UiLayoutAnchor(dest?.node?.inputId, next[UiAnchor::targetPoint], next[UiAnchor::selfPoint],
+                next[UiAnchor::inheritPosition], next[UiAnchor::inheritRotation], next[UiAnchor::inheritScale]).resolve(item, parent, dest, false)
         } else item.anchor ?: UiAnchorPlacement(UiMatrix4.translation(rect.x - parent.rect.x, rect.y - parent.rect.y, 0f))
-        val adjusted = if (next is UiPivot) {
+        val adjusted = if (next.isType<UiPivot>()) {
             val pivot = SceneStyleModifiers.read(next, UiProps.Pivot) ?: return null
             style.with(UiStylePatch().apply { this[UiProps.Pivot] = pivot })
         } else style
         val matrix = adjusted.placedTransform(rect, parent.rect, parent.worldTransform, placement)
-        val point = (next as? UiAnchor)?.selfPoint ?: AnchorPoint()
+        val point = if (next.isType<UiAnchor>()) next[UiAnchor::selfPoint] else AnchorPoint()
         val x = point.x * rect.width
         val y = point.y * rect.height
         return placement.offsetDelta(parent.worldTransform,

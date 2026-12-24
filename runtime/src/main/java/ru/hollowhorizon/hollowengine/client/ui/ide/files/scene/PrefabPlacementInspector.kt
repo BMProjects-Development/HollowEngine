@@ -29,7 +29,7 @@ internal fun PrefabPlacementInspector(state: SceneEditorState) {
     val requirements = remember(document.configurationRevision, root, owner) {
         val subject = if (owner == PrefabOwner.SCENE) root.scene else root
         val members = subject.components.map { (id, value) ->
-            ComponentPath.Member(value.javaClass, subject.componentEnabled(id), id, value as? SceneScope)
+            ComponentPath.Member(value.componentClass, subject.componentEnabled(id), id, value as? SceneScope)
         }
         val path = ComponentPath(root.scene, null, members)
         buildSet {

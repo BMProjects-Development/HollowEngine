@@ -7,7 +7,6 @@ import ru.hollowhorizon.hollowengine.common.scene.*
 import ru.hollowhorizon.hollowengine.common.utils.math.TrsTransformF
 import ru.hollowhorizon.hollowengine.common.utils.math.eulerRotationXyz
 import ru.hollowhorizon.hollowengine.common.vfx.*
-import java.util.UUID
 
 /** Creates a plain group [SceneObject] (no [VfxNodeSpec] component). */
 internal fun HollowIdePrefabDocument.createVfxGroup(
@@ -19,55 +18,11 @@ internal fun HollowIdePrefabDocument.createVfxGroup(
     return addNode(parent, name, TrsTransformF(), enabled = true)
 }
 
-/** Creates an authored VFX subtree for [spec] (plus optional default children from [VfxBranch.defaultChildren]). */
-internal fun HollowIdePrefabDocument.createVfxBranch(
-    parent: SceneObject,
-    spec: VfxNodeSpec,
-    preferredName: String? = null,
-    transform: VfxTransform = VfxBranch.defaultTransform(spec),
-    defaultChildren: List<Pair<String, () -> VfxNodeSpec>> = VfxBranch.defaultChildren(spec),
-): SceneObject {
-    val taken = parent.children.mapTo(HashSet()) { it.name }
-    val name = uniqueName((preferredName ?: VfxBranch.defaultNodeName(spec)).ifBlank { "Node" }, taken)
-    val pose = TrsTransformF().setCompositionOf(
-        transform.position,
-        eulerRotationXyz(transform.rotation),
-        transform.scale,
-    )
-    val created = addNode(parent, name, pose, enabled = true)
-    check(setComponent(created, VfxBranch.settingsId, spec, enabled = true))
-    VfxBranch.mesh(spec)?.let { mesh ->
-        check(setComponent(created, VfxBranch.meshId, mesh, enabled = true))
-    }
-    for ((childName, childFactory) in defaultChildren) {
-        createVfxBranch(created, childFactory(), preferredName = childName)
-    }
-    return created
-}
-
 /** Duplicate the complete branch so component order cannot affect attachment rules. */
 internal fun HollowIdePrefabDocument.cloneVfxBranch(parent: SceneObject, source: SceneObject): SceneObject {
-    val insertion = SceneBranchCopy(source).insertion(parent)
+    val insertion = SceneBranchCopy(requireNotNull(root.resolveEditTarget(source.address))).insertion(parent)
     check(edit(insertion, recorded = false))
     return checkNotNull(parent.child(insertion.name))
-}
-
-internal fun HollowIdePrefabDocument.writeTypedComponent(
-    owner: SceneObject,
-    id: UUID,
-    value: Any?,
-    enabled: Boolean = true,
-) {
-    val current = owner.component(id)
-    if (current == value && (value == null || owner.componentEnabled(id) == enabled)) return
-    if (value == null) {
-        removeComponent(owner, id)
-        return
-    }
-    if (current != null && current::class != value::class) {
-        removeComponent(owner, id)
-    }
-    setComponent(owner, id, value, enabled)
 }
 
 internal fun HollowIdePrefabDocument.applyNodePose(target: SceneObject, transform: VfxTransform) {
@@ -77,32 +32,17 @@ internal fun HollowIdePrefabDocument.applyNodePose(target: SceneObject, transfor
     )
 }
 
-internal fun HollowIdePrefabDocument.applyNodeSpec(
-    target: SceneObject,
-    beforeSpec: VfxNodeSpec?,
-    spec: VfxNodeSpec,
-) {
-    val existing = VfxBranch.settingsBinding(target)
-    val settingsId = existing ?: VfxBranch.settingsId
-    val enabled = existing?.let(target::componentEnabled) ?: true
-    if (target.component(settingsId) != spec) {
-        writeTypedComponent(target, settingsId, spec, enabled)
-    }
-    val nextMesh = VfxBranch.mesh(spec)
-    if (VfxBranch.mesh(beforeSpec)?.source != nextMesh?.source) {
-        val binding = VfxBranch.meshBinding(target)
-        if (binding != null) {
-            val previous = target.component(binding) as Mesh
-            writeTypedComponent(
-                target,
-                binding,
-                nextMesh?.also { it.material = previous.material },
-                target.componentEnabled(binding),
-            )
-        } else if (nextMesh != null) {
-            writeTypedComponent(target, VfxBranch.meshId, nextMesh, enabled = true)
-        }
-    }
+internal fun HollowIdePrefabDocument.applyNodeSpec(target: SceneObject, spec: ComponentConfig) {
+    val id = VfxBranch.settingsBinding(target) ?: return
+    val before = target.component(id) as? ComponentConfig ?: return
+    if (before.sameFields(spec)) return
+    check(setComponent(target, id, spec, target.componentEnabled(id)))
+    val source = VfxBranch.meshSource(spec) ?: return
+    if (VfxBranch.meshSource(before) == source) return
+    val meshId = VfxBranch.meshBinding(target)
+    val mesh = meshId?.let(target::component) as? ComponentConfig ?: ComponentConfig.of<Mesh>()
+    check(setComponent(target, meshId ?: VfxBranch.meshId, mesh.with(Mesh::source, source),
+        meshId?.let(target::componentEnabled) ?: true))
 }
 
 /** Move each authored branch together with its dependent operations. */

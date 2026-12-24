@@ -3,6 +3,8 @@ package ru.hollowhorizon.hollowengine.common.vfx
 import kotlinx.serialization.SerialName
 import ru.hollowhorizon.hollowengine.common.models.BuiltInMeshIds
 import ru.hollowhorizon.hollowengine.common.models.Mesh
+import ru.hollowhorizon.hollowengine.common.models.MeshSource
+import ru.hollowhorizon.hollowengine.common.utils.math.TrsTransformF
 import ru.hollowhorizon.hollowengine.common.scene.*
 import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
 import ru.hollowhorizon.hollowengine.common.utils.math.eulerDegreesXyz
@@ -21,15 +23,16 @@ internal object VfxBranch {
     fun drawsMesh(node: SceneObject, binding: UUID): Boolean = renderedMeshBinding(node) == binding
 
     fun renderedMeshBinding(node: SceneObject): UUID? =
-        if (usesMesh(settings(node))) meshBinding(node) else null
+        settingsBinding(node)?.let(node::component)?.takeIf { it.hasComponentType<VfxPlaneSpec>() || it.hasComponentType<VfxMeshSpec>() }
+            ?.let { meshBinding(node) }
 
-    fun meshBinding(node: SceneObject): UUID? = node.components.entries.firstOrNull { it.value is Mesh }?.key
+    fun meshBinding(node: SceneObject): UUID? = node.components.entries.firstOrNull { it.value.hasComponentType<Mesh>() }?.key
 
     internal fun settingsBinding(node: SceneObject): UUID? {
         val components = node.components
-        if (components[settingsId] is VfxNodeSpec) return settingsId
+        if (components[settingsId]?.hasComponentType<VfxNodeSpec>() == true) return settingsId
         return components.entries.firstOrNull { (_, value) ->
-            value is VfxNodeSpec && (value !is VfxAttachment || node.isTemplate)
+            value.hasComponentType<VfxNodeSpec>() && (!value.hasComponentType<VfxAttachment>() || node.isTemplate)
         }?.key
     }
 
@@ -53,51 +56,67 @@ internal object VfxBranch {
         }
     }
 
-    internal fun defaultNodeName(spec: VfxNodeSpec): String {
-        val idPath = ComponentRegistry.idFor(spec::class)?.path?.substringAfterLast('/')
-            ?: spec::class.findAnnotation<SerialName>()?.value?.substringAfterLast('/')
+    internal fun defaultNodeName(spec: VfxNodeSpec) = defaultNodeName(spec::class)
+
+    internal fun defaultNodeName(type: KClass<*>): String {
+        val idPath = ComponentRegistry.idFor(type)?.path?.substringAfterLast('/')
+            ?: type.findAnnotation<SerialName>()?.value?.substringAfterLast('/')
         val raw = idPath?.replace('_', ' ')
-            ?: spec::class.simpleName.orEmpty().removePrefix("Vfx").removeSuffix("Spec")
+            ?: type.simpleName.orEmpty().removePrefix("Vfx").removeSuffix("Spec")
         return raw.split(' ').filter { it.isNotBlank() }
             .joinToString(" ") { word -> word.replaceFirstChar(Char::uppercaseChar) }
             .ifBlank { "Node" }
     }
 
-    internal fun defaultTransform(spec: VfxNodeSpec): VfxTransform = when (spec) {
-        is VfxSkySpec -> VfxTransform(position = Vec3f(0f, 200f, 0f))
+    internal fun defaultTransform(spec: VfxNodeSpec) = defaultTransform(spec::class)
+
+    private fun defaultTransform(type: KClass<*>): VfxTransform = when (type) {
+        VfxSkySpec::class -> VfxTransform(position = Vec3f(0f, 200f, 0f))
         else -> VfxTransform.IDENTITY
     }
 
-    internal fun defaultChildren(spec: VfxNodeSpec): List<Pair<String, () -> VfxNodeSpec>> = when (spec) {
-        is VfxEmitterSpec -> listOf("Plane" to { VfxPlaneSpec() })
-        else -> emptyList()
+    internal fun singleNodePrefab(descriptor: ComponentType<*>) =
+        singleNodePrefab(ComponentConfig(descriptor), defaultTransform(descriptor.type))
+
+    internal fun meshSource(config: ComponentConfig): MeshSource.Procedural? {
+        val shape = when (config.type.type) {
+            VfxPlaneSpec::class -> BuiltInMeshIds.PLANE
+            VfxCubeSpec::class -> BuiltInMeshIds.CUBE
+            VfxSphereSpec::class -> BuiltInMeshIds.SPHERE
+            VfxCylinderSpec::class -> BuiltInMeshIds.CYLINDER
+            else -> return null
+        }
+        val source = MeshSource.Procedural(shape.toString())
+        return when (config.type.type) {
+            VfxSphereSpec::class -> source.copy(segments = config["segments"] as? Int ?: source.segments)
+            VfxCylinderSpec::class -> source.copy(segments = config["segments"] as? Int ?: source.segments,
+                caps = config["caps"] as? Boolean ?: source.caps)
+            else -> source
+        }
     }
 
-    internal fun singleNodePrefab(spec: VfxNodeSpec, name: String = defaultNodeName(spec)): ScenePrefab =
-        Scene(SceneContext.CLIENT_DATA).use { scene ->
-            val root = scene.create("effect")
-            val node = root.create(name.ifBlank { "Node" })
-            defaultTransform(spec).let { t ->
-                node.localTransform.setCompositionOf(t.position, eulerRotationXyz(t.rotation), t.scale)
+    internal fun singleNodePrefab(config: ComponentConfig, transform: VfxTransform): ScenePrefab {
+        val pose = TrsTransformF().setCompositionOf(transform.position, eulerRotationXyz(transform.rotation), transform.scale)
+        return ScenePrefab.of(ops = buildList {
+            fun node(config: ComponentConfig, path: List<String>) {
+                add(config.operation(path, settingsId))
+                val source = meshSource(config) ?: return
+                add(ComponentConfig.of<Mesh>().with("source", source).operation(path, meshId))
             }
-            node.attach(spec, id = settingsId)
-            mesh(spec)?.let { node.attach(it, id = meshId) }
-            for ((childName, childSpecFactory) in defaultChildren(spec)) {
-                val child = node.create(childName)
-                val childSpec = childSpecFactory()
-                child.attach(childSpec, id = settingsId)
-                mesh(childSpec)?.let { child.attach(it, id = meshId) }
+            node(config, emptyList())
+            if (config.isType<VfxEmitterSpec>()) {
+                val name = defaultNodeName(VfxPlaneSpec::class)
+                add(PrefabOp.AddNode(name = name))
+                node(ComponentConfig.of<VfxPlaneSpec>(), listOf(name))
             }
-            ScenePrefab.capture(root)
-        }
+        }).placed(pose, true)
+    }
 
     internal fun mesh(spec: VfxNodeSpec?): Mesh? = when (spec) {
         is VfxPlaneSpec -> Mesh(BuiltInMeshIds.PLANE)
         is VfxMeshSpec -> spec.geometry.let { Mesh(it.id, it.segments, it.caps) }
         else -> null
     }
-
-    private fun usesMesh(spec: VfxNodeSpec?) = spec is VfxPlaneSpec || spec is VfxMeshSpec
 
     private fun <S> surface(source: S, mesh: Mesh): VfxNodeSpec where S : VfxSurfaceSpec, S : VfxParticleRendererSpec {
         val material = source.material

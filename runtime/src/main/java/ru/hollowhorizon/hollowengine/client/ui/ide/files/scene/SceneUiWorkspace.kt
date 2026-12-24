@@ -5,6 +5,7 @@ import org.lwjgl.glfw.GLFW
 import ru.hollowhorizon.hollowengine.client.ui.*
 import ru.hollowhorizon.hollowengine.client.ui.ide.HollowIdeGameViewport
 import ru.hollowhorizon.hollowengine.client.ui.layout.*
+import ru.hollowhorizon.hollowengine.client.ui.style.opacity
 import ru.hollowhorizon.hollowengine.client.ui.widgets.DoubleClickTracker
 import ru.hollowhorizon.hollowengine.client.ui.widgets.TextFieldState
 import ru.hollowhorizon.hollowengine.common.scene.*
@@ -51,7 +52,11 @@ internal class EditorSurfaceFrame(
         if (x < 0 || y < 0 || x >= view.size.width || y >= view.size.height) return null
         var first: SceneAddress? = null
         var passed = below == null
-        return UiHitTester().findTopmost(frame.root, null, frame.layout, x, y, includePassive = true) { node, item ->
+        return UiHitTester().findTopmost(
+            frame.root, null, frame.layout, x, y,
+            skipSubtree = { it.resolvedSnapshot.opacity <= 0f },
+            includePassive = true,
+        ) { node, item ->
             val address = addresses[node] ?: return@findTopmost null
             if (item === parent || !item.inputContains(x, y)) return@findTopmost null
             if (passed) return@findTopmost address
@@ -77,7 +82,7 @@ internal class SceneUiWorkspace(private val state: SceneEditorState) {
     private var orbitEnabled by mutableStateOf(false)
     var orbit: Boolean
         get() = orbitEnabled && state.selectedAddress?.let(state.vfxDocument::node)
-            ?.componentOfType<UiSceneView>()?.let { it.refAddress("camera") == null } == true
+            ?.config<UiSceneView>()?.let { it.refAddress("camera") == null } == true
         set(value) { orbitEnabled = value }
     var checker by mutableStateOf(true)
     private val worldBackground get() = state.animations.embedded?.previewWorldBackground != false
@@ -125,26 +130,27 @@ internal class SceneUiWorkspace(private val state: SceneEditorState) {
         textEdit = null
         editing = null
         if (!commit || node == null || state.prefabDocument.readOnly) return
-        val widget = node.componentOfType<UiWidget>() ?: return
-        val current = state.animations.inspectorSpec(node, widget.componentId, widget)
-        val next = when (current) {
-            is UiText -> current.edited { text = draft.text }
-            is UiButton -> current.edited { label = draft.text }
+        val id = node.configEntry<UiWidget>()?.key ?: return
+        val current = state.config(node, id) ?: return
+        val next = when (current.type.type) {
+            UiText::class -> current.with(UiText::text, draft.text)
+            UiButton::class -> current.with(UiButton::label, draft.text)
             else -> return
         }
-        edits.change(node, widget.componentId, next)
+        edits.change(node, id, next)
     }
 
     private fun beginText(address: SceneAddress): Boolean {
         val node = state.vfxDocument.node(address) ?: return false
-        val widget = node.componentOfType<UiWidget>() ?: return false
-        val value = when (val shown = state.animations.inspectorSpec(node, widget.componentId, widget)) {
-            is UiText -> shown.text
-            is UiButton -> shown.label
+        val id = node.configEntry<UiWidget>()?.key ?: return false
+        val shown = state.config(node, id)?.takeIf { it.complete } ?: return false
+        val value = when (shown.type.type) {
+            UiText::class -> shown[UiText::text]
+            UiButton::class -> shown[UiButton::label]
             else -> return false
         }
         editing = address
-        textEdit = TextFieldState(initialText = value, multiline = widget is UiText).also { it.selectAll() }
+        textEdit = TextFieldState(initialText = value, multiline = shown.isType<UiText>()).also { it.selectAll() }
         return true
     }
 
@@ -179,7 +185,7 @@ internal class SceneUiWorkspace(private val state: SceneEditorState) {
     }
 
     private fun viewOf(node: SceneObject): SceneObject? =
-        if (node.childScope is UiSceneView) node else (node.spatialScope as? UiSceneView)?.sceneObject
+        if (node.hasType<UiSceneView>(true)) node else node.spatialBoundary?.takeIf { it.hasType<UiSceneView>(true) }
 
     val selectedView get() = viewOf(state.selectedAddress?.let(state.vfxDocument::node) ?: state.root)
 
@@ -228,9 +234,9 @@ internal class SceneUiWorkspace(private val state: SceneEditorState) {
             cancel()
             orbit = false
         }
-        val surface = UiHierarchy.surfaceOf(node) ?: node.componentOfType<UiProjection>(true)?.resolveSurface()?.sceneObject
+        val surface = UiHierarchy.surfaceOf(node) ?: node.config<UiProjection>(true)?.refAddress("source")?.let(node::resolveAddress)
         if (next == null && mode == SurfaceMode.VIEW) return false
-        val view = (node.spatialScope as? UiSceneView)?.sceneObject
+        val view = node.spatialBoundary?.takeIf { it.hasType<UiSceneView>(true) }
         when {
             view != null && surface == null -> switch(SurfaceMode.VIEW, UiHierarchy.surfaceOf(view)?.address ?: address, view)
             mode == SurfaceMode.VIEW -> switch(
@@ -245,14 +251,14 @@ internal class SceneUiWorkspace(private val state: SceneEditorState) {
         val index = surfaces.indexOf(address)
         surfaces = buildList {
             fun visit(node: SceneObject) {
-                if (node.componentOfType<UiSurface>(true) != null ||
-                    node === state.root && node.componentOfType<UiWidget>(true) != null
+                if (node.hasType<UiSurface>(true) ||
+                    node === state.root && node.hasType<UiWidget>(true)
                 ) add(node.address)
                 node.children.forEach(::visit)
             }
             visit(state.root)
         }
-        if (mode == SurfaceMode.VIEW && viewAddress?.let(state.vfxDocument::node)?.childScope !is UiSceneView)
+        if (mode == SurfaceMode.VIEW && viewAddress?.let(state.vfxDocument::node)?.hasType<UiSceneView>(true) != true)
             switch(SurfaceMode.WORLD)
         if (address !in surfaces) {
             val nearest = surfaces.getOrNull(index.coerceAtMost(surfaces.lastIndex).coerceAtLeast(0))
@@ -454,8 +460,9 @@ internal class SceneUiWorkspace(private val state: SceneEditorState) {
             runtime?.mouseScrolled(point.x, point.y, event.rawScrollX, event.rawScrollY, event.modifiers)
         } else if (orbit && gesture == null) {
             val node = state.selectedAddress?.let(state.vfxDocument::node) ?: return
-            val camera = node.componentOfType<UiSceneView>() ?: return
-            edits.change(node, camera.componentId, camera.edited { fov = (fov + event.scrollY * 2f).coerceIn(1f, 179f) })
+            val id = node.configEntry<UiSceneView>()?.key ?: return
+            val camera = state.config(node, id)?.takeIf { it.complete } ?: return
+            edits.change(node, id, camera.with(UiSceneView::fov, (camera[UiSceneView::fov] + event.scrollY * 2f).coerceIn(1f, 179f)))
         } else if (gesture == null && panning == null) {
             zoomOrigin = point
             zoomSpring.scroll(event.scrollY)

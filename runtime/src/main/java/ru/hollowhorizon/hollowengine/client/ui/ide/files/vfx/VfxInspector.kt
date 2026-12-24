@@ -1,6 +1,9 @@
 package ru.hollowhorizon.hollowengine.client.ui.ide.files.vfx
 
+import ru.hollowhorizon.hollowengine.common.scene.*
+
 import androidx.compose.runtime.*
+import ru.hollowhorizon.hollowengine.client.ui.inspector.AutoFields
 import org.lwjgl.glfw.GLFW
 import ru.hollowhorizon.hollowengine.client.ui.widgets.TextFieldState
 import ru.hollowhorizon.hollowengine.client.ui.*
@@ -8,8 +11,6 @@ import ru.hollowhorizon.hollowengine.client.ui.inspector.CollapsibleSection
 import ru.hollowhorizon.hollowengine.client.ui.inspector.ToggleRow
 import ru.hollowhorizon.hollowengine.client.ui.widgets.tooltipOnHover
 import ru.hollowhorizon.hollowengine.common.decals.Decal
-import ru.hollowhorizon.hollowengine.common.scene.SceneAddress
-import ru.hollowhorizon.hollowengine.common.scene.SceneObject
 import ru.hollowhorizon.hollowengine.common.vfx.*
 
 internal fun collectVfxBeamTargets(
@@ -32,25 +33,29 @@ internal fun collectVfxBeamTargets(
 internal fun VfxNodeSpecFields(
     document: VfxNodeEditing,
     state: VfxInspectorState,
-    node: VfxNodeSpec,
+    node: ComponentConfig,
     underEmitter: Boolean,
 ) {
-    if (node is VfxParticleRendererSpec && underEmitter) {
+    if (node.complete && node.isType<VfxParticleRendererSpec>() && underEmitter) {
         ParticleFields(document, state, node)
     }
 
-    when (node) {
-        is VfxEmitterSpec -> EmitterFields(document, state, node, underEmitter = underEmitter)
-        is VfxPlaneSpec -> PlaneFields(document, state, node)
-        is VfxMeshSpec -> MeshFields(document, state, node)
-        is VfxModelSpec -> ModelFields(document, state, node)
-        is VfxTrailSpec -> TrailFields(document, state, node)
-        is VfxBeamSpec -> BeamFields(document, state, node)
-        is VfxPostEffectSpec -> PostEffectFields(document, state, node)
-        is VfxSkySpec -> SkyFields(document, state, node)
-        is VfxCameraShakeSpec -> CameraShakeFields(document, state, node)
-        is VfxSoundSpec -> SoundFields(document, state, node)
-        is Decal -> DecalFields(document, state, node)
+    if (!node.complete) {
+        AutoFields(node.type.id, node.type.codec.descriptor, node, "/${document.fieldKey}") { document.replace(it) }
+        return
+    }
+    when {
+        node.isType<VfxEmitterSpec>() -> EmitterFields(document, state, node, underEmitter = underEmitter)
+        node.isType<VfxPlaneSpec>() -> PlaneFields(document, state, node)
+        node.isType<VfxMeshSpec>() -> MeshFields(document, state, node)
+        node.isType<VfxModelSpec>() -> ModelFields(document, state, node)
+        node.isType<VfxTrailSpec>() -> TrailFields(document, state, node)
+        node.isType<VfxBeamSpec>() -> BeamFields(document, state, node)
+        node.isType<VfxPostEffectSpec>() -> PostEffectFields(document, state, node)
+        node.isType<VfxSkySpec>() -> SkyFields(document, state, node)
+        node.isType<VfxCameraShakeSpec>() -> CameraShakeFields(document, state, node)
+        node.isType<VfxSoundSpec>() -> SoundFields(document, state, node)
+        node.isType<Decal>() -> DecalFields(document, state, node)
         else -> Unit
     }
 }
@@ -126,12 +131,12 @@ internal fun NodeHead(
  * turn, so it only offers the color.
  */
 @Composable
-private fun ParticleFields(document: VfxNodeEditing, state: VfxInspectorState, node: VfxParticleRendererSpec) {
-    val look = node.particle
-    fun update(next: VfxAppearance) = document.replace(node.withParticle(next))
+private fun ParticleFields(document: VfxNodeEditing, state: VfxInspectorState, node: ComponentConfig) {
+    val look = node[VfxParticleRendererSpec::particle]
+    fun update(next: VfxAppearance) = document.replace(node.with(VfxParticleRendererSpec::particle, next))
 
     Folding(state, "particle", vfxText("section_particle"), VfxIcons.PARTICLE) {
-        if (node !is VfxTrailSpec) {
+        if (!node.isType<VfxTrailSpec>()) {
             ToggleRow(vfxText("uniform_size"), look.uniformSize) { update(look.copy(uniformSize = it)) }
             VfxVec3Row(vfxText("size"), look.size, "particle.size", vfxText("size_hint"), uniform = look.uniformSize) {
                 update(look.copy(size = it))

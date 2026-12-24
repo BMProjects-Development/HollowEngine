@@ -379,7 +379,7 @@ class ClipExtractionTest : SceneEditorFixture() {
         val owner = "prefabs/actor.prefab"
         val path = "$owner.hemeta/take.anim"
         val label = root.child("label")!!
-        val id = label.componentOfType<UiButton>()!!.componentId
+        val id = label.configEntry<UiButton>()!!.key
         val data = AnimationAsset(duration = 4f, properties = listOf(
             PropertyAnimationTrack(SceneAddress.self("label"), id, "label", discrete = listOf(
                 DiscreteKey(1f, AnimationValueTypes.discrete("Hello")!!),

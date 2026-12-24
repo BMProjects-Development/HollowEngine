@@ -1,5 +1,6 @@
 package ru.hollowhorizon.hollowengine.client.ui.ide.files.vfx
 
+import ru.hollowhorizon.hollowengine.common.scene.*
 import androidx.compose.runtime.Composable
 import ru.hollowhorizon.hollowengine.client.shadergraph.ShaderTarget
 import ru.hollowhorizon.hollowengine.client.ui.*
@@ -8,9 +9,6 @@ import ru.hollowhorizon.hollowengine.client.ui.layout.UiRect
 import ru.hollowhorizon.hollowengine.client.ui.style.UiPaint
 import ru.hollowhorizon.hollowengine.client.ui.widgets.NumberField
 import ru.hollowhorizon.hollowengine.client.ui.widgets.tooltipOnHover
-import ru.hollowhorizon.hollowengine.common.scene.SceneAddress
-import ru.hollowhorizon.hollowengine.common.scene.edited
-import ru.hollowhorizon.hollowengine.common.scene.setRefAddress
 import ru.hollowhorizon.hollowengine.common.vfx.*
 
 internal val VfxModelExtensions: List<String> get() = EditorAssetRegistry.dotExtensionsOf("model")
@@ -59,14 +57,14 @@ internal fun VfxAssetRow(
 }
 
 @Composable
-internal fun PlaneFields(document: VfxNodeEditing, state: VfxInspectorState, plane: VfxPlaneSpec) {
+internal fun PlaneFields(document: VfxNodeEditing, state: VfxInspectorState, plane: ComponentConfig) {
     Folding(state, "facing", vfxText("section_facing"), VfxIcons.FACING) {
-        Pills(VfxFacing.entries, plane.facing, { vfxText("facing_${it.name.lowercase()}") }) {
-            document.replace(plane.edited { facing = it })
+        Pills(VfxFacing.entries, plane[VfxPlaneSpec::facing], { vfxText("facing_${it.name.lowercase()}") }) {
+            document.replace(plane.with(VfxPlaneSpec::facing, it))
         }
-        if (plane.facing == VfxFacing.CAMERA_AXIS) {
-            VfxFloat3Row(vfxText("facing_axis"), plane.facingAxis, hint = vfxText("facing_axis_hint")) {
-                document.replace(plane.edited { facingAxis = it })
+        if (plane[VfxPlaneSpec::facing] == VfxFacing.CAMERA_AXIS) {
+            VfxFloat3Row(vfxText("facing_axis"), plane[VfxPlaneSpec::facingAxis], hint = vfxText("facing_axis_hint")) {
+                document.replace(plane.with(VfxPlaneSpec::facingAxis, it))
             }
         }
     }
@@ -74,21 +72,21 @@ internal fun PlaneFields(document: VfxNodeEditing, state: VfxInspectorState, pla
 }
 
 @Composable
-internal fun MeshFields(document: VfxNodeEditing, state: VfxInspectorState, mesh: VfxMeshSpec) {
+internal fun MeshFields(document: VfxNodeEditing, state: VfxInspectorState, mesh: ComponentConfig) {
     Folding(state, "mesh", vfxText("section_mesh"), VfxIcons.MESH) {
-        ToggleRow(vfxText("align_to_velocity"), mesh.alignToVelocity) {
-            document.replace(mesh.edited { alignToVelocity = it })
+        ToggleRow(vfxText("align_to_velocity"), mesh[VfxMeshSpec::alignToVelocity]) {
+            document.replace(mesh.with(VfxMeshSpec::alignToVelocity, it))
         }
-        when (mesh) {
-            is VfxSphereSpec -> VfxIntRow(vfxText("segments"), mesh.segments, min = 4, max = 128) {
-                document.replace(mesh.edited { segments = it })
+        when (mesh.type.type) {
+            VfxSphereSpec::class -> VfxIntRow(vfxText("segments"), mesh[VfxSphereSpec::segments], min = 4, max = 128) {
+                document.replace(mesh.with(VfxSphereSpec::segments, it))
             }
 
-            is VfxCylinderSpec -> {
-                VfxIntRow(vfxText("segments"), mesh.segments, min = 3, max = 128) {
-                    document.replace(mesh.edited { segments = it })
+            VfxCylinderSpec::class -> {
+                VfxIntRow(vfxText("segments"), mesh[VfxCylinderSpec::segments], min = 3, max = 128) {
+                    document.replace(mesh.with(VfxCylinderSpec::segments, it))
                 }
-                ToggleRow(vfxText("caps"), mesh.caps) { document.replace(mesh.edited { caps = it }) }
+                ToggleRow(vfxText("caps"), mesh[VfxCylinderSpec::caps]) { document.replace(mesh.with(VfxCylinderSpec::caps, it)) }
             }
 
             else -> Unit
@@ -98,47 +96,47 @@ internal fun MeshFields(document: VfxNodeEditing, state: VfxInspectorState, mesh
 }
 
 @Composable
-internal fun ModelFields(document: VfxNodeEditing, state: VfxInspectorState, model: VfxModelSpec) {
+internal fun ModelFields(document: VfxNodeEditing, state: VfxInspectorState, model: ComponentConfig) {
     Folding(state, "model", vfxText("section_model"), VfxIcons.MODEL) {
-        VfxAssetRow(vfxText("model"), model.model, VfxModelExtensions, id = "vfx-model-path") {
-            document.replace(model.edited { this.model = it })
+        VfxAssetRow(vfxText("model"), model[VfxModelSpec::model], VfxModelExtensions, id = "vfx-model-path") {
+            document.replace(model.with(VfxModelSpec::model, it))
         }
-        ToggleRow(vfxText("align_to_velocity"), model.alignToVelocity) {
-            document.replace(model.edited { alignToVelocity = it })
+        ToggleRow(vfxText("align_to_velocity"), model[VfxModelSpec::alignToVelocity]) {
+            document.replace(model.with(VfxModelSpec::alignToVelocity, it))
         }
-        ToggleRow(vfxText("emissive"), model.emissive) { document.replace(model.edited { emissive = it }) }
+        ToggleRow(vfxText("emissive"), model[VfxModelSpec::emissive]) { document.replace(model.with(VfxModelSpec::emissive, it)) }
     }
 }
 
 @Composable
-internal fun TrailFields(document: VfxNodeEditing, state: VfxInspectorState, trail: VfxTrailSpec) {
+internal fun TrailFields(document: VfxNodeEditing, state: VfxInspectorState, trail: ComponentConfig) {
     Folding(state, "trail", vfxText("section_trail"), VfxIcons.TRAIL) {
-        VfxValueRow(vfxText("width"), trail.width, "width", vfxText("ribbon_width_hint")) {
-            document.replace(trail.edited { width = it })
+        VfxValueRow(vfxText("width"), trail[VfxTrailSpec::width], "width", vfxText("ribbon_width_hint")) {
+            document.replace(trail.with(VfxTrailSpec::width, it))
         }
-        VfxNumberRow(vfxText("trail_lifetime"), trail.lifetime, vfxText("trail_lifetime_hint"), min = 0.01f) {
-            document.replace(trail.edited { lifetime = it })
+        VfxNumberRow(vfxText("trail_lifetime"), trail[VfxTrailSpec::lifetime], vfxText("trail_lifetime_hint"), min = 0.01f) {
+            document.replace(trail.with(VfxTrailSpec::lifetime, it))
         }
-        VfxNumberRow(vfxText("trail_min_distance"), trail.minDistance, vfxText("trail_min_distance_hint"), min = 0f) {
-            document.replace(trail.edited { minDistance = it })
+        VfxNumberRow(vfxText("trail_min_distance"), trail[VfxTrailSpec::minDistance], vfxText("trail_min_distance_hint"), min = 0f) {
+            document.replace(trail.with(VfxTrailSpec::minDistance, it))
         }
-        VfxIntRow(vfxText("trail_max_points"), trail.maxPoints, min = 2, max = 256) {
-            document.replace(trail.edited { maxPoints = it })
+        VfxIntRow(vfxText("trail_max_points"), trail[VfxTrailSpec::maxPoints], min = 2, max = 256) {
+            document.replace(trail.with(VfxTrailSpec::maxPoints, it))
         }
-        RibbonUvRows(trail.uvMode, trail.tileLength, { document.replace(trail.edited { uvMode = it }) }) {
-            document.replace(trail.edited { tileLength = it })
+        RibbonUvRows(trail[VfxTrailSpec::uvMode], trail[VfxTrailSpec::tileLength], { document.replace(trail.with(VfxTrailSpec::uvMode, it)) }) {
+            document.replace(trail.with(VfxTrailSpec::tileLength, it))
         }
     }
     MaterialFields(document, state, trail)
 }
 
 @Composable
-internal fun BeamFields(document: VfxNodeEditing, state: VfxInspectorState, beam: VfxBeamSpec) {
+internal fun BeamFields(document: VfxNodeEditing, state: VfxInspectorState, beam: ComponentConfig) {
     Folding(state, "beam", vfxText("section_beam"), VfxIcons.BEAM) {
         val targets = document.beamTargets()
         val labelsByAddress = targets.associate { it.first to it.second }
         val addressesByLabel = targets.associate { it.second to it.first }
-        val displayValue = beam.targetAddress?.let { labelsByAddress[it] ?: formatBeamTarget(it) }.orEmpty()
+        val displayValue = beam.refAddress("target")?.let { labelsByAddress[it] ?: formatBeamTarget(it) }.orEmpty()
         VfxAssetRow(
             label = vfxText("beam_target"),
             value = displayValue,
@@ -150,32 +148,32 @@ internal fun BeamFields(document: VfxNodeEditing, state: VfxInspectorState, beam
         ) { typed ->
             val trimmed = typed.trim()
             if (trimmed.isEmpty()) {
-                document.replace(beam.edited { setRefAddress("target", null) })
+                document.replace(beam.with("target", null))
             } else {
                 addressesByLabel[trimmed]?.let { matched ->
-                    document.replace(beam.edited { setRefAddress("target", matched) })
+                    document.replace(beam.with("target", matched))
                 }
             }
         }
-        if (beam.targetAddress == null) {
-            VfxFloat3Row(vfxText("beam_end"), beam.end, "end", vfxText("beam_end_hint")) {
-                document.replace(beam.edited { end = it })
+        if (beam.refAddress("target") == null) {
+            VfxFloat3Row(vfxText("beam_end"), beam[VfxBeamSpec::end], "end", vfxText("beam_end_hint")) {
+                document.replace(beam.with(VfxBeamSpec::end, it))
             }
         }
-        VfxValueRow(vfxText("width"), beam.width, "width", vfxText("ribbon_width_hint")) {
-            document.replace(beam.edited { width = it })
+        VfxValueRow(vfxText("width"), beam[VfxBeamSpec::width], "width", vfxText("ribbon_width_hint")) {
+            document.replace(beam.with(VfxBeamSpec::width, it))
         }
-        VfxIntRow(vfxText("segments"), beam.segments, min = 1, max = 256) { document.replace(beam.edited { segments = it }) }
-        VfxValueRow(vfxText("beam_noise"), beam.noise, "noise", vfxText("beam_noise_hint")) {
-            document.replace(beam.edited { noise = it })
+        VfxIntRow(vfxText("segments"), beam[VfxBeamSpec::segments], min = 1, max = 256) { document.replace(beam.with(VfxBeamSpec::segments, it)) }
+        VfxValueRow(vfxText("beam_noise"), beam[VfxBeamSpec::noise], "noise", vfxText("beam_noise_hint")) {
+            document.replace(beam.with(VfxBeamSpec::noise, it))
         }
-        VfxNumberRow(vfxText("frequency"), beam.noiseFrequency, vfxText("beam_frequency_hint"), min = 0f) {
-            document.replace(beam.edited { noiseFrequency = it })
+        VfxNumberRow(vfxText("frequency"), beam[VfxBeamSpec::noiseFrequency], vfxText("beam_frequency_hint"), min = 0f) {
+            document.replace(beam.with(VfxBeamSpec::noiseFrequency, it))
         }
-        VfxNumberRow(vfxText("beam_noise_speed"), beam.noiseSpeed, min = 0f) { document.replace(beam.edited { noiseSpeed = it }) }
-        VfxNumberRow(vfxText("uv_scroll"), beam.uvScroll, vfxText("uv_scroll_hint")) { document.replace(beam.edited { uvScroll = it }) }
-        RibbonUvRows(beam.uvMode, beam.tileLength, { document.replace(beam.edited { uvMode = it }) }) {
-            document.replace(beam.edited { tileLength = it })
+        VfxNumberRow(vfxText("beam_noise_speed"), beam[VfxBeamSpec::noiseSpeed], min = 0f) { document.replace(beam.with(VfxBeamSpec::noiseSpeed, it)) }
+        VfxNumberRow(vfxText("uv_scroll"), beam[VfxBeamSpec::uvScroll], vfxText("uv_scroll_hint")) { document.replace(beam.with(VfxBeamSpec::uvScroll, it)) }
+        RibbonUvRows(beam[VfxBeamSpec::uvMode], beam[VfxBeamSpec::tileLength], { document.replace(beam.with(VfxBeamSpec::uvMode, it)) }) {
+            document.replace(beam.with(VfxBeamSpec::tileLength, it))
         }
     }
     MaterialFields(document, state, beam)
@@ -197,9 +195,9 @@ private fun RibbonUvRows(mode: VfxRibbonUv, tileLength: Float, onMode: (VfxRibbo
  * buffer, then the shader of the author's with what that shader declares.
  */
 @Composable
-private fun MaterialFields(document: VfxNodeEditing, state: VfxInspectorState, surface: VfxSurfaceSpec) {
-    val material = surface.material
-    fun update(next: VfxMaterialSpec) = document.replace(surface.withSurface(material = next))
+private fun MaterialFields(document: VfxNodeEditing, state: VfxInspectorState, surface: ComponentConfig) {
+    val material = surface[VfxSurfaceSpec::material]
+    fun update(next: VfxMaterialSpec) = document.replace(surface.with(VfxSurfaceSpec::material, next))
 
     Folding(state, "material", vfxText("section_material"), VfxIcons.MATERIAL) {
         VfxMaterialPreview(state, surface)
@@ -207,8 +205,8 @@ private fun MaterialFields(document: VfxNodeEditing, state: VfxInspectorState, s
         VfxAssetRow(vfxText("texture"), material.texture, VfxTextureExtensions, id = "vfx-material-texture") {
             update(material.copy(texture = it))
         }
-        VfxColorRow(vfxText("tint"), surface.tint, "tint", vfxText("tint_hint")) {
-            document.replace(surface.withSurface(tint = it))
+        VfxColorRow(vfxText("tint"), surface[VfxSurfaceSpec::tint], "tint", vfxText("tint_hint")) {
+            document.replace(surface.with(VfxSurfaceSpec::tint, it))
         }
         BlendPicker(material.blend) { update(material.copy(blend = it)) }
         VfxNumberRow(vfxText("glow"), material.glow, vfxText("glow_hint"), min = 0f, max = 64f) {
@@ -235,9 +233,9 @@ private fun MaterialFields(document: VfxNodeEditing, state: VfxInspectorState, s
             }
         }
 
-        val attributes = when (surface) {
-            is VfxMeshSpec -> "shader_mesh_hint"
-            is VfxPlaneSpec -> "shader_plane_hint"
+        val attributes = when {
+            surface.isType<VfxMeshSpec>() -> "shader_mesh_hint"
+            surface.isType<VfxPlaneSpec>() -> "shader_plane_hint"
             else -> "shader_ribbon_hint"
         }
         VfxShaderRow(material.shader, vfxText(attributes), "vfx-material-shader", graphs = ShaderTarget.SURFACE) { shader ->

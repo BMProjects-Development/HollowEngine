@@ -21,7 +21,7 @@ class DiscreteAnimationTest : SceneEditorFixture() {
     fun `switching companion animations pastes text into the same component of the new file`(@TempDir dir: Path) = editor {
         preview.sync(vfxDocument, "")
         val label = root.child("label")!!
-        val id = label.componentOfType<UiButton>()!!.componentId
+        val id = label.configEntry<UiButton>()!!.key
         val track = PropertyAnimationTrack(
             SceneAddress.self("label"), id, "label", discrete = listOf(DiscreteKey(0.5f, step("Hello"))),
         )
@@ -60,12 +60,13 @@ class DiscreteAnimationTest : SceneEditorFixture() {
         val timeline = session.timeline
         timeline.isRecording = true
         val node = root.child("label")!!
-        val button = node.componentOfType<UiButton>()!!
-        selectComponent(node.address, button.componentId)
+        val button = node.config<UiButton>()!!
+        val buttonId = node.configEntry<UiButton>()!!.key
+        selectComponent(node.address, buttonId)
         fun record(time: Float, value: String) {
             timeline.applyCurrentTime(time)
             animations.stepPreview(0f)
-            ui.edits.change(node, button.componentId, button.edited { label = value })
+            ui.edits.change(node, buttonId, button.with(UiButton::label, value))
         }
         fun keys() = animations.document!!.animation.properties.single().discrete
         record(0.5f, "dialog.first")
@@ -92,17 +93,18 @@ class DiscreteAnimationTest : SceneEditorFixture() {
         assertEquals("Привет", seek(0.5f))
         assertEquals("label", seek(0.49f))
         assertEquals("Привет", seek(1.5f))
-        assertEquals("label", button.label)
+        assertEquals("label", button[UiButton::label])
     }
 
     @Test
     fun `editing a neighboring field leaves unavailable addon tracks intact`(@TempDir dir: Path) = editor {
         preview.sync(vfxDocument, "")
         val label = root.child("label")!!
-        val button = label.componentOfType<UiButton>()!!
+        val button = label.config<UiButton>()!!
+        val buttonId = label.configEntry<UiButton>()!!.key
         val opaque = step("unavailable").copy(typeId = "test:unavailable")
         val missing = PropertyAnimationTrack(
-            SceneAddress.self("label"), button.componentId, "label", discrete = listOf(DiscreteKey(0f, opaque)),
+            SceneAddress.self("label"), buttonId, "label", discrete = listOf(DiscreteKey(0f, opaque)),
         )
         val path = dir.resolve("unavailable.anim")
         Files.write(path, AnimationFormat.write(AnimationAsset(properties = listOf(missing))))
@@ -112,7 +114,7 @@ class DiscreteAnimationTest : SceneEditorFixture() {
         timeline.applyCurrentTime(0.5f)
         animations.stepPreview(0f)
         assertEquals("label", preview.node(label.address)!!.componentOfType<UiButton>()!!.label)
-        ui.edits.change(label, button.componentId, button.edited { translate = true })
+        ui.edits.change(label, buttonId, button.with(UiButton::translate, true))
         animations.saveIfModified()
         val tracks = AnimationFormat.read(Files.readAllBytes(path)).properties
         assertEquals(missing, tracks.single { it.property == "label" })
@@ -122,28 +124,28 @@ class DiscreteAnimationTest : SceneEditorFixture() {
     @Test
     fun `recording a sampler change writes one key even when switching storage slots`(@TempDir dir: Path) = editor {
         val label = root.child("label")!!
-        val id = label.componentOfType<UiFilter>()!!.componentId
+        val id = label.configEntry<UiFilter>()!!.key
         val shader = UiFilterEffect.Shader("test:shader", textures = mapOf("Input" to "test:base.png"))
-        ui.edits.change(label, id, (label.component(id) as UiFilter).edited { effect = shader })
+        ui.edits.change(label, id, (label.component(id) as ComponentConfig).with(UiFilter::effect, shader))
         preview.sync(vfxDocument, "")
         val path = dir.resolve("sampler.anim")
         Files.write(path, AnimationFormat.write(AnimationAsset(duration = 2f)))
         animations.select(SceneAnimOption("sampler", path.toString(), "test:sampler.anim", true))
         val timeline = animations.session!!.timeline
         timeline.isRecording = true
-        val filter = label.component(id) as UiFilter
+        val filter = label.component(id) as ComponentConfig
         val provider = root.scene.create("other").addComponent<UiSurface>()
         val link = label.textureSource(provider)
         fun record(time: Float, source: TextureSource) {
             timeline.applyCurrentTime(time)
-            ui.edits.change(label, id, filter.edited { effect = shader.withSource("Input", source) })
+            ui.edits.change(label, id, filter.with(UiFilter::effect, shader.withSource("Input", source)))
         }
         record(0.25f, link)
         record(0.75f, TextureSource.Asset("test:after.png"))
         val track = animations.document!!.animation.properties.single()
         assertEquals("effect.textures.Input", track.property)
         assertEquals(listOf(step(link), step(TextureSource.Asset("test:after.png"))), track.discrete.map { it.value })
-        assertEquals(shader, filter.effect)
+        assertEquals(shader, filter[UiFilter::effect])
         val key = timeline.allProperties().single { it.keyframes.isNotEmpty() }.keyframes.last()
         timeline.select(listOf(key), additive = false)
         val updated = step(TextureSource.Asset("test:edited.png"))

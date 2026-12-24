@@ -5,7 +5,7 @@ import org.junit.jupiter.api.io.TempDir
 import org.lwjgl.glfw.GLFW
 import ru.hollowhorizon.hollowengine.client.ui.*
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.*
-import ru.hollowhorizon.hollowengine.client.ui.ide.componentItems
+import ru.hollowhorizon.hollowengine.client.ui.ide.componentTypeItems
 import ru.hollowhorizon.hollowengine.client.ui.inspector.ComponentLabels
 import ru.hollowhorizon.hollowengine.client.ui.layout.UiRect
 import ru.hollowhorizon.hollowengine.client.ui.layout.shownRect
@@ -59,7 +59,8 @@ class SceneUiEditorTest : SceneEditorFixture() {
     fun `returning to each spatial view and canvas restores its own framing`() = editor {
         assertTrue(dropUiAsset(this, root, HollowIdeFileDrag("assets/test/models/robot.gltf")))
         val view = assertNotNull(root.child("robot"))
-        val camera = assertNotNull(view.componentOfType<UiSceneView>())
+        preview.sync(vfxDocument, assetPath)
+        val camera = assertNotNull(preview.node(view.address)?.componentOfType<UiSceneView>())
         val original = camera.cameraPosition
         ui.zoom = 2f
         ui.switch(SurfaceMode.RESULT)
@@ -89,7 +90,7 @@ class SceneUiEditorTest : SceneEditorFixture() {
     ) = editor {
         val path = dir.resolve("gesture.anim")
         val track = NodeAnimationTrack("target", NodeTrackProperty.POSITION, target = SceneAddress.self("target"))
-        val id = root.child("target")!!.componentOfType<UiButton>()!!.componentId
+        val id = root.child("target")!!.configEntry<UiButton>()!!.key
         val field = PropertyAnimationTrack(track.target, id, "label",
             discrete = listOf(DiscreteKey(0f, AnimationValueTypes.discrete("Hi")!!)))
         val asset = AnimationAsset(nodes = listOf(track.copy(target = null)), properties = listOf(field),
@@ -282,31 +283,31 @@ class SceneUiEditorTest : SceneEditorFixture() {
             ui.manual = SurfaceResolution(16, 9)
             assertEquals(SurfaceResolution(640, 360), resize(800f, 360f).size)
             assertEquals(SurfaceResolution(320, 180), resize(320f, 360f).size)
-            assertEquals(SurfaceResolution(320, 180), root.componentOfType<UiSurface>()!!.resolution)
+            assertEquals(SurfaceResolution(320, 180), root.config<UiSurface>()!![UiSurface::resolution])
         }
     }
 
     @Test
     fun `a rejected widget drop preserves its instance and obsolete inspector callbacks cannot edit a replacement`() = editor {
-        assertTrue(insertWidget(this, root, "view", UiSceneView(), ""))
-        assertTrue(insertWidget(this, root, "box", UiBox(), ""))
+        assertTrue(insertWidget(this, root, "view", ComponentConfig.of<UiSceneView>(), ""))
+        assertTrue(insertWidget(this, root, "box", ComponentConfig.of<UiBox>(), ""))
         val box = root.child("box")!!
-        val size = box.componentOfType<UiSize>()!!
-        val id = size.componentId
+        val size = box.config<UiSize>()!!
+        val id = box.configEntry<UiSize>()!!.key
         val before = prefabDocument.encode()
         assertFalse(vfxDocument.moveNode(box.address, root.child("view")!!.address))
         assertSame(box, root.child("box"))
         assertContentEquals(before, prefabDocument.encode())
         prefabDocument.rebuildFromPrefab(prefabDocument.prefab)
         assertTrue(box.isRemoved)
-        ui.edits.change(box, id, UiSize())
+        ui.edits.change(box, id, size)
         assertContentEquals(before, prefabDocument.encode())
     }
 
     @Test
     fun `drag moves the selected box but a click selects its full size scene view`() = editor {
-        assertTrue(insertWidget(this, root, "box", UiBox(), ""))
-        assertTrue(insertWidget(this, root.child("box")!!, "view", UiSceneView(), ""))
+        assertTrue(insertWidget(this, root, "box", ComponentConfig.of<UiBox>(), ""))
+        assertTrue(insertWidget(this, root.child("box")!!, "view", ComponentConfig.of<UiSceneView>(), ""))
         val box = root.child("box")!!
         val child = box.child("view")!!
         selectNode(box.address)
@@ -376,9 +377,33 @@ class SceneUiEditorTest : SceneEditorFixture() {
     }
 
     @Test
+    fun `canvas skips transparent branches and picks them again after a fade starts`() = editor {
+        assertTrue(insertWidget(this, root, "bottom", ComponentConfig.of<UiBox>(), ""))
+        assertTrue(insertWidget(this, root, "top", ComponentConfig.of<UiBox>(), ""))
+        val top = root.child("top")!!
+        assertTrue(insertWidget(this, top, "inner", ComponentConfig.of<UiBox>(), ""))
+        val inner = top.child("inner")!!
+        val bottom = root.child("bottom")!!
+        frame()
+        ui.switch(SurfaceMode.UI)
+        frame()
+        val point = UiVec3(136f, 85f)
+        assertEquals(inner.address, ui.current!!.pick(point))
+        val opacity = ComponentConfig.of<UiOpacity>()
+        val id = UUID.randomUUID()
+        ui.edits.write(top, id, SceneStyleModifiers.write(opacity, UiProps.Opacity, 0f))
+        frame()
+        assertEquals(bottom.address, ui.current!!.pick(point))
+        assertEquals(bottom.address, ui.current!!.pick(point, bottom.address))
+        ui.edits.change(top, id, SceneStyleModifiers.write(opacity, UiProps.Opacity, 0.1f))
+        frame()
+        assertEquals(inner.address, ui.current!!.pick(point))
+    }
+
+    @Test
     fun `clicks cycle through a stack while dragging keeps the chosen layer`() = editor {
-        assertTrue(insertWidget(this, root, "bottom", UiBox(), ""))
-        assertTrue(insertWidget(this, root, "top", UiBox(), ""))
+        assertTrue(insertWidget(this, root, "bottom", ComponentConfig.of<UiBox>(), ""))
+        assertTrue(insertWidget(this, root, "top", ComponentConfig.of<UiBox>(), ""))
         frame()
         ui.switch(SurfaceMode.UI)
         ui.snapping = false
@@ -437,11 +462,11 @@ class SceneUiEditorTest : SceneEditorFixture() {
         ui.keep = true
         ui.edits.retarget(root)
         frame()
-        assertNull(label.componentOfType<UiAnchor>()!!.refAddress("target"))
+        assertNull(label.config<UiAnchor>()!!.refAddress("target"))
         val item = ui.current!!.layouts.getValue(label.address)
         assertEquals(0f, item.inputTransform.project(0f, 0f)!!.x, 0.001f)
         assertTrue(prefabDocument.history.undo())
-        assertSame(root.child("target"), label.componentOfType<UiAnchor>()!!.target)
+        assertSame(root.child("target"), label.config<UiAnchor>()!!.refAddress("target")?.let(label::resolveAddress))
         assertEquals(0f, label.localTransform.translation.x)
     }
 
@@ -455,7 +480,7 @@ class SceneUiEditorTest : SceneEditorFixture() {
         val original = target.address
         assertTrue(relocate(target, root.address.child("other")) { vfxDocument.renameNode(original, "other") })
         fun check(name: String) {
-            assertSame(root.child(name), root.child("label")!!.componentOfType<UiAnchor>()!!.target)
+            assertSame(root.child(name), root.child("label")!!.run { config<UiAnchor>()!!.refAddress("target")?.let(::resolveAddress) })
             assertEquals(SceneAddress.self(name), animations.document!!.animation.nodes.single().target)
         }
         check("other")
@@ -468,11 +493,11 @@ class SceneUiEditorTest : SceneEditorFixture() {
     @Test
     fun `filter order does not change parameter identity and incompatible vector tracks are rejected`() = editor {
         val node = root.child("label")!!
-        val id = node.componentsOfType<UiFilter>().first().componentId
+        val id = node.configEntry<UiFilter>()!!.key
         shiftFilter(node, id, 1)
-        assertEquals(1, (node.component(id) as UiFilter).order)
+        assertEquals(1, (node.component(id) as ComponentConfig)[UiFilter::order])
         assertTrue(prefabDocument.history.undo())
-        assertEquals(0, (node.component(id) as UiFilter).order)
+        assertEquals(0, (node.component(id) as ComponentConfig)[UiFilter::order])
         val effect = UiFilterEffect.Shader("test", mapOf("amount" to 0.2f), mapOf("tint" to listOf(1f, 0f, 0f)))
         val filter = UiFilter(effect)
         val field = ComponentFields.animatable(filter).first { it.name.endsWith("tint#3.1") }
@@ -498,18 +523,19 @@ class SceneUiEditorTest : SceneEditorFixture() {
         val session = animations.session!!
         session.timeline.isRecording = true
         val node = root.child("label")!!
-        val size = node.componentOfType<UiSize>()!!
+        val size = node.config<UiSize>()!!
+        val sizeId = node.configEntry<UiSize>()!!.key
         val before = prefabDocument.encode()
-        selectComponent(node.address, size.componentId)
+        selectComponent(node.address, sizeId)
         fun record(time: Float, x: Float, width: Float) {
             session.timeline.applyCurrentTime(time)
             animations.stepPreview(0f)
             SurfacePose(this, node).move(x - session.bonePose(session.addressFor(listOf("label"))).position.x, 0f)
-            ui.edits.change(node, size.componentId, size.edited { SceneStyleModifiers.write(this, UiProps.Width, width.px) })
+            ui.edits.change(node, sizeId, SceneStyleModifiers.write(size, UiProps.Width, width.px))
         }
         record(0f, 20f, 140f)
         record(1f, 0f, 100f)
-        assertTrue(animations.document!!.animation.properties.any { it.componentId == size.componentId })
+        assertTrue(animations.document!!.animation.properties.any { it.componentId == sizeId })
         animations.saveIfModified()
         animations.select(option)
         val reopened = animations.session!!
@@ -525,7 +551,7 @@ class SceneUiEditorTest : SceneEditorFixture() {
         verify(0f, 20f, 140f)
         ui.switch(SurfaceMode.RESULT)
         verify(1f, 0f, 100f)
-        assertEquals(size.componentId, selectedComponent)
+        assertEquals(sizeId, selectedComponent)
         assertContentEquals(before, prefabDocument.encode())
     }
 
@@ -555,18 +581,16 @@ class SceneUiEditorTest : SceneEditorFixture() {
     @Test
     fun `resize preserves percentages and leaves automatic dimensions untouched`() = editor {
         val label = root.child("label")!!
-        val size = label.componentOfType<UiSize>()!!
-        ui.edits.change(label, size.componentId, size.edited {
-            SceneStyleModifiers.write(this, UiProps.Width, 50.percent)
-            SceneStyleModifiers.write(this, UiProps.Height, UiLength.Auto)
-        })
+        val size = label.config<UiSize>()!!
+        ui.edits.change(label, label.configEntry<UiSize>()!!.key, SceneStyleModifiers.write(
+            SceneStyleModifiers.write(size, UiProps.Width, 50.percent), UiProps.Height, UiLength.Auto))
         frame()
         ui.switch(SurfaceMode.UI)
         frame()
         ui.snapping = false
         val gesture = ui.edits.begin(ui.current!!, label.address, UiVec3(10f, 10f), SurfaceHandle.RESIZE)!!
         gesture.drag(64f, 12f)
-        val resized = label.componentOfType<UiSize>()!!
+        val resized = label.config<UiSize>()!!
         assertEquals(60.percent, SceneStyleModifiers.read(resized, UiProps.Width))
         assertEquals(UiLength.Auto, SceneStyleModifiers.read(resized, UiProps.Height))
     }
@@ -574,13 +598,10 @@ class SceneUiEditorTest : SceneEditorFixture() {
     @Test
     fun `resizing a percentage uses the parent space left after margins`() = editor {
         val label = root.child("target")!!
-        val size = label.componentOfType<UiSize>()!!
-        ui.edits.change(label, size.componentId, size.edited {
-            SceneStyleModifiers.write(this, UiProps.Width, 50.percent)
-        })
-        ui.edits.write(label, UUID.randomUUID(), UiMargin().apply {
-            SceneStyleModifiers.write(this, UiProps.Margin, UiInsets.all(10.percent))
-        })
+        val size = label.config<UiSize>()!!
+        ui.edits.change(label, label.configEntry<UiSize>()!!.key, SceneStyleModifiers.write(size, UiProps.Width, 50.percent))
+        ui.edits.write(label, UUID.randomUUID(), SceneStyleModifiers.write(ComponentConfig.of<UiMargin>(),
+            UiProps.Margin, UiInsets.all(10.percent)))
         frame()
         ui.switch(SurfaceMode.UI)
         frame()
@@ -592,7 +613,7 @@ class SceneUiEditorTest : SceneEditorFixture() {
         gesture.drag(64f, 0f)
         frame()
         assertEquals(before + 32f, ui.current!!.layouts.getValue(label.address).rect.width, 0.001f)
-        assertEquals(62.5.percent, SceneStyleModifiers.read(label.componentOfType<UiSize>()!!, UiProps.Width))
+        assertEquals(62.5.percent, SceneStyleModifiers.read(label.config<UiSize>()!!, UiProps.Width))
     }
 
     @Test
@@ -632,20 +653,20 @@ class SceneUiEditorTest : SceneEditorFixture() {
             prefabDocument.edit(SceneEdit.Move(target.address, root.address, parent.address))
         })
         HollowIdePrefabDocument(prefabDocument.encode()).use { reopened ->
-            val anchor = reopened.root.child("label")!!.componentOfType<UiAnchor>()!!
-            assertEquals(address, anchor.target?.address)
+            val label = reopened.root.child("label")!!
+            assertEquals(address, label.config<UiAnchor>()!!.refAddress("target")?.let(label::resolveAddress)?.address)
         }
-        val external = SceneAddress.external(target.componentOfType<UiSize>()!!.componentId, "target")
+        val external = SceneAddress.external(target.configEntry<UiSize>()!!.key, "target")
         val track = PropertyAnimationTrack(target = external, property = "opacity")
         val animation = AnimationAsset(properties = listOf(track))
         assertEquals(animation, animation.relocated(listOf("target"), listOf("box", "target")))
         assertTrue(prefabDocument.history.undo())
-        assertSame(root.child("target"), root.child("label")!!.componentOfType<UiAnchor>()!!.target)
+        assertSame(root.child("target"), root.child("label")!!.run { config<UiAnchor>()!!.refAddress("target")?.let(::resolveAddress) })
     }
 
     @Test
     fun `resizing a centered widget creates its size atomically and leaves scale alone`() = editor {
-        assertTrue(insertWidget(this, root, "new", UiButton(), "Run"))
+        assertTrue(insertWidget(this, root, "new", ComponentConfig.of<UiButton>(), "Run"))
         val node = root.child("new")!!
         frame()
         ui.switch(SurfaceMode.UI)
@@ -668,7 +689,7 @@ class SceneUiEditorTest : SceneEditorFixture() {
         assertEquals(initial.height + 14f, result.height, 0.01f)
         assertEquals(Vec3f.ONES, node.localTransform.scale)
         assertTrue(prefabDocument.history.undo())
-        assertNull(node.componentOfType<UiSize>())
+        assertNull(node.config<UiSize>())
         assertEquals(Vec3f.ZERO, node.localTransform.translation)
     }
 
@@ -705,7 +726,8 @@ class SceneUiEditorTest : SceneEditorFixture() {
         assertTrue(dropUiAsset(this, root, asset))
         val view = root.child("robot")!!
         assertEquals("test:models/robot.gltf", view.children.single().sceneSource?.location)
-        val camera = view.componentOfType<UiSceneView>()!!.viewMatrix()
+        preview.sync(vfxDocument, assetPath)
+        val camera = preview.node(view.address)!!.componentOfType<UiSceneView>()!!.viewMatrix()
         val center = camera.transformPosition(Vector3f(0f, 1f, 0f))
         assertEquals(0f, center.x, 0.0001f)
         assertEquals(0f, center.y, 0.0001f)
@@ -723,17 +745,17 @@ class SceneUiEditorTest : SceneEditorFixture() {
 
     @Test
     fun `widget menus group by descriptor metadata and preserve the selected component`() {
-        val choices = listOf(UiBox(), UiButton(), UiText(), UiSceneView())
+        val choices = listOf(UiBox::class, UiButton::class, UiText::class, UiSceneView::class)
+            .map { requireNotNull(ComponentRegistry.ofOrNull(it)) }
         val picked = mutableListOf<Any>()
-        val menu = componentItems(choices) { picked += it }
+        val menu = componentTypeItems(choices) { picked += it }
         assertEquals(3, menu.size)
         val items = menu.flatMap { it.children.orEmpty() }
         assertEquals(choices.size, items.size)
         assertTrue(items.all { it.mark != null })
         items.forEach { it.onClick() }
         assertEquals(choices.toSet(), picked.toSet())
-        for (choice in choices) {
-            val type = ComponentRegistry.ofOrNull(choice::class)!!
+        for (type in choices) {
             assertNotNull(ComponentLabels.category(type.codec.descriptor))
             assertEquals(ComponentLabels.componentIcon(type.codec.descriptor), ComponentLabels.componentIcon(type.syncCodec.descriptor))
         }
@@ -754,37 +776,42 @@ class SceneUiEditorTest : SceneEditorFixture() {
     @Test
     fun `filter kind and parameters survive editing and undo`() = editor {
         val label = root.child("label")!!
-        val initial = label.componentsOfType<UiFilter>().first()
-        val id = initial.componentId
+        val initial = label.config<UiFilter>()!!
+        val id = label.configEntry<UiFilter>()!!.key
         val blur = UiFilterEffect.Blur(7f)
-        ui.edits.change(label, id, initial.edited { effect = blur })
-        assertEquals(blur, (label.component(id) as UiFilter).effect)
+        ui.edits.change(label, id, initial.with(UiFilter::effect, blur))
+        assertEquals(blur, (label.component(id) as ComponentConfig)[UiFilter::effect])
         HollowIdePrefabDocument(prefabDocument.prefab.bytes()).use { restored ->
-            assertEquals(blur, (restored.root.child("label")!!.component(id) as UiFilter).effect)
+            assertEquals(blur, (restored.root.child("label")!!.component(id) as ComponentConfig)[UiFilter::effect])
         }
         assertTrue(prefabDocument.history.undo())
-        assertIs<UiFilterEffect.Grayscale>((label.component(id) as UiFilter).effect)
+        assertIs<UiFilterEffect.Grayscale>((label.component(id) as ComponentConfig)[UiFilter::effect])
     }
 
     @Test
     fun `a continuous camera edit can be undone in one step`() = editor {
-        assertTrue(insertWidget(this, root, "view", UiSceneView(), "View"))
+        assertTrue(insertWidget(this, root, "view", ComponentConfig.of<UiSceneView>(), "View"))
         val node = root.child("view")!!
-        val id = node.componentOfType<UiSceneView>()!!.componentId
-        val initialRotation = (node.component(id) as UiSceneView).cameraRotation
+        val id = node.configEntry<UiSceneView>()!!.key
+        preview.sync(vfxDocument, assetPath)
+        fun rotation() = preview.node(node.address)!!.componentOfType<UiSceneView>()!!.cameraRotation
+        val initialRotation = rotation()
         val position = prefabDocument.history.position
         for (angle in 1..30) {
-            val view = node.component(id) as UiSceneView
-            ui.edits.change(node, id, view.edited { cameraRotation = Vec3f(0f, angle.toFloat(), 0f) })
+            val view = assertIs<ComponentConfig>(node.component(id))
+            ui.edits.change(node, id, view.with(UiSceneView::cameraRotation, Vec3f(0f, angle.toFloat(), 0f)))
         }
+        preview.sync(vfxDocument, assetPath)
+        assertEquals(30f, rotation().y)
         assertEquals(position + 1, prefabDocument.history.position)
         assertTrue(prefabDocument.history.undo())
-        assertEquals(initialRotation, (node.component(id) as UiSceneView).cameraRotation)
+        preview.sync(vfxDocument, assetPath)
+        assertEquals(initialRotation, rotation())
     }
 
     @Test
     fun `dragging the top left corner proportionally pins the bottom right`() = editor {
-        assertTrue(insertWidget(this, root, "photo", UiImage(), "Photo"))
+        assertTrue(insertWidget(this, root, "photo", ComponentConfig.of<UiImage>(), "Photo"))
         val node = root.child("photo")!!
         frame()
         ui.switch(SurfaceMode.UI)
@@ -812,7 +839,7 @@ class SceneUiEditorTest : SceneEditorFixture() {
         frame()
         val grab = ui.edits.begin(ui.current!!, node.address, UiVec3(100f, 16f), SurfaceHandle.WIDTH)!!
         grab.drag(438f, 0f, bypassSnap = true)
-        fun size() = node.componentOfType<UiSize>()!!
+        fun size() = node.config<UiSize>()!!
         assertEquals(319.px, SceneStyleModifiers.read(size(), UiProps.Width))
         grab.drag(438f, 0f)
         assertEquals(UiLength.Fill, SceneStyleModifiers.read(size(), UiProps.Width))
@@ -822,8 +849,8 @@ class SceneUiEditorTest : SceneEditorFixture() {
         val fixed = ui.current!!.layouts.getValue(node.address)
         assertEquals(320f, fixed.rect.width)
         assertEquals(640f, fixed.shownRect().width)
-        val surface = root.componentOfType<UiSurface>()!!
-        ui.edits.change(root, surface.componentId, surface.edited { resolution = null })
+        val surface = root.config<UiSurface>()!!
+        ui.edits.change(root, root.configEntry<UiSurface>()!!.key, surface.with(UiSurface::resolution, null))
         frame()
         val adaptive = ui.current!!.layouts.getValue(node.address)
         assertEquals(640f, adaptive.rect.width)

@@ -18,17 +18,22 @@ import ru.hollowhorizon.hollowengine.common.scene.*
 import ru.hollowhorizon.hollowengine.common.ui.scene.UiFilter
 import java.util.UUID
 
+private fun SceneEditorState.stateFilter(node: SceneObject, id: UUID) =
+    config(node, id)?.takeIf { it.isType<UiFilter>() && it.complete }
+
 internal fun SceneEditorState.shiftFilter(node: SceneObject, id: UUID, direction: Int) {
-    val selected = node.component(id) as? UiFilter ?: return
-    val filters = node.componentsOfType<UiFilter>().filter { it.backdrop == selected.backdrop }.sortedBy { it.order }.toMutableList()
-    val index = filters.indexOfFirst { it.componentId == id }
+    val selected = stateFilter(node, id) ?: return
+    val filters = node.components.keys.mapNotNull { key -> stateFilter(node, key)?.let { key to it } }
+        .filter { it.second[UiFilter::backdrop] == selected[UiFilter::backdrop] }
+        .sortedBy { it.second[UiFilter::order] }.toMutableList()
+    val index = filters.indexOfFirst { it.first == id }
     if (index < 0 || index + direction !in filters.indices) return
     filters.add(index + direction, filters.removeAt(index))
     prefabDocument.history.transaction {
-        for ((order, filter) in filters.withIndex()) {
-            if (filter.order == order) continue
-            val shown = animations.inspectorSpec(node, filter.componentId, filter) as UiFilter
-            ui.edits.change(node, filter.componentId, shown.edited { this.order = order })
+        for ((order, item) in filters.withIndex()) {
+            val (key, filter) = item
+            if (filter[UiFilter::order] == order) continue
+            ui.edits.change(node, key, filter.with(UiFilter::order, order))
         }
     }
 }
@@ -51,22 +56,22 @@ private fun FilterSample(effect: UiFilterEffect) {
 }
 
 @Composable
-internal fun FilterSection(state: SceneEditorState, node: SceneObject, id: UUID, filter: UiFilter) {
+internal fun FilterSection(state: SceneEditorState, node: SceneObject, id: UUID, filter: ComponentConfig) {
     state.prefabDocument.revision
-    fun set(effect: UiFilterEffect) = state.ui.edits.change(node, id, filter.edited {
-        this.effect = effect
-        if (effect !is UiFilterEffect.Shader) surfaces = emptyMap()
-    })
-    val value = filter.effect
+    fun set(effect: UiFilterEffect) {
+        val next = filter.with(UiFilter::effect, effect)
+        state.ui.edits.change(node, id, if (effect is UiFilterEffect.Shader) next else next.with(UiFilter::surfaces, emptyMap()))
+    }
+    val value = filter[UiFilter::effect]
     var open by remember(id) { mutableStateOf(false) }
     fun choose(path: String) {
-        if (path == value.graphPath || (filter.backdrop && !UiFilterPresets.supportsBackdrop(path))) return
+        if (path == value.graphPath || (filter[UiFilter::backdrop] && !UiFilterPresets.supportsBackdrop(path))) return
         val next = UiFilterPresets.create(path)
         set(if (next is UiFilterEffect.Shader && value is UiFilterEffect.Shader) value.copy(name = path) else next)
     }
     val choices = if (!open) emptyList() else ShaderMaterials.graphs.entries.asSequence()
         .filter { (path, graph) -> graph.target == ShaderTarget.POST && graph.filterLabel.isNotBlank() &&
-            (!filter.backdrop || UiFilterPresets.supportsBackdrop(path)) }
+            (!filter[UiFilter::backdrop] || UiFilterPresets.supportsBackdrop(path)) }
         .map { UiFilterPresets.create(it.key) }
         .sortedBy { it.displayName() }
         .map { effect ->
@@ -77,16 +82,13 @@ internal fun FilterSection(state: SceneEditorState, node: SceneObject, id: UUID,
         UiDropdown("filter-type-$id", value.displayName(), open, { open = it }, choices)
         Box(modifier = Modifier.size(0.px).grow(1f))
         val defaults = value.resetParameters()
-        if (defaults != value || filter.surfaces.isNotEmpty()) {
+        if (defaults != value || filter[UiFilter::surfaces].isNotEmpty()) {
             InspectorIconButton("hollowengine:textures/gui/icons/gizmo_rotate.svg", surfaceText("reset_filter"), "filter-reset-$id") {
-                state.ui.edits.change(node, id, filter.edited {
-                    effect = defaults
-                    surfaces = emptyMap()
-                }, null)
+                state.ui.edits.change(node, id, filter.with(UiFilter::effect, defaults).with(UiFilter::surfaces, emptyMap()))
             }
         }
     }
-    MaterialPicker(id, value.graphPath, filter.backdrop, ::choose)
+    MaterialPicker(id, value.graphPath, filter[UiFilter::backdrop], ::choose)
     when (value) {
         is UiFilterEffect.Grayscale -> NumberField(value.amount.toDouble(), "amount-$id", surfaceText("amount"),
             slider = true, min = 0.0, max = 1.0, step = 0.01) { set(value.copy(amount = it.toFloat())) }
@@ -97,8 +99,8 @@ internal fun FilterSection(state: SceneEditorState, node: SceneObject, id: UUID,
         is UiFilterEffect.LinearMask -> MaskGradientFields("fade-$id", value, false, ::set)
         is UiFilterEffect.Shader -> MaterialFields(state, node, id, value, "effect", filter, ::set)
     }
-    ApplicationMaskFields(state, node, id, filter.mask) { mask ->
-        state.ui.edits.change(node, id, filter.edited { this.mask = mask })
+    ApplicationMaskFields(state, node, id, filter[UiFilter::mask]) { mask ->
+        state.ui.edits.change(node, id, filter.with(UiFilter::mask, mask))
     }
 }
 

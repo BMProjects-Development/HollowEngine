@@ -36,9 +36,9 @@ internal object WorldSceneComponentEditor {
             if (sceneTypes.isNotEmpty()) add(UiDropdownItem(
                 "hollowengine.gui.rig_editor.attach_scene".lang,
                 mark = UiMenuParts.icon(PartIcons.ADD),
-                children = componentItems(sceneTypes) { value ->
+                children = componentTypeItems(sceneTypes) { value ->
                     val id = UUID.randomUUID()
-                    val data = SceneComponentData.encode(value, true, syncOnly = true) ?: return@componentItems
+                    val data = SceneComponentData.initial(value)
                     if (edit(entity, scene, id, data)) {
                         WorldObjectScene.expand(entity.uuid.toString())
                         WorldObjectParts.select(WorldSceneSelection(entity.id, entity.uuid, SceneAddress.scene(), id))
@@ -69,9 +69,8 @@ internal object WorldSceneComponentEditor {
                 "hollowengine.gui.rig_editor.attach_effect_part".lang,
                 mark = UiMenuParts.icon(PartIcons.EFFECT),
                 children = componentTypeItems(effects) { descriptor ->
-                    val spec = runCatching { descriptor.create() as? VfxNodeSpec }.getOrNull() ?: return@componentTypeItems
-                    val prefab = VfxBranch.singleNodePrefab(spec)
-                    insertBranch(entity, root, prefab.insertion(root, "effect"))
+                    val prefab = VfxBranch.singleNodePrefab(descriptor)
+                    insertBranch(entity, root, prefab.insertion(root, VfxBranch.defaultNodeName(descriptor.type)))
                 },
             ),
         )
@@ -82,10 +81,9 @@ internal object WorldSceneComponentEditor {
                 UiDropdownItem(
                     "hollowengine.gui.rig_editor.attach".lang,
                     mark = UiMenuParts.icon(PartIcons.ADD),
-                    children = componentItems(types) { value ->
+                    children = componentTypeItems(types) { value ->
                         val id = UUID.randomUUID()
-                        val data =
-                            SceneComponentData.encode(value, enabled = true, syncOnly = true) ?: return@componentItems
+                        val data = SceneComponentData.initial(value)
                         if (edit(entity, root, id, data)) {
                             WorldObjectScene.expand(entity.uuid.toString())
                             ownerAddress?.let {

@@ -12,14 +12,6 @@ import ru.hollowhorizon.hollowengine.common.scene.*
 import ru.hollowhorizon.hollowengine.common.vfx.*
 import java.util.*
 
-/** Author-time state of one [SceneObject] reported to the timeline after an edit. */
-internal data class VfxNodeSnapshot(
-    val name: String,
-    val enabled: Boolean,
-    val transform: VfxTransform,
-    val spec: VfxNodeSpec?,
-)
-
 /** Edits a `.vfx` [ScenePrefab] or wraps an open `.prefab` [HollowIdePrefabDocument] for VFX authoring. */
 class HollowIdeVfxDocument private constructor(
     internal val prefabDocument: HollowIdePrefabDocument,
@@ -49,29 +41,13 @@ class HollowIdeVfxDocument private constructor(
     @Suppress("UNCHECKED_CAST")
     fun <T : Any> editorState(create: () -> T): T = (editorState as? T) ?: create().also { editorState = it }
 
-    /** Auto-keying observes author edits, while timeline writes already have their own history. */
-    internal var onNodeEdit: ((address: SceneAddress, before: VfxNodeSnapshot, after: VfxNodeSnapshot) -> Unit)? = null
-
     fun beginGesture() = history.begin()
     fun endGesture() = history.commit()
     override fun encode(): ByteArray = if (readOnly) original.copyOf() else prefabDocument.encode()
 
     internal fun editScene(edit: SceneEdit, mergeKey: String? = null, recorded: Boolean = true): Boolean {
         if (readOnly) return false
-        val listener = onNodeEdit.takeIf { recorded }
-        val target = when (edit) {
-            is SceneEdit.Pose, is SceneEdit.Enable, is SceneEdit.Rename, is SceneEdit.Component ->
-                if (listener != null) node(edit.target) else null
-            else -> null
-        }
-        val before = target?.let(::snapshotNode)
-        if (!prefabDocument.edit(edit, mergeKey, recorded)) return false
-        if (listener != null && before != null) {
-            val afterAddress = if (edit is SceneEdit.Rename) edit.target.withLastSegment(edit.after) else edit.target
-            val after = node(afterAddress)?.let(::snapshotNode) ?: return true
-            if (after != before) listener(afterAddress, before, after)
-        }
-        return true
+        return prefabDocument.edit(edit, mergeKey, recorded)
     }
 
     internal fun node(address: SceneAddress): SceneObject? = root.scene.resolve(address)
@@ -108,8 +84,7 @@ class HollowIdeVfxDocument private constructor(
     ) {
         if (readOnly) return
         val target = node(address) ?: return
-        val before = snapshotNode(target)
-        if (before.transform == transform) return
+        if (VfxBranch.nodeTransform(target) == transform) return
         val beforePrefab = prefabDocument.prefab
         try {
             prefabDocument.batch { prefabDocument.applyNodePose(target, transform) }
@@ -117,33 +92,28 @@ class HollowIdeVfxDocument private constructor(
             prefabDocument.rebuildFromPrefab(beforePrefab)
             throw failure
         }
-        val after = node(address)?.let(::snapshotNode) ?: before.copy(transform = transform)
         if (prefabDocument.prefab != beforePrefab) {
             recordSnapshot(beforePrefab, label, mergeKey)
-            onNodeEdit?.invoke(address, before, after)
         }
     }
 
     internal fun editNodeSpec(
         address: SceneAddress,
-        spec: VfxNodeSpec,
+        spec: ComponentConfig,
         mergeKey: String? = null,
         label: UndoLabel? = null,
     ) {
         if (readOnly) return
         val target = node(address) ?: return
-        val before = snapshotNode(target)
         val beforePrefab = prefabDocument.prefab
         try {
-            prefabDocument.batch { prefabDocument.applyNodeSpec(target, before.spec, spec) }
+            prefabDocument.batch { prefabDocument.applyNodeSpec(target, spec) }
         } catch (failure: Exception) {
             prefabDocument.rebuildFromPrefab(beforePrefab)
             throw failure
         }
-        val after = node(address)?.let(::snapshotNode) ?: before.copy(spec = spec)
         if (prefabDocument.prefab != beforePrefab) {
             recordSnapshot(beforePrefab, label, mergeKey)
-            onNodeEdit?.invoke(address, before, after)
         }
     }
 
@@ -165,26 +135,13 @@ class HollowIdeVfxDocument private constructor(
     }
 
     internal fun addChildNode(
-        parent: SceneAddress?,
-        spec: VfxNodeSpec,
-        name: String? = null,
-        transform: VfxTransform = VfxBranch.defaultTransform(spec),
-        defaultChildren: List<Pair<String, () -> VfxNodeSpec>> = VfxBranch.defaultChildren(spec),
+        parent: SceneAddress?, spec: ComponentConfig, name: String, transform: VfxTransform,
     ): SceneAddress? {
         if (readOnly) return null
         val owner = parent?.let(::node) ?: root
-        if (!ComponentPath.of(owner).canCreateChild(spec.javaClass)) return null
-        val beforePrefab = prefabDocument.prefab
-        val created = try {
-            prefabDocument.batch {
-                prefabDocument.createVfxBranch(owner, spec, name, transform, defaultChildren)
-            }
-        } catch (_: Exception) {
-            prefabDocument.rebuildFromPrefab(beforePrefab)
-            return null
-        }
-        if (prefabDocument.prefab != beforePrefab) recordSnapshot(beforePrefab)
-        return created.address
+        val branch = VfxBranch.singleNodePrefab(spec, transform)
+        val edit = SceneEdit.Branch(owner.address, uniqueName(name, owner.children.mapTo(hashSetOf()) { it.name }), null, branch)
+        return if (editScene(edit)) owner.child(edit.name)?.address else null
     }
 
     internal fun duplicateNode(address: SceneAddress): SceneAddress? {
@@ -290,9 +247,6 @@ class HollowIdeVfxDocument private constructor(
         recordSnapshot(beforePrefab)
         return true
     }
-
-    private fun snapshotNode(node: SceneObject): VfxNodeSnapshot =
-        VfxNodeSnapshot(node.name, node.enabled, VfxBranch.nodeTransform(node), VfxBranch.surfaceSpec(node))
 
     private fun recordSnapshot(beforePrefab: ScenePrefab, label: UndoLabel? = null, mergeKey: String? = null) {
         history.record(prefabSnapshot(beforePrefab, label ?: UndoLabel.EDIT), mergeKey)

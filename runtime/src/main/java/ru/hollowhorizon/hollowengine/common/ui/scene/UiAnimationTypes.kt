@@ -1,17 +1,14 @@
 package ru.hollowhorizon.hollowengine.common.ui.scene
 
-import ru.hollowhorizon.hollowengine.api.schema.GeneratedAccess
 import ru.hollowhorizon.hollowengine.api.schema.SchemaField
-import ru.hollowhorizon.hollowengine.api.schema.schema
-import ru.hollowhorizon.hollowengine.api.schema.setLocal
 import ru.hollowhorizon.hollowengine.client.ui.style.UiFilterEffect.Shader
 import ru.hollowhorizon.hollowengine.client.ui.style.UiPaint
 import ru.hollowhorizon.hollowengine.common.animation.AnimationValueTypes
 import ru.hollowhorizon.hollowengine.common.animation.DiscreteType
 import ru.hollowhorizon.hollowengine.common.models.AnimationFieldAdapter
+import ru.hollowhorizon.hollowengine.common.models.ComponentAnimationFields
 import ru.hollowhorizon.hollowengine.common.models.AnimationFieldAdapters
 import ru.hollowhorizon.hollowengine.common.scene.SceneObject
-import ru.hollowhorizon.hollowengine.common.scene.refAddress
 import ru.hollowhorizon.hollowengine.common.utils.rl
 
 internal fun AnimationValueTypes.registerUiAnimationTypes() {
@@ -32,36 +29,32 @@ internal fun AnimationFieldAdapters.registerUiFieldAdapters() {
     }
 }
 
-private fun access(owner: Any) = owner as GeneratedAccess
-
-private object ImageFields : AnimationFieldAdapter<UiImage>(UiImage::class) {
-    override fun include(owner: UiImage, field: SchemaField, after: UiImage?): Boolean {
+private object ImageFields : ComponentAnimationFields(UiImage::class) {
+    override fun include(owner: Any, field: SchemaField, after: Any?): Boolean {
         if (field.key == "provider") return false
-        return field.key != "surface" || after == null || owner.refAddress("surface") == null ||
-            after.refAddress("surface") != null || (owner.provider == after.provider && owner.texture == after.texture)
+        return field.key != "surface" || after == null || owner.slot("surface") == null ||
+            after.slot("surface") != null || (owner.slot("provider") == after.slot("provider") &&
+            owner.slot("texture") == after.slot("texture"))
     }
 
     override fun companions(name: String) = if (name == "texture") listOf("provider", "surface") else emptyList()
 
-    override fun read(owner: UiImage, field: SchemaField, stored: Any?): Any? =
-        if (field.key == "texture") owner.provider ?: TextureSource.Asset(owner.texture) else stored
+    override fun read(owner: Any, field: SchemaField, stored: Any?): Any? =
+        if (field.key == "texture") owner.slot("provider") ?: (stored as? String)?.let { TextureSource.Asset(it) } else stored
 
-    override fun write(owner: UiImage, field: SchemaField, value: Any?): Any {
+    override fun write(owner: Any, field: SchemaField, value: Any?): Any {
         if (field.key != "texture" || value !is TextureSource) return super.write(owner, field, value)
-        val schema = owner.schema()
-        val access = access(owner)
-        if (owner.refAddress("surface") != null) access.setLocal(schema.property("surface").index, null)
-        access.setLocal(schema.property("provider").index, value as? TextureSource.Output)
-        access.setLocal(field.index, (value as? TextureSource.Asset)?.location.orEmpty())
-        return owner
+        val image = if (owner.slot("surface") != null) owner.writeSlot("surface", null) else owner
+        return image.writeSlot("provider", value as? TextureSource.Output)
+            .writeSlot("texture", (value as? TextureSource.Asset)?.location.orEmpty())
     }
 }
 
-private object BackgroundFields : AnimationFieldAdapter<UiBackground>(UiBackground::class) {
-    override fun read(owner: UiBackground, field: SchemaField, stored: Any?): Any? =
+private object BackgroundFields : ComponentAnimationFields(UiBackground::class) {
+    override fun read(owner: Any, field: SchemaField, stored: Any?): Any? =
         if (stored is UiPaint.Image) stored.provider ?: TextureSource.Asset(stored.source) else stored
 
-    override fun write(owner: UiBackground, field: SchemaField, value: Any?): Any {
+    override fun write(owner: Any, field: SchemaField, value: Any?): Any {
         val paint = if (value is TextureSource) UiPaint.Image(
             (value as? TextureSource.Asset)?.location.orEmpty(), value as? TextureSource.Output,
         ) else value

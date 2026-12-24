@@ -196,6 +196,9 @@ object ComponentRegistry : Registry<ComponentType<*>> by componentRegistryDelega
         return constructor.invoke() as Component
     }
 
+    internal fun typeOf(value: Any): ComponentType<*>? =
+        if (value is ComponentConfig) value.type else ofOrNull(value::class)
+
     fun ofOrNull(id: ResourceLocation): ComponentType<*>? = getOrNull(id) ?: index.aliases[id]
 
     fun ofOrNull(type: KClass<*>): ComponentType<*>? {

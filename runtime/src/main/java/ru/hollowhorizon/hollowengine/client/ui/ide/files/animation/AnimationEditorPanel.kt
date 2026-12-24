@@ -94,13 +94,12 @@ internal fun AnimationEditorPanel(file: HollowIdeOpenFile) {
     viewer.viewport.showColliders = state.showColliders
     viewer.viewport.selectedNode = { selectedNode }
     viewer.viewport.selectedComponentId = {
-        selectedEntry?.takeIf { it.spec is Sound || it.spec is Decal }?.key?.id
+        selectedEntry?.takeIf { it.spec.componentClass == Sound::class.java || it.spec.componentClass == Decal::class.java }?.key?.id
     }
     viewer.decalOverlay = { key ->
         val entry = selectedEntry
-        val decal = entry?.spec as? Decal
         val expectedBone = entry?.key?.boneName().orEmpty()
-        decal != null && key == "$expectedBone/${entry.key.id}"
+        entry != null && entry.spec.componentClass == Decal::class.java && key == "$expectedBone/${entry.key.id}"
     }
 
     LaunchedEffect(state.selectedPath, state.selectedComponent) {
@@ -680,7 +679,7 @@ private fun animationSceneTarget(state: AnimationEditorState, filePath: String, 
                         if (sceneTypes.isNotEmpty()) add(UiDropdownItem(
                             "hollowengine.gui.rig_editor.attach_scene".lang,
                             mark = UiMenuParts.icon(PartIcons.ADD),
-                            children = componentItems(sceneTypes) { spec ->
+                            children = componentTypeItems(sceneTypes) { spec ->
                                 session.addComponent(path, spec, isScene = true)?.let { state.select(path, it) }
                             },
                         ))
@@ -691,7 +690,7 @@ private fun animationSceneTarget(state: AnimationEditorState, filePath: String, 
                             UiDropdownItem(
                                 "hollowengine.gui.rig_editor.attach".lang,
                                 mark = UiMenuParts.icon(PartIcons.ADD),
-                                children = componentItems(choices) { spec ->
+                                children = componentTypeItems(choices) { spec ->
                                     session.addComponent(path, spec)?.let { key -> state.select(path, key) }
                                 },
                             ),

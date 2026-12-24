@@ -1,40 +1,58 @@
 package ru.hollowhorizon.hollowengine.client.ui.ide.files.scene
 
 import org.lwjgl.glfw.GLFW
-import ru.hollowhorizon.hollowengine.api.schema.ComponentSchema
-import ru.hollowhorizon.hollowengine.api.schema.GeneratedAccess
 import ru.hollowhorizon.hollowengine.client.ui.HollowUiSurface
 import ru.hollowhorizon.hollowengine.client.ui.UiLength
 import ru.hollowhorizon.hollowengine.client.ui.UiVec3
-import ru.hollowhorizon.hollowengine.client.ui.inspector.withInspectorValue
 import ru.hollowhorizon.hollowengine.client.ui.layout.UiRect
 import ru.hollowhorizon.hollowengine.client.ui.layout.shownRect
 import ru.hollowhorizon.hollowengine.client.ui.style.UiProps
-import ru.hollowhorizon.hollowengine.common.scene.componentOfType
-import ru.hollowhorizon.hollowengine.common.scene.refAddress
 import ru.hollowhorizon.hollowengine.common.ui.scene.*
 import ru.hollowhorizon.hollowengine.common.utils.math.TrsTransformF
+import ru.hollowhorizon.hollowengine.common.scene.*
 import kotlin.test.*
 
 class SceneCanvasToolsTest : SceneEditorFixture() {
     @Test
     fun `editing a widget field copies the authored reference and leaves the bound action untouched`() = editor {
         val target = assertNotNull(root.child("target"))
-        val action = assertNotNull(target.componentOfType<UiAction>())
-        val schema = assertNotNull(ComponentSchema.of(action))
-        val access = assertIs<GeneratedAccess>(action)
-        val changed = access.withInspectorValue(schema.property("action"), SurfaceAction.EVENT)
-        assertEquals(SurfaceAction.EVENT, assertIs<UiAction>(changed).action)
-        assertEquals(SurfaceAction.TOGGLE, action.action)
+        val action = assertNotNull(target.config<UiAction>())
+        val changed = action.with(UiAction::action, SurfaceAction.EVENT)
+        assertEquals(SurfaceAction.EVENT, changed[UiAction::action])
+        assertEquals(SurfaceAction.TOGGLE, action[UiAction::action])
         assertEquals(assertNotNull(action.refAddress("target")), changed.refAddress("target"))
-        assertSame(root.child("label"), action.target)
-        val surface = assertNotNull(root.componentOfType<UiSurface>())
+        assertSame(root.child("label"), target.resolveAddress(assertNotNull(action.refAddress("target"))))
+        val id = assertNotNull(root.configEntry<UiSurface>()).key
+        val surface = assertNotNull(root.config<UiSurface>())
         HollowUiSurface().use { view ->
-            view.setContent { SceneComponentFields(this@editor, root, surface.componentId, surface) }
+            view.setContent { SceneComponentFields(this@editor, root, id, surface) }
             val frame = view.frame(640f, 1600f, -1f, -1f, time)
-            assertNotNull(frame.nodeByIdentifier("insp-enum/${surface.componentId}/fit"))
-            assertNull(frame.nodeByIdentifier("insp-optional/${surface.componentId}/refreshRate"))
+            assertNotNull(frame.nodeByIdentifier("insp-enum/${id}/fit"))
+            assertNull(frame.nodeByIdentifier("insp-optional/${id}/refreshRate"))
         }
+    }
+
+    @Test
+    fun `component handles read the simulation and only commit the edited field`() = editor {
+        preview.sync(vfxDocument, assetPath)
+        val node = assertNotNull(root.child("label"))
+        val id = assertNotNull(node.configEntry<UiButton>()).key
+        val host = assertNotNull(gizmoHost(node.address))
+        val displayed = assertNotNull(host.selectedNode)
+        assertSame(preview.node(node.address), displayed)
+        assertSame(preview.previewRoot, host.root)
+        val live = assertIs<UiButton>(displayed.component(id))
+        val original = assertIs<ComponentConfig>(node.component(id))
+        live.label = "Sampled"
+        val newValue = !live.translate
+        host.beginEdit()
+        host.editComponent(displayed, id, live.edited { translate = newValue })
+        host.endEdit()
+        val saved = assertIs<ComponentConfig>(node.component(id))
+        assertEquals(original[UiButton::label], saved[UiButton::label])
+        assertEquals(newValue, saved[UiButton::translate])
+        assertTrue(prefabDocument.history.undo())
+        assertEquals(original.encode(true), node.editComponentData(id, false))
     }
 
     @Test
@@ -49,7 +67,7 @@ class SceneCanvasToolsTest : SceneEditorFixture() {
         assertTrue(command(GLFW.GLFW_KEY_V))
         val copy = assertNotNull(selectedAddress?.let(vfxDocument::node))
         assertNotSame(label, copy)
-        assertSame(target, copy.componentOfType<UiAnchor>()?.target)
+        assertSame(target, copy.config<UiAnchor>()?.refAddress("target")?.let(copy::resolveAddress))
         assertTrue(label.components.keys.intersect(copy.components.keys).isEmpty())
         assertTrue(command(GLFW.GLFW_KEY_X))
         assertTrue(copy.isRemoved)
@@ -78,7 +96,7 @@ class SceneCanvasToolsTest : SceneEditorFixture() {
         ui.update(time + 16000000L)
         assertEquals(10f, ui.current!!.layouts.getValue(target.address).shownRect().x, 0.001f)
         val grab = assertNotNull(ui.edits.begin(ui.current!!, target.address, UiVec3(110f, 16f), SurfaceHandle.WIDTH))
-        fun width() = assertIs<UiLength.Px>(SceneStyleModifiers.read(target.componentOfType<UiSize>()!!, UiProps.Width)).value
+        fun width() = assertIs<UiLength.Px>(SceneStyleModifiers.read(target.config<UiSize>()!!, UiProps.Width)).value
         grab.drag(398f, 0f)
         assertEquals(300f, width(), 0.001f)
         assertEquals(listOf(GuideSpan(0f, 10f), GuideSpan(310f, 320f)), grab.guideX?.gaps)

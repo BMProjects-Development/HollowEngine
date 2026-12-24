@@ -11,35 +11,35 @@ import ru.hollowhorizon.hollowengine.common.models.ComponentFields
 import ru.hollowhorizon.hollowengine.common.scene.*
 import java.util.UUID
 
-/** The displayed value includes the timeline pose. Submit a detached copy through [change]. */
+/** Edits address the document. During recording, current includes the sampled values. */
 class SceneComponentScope<T : Component> internal constructor(
     internal val state: SceneEditorState,
     val node: SceneObject,
     val id: UUID,
-    val current: T,
+    val current: ComponentConfig,
 ) {
     /** Use a stable key for continuous edits to one field and null for discrete operations. */
-    fun change(next: T, mergeKey: String? = "value") = state.ui.edits.change(node, id, next, mergeKey)
+    fun change(next: ComponentConfig, mergeKey: String? = "value") = state.ui.edits.change(node, id, next, mergeKey)
     fun beginGesture() = state.beginGesture()
     fun endGesture() = state.endGesture()
 
     /** Generate only the requested portion of the default inspector. */
     @Composable
     fun Fields(exclude: Set<String> = emptySet(), only: Set<String>? = null) {
-        val type = ComponentRegistry.ofOrNull(current::class) ?: return
+        val type = current.type
         val descriptor = type.codec.descriptor
         val hidden = if (only == null) exclude else exclude + (descriptor.elementNames.toSet() - only)
-        AutoFields(type.id, descriptor, current, "/$id", excluded = hidden) { change(it) }
+        AutoFields(type.id, descriptor, current, "/$id", excluded = hidden) {
+            state.ui.edits.change(node, id, it)
+        }
     }
 }
 
 @Composable
 internal fun SceneComponentFields(
-    state: SceneEditorState, node: SceneObject, id: UUID, current: Component,
+    state: SceneEditorState, node: SceneObject, id: UUID, current: ComponentConfig,
 ) {
     state.prefabDocument.revision
-    val scope = SceneComponentScope(state, node, id, current)
-    val editor = ComponentEditors.sceneEditor(current)
     val session = state.animations.session?.takeIf { state.animations.document?.readOnly == false }
     val animated = session?.let {
         val key = AnimationComponentKey(PrefabOpEditor.relativePath(state.root, node), id)
@@ -53,6 +53,8 @@ internal fun SceneComponentFields(
         LocalVfxFieldFocus provides { state.animations.focusField(node, id, it) },
         LocalVfxDriven provides { state.animations.drivenValue(node, id, it) },
     ) {
+        val scope = SceneComponentScope<Component>(state, node, id, current)
+        val editor = if (current.complete) ComponentEditors.sceneEditor(current) else null
         if (editor == null) scope.Fields() else with(editor) { scope.Content() }
     }
 }

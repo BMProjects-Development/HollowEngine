@@ -11,11 +11,13 @@ import ru.hollowhorizon.hollowengine.common.ui.scene.*
 
 internal fun SceneObject.samplerSources(root: SceneObject): List<TextureSource.Output> = buildList {
     fun visit(candidate: SceneObject) {
-        for (component in candidate.components.values) {
-            if (component !is Component || component !is TextureProvider) continue
-            if (component is UiSurface && SurfaceImages.cycle(this@samplerSources,
+        for ((id, component) in candidate.components) {
+            val outputs = component.declaredTextureOutputs()
+            if (outputs.isEmpty()) continue
+            if (component.hasComponentType<UiSurface>() && SurfaceImages.cycle(this@samplerSources,
                     listOf(targetAddressOf(candidate))) != null) continue
-            for (output in component.textureOutputs.sorted()) add(textureSource(component, output))
+            val target = ComponentAddress(addressOf(candidate), id)
+            for (output in outputs.sorted()) add(TextureSource.Output(target, output))
         }
         candidate.children.forEach(::visit)
     }
@@ -23,10 +25,10 @@ internal fun SceneObject.samplerSources(root: SceneObject): List<TextureSource.O
 }
 
 internal fun SceneObject.localCameras(): List<SceneObject> = buildList {
-    val scope = childScope as? UiSceneView ?: return@buildList
+    if (!hasType<UiSceneView>(true)) return@buildList
     fun visit(child: SceneObject) {
-        if (child.spatialScope !== scope) return
-        if (child.componentOfType<SceneCamera>(true) != null) add(child)
+        if (child.spatialBoundary !== this@localCameras) return
+        if (child.hasType<SceneCamera>(true)) add(child)
         child.children.forEach(::visit)
     }
     children.forEach(::visit)
@@ -37,11 +39,11 @@ internal fun SceneComponentScope<UiSceneView>.CameraSource() {
     var open by remember(id) { mutableStateOf(false) }
     val address = current.refAddress("camera")
     val selected = address?.let(node::resolveAddress)?.takeIf {
-        it.spatialScope === node.childScope && it.componentOfType<SceneCamera>(true) != null
+        it.spatialBoundary === node && it.hasType<SceneCamera>(true)
     }
     val fallback = surfaceText("inline_camera")
     fun choose(next: SceneAddress?) {
-        if (address != next) change(current.edited { setRefAddress("camera", next) }, null)
+        if (address != next) change(current.with("camera", next), null)
     }
     fun label(value: SceneAddress) = value.path.joinToString("/")
     val title = when {
@@ -60,15 +62,15 @@ internal fun SceneComponentScope<UiSceneView>.CameraSource() {
 }
 
 @Composable
-internal fun ImageSourceField(root: SceneObject, node: SceneObject, id: UUID, image: UiImage, change: (UiImage) -> Unit) {
+internal fun ImageSourceField(
+    root: SceneObject, node: SceneObject, id: UUID, image: ComponentConfig, change: (ComponentConfig) -> Unit,
+) {
     AnimatedField(LocalAnimatedFields.current, "texture") {
+        val current = image["provider"] as? TextureSource.Output ?: TextureSource.Asset((image["texture"] as? String).orEmpty())
         TextureSourceField(root, node, "texture-$id", surfaceText("texture"),
-            image.provider ?: TextureSource.Asset(image.texture), image.refAddress("surface"), uiImageExtensions) { source ->
-            change(image.edited {
-                provider = source as? TextureSource.Output
-                texture = (source as? TextureSource.Asset)?.location.orEmpty()
-                setRefAddress("surface", null)
-            })
+            current, image["surface"] as? SceneAddress, uiImageExtensions) { source ->
+            change(image.with("provider", source as? TextureSource.Output)
+                .with("texture", (source as? TextureSource.Asset)?.location.orEmpty()).with("surface", null))
         }
     }
 }
@@ -93,9 +95,9 @@ internal fun TextureSourceField(
     val output = source as? TextureSource.Output
     fun SceneAddress.label() = path.joinToString("/").ifBlank { root.name }
     fun TextureSource.Output.title(): String {
-        val provider = resolve(node) ?: return "${target.node.label()} (${surfaceText("missing_target")})"
+        val provider = target.resolveComponent(node)?.takeIf { this.output in it.declaredTextureOutputs() } ?: return "${target.node.label()} (${surfaceText("missing_target")})"
         val suffix = when {
-            provider is UiSurface || provider is SceneCamera -> ""
+            provider.hasComponentType<UiSurface>() || provider.hasComponentType<SceneCamera>() -> ""
             else -> " (${target.id.toString().take(8)}/${this.output})"
         }
         return target.node.label() + suffix

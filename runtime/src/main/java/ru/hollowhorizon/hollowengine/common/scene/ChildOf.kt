@@ -5,6 +5,7 @@ import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorCategory
 import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorIcon
 import ru.hollowhorizon.hollowengine.api.Registerable
 import ru.hollowhorizon.hollowengine.api.Syncable
+import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorDefault
 import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorDescription
 import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorName
 import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorRange
@@ -14,6 +15,8 @@ import ru.hollowhorizon.hollowengine.common.utils.math.QuatF
 import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
 import ru.hollowhorizon.hollowengine.common.utils.math.eulerRotationXyz
 
+private const val ZERO_OFFSET = "[0,0,0]"
+private const val UNIT_SCALE = "[1,1,1]"
 private const val LANG = "hollowengine.component.hollowengine.constraint.child_of"
 
 /** A node follows visually. A scene moves its owner once after the target has finished posing. */
@@ -30,29 +33,25 @@ class ChildOf(
     target: SceneAddress? = null,
     @EditorName("$LANG.positionOffset")
     @EditorDescription("$LANG.positionOffset.hint")
+    @EditorDefault(ZERO_OFFSET)
     var positionOffset: Vec3f = Vec3f.ZERO,
     @EditorName("$LANG.rotationOffset")
     @EditorDescription("$LANG.rotationOffset.hint")
+    @EditorDefault(ZERO_OFFSET)
     var rotationOffset: Vec3f = Vec3f.ZERO,
     @EditorName("$LANG.scaleOffset")
     @EditorDescription("$LANG.scaleOffset.hint")
+    @EditorDefault(UNIT_SCALE)
     var scaleOffset: Vec3f = Vec3f.ONES,
     @EditorName("$LANG.weight")
     @EditorRange(0.0, 1.0, slider = true)
+    @EditorDefault("1.0")
     var weight: Float = 1f,
     @EditorName("$LANG.collision")
     @EditorDescription("$LANG.collision.hint")
     var collision: SceneCollision = SceneCollision.RESPECT,
 ) : Component(), ComponentValidation {
-    override fun configurationProblem(owner: ComponentOwner): String? {
-        val address = targetAddress ?: return null
-        if (address.isScene) return "Child Of requires a node target"
-        if (owner is Scene && !address.isExternal && address.relative)
-            return "A scene constraint requires an explicit node path"
-        val target = owner.resolveTarget(address) as? SceneObject ?: return null
-        return if ((owner as? SceneObject)?.spatialScope === target.spatialScope) null
-        else "Child Of requires a target in the same coordinate space"
-    }
+    override fun configurationProblem(owner: ComponentOwner) = targetProblem(owner, targetAddress)
 
     @EditorName("$LANG.target")
     @EditorDescription("$LANG.target.hint")
@@ -72,6 +71,16 @@ class ChildOf(
 
     companion object {
         const val TYPE_ID = "hollowengine:constraint/child_of"
+
+        internal fun targetProblem(owner: ComponentOwner, address: SceneAddress?): String? {
+            if (address == null) return null
+            if (address.isScene) return "Child Of requires a node target"
+            if (owner is Scene && !address.isExternal && address.relative)
+                return "A scene constraint requires an explicit node path"
+            val target = owner.resolveTarget(address) as? SceneObject ?: return null
+            return if ((owner as? SceneObject)?.spatialBoundary === target.spatialBoundary) null
+            else "Child Of requires a target in the same coordinate space"
+        }
 
         private fun sanitizeVector(value: Vec3f, fallback: Vec3f): Vec3f =
             if (value.x.isFinite() && value.y.isFinite() && value.z.isFinite()) value else fallback

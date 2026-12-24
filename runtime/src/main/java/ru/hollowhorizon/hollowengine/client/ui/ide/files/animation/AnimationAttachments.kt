@@ -4,6 +4,7 @@ import ru.hollowhorizon.hollowengine.client.history.UndoLabel
 import ru.hollowhorizon.hollowengine.client.ui.ide.componentLabel
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.EditableAnimation
 import ru.hollowhorizon.hollowengine.client.ui.ide.timeline.*
+import ru.hollowhorizon.hollowengine.client.ui.inspector.ComponentJson
 import ru.hollowhorizon.hollowengine.client.ui.inspector.ComponentLabels
 import ru.hollowhorizon.hollowengine.client.ui.widgets.UiDropdownItem
 import ru.hollowhorizon.hollowengine.common.animation.*
@@ -41,7 +42,13 @@ internal data class AnimationComponentEntry(
     val spec: Any,
     val enabled: Boolean,
     val owned: Boolean,
-)
+) {
+    fun targetAddress(value: Any = spec) = when (value) {
+        is ComponentConfig -> value["target"] as? SceneAddress
+        is ChildOf -> value.targetAddress
+        else -> null
+    }
+}
 
 private fun AnimationAttachment.componentKey() =
     AnimationComponentKey(target.path, id, target.isScene, target.owner)
@@ -63,15 +70,16 @@ internal class AnimationAttachments(
     fun ownedAttachment(key: AnimationComponentKey) = animation.attachments.firstOrNull { it.componentKey() == key }
 
     private fun ownedEntry(attachment: AnimationAttachment, root: SceneObject?): AnimationComponentEntry? {
-        val value = if (root != null) SceneComponentData.readPrefabResolvingSelf(attachment.component, root)
-        else runCatching { SceneComponentData.readPrefab(attachment.component) }.getOrNull()
-        if (value == null || SceneComponentData.isUnknown(value.data)) return null
-        return AnimationComponentEntry(attachment.componentKey(), value.data, value.enabled, owned = true)
+        val raw = attachment.component
+        val type = SceneComponentData.typeOf(raw) ?: return null
+        val tag = if (root == null) raw else SceneComponentData.resolveSelf(raw, root)
+        val config = runCatching { ComponentConfig.read(type, tag) }.getOrNull() ?: return null
+        return AnimationComponentEntry(attachment.componentKey(), config, tag.getBoolean("enabled"), owned = true)
     }
 
     private fun liveEntry(key: AnimationComponentKey, node: ComponentOwner): AnimationComponentEntry? {
         val spec = node.component(key.id) ?: return null
-        val descriptor = ComponentRegistry.ofOrNull(spec::class)?.codec?.descriptor
+        val descriptor = ComponentRegistry.typeOf(spec)?.codec?.descriptor
         if (descriptor != null && ComponentLabels.isHidden(descriptor)) return null
         return AnimationComponentEntry(key, spec, node.componentEnabled(key.id), owned = false)
     }
@@ -105,6 +113,19 @@ internal class AnimationAttachments(
         if (root != null && path.isNullOrEmpty() && root.spatialScope == null) visit(root.scene, emptyList())
         if (path == null) root?.let { visit(it, emptyList()) }
         else root?.resolveRelative(path)?.let { visit(it, path) }
+    }
+
+    /** Only explicit authoring defaults can supply a first key before preview exists. */
+    fun add(key: AnimationComponentKey, type: ComponentType<*>): Boolean {
+        var config = ComponentConfig(type)
+        for ((index, field) in type.codec.fields.withIndex()) {
+            val codec = field.codec ?: continue
+            if (!field.animatable || codec.descriptor.isNullable) continue
+            val initial = ComponentLabels.initialValue(type.codec.descriptor, index) ?: continue
+            val seed = runCatching { ComponentJson.format.decodeFromString(codec, initial) }.getOrNull() ?: continue
+            config = config.with(field, seed)
+        }
+        return write(key, config, true, label = UndoLabel("hollowengine.gui.rig_editor.attach"))
     }
 
     fun write(
@@ -221,14 +242,14 @@ internal class AnimationAttachments(
 
     private fun TimelineSegment.index(): Int? = id.removePrefix(INDEXED).toIntOrNull()
 
-    private fun windowColor(spec: Any): Color = when (spec) {
-        is Decal -> Color("C77DDB")
-        is Sound -> Color("70BCD8")
-        is VfxNodeSpec -> Color("FF8A3D")
-        is Collider -> Color("E05A5A")
-        is ChildOf -> Color("E6A94F")
-        is IkChain -> Color("4FD1FF")
-        is UiPanel -> Color("5FB3E6")
+    private fun windowColor(spec: Any): Color = when {
+        Decal::class.java.isAssignableFrom(spec.componentClass) -> Color("C77DDB")
+        Sound::class.java.isAssignableFrom(spec.componentClass) -> Color("70BCD8")
+        VfxNodeSpec::class.java.isAssignableFrom(spec.componentClass) -> Color("FF8A3D")
+        Collider::class.java.isAssignableFrom(spec.componentClass) -> Color("E05A5A")
+        ChildOf::class.java.isAssignableFrom(spec.componentClass) -> Color("E6A94F")
+        IkChain::class.java.isAssignableFrom(spec.componentClass) -> Color("4FD1FF")
+        UiPanel::class.java.isAssignableFrom(spec.componentClass) -> Color("5FB3E6")
         else -> EventColor
     }
 

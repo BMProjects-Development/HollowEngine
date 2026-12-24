@@ -37,9 +37,7 @@ import ru.hollowhorizon.hollowengine.client.ui.ide.timeline.ui.hasInspectableSel
 import ru.hollowhorizon.hollowengine.client.ui.inspector.PublishInspector
 import ru.hollowhorizon.hollowengine.client.ui.widgets.*
 import ru.hollowhorizon.hollowengine.client.utils.lang
-import ru.hollowhorizon.hollowengine.common.scene.PrefabDiagnostic
-import ru.hollowhorizon.hollowengine.common.scene.SceneAddress
-import ru.hollowhorizon.hollowengine.common.scene.spatialScope
+import ru.hollowhorizon.hollowengine.common.scene.*
 import ru.hollowhorizon.hollowengine.common.ui.scene.UiSurface
 import kotlin.time.Duration.Companion.milliseconds
 
@@ -113,7 +111,7 @@ internal fun SceneEditorPanel(file: HollowIdeOpenFile) {
         if (embedded != null) {
             if (!state.animations.hasPrimary) {
                 state.ui.checker = false
-                val screen = state.root.children.firstOrNull { it.childScope is UiSurface }
+                val screen = state.root.children.firstOrNull { it.hasType<UiSurface>(true) }
                 if (screen != null) state.ui.switch(SurfaceMode.UI, screen.address)
             }
             state.animations.bindPrimary(embedded)
@@ -160,7 +158,7 @@ internal fun SceneEditorPanel(file: HollowIdeOpenFile) {
                 val activeSession = state.animations.session
                 val activePlaying = activeSession?.timeline?.isPlaying ?: state.isPlaying
                 state.preview.sync(vfxDocument, file.path)
-                if (state.hasLivePreview) {
+                if (state.preview.previewRoot != null && state.hasLivePreview) {
                     state.playbackPreview.values.let { if (state.preview.data !== it) state.preview.data = it }
                     val delta = state.preview.deltaSinceLastFrame(frameNanos)
                     state.animations.stepPreview(if (state.gizmo.isBusy) 0f else delta)
@@ -173,7 +171,8 @@ internal fun SceneEditorPanel(file: HollowIdeOpenFile) {
     }
 
     val participants = state.animations.participants
-    val selected = state.selectedAddress?.takeIf { if (it.isExternal) it.owner in participants.actors else vfxDocument.node(it) != null }
+    val selected =
+        state.selectedAddress?.takeIf { if (it.isExternal) it.owner in participants.actors else vfxDocument.node(it) != null }
     val activeSession = state.animations.session
 
     PublishInspector(
@@ -276,7 +275,7 @@ internal fun SceneEditorPanel(file: HollowIdeOpenFile) {
             },
     ) {
         SceneDiagnosticsBanner(
-            error = vfxDocument.error ?: prefabDocument.error,
+            error = vfxDocument.error ?: prefabDocument.error ?: state.preview.error,
             diagnostics = if (isVfxFile || state.animations.hasPrimary) prefabDocument.diagnostics else emptyList(),
         )
         val embedded = state.animations.embedded
@@ -285,12 +284,17 @@ internal fun SceneEditorPanel(file: HollowIdeOpenFile) {
         }
         val missing = embedded?.missingTargets.orEmpty()
         if (missing.isNotEmpty()) {
-            Text("hollowengine.gui.scene_ui.missing_targets".lang(missing.size, missing.first()),
+            Text(
+                "hollowengine.gui.scene_ui.missing_targets".lang(missing.size, missing.first()),
                 modifier = Modifier.size(100.percent).padding(6.px).fontSize(10f)
-                    .foreground(AnimatorColors.Muted).tooltipOnHover(missing.joinToString("\n")))
+                    .foreground(AnimatorColors.Muted).tooltipOnHover(missing.joinToString("\n"))
+            )
         }
         for (warning in embedded?.diagnostics.orEmpty() + listOfNotNull(participants.error)) {
-            Text(warning, modifier = Modifier.size(100.percent).padding(6.px).fontSize(10f).foreground(AnimatorColors.Muted))
+            Text(
+                warning,
+                modifier = Modifier.size(100.percent).padding(6.px).fontSize(10f).foreground(AnimatorColors.Muted)
+            )
         }
         Box(modifier = Modifier.size(100.percent, 0.px).grow(1f)) {
             Box(
@@ -336,8 +340,9 @@ internal fun SceneOverlayTools(state: SceneEditorState, hasLivePreview: Boolean)
     if (hasTools) SceneToolbar(state, hasLivePreview, Modifier.position(8.px, 8.px).onPlaced { toolbar = it })
     val wraps = hasTools && toolbar.x + toolbar.width + 6f > rightEdgeStart
     val top = if (wraps) toolbar.height + 14f else 8f
-    Row(modifier = Modifier.align(UiAlign.END, UiAlign.START).margin(0.px, top.px, 8.px, 0.px)
-        .gap(6.px).alignItems(vertical = UiAlign.START).onPlaced { rightEdgeStart = it.x }) {
+    Row(
+        modifier = Modifier.align(UiAlign.END, UiAlign.START).margin(0.px, top.px, 8.px, 0.px)
+            .gap(6.px).alignItems(vertical = UiAlign.START).onPlaced { rightEdgeStart = it.x }) {
         SceneSurfaceToolbar(state.ui)
         if (mode.spatial) ViewAxes(state.cameraTurn, Modifier.focusScope())
     }
@@ -377,8 +382,10 @@ private fun SceneToolbar(state: SceneEditorState, hasLivePreview: Boolean, posit
             }
         }
         if (!state.ui.mode.spatial) return@Row
-        IconButton("hollowengine:textures/gui/icons/zoom_in.svg", HollowKeys.VIEW_SELECTED.hint(surfaceText("focus")),
-            iconSize = 12f) { state.frameSelection() }
+        IconButton(
+            "hollowengine:textures/gui/icons/zoom_in.svg", HollowKeys.VIEW_SELECTED.hint(surfaceText("focus")),
+            iconSize = 12f
+        ) { state.frameSelection() }
         IconButton(ShapeIcon, vfxText("toggle_shape"), iconSize = 12f, active = preview.showShape) {
             preview.showShape = !preview.showShape
         }
@@ -478,11 +485,13 @@ private fun SceneViewport(
         val participants = state.animations.participants
         return preview.viewport.pickWorldTarget(rect, x, y, space, picking.pickingSurface, participants.actors, participants.hiddenOriginals)
     }
+
     var hovered by remember(picking) { mutableStateOf<WorldPick?>(null) }
     val viewportId = "scene-viewport-${System.identityHashCode(state)}"
     val focus = LocalUiFocusRequester.current
     LaunchedEffect(picking) { if (picking != null) focus.request(viewportId) }
-    val inViewport = selected?.let(vfxDoc::node)?.spatialScope === state.ui.viewAddress?.let(vfxDoc::node)?.childScope
+    val inViewport =
+        selected?.let(state.preview::node)?.spatialScope === state.ui.viewAddress?.let(state.preview::node)?.childScope
     val sceneHost = if (inViewport) state.gizmoHost(selected) else null
     val target: () -> GizmoTarget? = {
         if (!inViewport || preview.viewportWidth <= 1f) null
@@ -491,7 +500,8 @@ private fun SceneViewport(
             when {
                 selected != null -> state.gizmoTarget(selected)
                 activeSession != null && !state.selectionCleared && state.selectedComponent == null &&
-                    state.animations.canMoveScene -> SceneMotionGizmoTarget(activeSession)
+                        state.animations.canMoveScene -> SceneMotionGizmoTarget(activeSession)
+
                 else -> null
             }
         }
@@ -523,7 +533,8 @@ private fun SceneViewport(
             preview.viewportHeight = rect.height
             state.viewportBounds = rect
             world?.view?.bounds = rect
-        }.input(hoverable = true, draggable = true).cursor(if (picking != null) UiCursorShape.CROSSHAIR else UiCursorShape.HAND).focus().onKeyInput { input ->
+        }.input(hoverable = true, draggable = true)
+            .cursor(if (picking != null) UiCursorShape.CROSSHAIR else UiCursorShape.HAND).focus().onKeyInput { input ->
             if (picking != null && input.key == GLFW.GLFW_KEY_ESCAPE) {
                 picking.cancelInteraction()
                 input.consume()
@@ -648,7 +659,13 @@ private fun SceneViewport(
             event.consume()
         }
             .drawBehind(key = "$world-${state.ui.viewAddress}-${preview.revision}-$sceneChanges-$hasLivePreview-${preview.showSkeleton}-${preview.showColliders}-${state.animations.document?.revision}-${activeSession?.timeline?.currentTime}-${session.drawRevision}") {
-                state.viewportRoot?.let { root -> preview.viewport.drawScene(this, externalVfxUpdate = hasLivePreview, world = world) { root } }
+                state.viewportRoot?.let { root ->
+                    preview.viewport.drawScene(
+                        this,
+                        externalVfxUpdate = hasLivePreview,
+                        world = world
+                    ) { root }
+                }
             },
     ) {
         Box(

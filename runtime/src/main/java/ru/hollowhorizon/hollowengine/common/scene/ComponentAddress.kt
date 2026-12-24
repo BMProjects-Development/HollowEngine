@@ -54,8 +54,8 @@ fun ComponentOwner.addressOf(target: ComponentOwner): SceneAddress {
 
 /** A relative node path needs a subtree binding. A scene alone never implies a particular root. */
 fun ComponentOwner.resolveOwner(address: SceneAddress): ComponentOwner? = resolveTarget(address)?.let { target ->
-    if (this is Scene && target is SceneObject && target.spatialScope != null) return null
-    if (target is Scene && this is SceneObject && spatialScope != null) return null
+    if (this is Scene && target is SceneObject && target.spatialBoundary != null) return null
+    if (target is Scene && this is SceneObject && spatialBoundary != null) return null
     target
 }
 

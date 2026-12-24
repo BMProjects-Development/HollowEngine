@@ -19,9 +19,9 @@ import kotlin.math.*
 internal fun WidgetLayout(state: SceneEditorState, node: SceneObject) {
     state.prefabDocument.revision
     val key = node.address.toString()
-    val size = node.componentOfType<UiSize>(true)
-    val sizeId = remember(node, size?.componentId) { size?.componentId ?: UUID.randomUUID() }
-    val shown = size?.let { state.animations.inspectorSpec(node, sizeId, it) as UiSize }
+    val size = node.configEntry<UiSize>(true)
+    val sizeId = remember(node, size?.key) { size?.key ?: UUID.randomUUID() }
+    val shown = size?.let { state.config(node, sizeId) }
     val frame = state.ui.current
     val item = frame?.layouts?.get(node.address)
     val parent = frame?.parentOf(node)
@@ -36,7 +36,7 @@ internal fun WidgetLayout(state: SceneEditorState, node: SceneObject) {
             val reference = if (horizontal) available?.width else available?.height
             LengthField("$key-${prop.name}", surfaceText(if (horizontal) "width" else "height"),
                 length, measured, reference) { value ->
-                val next = (shown?.cloneConfig() ?: UiSize()).apply { SceneStyleModifiers.write(this, prop, value) }
+                val next = SceneStyleModifiers.write(shown ?: ComponentConfig.of<UiSize>(), prop, value)
                 state.ui.edits.write(node, sizeId, next)
             }
         }
@@ -139,19 +139,19 @@ internal fun LengthField(
 }
 
 @Composable
-internal fun SurfaceOptions(state: SceneEditorState, node: SceneObject, id: UUID, surface: UiSurface) {
+internal fun SurfaceOptions(state: SceneEditorState, node: SceneObject, id: UUID, surface: ComponentConfig) {
     state.prefabDocument.revision
-    val fixed = surface.resolution
+    val fixed = surface[UiSurface::resolution]
     val viewport = LocalUiViewport.current
-    fun set(next: UiSurface) = state.ui.edits.change(node, id, next)
+    fun set(next: ComponentConfig) = state.ui.edits.change(node, id, next)
     ToggleRow(surfaceText("fixed"), fixed != null) { enabled ->
-        set(surface.edited {
-            resolution = if (enabled) SurfaceResolution(viewport.width.roundToInt().coerceAtLeast(1),
+        set(surface.with(UiSurface::resolution,
+            if (enabled) SurfaceResolution(viewport.width.roundToInt().coerceAtLeast(1),
                 viewport.height.roundToInt().coerceAtLeast(1)) else null
-        })
+        ))
     }
-    if (fixed != null) ResolutionFields("source-$id", fixed) { set(surface.edited { resolution = it }) }
-    ColorSwatch("background-$id", surfaceText("background"), surface.background) { set(surface.edited { background = it }) }
+    if (fixed != null) ResolutionFields("source-$id", fixed) { set(surface.with(UiSurface::resolution, it)) }
+    ColorSwatch("background-$id", surfaceText("background"), surface[UiSurface::background]) { set(surface.with(UiSurface::background, it)) }
 }
 
 @Composable
@@ -191,20 +191,19 @@ internal fun ColorSwatch(
 }
 
 @Composable
-internal fun GapField(state: SceneEditorState, node: SceneObject, id: UUID, gap: UiGap?) {
+internal fun GapField(state: SceneEditorState, node: SceneObject, id: UUID, gap: ComponentConfig?) {
     val value = gap?.let { SceneStyleModifiers.read(it, UiProps.Gap) }
     val item = state.ui.current?.layouts?.get(node.address)
-    val reference = if (node.componentOfType<UiColumn>(true) != null) item?.content?.height else item?.content?.width
+    val reference = if (node.config<UiColumn>(true) != null) item?.content?.height else item?.content?.width
     val measured = item?.node?.resolvedSnapshot?.get(UiProps.Gap)?.resolve(reference ?: 0f)
     LengthField("$id-gap", surfaceText("gap"), value, measured ?: 0f, reference, contentSizing = false) {
-        val next = gap?.cloneConfig() ?: UiGap()
-        SceneStyleModifiers.write(next, UiProps.Gap, it)
+        val next = SceneStyleModifiers.write(gap ?: ComponentConfig.of<UiGap>(), UiProps.Gap, it)
         state.ui.edits.write(node, id, next)
     }
 }
 
 @Composable
-internal fun SizeLimits(state: SceneEditorState, node: SceneObject, id: UUID, size: UiSize) {
+internal fun SizeLimits(state: SceneEditorState, node: SceneObject, id: UUID, size: ComponentConfig) {
     val frame = state.ui.current
     val parent = frame?.parentOf(node)
     val rect = frame?.layouts?.get(node.address)?.rect
@@ -215,13 +214,13 @@ internal fun SizeLimits(state: SceneEditorState, node: SceneObject, id: UUID, si
         val reference = if (horizontal) parent?.content?.width else parent?.content?.height
         val measured = if (length != null) length.resolve(reference ?: 0f) else if (horizontal) rect?.width else rect?.height
         LengthField("$id-$label", surfaceText(label), length, measured, reference, contentSizing = false, showMeasured = false) {
-            state.ui.edits.change(node, id, size.edited { SceneStyleModifiers.write(this, prop, it) })
+            state.ui.edits.change(node, id, SceneStyleModifiers.write(size, prop, it))
         }
     }
 }
 
 @Composable
-internal fun FontSizeField(state: SceneEditorState, node: SceneObject, id: UUID, text: UiTextStyle) {
+internal fun FontSizeField(state: SceneEditorState, node: SceneObject, id: UUID, text: ComponentConfig) {
     val current = SceneStyleModifiers.read(text, UiProps.FontSize)
     val pixels = state.ui.current?.layouts?.get(node.address)?.node?.resolvedSnapshot?.get(UiProps.FontSize)?.px
     val unit = when (current) {
@@ -237,6 +236,6 @@ internal fun FontSizeField(state: SceneEditorState, node: SceneObject, id: UUID,
             is UiLength.Px -> UiFontSize.of(it.value)
             else -> null
         }
-        state.ui.edits.change(node, id, text.edited { SceneStyleModifiers.write(this, UiProps.FontSize, value) })
+        state.ui.edits.change(node, id, SceneStyleModifiers.write(text, UiProps.FontSize, value))
     }
 }

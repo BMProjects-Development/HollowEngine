@@ -171,7 +171,7 @@ class AnimationTimelineSessionTest {
         val stored = doc.animation
         session.editComponentSpec(key, entry, ChildOf(positionOffset = Vec3f(5f, 0f, 0f)))
         assertSame(stored, doc.animation)
-        assertEquals(held, (session.shownSpec(key, entry.spec) as ChildOf).positionOffset)
+        assertEquals(held, (session.shownSpec(key, entry.spec) as ComponentConfig)["positionOffset"])
     }
 
     @Test
@@ -193,12 +193,12 @@ class AnimationTimelineSessionTest {
         assertEquals(original.filter { it.channel != 0 }, curves.filter { it.channel != 0 })
         assertNotNull(session.drivenValue(key, "positionOffset", entry.spec)).write(mapOf(1 to 5f))
         session.endEditGesture()
-        val shown = session.shownSpec(key, entry.spec) as ChildOf
-        assertEquals(Vec3f(3f, 5f, 0f), shown.positionOffset)
+        val shown = session.shownSpec(key, entry.spec) as ComponentConfig
+        assertEquals(Vec3f(3f, 5f, 0f), shown["positionOffset"])
         assertTrue(doc.history.undo())
         assertSame(stored, session.withHeldAnimation(doc.animation))
         assertTrue(doc.history.redo())
-        assertEquals(3f, (session.shownSpec(key, entry.spec) as ChildOf).positionOffset.x)
+        assertEquals(3f, ((session.shownSpec(key, entry.spec) as ComponentConfig)["positionOffset"] as Vec3f).x)
         session.timeline.applyCurrentTime(1f)
         assertSame(stored, session.withHeldAnimation(doc.animation))
     }

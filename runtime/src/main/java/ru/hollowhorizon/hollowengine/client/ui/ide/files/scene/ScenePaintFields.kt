@@ -13,12 +13,10 @@ import java.util.UUID
 private val defaultStops = listOf(UiGradientStop(0f, UiColor.White), UiGradientStop(1f, UiColor(0f, 0f, 0f)))
 
 @Composable
-internal fun PaintFields(state: SceneEditorState, node: SceneObject, id: UUID, spec: UiBackground) {
+internal fun PaintFields(state: SceneEditorState, node: SceneObject, id: UUID, spec: ComponentConfig) {
     state.prefabDocument.revision
     val paint = SceneStyleModifiers.read(spec, UiProps.Background)
-    fun set(value: UiPaint?) = state.ui.edits.change(node, id, spec.edited {
-        SceneStyleModifiers.write(this, UiProps.Background, value)
-    })
+    fun set(value: UiPaint?) = state.ui.edits.change(node, id, SceneStyleModifiers.write(spec, UiProps.Background, value))
     val kind = when (paint) {
         null -> "inherit"
         UiPaint.None -> "no_paint"
@@ -112,12 +110,10 @@ private fun ColorStops(id: UUID, stops: List<UiGradientStop>, change: (List<UiGr
 internal val defaultShadow = UiShadow(UiVec3(0f, 2f), blur = 4f, color = UiColor(0f, 0f, 0f, 0.4f))
 
 @Composable
-internal fun ShadowFields(state: SceneEditorState, node: SceneObject, id: UUID, spec: UiBoxShadow) {
+internal fun ShadowFields(state: SceneEditorState, node: SceneObject, id: UUID, spec: ComponentConfig) {
     state.prefabDocument.revision
     val shadows = SceneStyleModifiers.read(spec, UiProps.Shadows).orEmpty()
-    fun set(value: List<UiShadow>) = state.ui.edits.change(node, id, spec.edited {
-        SceneStyleModifiers.write(this, UiProps.Shadows, value)
-    })
+    fun set(value: List<UiShadow>) = state.ui.edits.change(node, id, SceneStyleModifiers.write(spec, UiProps.Shadows, value))
     for ((i, shadow) in shadows.withIndex()) {
         fun change(next: UiShadow) = set(shadows.toMutableList().apply { set(i, next) })
         Row(tags = listOf("insp-input-row")) {
@@ -140,22 +136,21 @@ internal fun ShadowFields(state: SceneEditorState, node: SceneObject, id: UUID, 
 }
 
 @Composable
-internal fun SliceFields(state: SceneEditorState, node: SceneObject, id: UUID, spec: UiImage) {
+internal fun SliceFields(state: SceneEditorState, node: SceneObject, id: UUID, spec: ComponentConfig) {
     val item = state.ui.current?.layouts?.get(node.address)
-    val insets = spec.slice ?: item?.node?.resolvedSnapshot?.imageSlice ?: UiProps.ImageSlice.defaultFor(null)
+    val insets = spec[UiImage::slice] ?: item?.node?.resolvedSnapshot?.imageSlice ?: UiProps.ImageSlice.defaultFor(null)
     for ((key, length) in listOf("left" to insets.left, "right" to insets.right, "top" to insets.top, "bottom" to insets.bottom)) {
         val horizontal = key == "left" || key == "right"
-        if (horizontal && spec.fit == UiImageFit.THREE_SLICE_VERTICAL || !horizontal && spec.fit == UiImageFit.THREE_SLICE_HORIZONTAL) continue
+        if (horizontal && spec[UiImage::fit] == UiImageFit.THREE_SLICE_VERTICAL || !horizontal && spec[UiImage::fit] == UiImageFit.THREE_SLICE_HORIZONTAL) continue
         LengthField("slice-$id-$key", surfaceText(key), length, null,
             if (horizontal) item?.rect?.width else item?.rect?.height, contentSizing = false) { value ->
-            state.ui.edits.change(node, id, spec.edited {
-                slice = if (value == null) null else when (key) {
+            state.ui.edits.change(node, id, spec.with(UiImage::slice, if (value == null) null else when (key) {
                     "left" -> insets.copy(left = value)
                     "right" -> insets.copy(right = value)
                     "top" -> insets.copy(top = value)
                     else -> insets.copy(bottom = value)
                 }
-            })
+            ))
         }
     }
 }

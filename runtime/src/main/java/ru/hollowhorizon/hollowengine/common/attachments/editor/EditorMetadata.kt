@@ -55,7 +55,7 @@ annotation class EditorRange(
     val slider: Boolean = false,
 )
 
-/** JSON value used when enabling a nullable field; leaves its runtime default unchanged. */
+/** JSON seed for an optional field or a required channel on a new animation attachment. */
 @SerialInfo
 @Target(AnnotationTarget.PROPERTY)
 annotation class EditorDefault(val json: String)

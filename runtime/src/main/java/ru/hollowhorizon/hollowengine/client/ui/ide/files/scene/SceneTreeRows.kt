@@ -19,8 +19,8 @@ internal fun visibleTreeComponents(node: SceneObject, isRoot: Boolean): List<Map
     val vfxMeshId = if (settingsId == null) null else VfxBranch.renderedMeshBinding(node)
     val inline = node.isUiNode()
     return node.components.entries.filterNot { (id, value) ->
-        inline && value.isUiComponent() || value is ModelArmature || id == settingsId || id == vfxMeshId ||
-            ComponentRegistry.ofOrNull(value::class)?.codec?.descriptor?.let(ComponentLabels::isHidden) == true
+        inline && value.isUiComponent() || value.hasComponentType<ModelArmature>() || id == settingsId || id == vfxMeshId ||
+            ComponentRegistry.typeOf(value)?.codec?.descriptor?.let(ComponentLabels::isHidden) == true
     }
 }
 
@@ -76,8 +76,8 @@ internal class SceneTreeRows(
         val icon = when {
             root && state.isVfxFile -> VfxIcons.EFFECT
             root -> WorldObjectParts.nodeIcon(node)
-            else -> node.componentOfType<UiWidget>(true)?.let(::componentIcon)
-                ?: VfxBranch.settings(node)?.let(::componentIcon) ?: WorldObjectParts.nodeIcon(node)
+            else -> node.config<UiWidget>(true)?.let(::componentIcon)
+                ?: VfxBranch.settingsBinding(node)?.let(node::component)?.let(::componentIcon) ?: WorldObjectParts.nodeIcon(node)
         }
         val selected = if (root) {
             !state.selectionCleared && state.selectedAddress == null || state.selectedAddress == address && node.isUiNode()
@@ -125,7 +125,7 @@ internal class SceneTreeRows(
     }
 
     private fun index(key: String, value: Any) {
-        val type = ComponentRegistry.ofOrNull(value::class)
+        val type = ComponentRegistry.typeOf(value)
         val names = listOfNotNull(componentLabel(value), type?.id?.toString(), type?.type?.simpleName)
         componentNames[key] = componentNames[key].orEmpty() + names
     }

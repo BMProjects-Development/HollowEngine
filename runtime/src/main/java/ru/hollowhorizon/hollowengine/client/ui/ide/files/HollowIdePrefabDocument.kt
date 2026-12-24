@@ -17,7 +17,7 @@ import ru.hollowhorizon.hollowengine.common.utils.math.TrsTransformF
 import java.io.ByteArrayOutputStream
 import java.util.*
 
-private object PrefabEditorContext : SceneContext, UiContentHost {
+private object PrefabEditorContext : SceneContext, UiContentHost, ComponentDocument {
     override val side = LogicalSide.CLIENT
     override val runsLifecycles = false
     override val mountsSources = true
@@ -107,37 +107,20 @@ internal class HollowIdePrefabDocument(
     }
 
     fun setPose(node: SceneObject, pose: TrsTransformF): Boolean {
-        if (readOnly || !belongsToRoot(node)) return false
-        val path = PrefabOpEditor.relativePath(root, node)
         val validated = pose.copyValidatedPoseTo(TrsTransformF()) ?: return false
-        node.applyAuthoredPose(validated)
-        commitDirectOp(PrefabOpEditor.setPose(prefab, path, validated), TRANSFORM)
-        return true
+        return belongsToRoot(node) && edit(SceneEdit.Pose(node.address, node.editPoseData(),
+            SceneTransformSerializer.writePose(validated)), recorded = false)
     }
 
     fun setComponent(node: ComponentOwner, id: UUID, value: Any, enabled: Boolean = true): Boolean {
-        if (readOnly || !belongsToRoot(node)) return false
-        if (node.attachmentProblem(value, local = false, replacing = id) != null) return false
-        val encoded = SceneComponentData.encode(value, enabled, syncOnly = false) ?: return false
-        val change = when {
-            node.component(id) == null -> arrayOf(COMPONENTS)
-            node.componentEnabled(id) != enabled -> arrayOf(PROPERTIES, ACTIVITY)
-            else -> arrayOf(PROPERTIES)
-        }
-        val wrapped = SceneComponentData.Value(value, enabled)
-        SceneComponentData.validatePrefab(node, id, wrapped)
-        SceneComponentData.put(node, id, wrapped)
-        commitDirectOp(PrefabOpEditor.setComponent(prefab, ownerPath(node), id, encoded, node is Scene), *change)
-        return true
+        if (!belongsToRoot(node)) return false
+        val data = SceneComponentData.encode(value, enabled) ?: return false
+        return edit(SceneEdit.Component(node.ownerAddress, id, node.editComponentData(id, false), data), recorded = false)
     }
 
-    fun removeComponent(node: ComponentOwner, id: UUID): Boolean {
-        if (readOnly || !belongsToRoot(node)) return false
-        val nextPrefab = PrefabOpEditor.removeComponent(prefab, node, ownerPath(node), id)
-        if (!node.detach(id)) return false
-        commitDirectOp(nextPrefab, COMPONENTS)
-        return true
-    }
+    fun removeComponent(node: ComponentOwner, id: UUID): Boolean =
+        belongsToRoot(node) && edit(SceneEdit.Component(node.ownerAddress, id, node.editComponentData(id, false), null),
+            recorded = false)
 
     fun addNode(
         parent: SceneObject,
@@ -146,61 +129,29 @@ internal class HollowIdePrefabDocument(
         enabled: Boolean = true,
     ): SceneObject {
         check(!readOnly && belongsToRoot(parent)) { "Invalid prefab parent" }
-        val parentPath = PrefabOpEditor.relativePath(root, parent)
-        val created = parent.create(name)
-        pose?.let(created.localTransform::set)
-        if (!enabled) created.enabled = false
-        commitDirectOp(PrefabOpEditor.addNode(prefab, parentPath, name, pose, enabled), HIERARCHY)
-        return created
+        val branch = ScenePrefab.empty().placed(pose ?: TrsTransformF(), enabled)
+        check(edit(SceneEdit.Branch(parent.address, name, null, branch), recorded = false))
+        return checkNotNull(parent.child(name))
     }
 
     fun moveNode(node: SceneObject, newParent: SceneObject): Boolean {
-        if (readOnly || !belongsToRoot(node) || !belongsToRoot(newParent) || node === root || node.isImported) {
-            return false
-        }
-        if (node.parent === newParent) return false
-        var ancestor: SceneObject? = newParent
-        while (ancestor != null) {
-            if (ancestor === node) return false
-            ancestor = ancestor.parent
-        }
-        if (newParent.children.any { it !== node && it.name == node.name }) return false
-        if (ComponentHierarchy.placementProblem(node, newParent) != null) return false
-        val oldPath = PrefabOpEditor.relativePath(root, node)
-        val newParentPath = PrefabOpEditor.relativePath(root, newParent)
-        node.reparent(newParent)
-        commitDirectOp(PrefabOpEditor.moveNode(prefab, oldPath, newParentPath, node.name), HIERARCHY)
-        return true
+        if (!belongsToRoot(node) || !belongsToRoot(newParent) || node.scene !== newParent.scene || node.isImported) return false
+        val parent = node.parent ?: return false
+        if (parent === newParent || newParent.isInBranch(node) || newParent.child(node.name) != null) return false
+        return edit(SceneEdit.Move(node.address, parent.address, newParent.address), recorded = false)
     }
 
     fun removeNode(node: SceneObject): Boolean {
-        if (readOnly || !belongsToRoot(node) || node === root || node.isImported) return false
-        val path = PrefabOpEditor.relativePath(root, node)
-        val nextPrefab = PrefabOpEditor.removeNode(prefab, path)
-        node.remove()
-        commitDirectOp(nextPrefab, HIERARCHY)
-        return true
+        if (!belongsToRoot(node) || node.isImported) return false
+        val parent = node.parent ?: return false
+        return edit(SceneEdit.Branch(parent.address, node.name, node.editBranchData(false), null), recorded = false)
     }
 
-    private fun belongsToRoot(owner: ComponentOwner) = owner === scene || owner is SceneObject && belongsToRoot(owner)
+    private fun belongsToRoot(owner: ComponentOwner) =
+        !owner.isRemoved && !owner.scene.isClosed && owner.scene === scene
 
-    private fun ownerPath(owner: ComponentOwner) =
-        if (owner is SceneObject) PrefabOpEditor.relativePath(root, owner) else emptyList()
-
-    private fun belongsToRoot(node: SceneObject): Boolean {
-        if (node.isRemoved || node.scene.isClosed) return false
-        var current: SceneObject? = node
-        while (current != null) {
-            if (current === root) return true
-            current = current.parent
-        }
-        return false
-    }
-
-    private fun commitDirectOp(nextPrefab: ScenePrefab, vararg channels: SceneChange) {
-        commitPrefab(nextPrefab, channels.singleOrNull() == TRANSFORM)
-        changes.mark(*channels)
-    }
+    private fun ownerPath(owner: ComponentOwner) = if (owner is SceneObject)
+        PrefabOpEditor.relativePath(root, owner) else emptyList()
 
     private fun commitPrefab(next: ScenePrefab, poseOnly: Boolean) {
         val previous = prefab
@@ -264,12 +215,12 @@ internal class HollowIdePrefabDocument(
     }
 
     fun resetPoseToBase(node: SceneObject): Boolean {
-        val path = PrefabOpEditor.relativePath(root, node)
+        val path = ownerPath(node)
         return applyPrefabTransform { PrefabOpEditor.resetPose(it, path) }
     }
 
     fun resetEnabledToBase(node: SceneObject): Boolean {
-        val path = PrefabOpEditor.relativePath(root, node)
+        val path = ownerPath(node)
         return applyPrefabTransform { PrefabOpEditor.resetEnabled(it, path) }
     }
 
@@ -293,7 +244,7 @@ internal class HollowIdePrefabDocument(
                 SceneComponentData.validatePrefab(entry.target, entry.id, wrapped)
                 next = PrefabOpEditor.setComponent(
                     next,
-                    PrefabOpEditor.relativePath(root, entry.target),
+                    ownerPath(entry.target),
                     entry.id,
                     encoded,
                 )
@@ -431,7 +382,9 @@ internal class HollowIdePrefabDocument(
         Scene.reloadAll(LogicalSide.CLIENT)
     }
 
-    override fun close() = scene.close()
+    override fun close() {
+        scene.close()
+    }
 
     private fun load(bytes: ByteArray) {
         prefab = ScenePrefab.empty()

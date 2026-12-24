@@ -10,12 +10,12 @@ import ru.hollowhorizon.hollowengine.client.ui.widgets.tooltipOnHover
 import ru.hollowhorizon.hollowengine.common.animation.AnimationAssets
 import ru.hollowhorizon.hollowengine.common.animation.ModelAnimations
 import ru.hollowhorizon.hollowengine.common.attachments.api.sceneObjectOrNull
-import ru.hollowhorizon.hollowengine.common.attachments.components.BodyComponent
 import ru.hollowhorizon.hollowengine.common.colliders.fitEntityBox
 import ru.hollowhorizon.hollowengine.common.models.AnimationPlayMode
 import ru.hollowhorizon.hollowengine.common.models.AnimatorComponent
 import ru.hollowhorizon.hollowengine.common.models.ClipAnimationLayerSpec
-import ru.hollowhorizon.hollowengine.common.scene.edited
+import ru.hollowhorizon.hollowengine.common.models.AnimatorLayerSpec
+import ru.hollowhorizon.hollowengine.common.scene.ComponentConfig
 import ru.hollowhorizon.hollowengine.common.scene.sceneModels
 import ru.hollowhorizon.hollowengine.common.utils.rl
 import java.util.*
@@ -43,7 +43,7 @@ internal object BuiltinComponentEditors {
 @Composable
 private fun BodyExtras(scope: ComponentEditorScope) {
     val session = LocalEntityEditorSession.current ?: return
-    val body = scope.component as? BodyComponent ?: return
+    val body = scope.component as? ComponentConfig ?: return
     val root = session.entity?.sceneObjectOrNull ?: session.sceneRoot ?: return
     val pose = root.localTransform
     val sceneChanges = root.scene.onChanged.observe()
@@ -55,7 +55,7 @@ private fun BodyExtras(scope: ComponentEditorScope) {
         label = "${EntityEditorComponentLang.fitBody}  ${formatSize(fit.first)} × ${formatSize(fit.second)}",
         modifier = Modifier.size(100.percent, 24.px).tooltipOnHover(EntityEditorComponentLang.fitBodyHint),
     ) {
-        scope.change(body.edited { width = fit.first; height = fit.second })
+        scope.change(body.with("width", fit.first).with("height", fit.second))
     }
 }
 
@@ -67,7 +67,8 @@ private fun formatSize(value: Float): String = "%.2f".format(Locale.ROOT, value)
 @Composable
 private fun AnimatorExtras(scope: ComponentEditorScope) {
     val session = LocalEntityEditorSession.current ?: return
-    val component = scope.component as? AnimatorComponent ?: return
+    val component = scope.component as? ComponentConfig ?: return
+    val layers = (component["layers"] as? List<*>)?.filterIsInstance<AnimatorLayerSpec>().orEmpty()
     val modelPath =
         session.selectedNode?.sceneModels()?.firstOrNull()?.model ?: session.entity?.sceneObjectOrNull?.sceneModels()
             ?.firstOrNull()?.model ?: return
@@ -82,20 +83,19 @@ private fun AnimatorExtras(scope: ComponentEditorScope) {
     Text(EntityEditorComponentLang.playAnimation, tags = listOf("insp-label"))
     PillFlow {
         names.forEach { name ->
-            val playing = component.layers.any { it is ClipAnimationLayerSpec && it.animation == name }
+            val playing = layers.any { it is ClipAnimationLayerSpec && it.animation == name }
             Pill(name, playing) {
                 val next = if (playing) {
-                    component.withoutClip(name)
+                    layers.filterNot { it is ClipAnimationLayerSpec && it.animation == name }
                 } else {
-                    component.withLayer(
-                        ClipAnimationLayerSpec(
-                            animation = name,
-                            playMode = AnimationPlayMode.Loop,
-                            startGameTime = Minecraft.getInstance().level?.gameTime,
-                        )
+                    val layer = ClipAnimationLayerSpec(
+                        animation = name,
+                        playMode = AnimationPlayMode.Loop,
+                        startGameTime = Minecraft.getInstance().level?.gameTime,
                     )
+                    layers.filterNot { it.id == layer.id } + layer
                 }
-                scope.change(next)
+                scope.change(component.with("layers", next))
             }
         }
     }

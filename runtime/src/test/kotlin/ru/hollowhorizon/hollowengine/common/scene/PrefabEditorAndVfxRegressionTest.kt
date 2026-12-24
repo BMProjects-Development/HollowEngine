@@ -80,7 +80,8 @@ class PrefabEditorAndVfxRegressionTest {
             val node = assertNotNull(root.resolveRelative(hand.path))
             assertTrue(node.enabled)
             assertTrue(node.isVisible)
-            assertEquals(hand.spec.emission, (node.component(hand.id) as VfxEmitterSpec).emission)
+            val value = node.component(hand.id)
+            assertEquals(hand.spec.emission, if (value is ComponentConfig) value[VfxEmitterSpec::emission] else (value as VfxEmitterSpec).emission)
         }
     }
 

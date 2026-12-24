@@ -1,5 +1,6 @@
 package ru.hollowhorizon.hollowengine.common.scene
 
+import ru.hollowhorizon.hollowengine.common.ui.scene.UiHierarchy
 import java.util.UUID
 import kotlin.reflect.KClass
 
@@ -61,8 +62,8 @@ inline fun <reified T : Any> ComponentOwner.componentOfType(includeDisabled: Boo
 inline fun <reified T : Any> ComponentOwner.hasEnabledComponent(): Boolean = componentOfType<T>() != null
 
 fun ComponentOwner.setUniqueComponent(value: Any, enabled: Boolean = true): UUID {
-    val type = ComponentRegistry.canonicalType(value::class)
-    val existing = components.entries.firstOrNull { (_, current) -> ComponentRegistry.canonicalType(current::class) == type }
+    val type = ComponentRegistry.canonicalType(value.componentClass.kotlin)
+    val existing = components.entries.firstOrNull { (_, current) -> ComponentRegistry.canonicalType(current.componentClass.kotlin) == type }
     if (existing != null) {
         setComponent(existing.key, value)
         if (componentEnabled(existing.key) != enabled) setComponentEnabled(existing.key, enabled)
@@ -88,19 +89,26 @@ fun ComponentOwner.accepts(value: Any): Boolean = attachmentProblem(value, local
 internal fun ComponentOwner.attachmentProblem(
     value: Any, local: Boolean, replacing: UUID? = (value as? Component)?.idOn(this),
 ): String? {
-    if (!ComponentRules.of(value.javaClass).acceptsOwner(this) || !local && ComponentRegistry.ofOrNull(value::class) == null)
-        return "Component ${value::class.simpleName} is unavailable on this owner"
-    ComponentHierarchy.attachmentProblem(this, value.javaClass, replacing, value as? SceneScope)?.let { return it }
-    if (value is ComponentValidation && scene.extensionOrNull<ComponentLoad>() == null)
-        return value.configurationProblem(this)
+    val type = value.componentClass
+    if (!ComponentRules.of(type).acceptsOwner(this) || !local && ComponentRegistry.typeOf(value) == null)
+        return "Component ${type.simpleName} is unavailable on this owner"
+    ComponentHierarchy.attachmentProblem(this, type, replacing, value as? SceneScope)?.let { return it }
+    if (scene.extensionOrNull<ComponentLoad>() == null) {
+        if (value is ComponentValidation) return value.configurationProblem(this)
+        if (value is ComponentConfig) return value.configurationProblem(this)
+    }
     return null
+}
+
+internal fun ComponentConfig.configurationProblem(owner: ComponentOwner): String? = when {
+    isType<ChildOf>() -> ChildOf.targetProblem(owner, refAddress("target"))
+    owner is SceneObject -> UiHierarchy.configurationProblem(owner, this)
+    else -> null
 }
 
 /** Whether the editor's "Add component" menu may offer [type] on this owner. */
 fun ComponentOwner.canOfferInEditor(type: ComponentType<*>): Boolean {
     val rules = type.rules
     if (!rules.acceptsOwner(this)) return false
-    val scope = if (this is SceneObject && children.isNotEmpty() && SceneScope::class.java.isAssignableFrom(type.type.java))
-        type.create() as SceneScope else null
-    return ComponentHierarchy.attachmentProblem(this, type.type.java, scope = scope) == null
+    return ComponentHierarchy.attachmentProblem(this, type.type.java) == null
 }

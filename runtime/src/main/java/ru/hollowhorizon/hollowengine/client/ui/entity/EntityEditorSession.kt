@@ -59,7 +59,9 @@ internal class EntityEditorSession(
         private set
     val history = UndoHistory()
 
-    private val mirrorScene = Scene(sceneContext)
+    private val mirrorScene = Scene(object : SceneContext by sceneContext, ComponentDocument {
+        override val runsLifecycles = false
+    })
     val sceneRoot: SceneObject? get() = roots.find { it.name == (snapshot.primary ?: ROOT_NAME) }
     val roots: List<SceneObject> get() = mirrorScene.children
     val sceneOwner: Scene get() = mirrorScene
@@ -112,10 +114,10 @@ internal class EntityEditorSession(
             sceneRevision
             val node = selectedNode ?: mirrorScene
             fun entriesFor(node: ComponentOwner) = node.components.entries.mapNotNull { (instanceId, value) ->
-                if (value is NodeScriptComponent || VfxBranch.requiresOwnNode(value::class) || SceneComponentData.isUnknown(value)) {
+                if (value.componentClass == NodeScriptComponent::class.java || VfxBranch.requiresOwnNode(value.componentClass.kotlin) || SceneComponentData.isUnknown(value)) {
                     return@mapNotNull null
                 }
-                val descriptor = ComponentRegistry.ofOrNull(value::class) ?: return@mapNotNull null
+                val descriptor = ComponentRegistry.typeOf(value) ?: return@mapNotNull null
                 if (ComponentLabels.isHidden(descriptor.codec.descriptor)) return@mapNotNull null
                 entryOf(
                     component = value,
@@ -167,10 +169,19 @@ internal class EntityEditorSession(
         if (!expandedNodes.add(address)) expandedNodes.remove(address)
     }
 
+    private val awaitingDefaults = mutableMapOf<Pair<SceneAddress, UUID>, (SceneEdit.Component) -> Unit>()
+
     fun accept(next: EntityEditorSnapshot) {
         if (next.entityId != entityId || next.entityUuid != snapshot.entityUuid) return
         snapshot = next
         restore(next)
+        for ((key, receive) in awaitingDefaults.toMap()) {
+            val (address, id) = key
+            val owner = if (address.isScene) mirrorScene else resolveNode(address) ?: continue
+            val actual = owner.editComponentData(id, false) ?: continue
+            receive(SceneEdit.Component(address, id, null, actual))
+            awaitingDefaults.remove(key)
+        }
         if (resolveNode(selectedAddress) == null) selectedAddress = SceneAddress.scene()
         sceneRevision++
         pending = 0
@@ -230,10 +241,9 @@ internal class EntityEditorSession(
     }
 
     fun add(descriptor: ComponentType<*>) {
-        val value = descriptor.create()
         val node = selectedNode ?: mirrorScene
         val instanceId = UUID.randomUUID()
-        val after = SceneComponentData.encode(value, enabled = true, syncOnly = false) ?: return
+        val after = SceneComponentData.initial(descriptor)
         applySceneEdit(SceneEdit.Component(node.ownerAddress, instanceId, before = null, after = after))
     }
 
@@ -346,10 +356,14 @@ internal class EntityEditorSession(
 
     private fun applySceneEdit(edit: SceneEdit): Boolean {
         if (!submit(edit)) return false
+        var applied = edit
+        if (edit is SceneEdit.Component && edit.before == null) {
+            awaitingDefaults[edit.target to edit.id] = { applied = it }
+        }
         history.record(object : UndoStep {
             override val label = UndoLabel.EDIT
-            override fun undo() = submit(edit.inverse())
-            override fun redo() = submit(edit)
+            override fun undo() = submit(applied.inverse())
+            override fun redo() = submit(applied)
         })
         return true
     }

@@ -105,9 +105,7 @@ internal fun sceneEditorInspectorTarget(state: SceneEditorState, title: String):
                 history = document.history,
                 read = {
                     document.revision
-                    owner.takeUnless { it.isRemoved }?.component(selectedComponent)?.let {
-                        state.animations.inspectorSpec(owner, selectedComponent, it)
-                    }
+                    if (owner.isRemoved) null else state.config(owner, selectedComponent)
                 },
                 owner = owner,
                 fieldFocus = { path -> state.animations.focusField(owner, selectedComponent, path) },
@@ -152,8 +150,9 @@ internal fun sceneEditorInspectorTarget(state: SceneEditorState, title: String):
                 },
                 footerExtra = { current ->
                     if (owner !is SceneObject) return@sceneComponentInspector
-                    val childOf = current as? ChildOf ?: return@sceneComponentInspector
-                    val targetAddress = childOf.targetAddress
+                    val childOf = current.takeIf { it.isType<ChildOf>() } ?: return@sceneComponentInspector
+                    val targetAddress = childOf.refAddress("target")
+                    val pose = state.preview.node(owner.address) ?: return@sceneComponentInspector
                     val canAttach = targetAddress != null && owner.resolveAddress(targetAddress) != null
                     val relPath = PrefabOpEditor.relativePath(document.root, owner)
                     val animKey = AnimationComponentKey(relPath, selectedComponent)
@@ -170,9 +169,9 @@ internal fun sceneEditorInspectorTarget(state: SceneEditorState, title: String):
                         onAttachKeepPose = {
                             val addr = targetAddress ?: return@ChildOfKeepPoseActions
                             if (editableSession != null && animEntry != null && editableSession.isRecording) {
-                                editableSession.attachChildOfKeepingPose(owner, animKey, animEntry, addr)
+                                editableSession.attachChildOfKeepingPose(pose, animKey, animEntry, addr)
                             } else {
-                                val computed = ChildOfKeepPose.computeAttachOffsets(owner, addr)
+                                val computed = ChildOfKeepPose.computeAttachOffsets(pose, addr)
                                     ?: return@ChildOfKeepPoseActions
                                 val data = SceneComponentData.encode(computed, enabled = true)
                                     ?: return@ChildOfKeepPoseActions
@@ -189,9 +188,9 @@ internal fun sceneEditorInspectorTarget(state: SceneEditorState, title: String):
                         },
                         onDetachKeepPose = {
                             if (editableSession != null && animEntry != null && editableSession.isRecording) {
-                                editableSession.detachChildOfKeepingPose(owner, animKey, animEntry)
+                                editableSession.detachChildOfKeepingPose(pose, animKey, animEntry)
                             } else {
-                                val baked = ChildOfKeepPose.computeDetachLocalTransform(owner)
+                                val baked = ChildOfKeepPose.computeDetachLocalTransform(pose)
                                     ?: return@ChildOfKeepPoseActions
                                 val currentSpec = owner.component(selectedComponent) ?: childOf
                                 val disabledData = SceneComponentData.encode(currentSpec, enabled = false)
@@ -214,23 +213,7 @@ internal fun sceneEditorInspectorTarget(state: SceneEditorState, title: String):
                     )
                 },
             ) { updated ->
-                val resolved =
-                    when (val result = state.animations.recordSpecEditIfRecording(owner, selectedComponent, updated)) {
-                        SceneAnimationHost.SpecRecordResult.HandledByAnimation -> return@sceneComponentInspector
-                        is SceneAnimationHost.SpecRecordResult.ApplyToPrefab -> result.spec
-                    }
-                val data = SceneComponentData.encode(resolved, owner.componentEnabled(selectedComponent))
-                if (data != null) {
-                    document.edit(
-                        SceneEdit.Component(
-                            owner.ownerAddress,
-                            selectedComponent,
-                            owner.editComponentData(selectedComponent, false),
-                            data,
-                        ),
-                        "$compKey/value",
-                    )
-                }
+                state.editConfig(owner, selectedComponent, updated, "$compKey/value")
             }
         }
     }
@@ -246,7 +229,7 @@ private fun unifiedNodeInspector(state: SceneEditorState, address: SceneAddress)
     val document = state.prefabDocument
     val vfxDocument = state.vfxDocument
     val initial = vfxDocument.node(address)
-    val initialSpec = initial?.let(VfxBranch::surfaceSpec)
+    val initialSpec = initial?.let { node -> VfxBranch.settingsBinding(node)?.let(node::component) }
     val key = address.keyString()
     val icon = initialSpec?.let(::componentIcon) ?: initial?.let(WorldObjectParts::nodeIcon) ?: PartIcons.NODE
     val subtitle = initialSpec?.let(::componentLabel)
@@ -260,15 +243,15 @@ private fun unifiedNodeInspector(state: SceneEditorState, address: SceneAddress)
         headerContent = {
             document.revision
             val live = vfxDocument.node(address) ?: return@InspectorTarget
-            val liveSpec = VfxBranch.surfaceSpec(live)
+            val liveSpec = VfxBranch.settingsBinding(live)?.let { state.config(live, it) }
             val liveIcon = liveSpec?.let(::componentIcon) ?: WorldObjectParts.nodeIcon(live)
             val liveSubtitle = liveSpec?.let(::componentLabel)
             NodeHead(
                 name = live.name,
                 enabled = state.nodeEnabled(live),
                 canRename = vfxDocument.canEditStructure(address),
-                rendererBadge = liveSpec is VfxParticleRendererSpec,
-                underEmitter = live.parent?.let { VfxBranch.settings(it) is VfxEmitterSpec } == true,
+                rendererBadge = liveSpec?.isType<VfxParticleRendererSpec>() == true,
+                underEmitter = live.parent?.let { it.hasType<VfxEmitterSpec>() } == true,
                 fieldKey = key,
                 icon = liveIcon,
                 subtitle = liveSubtitle,
@@ -283,8 +266,8 @@ private fun unifiedNodeInspector(state: SceneEditorState, address: SceneAddress)
     ) {
         document.revision
         val live = vfxDocument.node(address) ?: return@InspectorTarget
-        val liveSpec = VfxBranch.surfaceSpec(live)
         val settingsId = VfxBranch.settingsBinding(live)
+        val liveSpec = settingsId?.let { state.config(live, it) }
         val adapter = remember(state, vfxDocument, address) { SceneVfxNodeAdapter(state, vfxDocument, address, key) }
 
         CompositionLocalProvider(
@@ -301,10 +284,11 @@ private fun unifiedNodeInspector(state: SceneEditorState, address: SceneAddress)
         ) {
             if (live.isUiNode()) {
                 SurfaceNodeSection(state, live)
-                if (live.componentOfType<UiWidget>(true) != null || UiHierarchy.surfaceOf(live.parent) != null ||
-                    live.components.values.all { it is UiSurface || it is ScreenProjection } &&
-                    live.componentsOfType<ScreenProjection>().any { it.audience == SurfaceAudience.Owner } &&
-                    live.componentsOfType<ScreenProjection>().all { it.audience == SurfaceAudience.Owner && it.influence == ViewInfluence.Unrestricted }
+                if (live.hasType<UiWidget>(true) || UiHierarchy.surfaceOf(live.parent) != null ||
+                    live.components.values.all { it.hasComponentType<UiSurface>() || it.hasComponentType<ScreenProjection>() } &&
+                    live.hasType<ScreenProjection>(true) && live.components.keys.mapNotNull { state.config(live, it) }
+                        .filter { it.isType<ScreenProjection>() }.all { it.complete && it[ScreenProjection::audience] == SurfaceAudience.Owner &&
+                            it[ScreenProjection::influence] == ViewInfluence.Unrestricted }
                 ) return@CompositionLocalProvider
             } else SceneComponentMenu(state, live)
             if (!live.isSynthetic && !live.isUiNode()) {
@@ -424,10 +408,10 @@ private fun unifiedNodeInspector(state: SceneEditorState, address: SceneAddress)
 
             if (liveSpec != null) {
                 Box(tags = listOf("insp-divider"))
-                if (liveSpec is VfxEmitterSpec && settingsId != null) {
+                if (liveSpec.isType<VfxEmitterSpec>()) {
                     EmitterSwitch(state, live, settingsId, editableSession)
                 }
-                val underEmitter = live.parent?.let { VfxBranch.settings(it) is VfxEmitterSpec } == true
+                val underEmitter = live.parent?.let { it.hasType<VfxEmitterSpec>() } == true
                 VfxNodeSpecFields(adapter, state, liveSpec, underEmitter = underEmitter)
             }
         }
@@ -473,7 +457,7 @@ private fun unifiedRootInspector(state: SceneEditorState, title: String): Inspec
             PreviewDataSection(state.playbackPreview)
             Folding(state, "stats", vfxText("section_stats"), VfxIcons.STATS) {
                 Readonly(vfxText("nodes"), countVfxNodes(document.root).toString())
-                Readonly(vfxText("expressions"), countVfxExpressions(document.root).toString())
+                Readonly(vfxText("expressions"), (state.preview.previewRoot?.let(::countVfxExpressions) ?: 0).toString())
             }
         }
 
@@ -628,18 +612,10 @@ private class SceneVfxNodeAdapter(
     override val history get() = document.history
     override fun beginGesture() = document.beginGesture()
     override fun endGesture() = document.endGesture()
-    override fun editSpec(spec: VfxNodeSpec, mergeKey: String?, label: UndoLabel?) {
-        val live = document.node(address)
-        val settingsId = live?.let(VfxBranch::settingsBinding)
-        val resolved = if (live != null && settingsId != null) {
-            when (val result = state.animations.recordSpecEditIfRecording(live, settingsId, spec)) {
-                SceneAnimationHost.SpecRecordResult.HandledByAnimation -> return
-                is SceneAnimationHost.SpecRecordResult.ApplyToPrefab -> result.spec as? VfxNodeSpec ?: spec
-            }
-        } else {
-            spec
-        }
-        document.editNodeSpec(address, resolved, mergeKey = mergeKey, label = label)
+    override fun editSpec(spec: ComponentConfig, mergeKey: String?, label: UndoLabel?) {
+        val node = document.node(address) ?: return
+        val id = VfxBranch.settingsBinding(node) ?: return
+        state.editConfig(node, id, spec, mergeKey, label)
     }
 
     override fun beamTargets(): List<Pair<SceneAddress, String>> {

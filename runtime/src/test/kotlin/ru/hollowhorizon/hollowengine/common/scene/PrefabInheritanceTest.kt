@@ -57,6 +57,12 @@ class PrefabInheritanceTest {
     private class TargetLink(var target: SceneAddress? = null) : Component()
 
     private fun assertNote(expectedLabel: String, expectedColor: ColorCfg = ColorCfg(), actual: Any?) {
+        if (actual is ComponentConfig) {
+            assertEquals(StyledNote::class, actual.type.type)
+            assertEquals(expectedLabel, actual["label"])
+            assertEquals(expectedColor, actual["color"])
+            return
+        }
         val note = assertNotNull(actual as? StyledNote)
         assertEquals(expectedLabel, note.label)
         assertEquals(expectedColor, note.color)

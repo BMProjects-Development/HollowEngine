@@ -31,12 +31,7 @@ class UiSurface(
     var background: UiColor? = null,
     var refreshRate: Float? = null,
 ) : Component(), SceneScope, TextureProvider {
-    override val textureOutputs get() = COLOR_OUTPUT
     override fun texture(output: String, context: TextureContext) = if (output in textureOutputs) context.surface(this) else null
-
-    private companion object {
-        val COLOR_OUTPUT = setOf("color")
-    }
 }
 
 /** An unset source refers to the surface on the projection's own node. */

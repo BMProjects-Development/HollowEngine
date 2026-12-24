@@ -377,8 +377,8 @@ class UiHierarchyTest : UiSceneFixture() {
                 assertTrue(reopened.diagnostics.isEmpty(), reopened.diagnostics.toString())
                 val duplicate = requireNotNull(reopened.root.scene.resolve(copy))
                 val icon = requireNotNull(duplicate.child("icon"))
-                assertSame(duplicate.child("title"), icon.componentOfType<UiAnchor>()?.target)
-                assertSame(reopened.root.child("other"), icon.componentOfType<UiAction>()?.target)
+                assertSame(duplicate.child("title"), icon.config<UiAnchor>()?.refAddress("target")?.let(icon::resolveAddress))
+                assertSame(reopened.root.child("other"), icon.config<UiAction>()?.refAddress("target")?.let(icon::resolveAddress))
             }
         }
     }

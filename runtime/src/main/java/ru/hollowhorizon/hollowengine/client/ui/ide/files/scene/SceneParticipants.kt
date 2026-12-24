@@ -18,7 +18,7 @@ import java.util.UUID
 
 /** An authored mirror for inspector values and an isolated, posed mirror for the world view. */
 internal class ParticipantPreview(val source: Participant, stage: Scene, val label: String) : AutoCloseable {
-    private val data = Scene(SceneContext.CLIENT_DATA)
+    private val data = Scene(object : SceneContext by SceneContext.CLIENT_DATA, ComponentDocument {})
     private val base = stage.context::worldSpace
     private val motion = SceneMotionPreview(base)
     private val display = Scene(ClientSceneContext(preserveUnresolvedBindings = true, placement = base), motion)

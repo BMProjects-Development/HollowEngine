@@ -185,7 +185,9 @@ internal class AnimationTimelineSession(
 
     fun addComponent(path: List<String>, spec: Any, isScene: Boolean = false, owner: UUID? = null): AnimationComponentKey? {
         val key = AnimationComponentKey(path, UUID.randomUUID(), isScene, owner)
-        if (!attachments.write(key, spec, true, label = UndoLabel("hollowengine.gui.rig_editor.attach"))) return null
+        val added = if (spec is ComponentType<*>) attachments.add(key, spec)
+            else attachments.write(key, spec, true, label = UndoLabel("hollowengine.gui.rig_editor.attach"))
+        if (!added) return null
         listing.touchComponent(key)
         return key
     }
@@ -247,8 +249,8 @@ internal class AnimationTimelineSession(
         val computed = if (key.isScene) ChildOfKeepPose.computeAttachOffsets(node.scene, targetAddress)
             else ChildOfKeepPose.computeAttachOffsets(node, targetAddress)
         if (computed == null) return false
-        val baseSpec = entry.spec as? ChildOf ?: return false
-        val keyedSpecNow = keyedSpec(key, baseSpec) as? ChildOf ?: baseSpec
+        if (entry.spec.componentClass != ChildOf::class.java) return false
+        val keyedSpecNow = keyedSpec(key, entry.spec)
         val wasEnabled = keyedComponentEnabled(key, entry.enabled)
         listing.touchComponent(key)
         return recorder.attach(key, entry, targetAddress, keyedSpecNow, computed, wasEnabled)
@@ -293,24 +295,26 @@ internal class AnimationTimelineSession(
     fun editComponentSpec(
         key: AnimationComponentKey,
         entry: AnimationComponentEntry,
-        after: Any,
+        updatedSpec: Any,
         mergeKey: String? = null,
     ) {
-        val shown = shownSpec(key, entry.spec)
+        val after = if (updatedSpec is Component) ComponentConfig.snapshot(updatedSpec) else updatedSpec
+        val base = if (entry.spec is Component) ComponentConfig.snapshot(entry.spec) else entry.spec
+        val shown = shownSpec(key, base)
         val changed = ComponentFields.changed(shown, after)
         if (changed.isEmpty()) return
 
         val animatable = ComponentFields.keyableChanges(shown, after)
         val (timed, unkeyed) = changed.partition { it in animatable && (isRecording || isAnimated(key, it)) }
         if (isRecording) {
-            recordComponentFields(key, entry.spec, after, timed)
+            recordComponentFields(key, base, after, timed)
         } else if (timed.isNotEmpty()) {
             listing.touchComponent(key)
             preview.holdFields(key, shown, after, timed)
         }
 
         if (unkeyed.isEmpty()) return
-        val updated = ComponentFields.copy(after, entry.spec, unkeyed) ?: return
+        val updated = ComponentFields.copy(after, base, unkeyed) ?: return
         attachments.write(key, updated, entry.enabled, mergeKey ?: "comp-${key.storageKey()}")
     }
 

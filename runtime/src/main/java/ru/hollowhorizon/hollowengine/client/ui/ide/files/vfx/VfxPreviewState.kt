@@ -5,6 +5,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import org.joml.Matrix4f
+import java.util.UUID
 import org.joml.Vector3f
 import ru.hollowhorizon.hollowengine.client.editor.GizmoProjector
 import ru.hollowhorizon.hollowengine.client.handlers.TickHandler
@@ -150,12 +151,36 @@ class VfxPreviewState(
         else it.scene.resolve(address)
     }
 
+    internal fun resolve(owner: ComponentOwner, id: UUID, config: ComponentConfig): ComponentConfig {
+        if (config.fullySpecified) return config
+        changes.observe()
+        val target = if (owner is Scene) previewRoot?.scene else node(owner.ownerAddress)
+        val component = target?.component(id) as? Component ?: return config
+        if (!config.type.type.java.isInstance(component)) return config
+        return target.scene.extensionOrNull<ComponentDefaults>()?.resolve(component, config) ?: config
+    }
+
+    internal var error by mutableStateOf<String?>(null)
+        private set
+
     /** The document retains its authored state while the preview plays on its own scene. */
     internal fun sync(document: HollowIdeVfxDocument, asset: String): Boolean {
         val root = document.root
         val docRevision = document.prefabDocument.revision
         if (sourceRoot === root && sourceRevision == docRevision) return false
-        val widget = root.componentOfType<UiWidget>(true) != null
+        return try {
+            synchronize(document, asset, root, docRevision).also { error = null }
+        } catch (failure: Exception) {
+            detach().close()
+            sourceRoot = root
+            sourceRevision = docRevision
+            error = failure.message ?: failure.javaClass.simpleName
+            false
+        }
+    }
+
+    private fun synchronize(document: HollowIdeVfxDocument, asset: String, root: SceneObject, docRevision: Int): Boolean {
+        val widget = root.hasType<UiWidget>(true)
         val particle = !widget && document.prefab.previewEmitter()
         val movable = !widget && !particle && document.prefab.ownerType == PrefabOwner.SCENE
         val current = previewRoot?.takeIf { sourceRoot === root &&
@@ -173,6 +198,7 @@ class VfxPreviewState(
         } else {
             val scene = Scene(ClientSceneContext(placement = worldSpace), if (movable) SceneMotionPreview(worldSpace) else null)
             try {
+                scene.setExtension(ComponentDefaults())
                 val display = if (widget) {
                     scene.create("preview").apply { addComponent<UiSurface>() }.create(root.name)
                 } else if (particle) {

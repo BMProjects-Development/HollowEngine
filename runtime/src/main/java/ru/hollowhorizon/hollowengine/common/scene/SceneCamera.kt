@@ -26,9 +26,8 @@ class SceneCamera(
     @EditorNotAnimated var fixedResolution: Boolean = false,
     @EditorNotAnimated var matchViewport: Boolean = false,
 ) : Component(), TextureProvider {
-    override val textureOutputs get() = COLOR
     val validClipRange get() = near.isFinite() && far.isFinite() && near > 0f && far > near
-    override fun texture(output: String, context: TextureContext) = if (output in COLOR) context.camera(this) else null
+    override fun texture(output: String, context: TextureContext) = if (output in textureOutputs) context.camera(this) else null
 
     /** With adaptive resolution, width and height define only the aspect ratio. */
     fun frameSize(outputWidth: Int, outputHeight: Int, limit: Int): SurfaceResolution? {
@@ -41,10 +40,6 @@ class SceneCamera(
         }
         val scale = minOf(minOf(outputWidth, limit).toDouble() / width, minOf(outputHeight, limit).toDouble() / height)
         return SurfaceResolution((width * scale).roundToInt().coerceAtLeast(1), (height * scale).roundToInt().coerceAtLeast(1))
-    }
-
-    private companion object {
-        val COLOR = setOf("color")
     }
 }
 

@@ -129,10 +129,10 @@ internal class SceneAnimationHost(
             }
         }
 
-        val rootAnimators = prefabDocument.root.components.values.filterIsInstance<AnimatorComponent>()
+        val rootAnimators = prefabDocument.root.components.values.filterIsInstance<ComponentConfig>().filter { it.isType<AnimatorComponent>() }
         for (component in rootAnimators) {
             val referenced =
-                component.animator.takeIf(String::isNotBlank)?.let(ResourceLocation::tryParse)?.let(AnimatorAssets::get)
+                (component["animator"] as? String)?.takeIf(String::isNotBlank)?.let(ResourceLocation::tryParse)?.let(AnimatorAssets::get)
             if (referenced != null) {
                 for (layer in referenced.layers) {
                     when (layer) {
@@ -142,7 +142,7 @@ internal class SceneAnimationHost(
                     }
                 }
             }
-            component.layers.filterIsInstance<ClipAnimationLayerSpec>().forEach { layer ->
+            (component["layers"] as? List<*>).orEmpty().filterIsInstance<ClipAnimationLayerSpec>().forEach { layer ->
                 addClipOption(layer.animation, seenIds, discovered)
             }
         }
@@ -240,12 +240,12 @@ internal class SceneAnimationHost(
     private fun initializeAnimator(first: SceneAnimOption) {
         if (prefabDocument.prefab.ownerType == PrefabOwner.SCENE) return
         val root = prefabDocument.root
-        val entries = root.components.entries.filter { it.value is AnimatorComponent }
+        val entries = root.components.entries.filter { it.value.hasComponentType<AnimatorComponent>() }
         if (entries.size > 1) return
         val entry = entries.singleOrNull()
-        val existing = entry?.value as? AnimatorComponent
-        if (!existing?.layers.isNullOrEmpty()) return
-        val linked = existing?.animator?.takeIf(String::isNotBlank)
+        val existing = entry?.value as? ComponentConfig
+        if (!(existing?.get("layers") as? List<*>).isNullOrEmpty()) return
+        val linked = (existing?.get("animator") as? String)?.takeIf(String::isNotBlank)
         val path = if (linked == null) CompanionMeta.subfilePath(assetPath, "animator.animator")
             else EditorAssetRegistry.resolveLocalProjectFile(linked, rootDir) ?: return
         val id = SceneAssetDrop.assetPathReference(path) ?: return
@@ -261,7 +261,7 @@ internal class SceneAnimationHost(
         if (runCatching { Minecraft.getInstance() }.getOrNull() != null) HollowIdeOverlay.reloadOpenFile(path)
 
         if (linked == null) {
-            val component = AnimatorComponent(animator = id, target = existing?.targetAddress)
+            val component = (existing ?: ComponentConfig.of<AnimatorComponent>()).with(AnimatorComponent::animator, id)
             val encoded = SceneComponentData.encode(component, enabled = entry == null || root.componentEnabled(entry.key)) ?: return
             val before = entry?.let { root.editComponentData(it.key, false) }
             prefabDocument.edit(SceneEdit.Component(root.address, entry?.key ?: UUID.randomUUID(), before, encoded))
@@ -351,17 +351,20 @@ internal class SceneAnimationHost(
         return AnimationComponentKey(path, id, owner is Scene)
     }
 
-    /** UI gestures edit the evaluated value, including when a key returns to the authored default. */
-    fun inspectorSpec(node: ComponentOwner, id: UUID, base: Any): Any {
-        val active = session?.takeIf { it.isRecording && document?.readOnly == false } ?: return base
-        if (base !is UiWidgetModifier && base !is UiWidget && base !is UiSurface && base !is UiProjection && base !is UiMarker)
-            return base
-        return active.shownSpec(componentKey(node, id), base)
+    private fun restConfig(node: ComponentOwner, id: UUID): ComponentConfig? {
+        val config = node.component(id) as? ComponentConfig ?: return null
+        return preview.resolve(node, id, config)
+    }
+
+    fun inspectorSpec(node: ComponentOwner, id: UUID): ComponentConfig? {
+        val rest = restConfig(node, id) ?: return null
+        val active = session?.takeIf { it.isRecording && document?.readOnly == false } ?: return rest
+        return active.shownSpec(componentKey(node, id), rest) as ComponentConfig
     }
 
     fun drivenValue(node: ComponentOwner, componentId: UUID, fieldPath: String): VfxDrivenValue? {
         val activeSession = session ?: return null
-        val baseSpec = node.component(componentId) ?: return null
+        val baseSpec = restConfig(node, componentId) ?: return null
         return activeSession.drivenValue(componentKey(node, componentId), fieldPath, baseSpec)
     }
 
@@ -370,30 +373,21 @@ internal class SceneAnimationHost(
         activeSession.focusField(componentKey(node, componentId), fieldPath)
     }
 
-    /**
-     * When auto-keying in an active `.anim` timeline, keys animatable changes on [node]/[componentId]
-     * in `.anim` rather than mutating the prefab's rest spec. Returns null if no changes remain
-     * for the prefab, or the remaining non-animatable spec to apply to the prefab.
-     */
-    fun recordSpecEditIfRecording(node: ComponentOwner, componentId: UUID, afterSpec: Any): SpecRecordResult {
-        val activeSession = session ?: return SpecRecordResult.ApplyToPrefab(afterSpec)
-        if (!activeSession.isRecording || document?.readOnly == true) return SpecRecordResult.ApplyToPrefab(afterSpec)
-        val beforeSpec = node.component(componentId) ?: return SpecRecordResult.ApplyToPrefab(afterSpec)
-        val shown = inspectorSpec(node, componentId, beforeSpec)
+    /** Records keyed channels and returns only the edit still owed to the prefab. */
+    fun recordEdit(node: ComponentOwner, componentId: UUID, afterSpec: ComponentConfig): ComponentConfig? {
+        val activeSession = session?.takeIf { it.isRecording && document?.readOnly == false } ?: return afterSpec
+        val beforeSpec = restConfig(node, componentId) ?: return null
+        val key = componentKey(node, componentId)
+        val shown = activeSession.shownSpec(key, beforeSpec)
         val changed = ComponentFields.changed(shown, afterSpec)
-        if (changed.isEmpty()) return SpecRecordResult.HandledByAnimation
+        if (changed.isEmpty()) return null
         val animatable = ComponentFields.keyableChanges(beforeSpec, afterSpec)
         val (animChanges, staticChanges) = changed.partition { it in animatable }
-        if (animChanges.isEmpty() && shown === beforeSpec) return SpecRecordResult.ApplyToPrefab(afterSpec)
+        if (animChanges.isEmpty() && shown === beforeSpec) return afterSpec
 
-        val key = componentKey(node, componentId)
         activeSession.recordComponentFields(key, beforeSpec, afterSpec, animChanges)
-        if (staticChanges.isEmpty()) return SpecRecordResult.HandledByAnimation
-        val partial =
-            ComponentFields.copy(afterSpec, beforeSpec, staticChanges) ?: return SpecRecordResult.ApplyToPrefab(
-                afterSpec
-            )
-        return SpecRecordResult.ApplyToPrefab(partial)
+        if (staticChanges.isEmpty()) return null
+        return ComponentFields.copy(afterSpec, beforeSpec, staticChanges) as ComponentConfig
     }
 
     fun close() {
@@ -422,11 +416,6 @@ internal class SceneAnimationHost(
         if (trimmed.isEmpty()) return null
         if ('/' in trimmed || '\\' in trimmed || ".." in trimmed || ':' in trimmed) return null
         return trimmed
-    }
-
-    sealed interface SpecRecordResult {
-        data object HandledByAnimation : SpecRecordResult
-        data class ApplyToPrefab(val spec: Any) : SpecRecordResult
     }
 }
 

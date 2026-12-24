@@ -1,21 +1,19 @@
 package ru.hollowhorizon.hollowengine.client.ui.ide.files.vfx
 
+import ru.hollowhorizon.hollowengine.common.scene.*
 import androidx.compose.runtime.*
 import kotlinx.coroutines.isActive
 import ru.hollowhorizon.hollowengine.client.scene.ClientSceneContext
 import ru.hollowhorizon.hollowengine.client.ui.Box
 import ru.hollowhorizon.hollowengine.client.ui.Modifier
 import ru.hollowhorizon.hollowengine.client.ui.drawBehind
-import ru.hollowhorizon.hollowengine.common.scene.Scene
-import ru.hollowhorizon.hollowengine.common.scene.cloneConfig
-import ru.hollowhorizon.hollowengine.common.scene.edited
 import ru.hollowhorizon.hollowengine.common.vfx.*
 
 /**
  * The material being edited on its own, turning slowly in an empty view.
  */
 @Composable
-internal fun VfxMaterialPreview(state: VfxInspectorState, surface: VfxSurfaceSpec) {
+internal fun VfxMaterialPreview(state: VfxInspectorState, surface: ComponentConfig) {
     val preview = state.materialPreview
     val previewScene = remember { Scene(ClientSceneContext()) }
     val previewRoot = remember(previewScene) {
@@ -31,16 +29,9 @@ internal fun VfxMaterialPreview(state: VfxInspectorState, surface: VfxSurfaceSpe
     LaunchedEffect(spec) {
         val target = previewRoot.children.firstOrNull() ?: return@LaunchedEffect
         val existingSpec = VfxBranch.settings(target)
-        if (existingSpec == null) {
-            target.attach(spec, id = VfxBranch.settingsId)
-        } else if (existingSpec::class != spec::class) {
-            target.detach(VfxBranch.settingsId)
-            target.attach(spec, id = VfxBranch.settingsId)
-        } else {
-            target.setComponent(VfxBranch.settingsId, spec)
-        }
-
-        val mesh = VfxBranch.mesh(spec)
+        if (existingSpec != null && !spec.type.type.isInstance(existingSpec)) target.detach(VfxBranch.settingsId)
+        if (!SceneComponentData.set(target, VfxBranch.settingsId, spec.encode(true), false)) return@LaunchedEffect
+        val mesh = VfxBranch.mesh(VfxBranch.settings(target))
         val existingMesh = VfxBranch.meshBinding(target)
         when {
             mesh != null && existingMesh != null -> target.setComponent(existingMesh, mesh)
@@ -72,10 +63,12 @@ internal fun VfxMaterialPreview(state: VfxInspectorState, surface: VfxSurfaceSpe
 }
 
 /** The node the preview draws: [surface] alone, facing the camera where needed. */
-private fun previewSpec(surface: VfxSurfaceSpec): VfxNodeSpec = when (surface) {
-    is VfxMeshSpec -> surface.cloneConfig()
-    is VfxPlaneSpec -> surface.edited { facing = VfxFacing.CAMERA }
-    else -> VfxPlaneSpec(material = surface.material, tint = surface.tint)
+private fun previewSpec(surface: ComponentConfig) = when {
+    surface.isType<VfxMeshSpec>() -> surface
+    surface.isType<VfxPlaneSpec>() -> surface.with(VfxPlaneSpec::facing, VfxFacing.CAMERA)
+    else -> ComponentConfig.of<VfxPlaneSpec>()
+        .with(VfxPlaneSpec::material, surface[VfxSurfaceSpec::material])
+        .with(VfxPlaneSpec::tint, surface[VfxSurfaceSpec::tint])
 }
 
 /** A preview camera that frames a one block surface at the origin. */

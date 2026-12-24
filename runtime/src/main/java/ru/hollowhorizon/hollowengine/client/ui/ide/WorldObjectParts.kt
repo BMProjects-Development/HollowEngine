@@ -25,6 +25,7 @@ import ru.hollowhorizon.hollowengine.common.events.ClientOnly
 import ru.hollowhorizon.hollowengine.common.models.*
 import ru.hollowhorizon.hollowengine.common.scene.SceneAddress
 import ru.hollowhorizon.hollowengine.common.scene.SceneObject
+import ru.hollowhorizon.hollowengine.common.scene.hasComponentType
 import ru.hollowhorizon.hollowengine.common.utils.math.Mat4f
 import ru.hollowhorizon.hollowengine.common.utils.math.MutableMat4f
 import java.util.*
@@ -96,7 +97,7 @@ internal object WorldObjectParts {
 
     fun visibleComponents(node: ComponentOwner): List<Map.Entry<UUID, Any>> =
         node.components.entries.filterNot { (_, value) ->
-            value is ModelArmature || ComponentRegistry.ofOrNull(value::class)?.codec?.descriptor?.let(
+            value.hasComponentType<ModelArmature>() || ComponentRegistry.typeOf(value)?.codec?.descriptor?.let(
                 ComponentLabels::isHidden
             ) == true
         }
@@ -124,14 +125,14 @@ internal object WorldObjectParts {
     fun nodeIcon(node: SceneObject): String {
         if (node.modelSource != null) {
             val definition = node.modelSource as? NodeDefinition
-            val hasMesh = definition?.mesh != null || node.components.values.any { it is Mesh }
+            val hasMesh = definition?.mesh != null || node.components.values.any { it.hasComponentType<Mesh>() }
             return when {
                 !node.enabled -> PartIcons.INVISIBLE
                 hasMesh -> PartIcons.MESH
                 else -> PartIcons.BONE
             }
         }
-        return if (node.hasModelArmature()) PartIcons.MODEL else PartIcons.NODE
+        return if (node.components.values.any { it.hasComponentType<ModelArmature>() }) PartIcons.MODEL else PartIcons.NODE
     }
 
     /** Appends the visible components and child nodes of [node] at [depth] directly from live [SceneObject]s. */

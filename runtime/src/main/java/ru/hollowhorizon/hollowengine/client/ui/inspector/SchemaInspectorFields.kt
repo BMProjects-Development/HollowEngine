@@ -11,6 +11,9 @@ import kotlinx.serialization.descriptors.*
 import kotlinx.serialization.serializer
 import net.minecraft.resources.ResourceLocation
 import ru.hollowhorizon.hollowengine.api.schema.*
+import ru.hollowhorizon.hollowengine.client.ui.*
+import ru.hollowhorizon.hollowengine.client.utils.lang
+import ru.hollowhorizon.hollowengine.common.scene.ComponentConfig
 import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorWidget
 import ru.hollowhorizon.hollowengine.common.scene.SceneAddress
 import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
@@ -27,8 +30,17 @@ internal fun <T : Any> AutoFields(
     path: String,
     query: String = "",
     excluded: Set<String> = emptySet(),
+    allowReset: Boolean = true,
     onChange: (T) -> Unit,
 ) {
+    if (value is ComponentConfig) {
+        FieldRows(owner, descriptor, query, excluded) { index, name, label, hints ->
+            val field = value.type.schema[name] ?: return@FieldRows
+            @Suppress("UNCHECKED_CAST")
+            ConfigField(owner, descriptor, index, label, hints, value, field, "$path/$name", allowReset) { onChange(it as T) }
+        }
+        return
+    }
     val schema = ComponentSchema.of(value) ?: return
     FieldRows(owner, descriptor, query, excluded) { index, name, label, hints ->
         val field = schema[name] ?: return@FieldRows
@@ -43,9 +55,6 @@ internal fun <T : Any> AutoFields(
 internal fun GeneratedAccess.withInspectorValue(field: SchemaField, next: Any?): Any =
     when (this) {
         is GeneratedData -> heCopy { i -> heCopyField(i, if (i == field.index) next else heRead(i)) }
-        is GeneratedComponentConfig -> heCopyConfig().also {
-            it.heWrite(field.index, heCopyField(field.index, next))
-        }
         else -> error("Missing generated copy operation for ${javaClass.name}")
     }
 
@@ -54,32 +63,69 @@ private fun SchemaValue(
     owner: ResourceLocation?, parent: SerialDescriptor, index: Int, label: String?, hints: FieldHints,
     data: GeneratedAccess, field: SchemaField, path: String, onChange: (Any) -> Unit,
 ) {
-    val descriptor = parent.getElementDescriptor(index)
-    val kind = descriptor.nonNullOriginal
-    val current = data.heRead(field.index)
-    val description = ComponentLabels.fieldDescription(parent, index)
-    fun update(next: Any?) {
+    FieldControl(owner, parent, index, label, hints, data.heRead(field.index), field, path) { next ->
         val edited = try {
             data.withInspectorValue(field, next)
         } catch (_: IllegalArgumentException) {
             // A data class can reject a combination of otherwise valid field values.
-            return
+            return@FieldControl
         }
         onChange(edited)
     }
+}
 
+@Composable
+private fun ConfigField(
+    owner: ResourceLocation?, parent: SerialDescriptor, index: Int, label: String, hints: FieldHints,
+    data: ComponentConfig, field: SchemaField, path: String, allowReset: Boolean, onChange: (ComponentConfig) -> Unit,
+) {
+    val descriptor = parent.getElementDescriptor(index)
+    if (!allowReset && field in data) {
+        FieldControl(owner, parent, index, label, hints, data[field], field, path) { onChange(data.with(field, it)) }
+        return
+    }
+    if (field !in data) {
+        Row(tags = listOf("insp-input-row")) {
+            FieldLabel(label, ComponentLabels.fieldDescription(parent, index))
+            InspectorButton("hollowengine.gui.inspector.default_value".lang, icon = InspectorIcons.ADD,
+                id = "$path-override") {
+                val initial = data[field] ?: field.initialValue(owner, descriptor.nonNullOriginal, hints)
+                if (initial != null || descriptor.isNullable) onChange(data.with(field, initial))
+            }
+        }
+        return
+    }
+    Row(tags = listOf("insp-input-row")) {
+        Column(modifier = Modifier.size(0.px, UiLength.Fit).grow(1f)) {
+            FieldControl(owner, parent, index, label, hints, data[field], field, path) {
+                onChange(data.with(field, it))
+            }
+        }
+        InspectorIconButton(InspectorIcons.REMOVE, "hollowengine.gui.inspector.reset_value".lang,
+            id = "$path-reset") { onChange(data.reset(field)) }
+    }
+}
+
+@Composable
+private fun FieldControl(
+    owner: ResourceLocation?, parent: SerialDescriptor, index: Int, label: String?, hints: FieldHints,
+    current: Any?, field: SchemaField, path: String, update: (Any?) -> Unit,
+) {
+    val descriptor = parent.getElementDescriptor(index)
+    val kind = descriptor.nonNullOriginal
+    val description = ComponentLabels.fieldDescription(parent, index)
     if (kind.serialName == SceneAddress.serializer().descriptor.serialName) {
-        SceneAddressField(label, description, current as? SceneAddress, descriptor.isNullable, path, field.componentTarget, ::update)
+        SceneAddressField(label, description, current as? SceneAddress, descriptor.isNullable, path, field.componentTarget, update)
         return
     }
     val widget = hints.widget ?: kind.annotations.filterIsInstance<EditorWidget>().firstOrNull()?.id
     if (descriptor.isNullable) {
         OptionalField(label, description, path, current, kind.kind == PrimitiveKind.BOOLEAN && widget == null,
-            initial = { field.initialValue(owner, kind, hints) }, onChange = ::update) {
-            if (current != null) SchemaControl(owner, field.declaredType, field.codec, kind, null, null, hints, current, path, widget, ::update)
+            initial = { field.initialValue(owner, kind, hints) }, onChange = update) {
+            if (current != null) SchemaControl(owner, field.declaredType, field.codec, kind, null, null, hints, current, path, widget, update)
         }
     } else if (current != null) {
-        SchemaControl(owner, field.declaredType, field.codec, kind, label, description, hints, current, path, widget, ::update)
+        SchemaControl(owner, field.declaredType, field.codec, kind, label, description, hints, current, path, widget, update)
     }
 }
 

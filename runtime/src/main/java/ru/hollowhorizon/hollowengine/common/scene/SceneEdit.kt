@@ -191,7 +191,12 @@ private fun SceneEdit.Component.applyComponent(node: ComponentOwner, syncOnly: B
         return node.detach(id)
     }
     if (data.contains("state")) return false
-    if (node !is SceneObject || current is Component || syncOnly || node.scene.context.enforcesExtensions) {
+    if (!syncOnly && node.scene.context is ComponentDocument && current == null && SceneComponentData.typeOf(data) == null) {
+        SceneComponentData.restoreUnknown(node, id, data)
+        return true
+    }
+    if (node.scene.context is ComponentDocument || node !is SceneObject || current is Component ||
+        syncOnly || node.scene.context.enforcesExtensions) {
         return SceneComponentData.set(node, id, data, syncOnly = syncOnly)
     }
     val value = SceneComponentData.readPrefab(data, side = node.scene.context.side)

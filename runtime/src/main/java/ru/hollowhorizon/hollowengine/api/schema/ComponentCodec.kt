@@ -34,14 +34,13 @@ class ComponentCodec<T : Any>(
         }
     }
 
-    override fun serialize(encoder: Encoder, value: T) = encode(encoder, value, null)
+    override fun serialize(encoder: Encoder, value: T) = encode(encoder, null, (value as GeneratedAccess)::heRead)
 
-    private fun encode(encoder: Encoder, value: T, selected: Set<String>?, source: SchemaValues? = null) {
-        val access = value as GeneratedAccess
+    private fun encode(encoder: Encoder, selected: Set<String>?, source: SchemaValues) {
         encoder.encodeStructure(descriptor) {
             fields.forEachIndexed { index, field ->
                 if (selected != null && field.key !in selected) return@forEachIndexed
-                val stored = if (source == null) access.heRead(field.index) else source.value(field.index)
+                val stored = source.value(field.index)
                 encodeSerializableElement(descriptor, index, checkNotNull(field.codec), stored)
             }
         }
@@ -53,6 +52,10 @@ class ComponentCodec<T : Any>(
 
     private fun decode(decoder: Decoder, target: Any) {
         val access = target as GeneratedAccess
+        for ((index, value) in read(decoder)) access.heAssign(index, value)
+    }
+
+    private fun read(decoder: Decoder): Map<Int, Any?> {
         val changes = linkedMapOf<Int, Any?>()
         decoder.decodeStructure(descriptor) {
             while (true) {
@@ -62,22 +65,29 @@ class ComponentCodec<T : Any>(
                 changes[field.index] = decodeSerializableElement(descriptor, index, checkNotNull(field.codec))
             }
         }
-        for ((index, value) in changes) access.heAssign(index, value)
+        return changes
     }
+
+    internal fun readFields(tag: CompoundTag): Map<Int, Any?> =
+        NBTFormat.deserialize(object : DeserializationStrategy<Map<Int, Any?>> {
+            override val descriptor = this@ComponentCodec.descriptor
+            override fun deserialize(decoder: Decoder) = read(decoder)
+        }, tag)
 
     fun restore(target: Any, tag: CompoundTag) {
         val fields = (target as? ComponentDataUpgrade)?.upgradeFields(tag) ?: tag
-        NBTFormat.deserialize(object : DeserializationStrategy<Unit> {
-            override val descriptor = this@ComponentCodec.descriptor
-            override fun deserialize(decoder: Decoder) = decode(decoder, target)
-        }, fields)
+        val access = target as GeneratedAccess
+        for ((index, value) in readFields(fields)) access.heAssign(index, value)
     }
 
     fun save(value: T, selected: Set<String>?, source: SchemaValues? = null, format: NBTFormat = NBTFormat): CompoundTag =
-        format.serialize(object : SerializationStrategy<T> {
+        saveFields(selected, source ?: SchemaValues((value as GeneratedAccess)::heRead), format)
+
+    internal fun saveFields(selected: Set<String>?, source: SchemaValues, format: NBTFormat = NBTFormat): CompoundTag =
+        format.serialize(object : SerializationStrategy<SchemaValues> {
             override val descriptor = this@ComponentCodec.descriptor
-            override fun serialize(encoder: Encoder, value: T) = encode(encoder, value, selected, source)
-        }, value) as CompoundTag
+            override fun serialize(encoder: Encoder, value: SchemaValues) = encode(encoder, selected, value)
+        }, source) as CompoundTag
 
     fun save(value: T): CompoundTag = NBTFormat.serialize(this, value) as CompoundTag
 

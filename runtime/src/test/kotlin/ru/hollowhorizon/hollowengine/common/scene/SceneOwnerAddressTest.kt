@@ -183,7 +183,7 @@ class SceneOwnerAddressTest {
             assertNotNull(root.component(id))
             assertNull(root.scene.component(id))
             assertTrue(document.history.redo())
-            assertSame(root, assertIs<Link>(root.scene.component(id)).target)
+            assertEquals(root.address, assertIs<ComponentConfig>(root.scene.component(id))["target"])
             document.encode()
         }
         val prefab = ScenePrefab.read(bytes)

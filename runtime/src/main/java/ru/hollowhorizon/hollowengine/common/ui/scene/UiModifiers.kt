@@ -177,15 +177,8 @@ class UiAnchor(
     /** An unset reference uses the parent's content box. A broken reference keeps the normal layout. */
     var target: SceneObject? by nodeRef()
 
-    override fun configurationProblem(owner: ComponentOwner): String? {
-        val node = owner as SceneObject
-        val address = refAddress("target") ?: return null
-        if (address.owner != null) return "An anchor must target the same UI surface"
-        val target = node.resolveAddress(address) ?: return null
-        if (UiHierarchy.surfaceOf(node) !== UiHierarchy.surfaceOf(target))
-            return "An anchor must target the same UI surface"
-        return null
-    }
+    override fun configurationProblem(owner: ComponentOwner) =
+        UiHierarchy.anchorProblem(owner as SceneObject, refAddress("target"))
 }
 
 @Registerable

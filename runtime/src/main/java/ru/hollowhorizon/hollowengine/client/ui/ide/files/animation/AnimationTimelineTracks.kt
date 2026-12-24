@@ -132,7 +132,7 @@ internal class AnimationTimelineTracks(
         for (entry in entries) {
             val key = entry.key
             val group = group(componentGroupPath(key, entry.spec), componentKey(key))
-            group.sourceName = ComponentRegistry.ofOrNull(entry.spec::class)?.id?.path?.substringAfterLast('/')
+            group.sourceName = ComponentRegistry.typeOf(entry.spec)?.id?.path?.substringAfterLast('/')
             if (entry.owned) group.lanes += attachments.windowLane(key)
             val stored = byComponent[key].orEmpty().associateBy { ComponentFields.fieldName(entry.spec, it.property) }
             fun add(name: String, property: AnimProperty<*>, field: ComponentFields.Field? = null) {

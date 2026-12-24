@@ -70,9 +70,13 @@ internal class AnimationKeyRecorder(
 
     fun attach(
         key: AnimationComponentKey, entry: AnimationComponentEntry, target: SceneAddress,
-        before: ChildOf, after: ChildOf, wasEnabled: Boolean,
+        before: Any, after: ChildOf, wasEnabled: Boolean,
     ): Boolean {
-        val base = entry.spec as? ChildOf ?: return false
+        val base = entry.spec
+        val oldWeight = ComponentFields.read(before, "weight")?.singleOrNull() ?: return false
+        val oldPosition = ComponentFields.read(before, "positionOffset") ?: return false
+        val oldRotation = ComponentFields.read(before, "rotationOffset") ?: return false
+        val oldScale = ComponentFields.read(before, "scaleOffset") ?: return false
         val enabled = tracks.propertyOf(fieldId(key, ComponentFields.ENABLED_PROPERTY)) ?: return false
         val position = tracks.propertyOf(fieldId(key, "positionOffset")) ?: return false
         val rotation = tracks.propertyOf(fieldId(key, "rotationOffset")) ?: return false
@@ -81,17 +85,21 @@ internal class AnimationKeyRecorder(
         if (listOf(enabled, position, rotation, scale, weight).any(timeline::isLocked)) return false
         val label = UndoLabel(animationKey("child_of_attach_keep_pose"))
         timeline.history.transaction {
-            if (base.targetAddress != target) {
-                val updated = base.edited { setRefAddress("target", target) }
+            if (entry.targetAddress() != target) {
+                val updated = when (base) {
+                    is ChildOf -> ComponentConfig.snapshot(base)
+                    is ComponentConfig -> base
+                    else -> return false
+                }.with("target", target)
                 if (!attachments.write(key, updated, entry.enabled, label = label)) return false
             }
             timeline.edit(label) {
                 transition(enabled, floatArrayOf(1f), floatArrayOf(wasEnabled.channel()))
-                if (before.weight != after.weight)
-                    transition(weight, floatArrayOf(after.weight), floatArrayOf(before.weight))
-                transition(position, after.positionOffset.channels(), before.positionOffset.channels())
-                transition(rotation, after.rotationOffset.channels(), before.rotationOffset.channels())
-                transition(scale, after.scaleOffset.channels(), before.scaleOffset.channels())
+                if (oldWeight != after.weight)
+                    transition(weight, floatArrayOf(after.weight), floatArrayOf(oldWeight))
+                transition(position, after.positionOffset.channels(), oldPosition)
+                transition(rotation, after.rotationOffset.channels(), oldRotation)
+                transition(scale, after.scaleOffset.channels(), oldScale)
             }
             preview.releaseComponent(key)
         }

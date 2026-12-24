@@ -7,6 +7,7 @@ import androidx.compose.runtime.mutableStateSetOf
 import androidx.compose.runtime.setValue
 import org.lwjgl.glfw.GLFW
 import ru.hollowhorizon.hollowengine.client.editor.*
+import ru.hollowhorizon.hollowengine.client.history.UndoLabel
 import ru.hollowhorizon.hollowengine.client.ui.UiEvent
 import ru.hollowhorizon.hollowengine.client.ui.UiPointer
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.HollowIdePrefabDocument
@@ -21,6 +22,7 @@ import ru.hollowhorizon.hollowengine.client.ui.widgets.OrbitCameraTurn
 import ru.hollowhorizon.hollowengine.client.ui.widgets.SceneViewportState
 import ru.hollowhorizon.hollowengine.common.animation.NodeTrackProperty
 import ru.hollowhorizon.hollowengine.common.models.AnimatorComponent
+import ru.hollowhorizon.hollowengine.common.models.ComponentFields
 import ru.hollowhorizon.hollowengine.common.scene.*
 import ru.hollowhorizon.hollowengine.common.ui.scene.UiHierarchy
 import ru.hollowhorizon.hollowengine.common.ui.scene.UiSurface
@@ -110,7 +112,21 @@ internal class SceneEditorState(
         }
     }
 
-    /** Returns the [SceneGizmoHost] driving component handles for [selected], or null when nothing is selected. */
+    fun config(owner: ComponentOwner, id: UUID) = animations.inspectorSpec(owner, id)
+
+    fun editConfig(owner: ComponentOwner, id: UUID, next: ComponentConfig, mergeKey: String?, label: UndoLabel? = null) {
+        if (owner.isRemoved || owner.scene !== root.scene || prefabDocument.readOnly) return
+        val current = owner.component(id) as? ComponentConfig ?: return
+        if (current.type != next.type) return
+        val change = animations.recordEdit(owner, id, next) ?: return
+        if (owner is SceneObject && change.isType<VfxNodeSpec>() && VfxBranch.settingsBinding(owner) == id) {
+            vfxDocument.editNodeSpec(owner.address, change, mergeKey, label)
+        } else {
+            val enabled = owner.componentEnabled(id)
+            prefabDocument.edit(SceneEdit.Component(owner.ownerAddress, id, current.encode(enabled), change.encode(enabled)), mergeKey)
+        }
+    }
+
     fun gizmoHost(selected: SceneAddress?): SceneGizmoHost? {
         val address = selected ?: return null
         val node = vfxDocument.node(address) ?: return null
@@ -127,7 +143,7 @@ internal class SceneEditorState(
             return AnimationBoneGizmoTarget(timeline, pose, address)
         }
         val node = vfxDocument.node(address) ?: return null
-        if (node === root || node.componentOfType<UiWidget>(true) != null) return null
+        if (node === root || node.hasType<UiWidget>(true)) return null
         val pose = preview.node(address) ?: return null
         if (SceneConstraintSolver.hasEffectiveConstraint(pose)) return null
         val session = animations.session
@@ -293,47 +309,43 @@ internal class SceneEditorState(
     }
 
     private inner class EditorGizmoHost(
-        override val selectedNode: SceneObject,
+        private val authored: SceneObject,
     ) : SceneGizmoHost, VfxDrivenLookup {
-        override val root: SceneObject get() = this@SceneEditorState.root
+        override val selectedNode get() = preview.node(authored.address)
+        override val root get() = preview.previewRoot ?: this@SceneEditorState.root
         override val selectedComponentId: UUID? get() = this@SceneEditorState.selectedComponent
         override val showComponentHandles: Boolean get() = preview.showShape
-        override fun poseOf(node: SceneObject): SceneObject = preview.node(node.address) ?: node
+        override fun poseOf(node: SceneObject): SceneObject = node
 
         override fun beginEdit() = beginGesture()
 
         override fun endEdit() = endGesture()
+        override fun restoreEdit(restore: () -> Unit) = prefabDocument.history.rollback()
 
         override fun <T : Any> editComponent(node: SceneObject, componentId: UUID, next: T, mergeKey: String?) {
-            if (node.isRemoved) return
-            val afterSpec = when (val result = animations.recordSpecEditIfRecording(node, componentId, next)) {
-                SceneAnimationHost.SpecRecordResult.HandledByAnimation -> return
-                is SceneAnimationHost.SpecRecordResult.ApplyToPrefab -> result.spec
+            if (node.isRemoved || authored.isRemoved) return
+            val source = if (node.scene === prefabDocument.root.scene) node else authored
+            val change = when (next) {
+                is ComponentConfig -> next
+                is Component -> {
+                    val shown = node.component(componentId) as? Component ?: return
+                    val original = config(source, componentId) ?: return
+                    val before = ComponentConfig.snapshot(shown)
+                    val updated = ComponentConfig.snapshot(next)
+                    ComponentFields.copy(updated, original, ComponentFields.changed(before, updated)) as? ComponentConfig ?: return
+                }
+                else -> return
             }
-            if (afterSpec is VfxNodeSpec && VfxBranch.settingsBinding(node) == componentId) {
-                vfxDocument.editNodeSpec(node.address, afterSpec)
-                return
-            }
-            val encoded =
-                SceneComponentData.encode(afterSpec, node.componentEnabled(componentId), syncOnly = false) ?: return
-            prefabDocument.edit(
-                SceneEdit.Component(
-                    node.address,
-                    componentId,
-                    node.editComponentData(componentId, syncOnly = false),
-                    encoded
-                ),
-                mergeKey = mergeKey,
-            )
+            editConfig(source, componentId, change, mergeKey)
         }
 
         override fun driven(node: SceneObject, componentId: UUID, fieldPath: String): VfxDrivenValue? =
-            animations.drivenValue(node, componentId, fieldPath)
+            animations.drivenValue(authored, componentId, fieldPath)
     }
 
     private companion object {
         fun hasSimulatableComponents(node: SceneObject): Boolean {
-            if (node.components.values.any { it is VfxNodeSpec || it is AnimatorComponent }) return true
+            if (node.components.values.any { it.hasComponentType<VfxNodeSpec>() || it.hasComponentType<AnimatorComponent>() }) return true
             for (child in node.children) {
                 if (hasSimulatableComponents(child)) return true
             }

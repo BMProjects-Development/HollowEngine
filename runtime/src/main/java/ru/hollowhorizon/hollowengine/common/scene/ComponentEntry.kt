@@ -31,13 +31,13 @@ internal class ComponentEntry(
         component?.awake()
     }
 
-    fun replaceUnbound(value: Component, failures: SceneFailures) {
+    fun replaceUnbound(value: Any, failures: SceneFailures) {
         destroy(failures)
-        value.bindOwner(owner, id)
+        (value as? Component)?.bindOwner(owner, id)
         data = value
     }
 
-    override val type = ComponentRegistry.canonicalType(initial::class)
+    override val type = ComponentRegistry.canonicalType(initial.componentClass.kotlin)
 
     fun validate() {
         check(store.contains(this) && !owner.isRemoved && !owner.scene.isClosed) { "Stale component reference $id" }

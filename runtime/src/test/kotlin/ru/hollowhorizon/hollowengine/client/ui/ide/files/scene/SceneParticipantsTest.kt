@@ -200,7 +200,7 @@ class SceneParticipantsTest : SceneEditorFixture() {
                     val two = cast.actors.getValue(second)
                     fun fov(model: SceneObject) = (model.child("Hand")!!.component(cameraId) as SceneCamera).fov
                     assertEquals(75f, fov(one.root))
-                    assertEquals(55f, fov(one.rest))
+                    assertEquals(55f, assertIs<ComponentConfig>(one.rest.child("Hand")!!.component(cameraId))["fov"])
                     assertEquals(55f, fov(two.root))
                     assertNotNull(one.root.child("Hand")!!.component(temporary.id))
                     assertNull(one.rest.child("Hand")!!.component(temporary.id))

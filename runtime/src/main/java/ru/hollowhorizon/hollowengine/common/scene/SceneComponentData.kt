@@ -31,6 +31,15 @@ internal object SceneComponentData {
 
     data class Value(val data: Any, val enabled: Boolean)
 
+    fun typeOf(tag: CompoundTag): ComponentType<*>? =
+        ResourceLocation.tryParse(tag.getString("type"))?.let(ComponentRegistry::ofOrNull)
+
+    fun initial(type: ComponentType<*>, fields: CompoundTag = CompoundTag()) = CompoundTag().apply {
+        putString("type", type.id.toString())
+        putBoolean("enabled", true)
+        put("data", fields)
+    }
+
     fun write(owner: ComponentOwner, syncOnly: Boolean = false) = CompoundTag().apply {
         for ((id, value) in owner.components) {
             if (syncOnly && owner.isLocal(id)) continue
@@ -106,9 +115,20 @@ internal object SceneComponentData {
         val data = tag.get("data") as? CompoundTag ?: return false
         val previous = owner.component(id)
         val existing = previous?.takeUnless { replace && it is Unresolved }
-        if (existing != null && ComponentRegistry.canonicalType(existing::class) != type.type) return false
+        if (existing != null && ComponentRegistry.canonicalType(existing.componentClass.kotlin) != type.type) return false
+        if (owner.scene.context is ComponentDocument) {
+            require(!syncOnly)
+            val config = runCatching { ComponentConfig.read(type, tag) }.getOrNull() ?: return false
+            if (owner.attachmentProblem(config, local = false, replacing = id) != null) return false
+            put(owner, id, Value(config, tag.getBoolean("enabled")))
+            return true
+        }
         val component = (existing ?: type.create(owner.scene.context.side.takeIf { owner.scene.context.runsLifecycles })) as Component
         if (!owner.accepts(component)) return false
+        if (!syncOnly) owner.scene.extensionOrNull<ComponentDefaults>()?.let { defaults ->
+            if (existing == null) defaults.capture(component, type)
+            else if (replace) defaults.resetMissing(component, type, data)
+        }
         val section = if (!syncOnly && tag.contains("state")) tag.getCompound("state") else null
         val codec = if (syncOnly) component.schema().syncCodec else type.codec
         if (component is ComponentValidation && owner.scene.extensionOrNull<ComponentLoad>() == null) {
@@ -143,31 +163,35 @@ internal object SceneComponentData {
     }
 
     fun readSceneComponent(raw: CompoundTag, scene: Scene): Value =
-        readPrefab(absolute(raw), copyPayload = false, side = scene.context.side)
+        readPrefab(absolute(raw), copyPayload = false, scene = scene)
 
     fun readPrefabResolvingSelf(rawTag: CompoundTag, selfRoot: SceneObject): Value? {
         val tag = resolveSelf(rawTag, selfRoot)
         return runCatching {
-            readPrefab(tag, copyPayload = tag === rawTag, side = selfRoot.scene.context.side)
+            readPrefab(tag, copyPayload = tag === rawTag, scene = selfRoot.scene)
         }.getOrNull()
     }
 
     /** A caller remapping a private copy of the tag may hand that copy off to the component. */
-    fun readPrefab(tag: CompoundTag, copyPayload: Boolean = true, side: LogicalSide? = null): Value {
+    fun readPrefab(tag: CompoundTag, copyPayload: Boolean = true, scene: Scene? = null, side: LogicalSide? = scene?.context?.side): Value {
         val key = requireNotNull(ResourceLocation.tryParse(tag.getString("type"))) { "Invalid component type" }
         val data = requireNotNull(tag.get("data")) { "Missing data for component '$key'" }
         val type = ComponentRegistry.ofOrNull(key)
             ?: return Value(Unresolved(if (copyPayload) tag.copy() else tag), false)
+        if (scene?.context is ComponentDocument) return Value(ComponentConfig.read(type, tag), tag.getBoolean("enabled"))
         val payload = (if (copyPayload) data.copy() else data) as CompoundTag
-        val instance = type.create(side).also { type.codec.restore(it, payload) }
+        val instance = type.create(side).also {
+            scene?.extensionOrNull<ComponentDefaults>()?.capture(it, type)
+            type.codec.restore(it, payload)
+        }
         return Value(instance, tag.getBoolean("enabled"))
     }
 
     fun validatePrefab(owner: ComponentOwner?, id: UUID, value: Value) {
         if (value.data !is Unresolved) {
-            val rules = ComponentRules.of(value.data.javaClass)
+            val rules = ComponentRules.of(value.data.componentClass)
             require(if (owner is Scene) rules.acceptsOwner(owner) else rules.acceptsType(SceneObject::class)) {
-                "Component ${value.data::class.simpleName} cannot be attached to this scene object"
+                "Component ${value.data.componentClass.simpleName} cannot be attached to this scene object"
             }
         }
         val current = owner?.component(id) ?: return
@@ -176,13 +200,13 @@ internal object SceneComponentData {
 
     private fun typeOf(value: Any): ResourceLocation? =
         if (value is Unresolved) ResourceLocation.tryParse(value.raw.getString("type"))
-        else ComponentRegistry.idFor(value::class)
+        else ComponentRegistry.typeOf(value)?.id
 
     fun put(owner: ComponentOwner, id: UUID, value: Value) {
         val data = value.data
         val current = owner.component(id)
         val sameType = current != null && data !is Unresolved &&
-            ComponentRegistry.canonicalType(current::class) == ComponentRegistry.canonicalType(data::class)
+            ComponentRegistry.canonicalType(current.componentClass.kotlin) == ComponentRegistry.canonicalType(data.componentClass.kotlin)
         if (sameType) {
             if (current !== data) owner.setComponent(id, data)
             if (owner.componentEnabled(id) != value.enabled) owner.setComponentEnabled(id, value.enabled)
@@ -198,7 +222,7 @@ internal object SceneComponentData {
         }
     }
 
-    fun synced(value: Any): Boolean = ComponentRegistry.ofOrNull(value::class)?.synced == true
+    fun synced(value: Any): Boolean = ComponentRegistry.typeOf(value)?.synced == true
 
     /** Unresolved operations may have come from a world save or the resource editor. */
     fun forNetwork(tag: CompoundTag): CompoundTag? {
@@ -232,6 +256,7 @@ internal object SceneComponentData {
 
     fun encode(value: Any, enabled: Boolean, projection: ComponentProjection, source: SchemaValues? = null): CompoundTag? {
         val syncOnly = projection == ComponentProjection.NETWORK
+        if (value is ComponentConfig) return if (syncOnly) forNetwork(value.encode(enabled)) else value.encode(enabled)
         if (value is Unresolved) return if (syncOnly) null else value.raw.copy()
         val type = ComponentRegistry.ofOrNull(value::class) ?: return null
         if (syncOnly && !type.synced) return null

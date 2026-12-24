@@ -12,13 +12,18 @@ internal class ComponentPath(
     private val sceneMembers: List<Member>? = parent?.sceneMembers,
 ) {
     class Member(val type: Class<*>, val enabled: Boolean, val id: UUID? = null, val scope: SceneScope? = null) {
+        val isScope get() = SceneScope::class.java.isAssignableFrom(type)
         var checking = false
         var available = false
     }
 
-    private val boundary = members.firstOrNull { SceneScope::class.java.isAssignableFrom(it.type) }
+    private val boundary = members.firstOrNull { it.isScope }
     private val enclosing: ComponentPath? = parent?.let { if (it.boundary != null) it else it.enclosing }
-    val scope: SceneScope? get() = enclosing?.boundary?.scope
+    fun acceptsExtensions(rules: ComponentRules): Boolean {
+        val provider = enclosing?.boundary
+        if (provider == null || provider.scope != null) return rules.acceptsExtensions(scene, provider?.scope)
+        return rules.extensions.all { it.java.isAssignableFrom(provider.type) }
+    }
 
     fun childProblem(type: Class<*>? = null): String? {
         if (type != null && ComponentRules.of(type).rootOnly) return "${type.simpleName} requires a scene owner"
@@ -39,19 +44,20 @@ internal class ComponentPath(
     /** Preview a new child with one initial component, without creating an object or running its lifecycle. */
     fun canCreateChild(type: Class<*>): Boolean {
         val rules = ComponentRules.of(type)
-        if (!rules.acceptsType(SceneObject::class) || !rules.acceptsExtensions(scene, boundary?.scope ?: scope) ||
+        if (!rules.acceptsType(SceneObject::class) ||
             childProblem(type) != null) return false
         val candidate = Member(type, true)
-        return ComponentPath(scene, this, listOf(candidate)).violation(candidate) == null
+        val child = ComponentPath(scene, this, listOf(candidate))
+        return child.acceptsExtensions(rules) && child.violation(candidate) == null
     }
 
     /** Evaluate providers from this snapshot, independently of callback and load order. */
     fun available(member: Member): Boolean {
         if (member.available) return true
         if (!member.enabled || member.checking || parent?.childProblem(member.type) != null) return false
-        if (!ComponentRules.of(member.type).acceptsExtensions(scene, scope)) return false
+        if (!acceptsExtensions(ComponentRules.of(member.type))) return false
         var host = enclosing
-        while (host?.boundary?.scope is TemplateChildrenOwner) host = host.enclosing
+        while (host?.boundary?.type?.let { TemplateChildrenOwner::class.java.isAssignableFrom(it) } == true) host = host.enclosing
         if (host != null && !host.available(checkNotNull(host.boundary))) return false
         member.checking = true
         member.available = violation(member, active = true) == null
@@ -66,7 +72,7 @@ internal class ComponentPath(
                 ComponentSearch.SCENE -> return sceneMembers?.any { other ->
                     other !== subject && type.isAssignableFrom(other.type) && (!enabledOnly || other.enabled)
                 } ?: scene.components.any { (id, value) ->
-                    type.isInstance(value) && (!enabledOnly || scene.componentEnabled(id))
+                    type.isAssignableFrom(value.componentClass) && (!enabledOnly || scene.componentEnabled(id))
                 }
                 ComponentSearch.SCOPE -> {
                     val host = enclosing ?: return false
@@ -112,8 +118,8 @@ internal class ComponentPath(
         ): ComponentPath {
             val members = buildList {
                 for ((id, value) in owner.components) {
-                    if (value is Component && id != omit)
-                        add(Member(value.javaClass, owner.componentEnabled(id), id, value as? SceneScope))
+                    if ((value is Component || value is ComponentConfig) && id != omit)
+                        add(Member(value.componentClass, owner.componentEnabled(id), id, value as? SceneScope))
                 }
                 if (add != null) add(Member(add, true, scope = scope))
             }
@@ -190,7 +196,7 @@ internal object ComponentHierarchy {
         val source = if (node?.sceneSource?.isModelAsset == true) ModelArmature::class.java else null
         path.parent?.childProblem(source)?.let { return issue(it) }
         for (member in path.members) {
-            if (!ComponentRules.of(member.type).acceptsExtensions(path.scene, path.scope))
+            if (!path.acceptsExtensions(ComponentRules.of(member.type)))
                 return issue("${member.type.simpleName} requires an extension missing from the destination scene")
             path.parent?.childProblem(member.type)?.let { return issue(it) }
             val rule = path.violation(member, editing = if (editing) owner else null) ?: continue
@@ -208,13 +214,13 @@ internal object ComponentHierarchy {
     fun attachmentProblem(owner: ComponentOwner, type: Class<*>, replacing: UUID? = null, scope: SceneScope? = null): String? {
         if (!Component::class.java.isAssignableFrom(type)) return null
         if (SceneScope::class.java.isAssignableFrom(type) &&
-            (owner !is SceneObject || owner.components.any { (id, value) -> id != replacing && value is SceneScope })
+            (owner !is SceneObject || owner.components.any { (id, value) -> id != replacing && SceneScope::class.java.isAssignableFrom(value.componentClass) })
         ) return "Only one scope can be attached to a scene object"
         val rules = ComponentRules.of(type)
         if (rules.isUnique) {
             val canonical = ComponentRegistry.canonicalType(type.kotlin)
             for ((id, current) in owner.components) {
-                if (id != replacing && ComponentRegistry.canonicalType(current::class) == canonical)
+                if (id != replacing && ComponentRegistry.canonicalType(current.componentClass.kotlin) == canonical)
                     return "Duplicate unique component ${type.simpleName} on owner"
             }
         }
@@ -226,13 +232,14 @@ internal object ComponentHierarchy {
         ) return null
         val path = ComponentPath.of(owner, omit = replacing, add = type, scope = scope)
         problem(owner, path, recursive, editing = true)?.let { return it }
-        if (owner is SceneObject && scope != null && scope !is TemplateChildrenOwner && owner.childScope == null)
+        if (owner is SceneObject && SceneScope::class.java.isAssignableFrom(type) &&
+            !TemplateChildrenOwner::class.java.isAssignableFrom(type) && owner.childScope == null)
             return SceneConstraintSolver.splitProblem(owner, descendantsOnly = true)
         return null
     }
 
     fun removalProblem(owner: ComponentOwner, id: UUID): String? {
-        val type = owner.component(id)?.javaClass ?: return null
+        val type = owner.component(id)?.componentClass ?: return null
         val dependencies = owner.scene.dependencies
         val recursive = dependencies.affectsChildren(type)
         if (!recursive && !dependencies.affectsOwner(type)) return null
@@ -242,8 +249,10 @@ internal object ComponentHierarchy {
     fun placementProblem(node: SceneObject, parent: SceneObject?): String? {
         val path = ComponentPath.of(node, parent?.let { ComponentPath.of(it) })
         problem(node, path, true)?.let { return it }
-        val destination = parent?.childScope?.takeUnless { it is TemplateChildrenOwner } ?: parent?.spatialScope
-        if (node.spatialScope !== destination) {
+        val destination = parent?.takeIf { candidate ->
+            candidate.components.values.any { it.hasComponentType<SceneScope>() && !it.hasComponentType<TemplateChildrenOwner>() }
+        } ?: parent?.spatialBoundary
+        if (node.spatialBoundary !== destination) {
             SceneConstraintSolver.splitProblem(node, descendantsOnly = false)?.let { return it }
         }
         return parent?.let { UiHierarchy.referenceProblem(node, it) }
@@ -256,7 +265,8 @@ internal object ComponentHierarchy {
             }
             problem(node, path, false)?.let(::report)
             for (value in node.components.values) {
-                (value as? ComponentValidation)?.configurationProblem(node)?.let(::report)
+                if (value is ComponentConfig) value.configurationProblem(node)?.let(::report)
+                else (value as? ComponentValidation)?.configurationProblem(node)?.let(::report)
             }
             for (child in node.children) visit(child, ComponentPath.of(child, path))
         }

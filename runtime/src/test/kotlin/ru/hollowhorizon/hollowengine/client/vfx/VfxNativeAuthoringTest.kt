@@ -119,8 +119,8 @@ class VfxNativeAuthoringTest {
                 assertFalse(plane.enabled)
                 assertEquals(7f, plane.localTransform.translation.x, 1e-4f)
                 val emitterSpec =
-                    VfxBranch.settings(assertNotNull(reopened.root.findNamed("emitter"))) as VfxEmitterSpec
-                assertEquals(VfxValue.Const(50f), emitterSpec.emission.rate)
+                    assertNotNull(reopened.root.findNamed("emitter")?.config<VfxEmitterSpec>())
+                assertEquals(VfxValue.Const(50f), emitterSpec[VfxEmitterSpec::emission].rate)
                 assertTrue(reopened.diagnostics.any { it.op == missing })
             }
         } finally {
@@ -203,12 +203,11 @@ class VfxNativeAuthoringTest {
         HollowIdeVfxDocument(effectBytes()).use { document ->
             assertNull(document.error)
             val plane = assertNotNull(document.root.findNamed("plane"))
-            val mesh = plane.components.entries.single { it.value is Mesh }
+            val mesh = assertNotNull(plane.configEntry<Mesh>())
             val before = plane.editComponentData(mesh.key, syncOnly = true)
-            val replacement = assertIs<Mesh>(mesh.value).edited {
-                source = MeshSource.Procedural(BuiltInMeshIds.CUBE.toString())
-                material = MaterialRef.Inline(color = Color(0.5f, 1f, 1f))
-            }
+            val replacement = assertIs<ComponentConfig>(mesh.value)
+                .with(Mesh::source, MeshSource.Procedural(BuiltInMeshIds.CUBE.toString()))
+                .with(Mesh::material, MaterialRef.Inline(color = Color(0.5f, 1f, 1f)))
             val edit = SceneEdit.Component(
                 plane.address, mesh.key, before, SceneComponentData.encode(replacement, enabled = true),
             )
@@ -221,14 +220,14 @@ class VfxNativeAuthoringTest {
                 assertNull(reopened.error)
                 val target = assertNotNull(reopened.root.findNamed("plane"))
                 assertEquals(plane.address, target.address)
-                val actualMesh = assertIs<Mesh>(target.component(mesh.key))
-                assertEquals(replacement.source, actualMesh.source)
-                assertEquals(replacement.material, actualMesh.material)
+                val actualMesh = assertIs<ComponentConfig>(target.component(mesh.key))
+                assertEquals(replacement[Mesh::source], actualMesh[Mesh::source])
+                assertEquals(replacement[Mesh::material], actualMesh[Mesh::material])
                 val animator =
-                    assertNotNull(reopened.root.components.values.filterIsInstance<AnimatorComponent>().singleOrNull())
+                    assertNotNull(reopened.root.config<AnimatorComponent>())
                 val clip = assertNotNull(
                     AnimationAssets.of(
-                        assertIs<ClipAnimationLayerSpec>(animator.layers.single()).animation,
+                        assertIs<ClipAnimationLayerSpec>(animator[AnimatorComponent::layers].single()).animation,
                         client = true
                     )
                 )
@@ -824,7 +823,7 @@ class VfxNativeAuthoringTest {
             val added = assertNotNull(
                 document.addChildNode(
                     parent = null,
-                    spec = VfxPlaneSpec(),
+                    spec = ComponentConfig.of<VfxPlaneSpec>(),
                     name = "emitter",
                     transform = VfxTransform(position = Vec3f(1f, 2f, 3f)),
                 ),

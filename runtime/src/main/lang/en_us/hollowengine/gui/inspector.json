@@ -1,4 +1,6 @@
 {
+  "default_value": "Default",
+  "reset_value": "Reset to default",
   "add": "Add",
   "asset_missing": "No such file in the loaded packs: %s",
   "asset_use": "Use %s",

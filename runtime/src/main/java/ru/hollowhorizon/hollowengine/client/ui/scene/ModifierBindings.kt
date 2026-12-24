@@ -5,6 +5,7 @@ import ru.hollowhorizon.hollowengine.api.schema.GeneratedAccess
 import ru.hollowhorizon.hollowengine.client.ui.Modifier
 import ru.hollowhorizon.hollowengine.client.ui.authoredProperty
 import ru.hollowhorizon.hollowengine.client.ui.style.UiStyleProp
+import ru.hollowhorizon.hollowengine.common.scene.ComponentConfig
 import ru.hollowhorizon.hollowengine.common.ui.scene.UiStyleModifier
 
 /** Registration and the component class belong in the same file for incremental compilation. */
@@ -23,18 +24,29 @@ abstract class ModifierBindings {
         check(declarations.putIfAbsent(type, properties) == null)
     }
 
-    private fun index(component: UiStyleModifier, property: UiStyleProp<*>): Int {
-        val index = declarations.getValue(component.javaClass).indexOf(property)
-        require(index >= 0) { "${property.name} does not belong to ${component.javaClass.simpleName}" }
+    private fun index(type: Class<*>, property: UiStyleProp<*>): Int {
+        val index = declarations.getValue(type).indexOf(property)
+        require(index >= 0) { "${property.name} does not belong to ${type.simpleName}" }
         return index
     }
 
     @Suppress("UNCHECKED_CAST")
     fun <T> read(component: UiStyleModifier, property: UiStyleProp<T>): T? =
-        (component as GeneratedAccess).heRead(index(component, property)) as T?
+        (component as GeneratedAccess).heRead(index(component.javaClass, property)) as T?
+
+    @Suppress("UNCHECKED_CAST")
+    internal fun <T> read(component: ComponentConfig, property: UiStyleProp<T>): T? {
+        val type = component.type
+        return component[type.schema.fields[index(type.type.java, property)]] as T?
+    }
 
     fun <T> write(component: UiStyleModifier, property: UiStyleProp<T>, value: T?) {
-        (component as GeneratedAccess).heAssign(index(component, property), value)
+        (component as GeneratedAccess).heAssign(index(component.javaClass, property), value)
+    }
+
+    internal fun <T> write(component: ComponentConfig, property: UiStyleProp<T>, value: T?): ComponentConfig {
+        val type = component.type
+        return component.with(type.schema.fields[index(type.type.java, property)], value)
     }
 
     internal fun defaultValue(type: Class<*>, index: Int): Any? =

@@ -32,7 +32,7 @@ internal val SchemaField.componentTarget: KClass<*>?
     get() = (declaredType?.classifier as? KClass<*>)?.takeIf { Component::class.java.isAssignableFrom(it.java) }
 
 private fun ComponentOwner.matchesTarget(type: KClass<*>?) =
-    if (type == null) this is SceneObject else components.values.any(type::isInstance)
+    if (type == null) this is SceneObject else components.values.any { type.java.isAssignableFrom(it.componentClass) }
 
 /** Pure scene tree option collection and readable path formatting for [SceneAddressField]. */
 internal object SceneAddressPicker {
@@ -163,7 +163,7 @@ internal object SceneAddressPicker {
     private fun nodeIcon(node: SceneObject): String {
         if (node.modelSource != null) {
             val hasMesh =
-                (node.modelSource as? NodeDefinition)?.mesh != null || node.components.values.any { it is Mesh }
+                (node.modelSource as? NodeDefinition)?.mesh != null || node.components.values.any { Mesh::class.java.isAssignableFrom(it.componentClass) }
             return if (hasMesh) SceneNodeIcons.MESH else SceneNodeIcons.BONE
         }
         return if (node.hasModelArmature()) SceneNodeIcons.MODEL else SceneNodeIcons.BONE

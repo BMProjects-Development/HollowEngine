@@ -86,9 +86,9 @@ internal object DecalGizmoProvider : ComponentGizmoProvider<Decal> {
             origin = Vec3f(extent.width * 0.5f, 0f, 0f),
             axis = Vec3f.X_AXIS,
             color = GizmoColors.AXIS_X,
-            readout = { (component.width + it * 2f).coerceAtLeast(MIN_EXTENT) },
+            readout = { (extent.width + it * 2f).coerceAtLeast(MIN_EXTENT) },
         ) { delta ->
-            component.edited { width = (component.width + delta * 2f).coerceAtLeast(MIN_EXTENT) }
+            component.edited { width = (extent.width + delta * 2f).coerceAtLeast(MIN_EXTENT) }
         }
 
         decalHandle(

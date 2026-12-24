@@ -5,7 +5,7 @@ import ru.hollowhorizon.hollowengine.client.ui.Column
 import ru.hollowhorizon.hollowengine.client.ui.Row
 import ru.hollowhorizon.hollowengine.client.ui.ide.ChildOfKeepPoseActions
 import ru.hollowhorizon.hollowengine.client.ui.ide.PartIcons
-import ru.hollowhorizon.hollowengine.client.ui.ide.componentItems
+import ru.hollowhorizon.hollowengine.client.ui.ide.componentTypeItems
 import ru.hollowhorizon.hollowengine.client.ui.widgets.UiDropdown
 import ru.hollowhorizon.hollowengine.client.ui.ide.componentIcon
 import ru.hollowhorizon.hollowengine.client.ui.ide.componentLabel
@@ -21,10 +21,7 @@ import ru.hollowhorizon.hollowengine.client.ui.ide.files.scene.ImageSourceField
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.scene.SceneMotionFields
 import ru.hollowhorizon.hollowengine.common.ui.scene.UiImage
 import ru.hollowhorizon.hollowengine.common.models.ComponentFields
-import ru.hollowhorizon.hollowengine.common.scene.ChildOf
-import ru.hollowhorizon.hollowengine.common.scene.SceneObject
-import ru.hollowhorizon.hollowengine.common.scene.ComponentRegistry
-import ru.hollowhorizon.hollowengine.common.scene.ChildOfKeepPose
+import ru.hollowhorizon.hollowengine.common.scene.*
 import java.util.*
 
 private const val AnimationIcon = PartIcons.MODEL
@@ -224,7 +221,7 @@ private fun NodeComponentsSection(state: AnimationEditorState, path: List<String
                         icon = PartIcons.ADD,
                         expanded = expanded,
                         onExpandedChange = { expanded = it },
-                        items = componentItems(choices) { choice ->
+                        items = componentTypeItems(choices) { choice ->
                             session.addComponent(path, choice, isScene = true)?.let { state.select(path, it) }
                         },
                     )
@@ -239,7 +236,7 @@ private fun NodeComponentsSection(state: AnimationEditorState, path: List<String
                     icon = PartIcons.ADD,
                     expanded = attachExpanded,
                     onExpandedChange = { attachExpanded = it },
-                    items = componentItems(choices) { choice ->
+                    items = componentTypeItems(choices) { choice ->
                         session.addComponent(path, choice)?.let { state.select(path, it) }
                     },
                 )
@@ -271,8 +268,9 @@ internal fun AnimationComponentFields(
     root: SceneObject?, onRemoved: () -> Unit,
 ) {
     val key = entry.key
-    val shown = session.shownSpec(key, entry.spec)
-    val descriptor = ComponentRegistry.ofOrNull(shown::class) ?: return
+    val base = if (entry.spec is Component) ComponentConfig.snapshot(entry.spec) else entry.spec
+    val shown = session.shownSpec(key, base)
+    val descriptor = ComponentRegistry.typeOf(shown) ?: return
 
     AnimationKeyStatusBanner(
         isRecording = session.isRecording,
@@ -305,8 +303,8 @@ internal fun AnimationComponentFields(
         LocalInspectorSceneOwner provides (if (key.isScene) host?.scene else host),
     ) {
         val node = host
-        val excluded = if (shown is UiImage && node != null && root != null) {
-            ImageSourceField(root, node, key.id, shown) {
+        val excluded = if (descriptor.type == UiImage::class && node != null && root != null) {
+            ImageSourceField(root, node, key.id, shown as ComponentConfig) {
                 session.editComponentSpec(key, entry, it)
             }
             setOf("texture", "provider", "surface")
@@ -315,9 +313,9 @@ internal fun AnimationComponentFields(
             session.editComponentSpec(key, entry, changed, mergeKey = "comp-${key.storageKey()}")
         }
     }
-    if (shown is ChildOf && (!key.isScene || key.owner != null)) {
+    if (descriptor.type == ChildOf::class && (!key.isScene || key.owner != null)) {
         val node = host
-        val targetAddress = shown.targetAddress
+        val targetAddress = entry.targetAddress(shown)
         val canAttach = node != null && targetAddress != null && node.resolveAddress(targetAddress) != null
         val canDetach = node != null && session.shownComponentEnabled(key, entry.enabled)
         ChildOfKeepPoseActions(

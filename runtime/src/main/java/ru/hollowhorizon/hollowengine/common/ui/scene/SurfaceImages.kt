@@ -28,6 +28,18 @@ fun textureOutputsOf(value: Any): List<TextureSource.Output> = SurfaceImages.out
 internal object SurfaceImages {
     fun outputs(value: Any): List<TextureSource.Output> = buildList {
         when (value) {
+            is ComponentConfig -> when {
+                value.isType<UiImage>() -> value[UiImage::provider]?.let(::add)
+                value.isType<UiFilter>() -> {
+                    (value["effect"] as? UiFilterEffect.Shader)?.let { addAll(it.providers.values) }
+                    value[UiFilter::mask]?.provider?.let(::add)
+                }
+                value.isType<UiBackground>() -> {
+                    val paint = value["background"]
+                    if (paint is UiPaint.Shader) addAll(paint.material.providers.values)
+                    if (paint is UiPaint.Image) paint.provider?.let(::add)
+                }
+            }
             is TextureSource.Output -> add(value)
             is UiImage -> value.provider?.let(::add)
             is UiFilter -> {
@@ -44,16 +56,20 @@ internal object SurfaceImages {
 
     private fun inputs(node: SceneObject, value: Any): Collection<SceneAddress> = buildList {
         when (value) {
+            is ComponentConfig -> when {
+                value.isType<UiImage>() && value[UiImage::provider] == null -> value.refAddress("surface")?.let(::add)
+                value.isType<UiFilter>() -> if (value.type.schema.property("surfaces") in value) addAll(value[UiFilter::surfaces].values)
+            }
             is UiImage -> if (value.provider == null) value.refAddress("surface")?.let(::add)
             is UiFilter -> addAll(value.surfaces.values)
         }
-        for (link in outputs(value)) if (link.resolve(node) is UiSurface) add(link.target.node)
+        for (link in outputs(value)) if (link.target.resolveComponent(node)?.hasComponentType<UiSurface>() == true) add(link.target.node)
     }
 
     fun problem(node: SceneObject, value: Any): String? {
         for (link in outputs(value)) {
             val component = node.resolveAddress(link.target.node)?.component(link.target.id) ?: continue
-            if (component !is TextureProvider || link.output !in component.textureOutputs) {
+            if (link.output !in component.declaredTextureOutputs()) {
                 return "Invalid texture output '${link.output}' on ${link.target.node.path.joinToString("/")}"
             }
         }
@@ -61,14 +77,14 @@ internal object SurfaceImages {
     }
 
     fun placementProblem(branch: SceneObject, parent: SceneObject): String? {
-        if (parent.childScope is LocalSceneScope) return null
+        if (parent.hasType<UiSceneView>(true)) return null
         val surface = UiHierarchy.surfaceOf(parent) ?: return null
         if (surface === UiHierarchy.surfaceOf(branch.parent)) return null
         fun check(node: SceneObject): String? {
             for (value in node.components.values) {
                 cycle(node, inputs(node, value), surface)?.let { return it }
             }
-            return if (node.childScope == null) node.children.firstNotNullOfOrNull(::check) else null
+            return if (!node.components.values.any { it.hasComponentType<SceneScope>() }) node.children.firstNotNullOfOrNull(::check) else null
         }
         return check(branch)
     }
@@ -87,15 +103,15 @@ internal object SurfaceImages {
                 path.joinToString(" -> ") { it.address.path.joinToString("/") }
             fun scan(widget: SceneObject): String? {
                 for (value in widget.components.values) for (ref in inputs(widget, value)) {
-                    val target = widget.surfaceAt(ref)?.sceneObject ?: continue
+                    val target = widget.resolveAddress(ref)?.takeIf { it.hasType<UiSurface>(true) } ?: continue
                     visit(target)?.let { return it }
                 }
-                return if (widget.childScope == null) widget.children.firstNotNullOfOrNull(::scan) else null
+                return if (!widget.components.values.any { it.hasComponentType<SceneScope>() }) widget.children.firstNotNullOfOrNull(::scan) else null
             }
             if (visited.add(surface)) surface.children.firstNotNullOfOrNull(::scan)?.let { return it }
             path.removeAt(path.lastIndex)
             return null
         }
-        return inputs.firstNotNullOfOrNull { address -> node.surfaceAt(address)?.sceneObject?.let(::visit) }
+        return inputs.firstNotNullOfOrNull { address -> node.resolveAddress(address)?.takeIf { it.hasType<UiSurface>(true) }?.let(::visit) }
     }
 }

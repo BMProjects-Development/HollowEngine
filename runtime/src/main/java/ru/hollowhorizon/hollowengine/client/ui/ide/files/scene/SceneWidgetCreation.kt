@@ -8,38 +8,37 @@ import ru.hollowhorizon.hollowengine.common.scene.*
 import ru.hollowhorizon.hollowengine.common.ui.scene.*
 import ru.hollowhorizon.hollowengine.client.ui.UiAlign as Alignment
 
-internal fun SceneObject.isUiNode() = componentOfType<UiWidget>(true) != null || UiHierarchy.surfaceOf(this) != null
+internal fun SceneObject.isUiNode() = hasType<UiWidget>(true) || UiHierarchy.surfaceOf(this) != null
 
-internal fun Any.isUiComponent() = this is UiWidget || this is UiWidgetModifier ||
-    this is UiSurface || this is UiProjection || this is UiMarker
+internal fun Any.isUiComponent() = hasComponentType<UiWidget>() || hasComponentType<UiWidgetModifier>() ||
+    hasComponentType<UiSurface>() || hasComponentType<UiProjection>() || hasComponentType<UiMarker>()
 
 /** Author defaults on the new branch so preview, save and undo have the same values. */
 internal fun insertWidget(
-    state: SceneEditorState, parent: SceneObject, name: String, widget: UiWidget, label: String,
+    state: SceneEditorState, parent: SceneObject, name: String, widget: ComponentConfig, label: String,
     content: SceneSource? = null,
 ): Boolean {
-    val prefab = Scene(SceneContext.SERVER_DATA).use { scene ->
-        val surface = scene.create("surface").apply { attach(UiSurface()) }
-        val node = surface.create(name)
-        when (widget) {
-            is UiText -> widget.text = label
-            is UiButton -> widget.label = label
+    val type = widget.type.type
+    val prefab = ScenePrefab.of(ops = buildList {
+        val initial = when (type) {
+            UiText::class -> widget.with("text", label)
+            UiButton::class -> widget.with("label", label)
+            else -> widget
         }
-        node.attach(widget)
-        if (content != null) node.create("content").setSceneSource(content)
-        if (parent.hasEnabledComponent<UiSurface>() || parent.hasEnabledComponent<UiBox>()) {
-            val align = node.addComponent<UiAlign>()
-            SceneStyleModifiers.write(align, UiProps.AlignHorizontal, Alignment.CENTER)
-            SceneStyleModifiers.write(align, UiProps.AlignVertical, Alignment.CENTER)
+        add(initial.operation())
+        if (content != null) add(PrefabOp.AddNode(name = "content", source = content.location))
+        if (parent.hasType<UiSurface>() || parent.hasType<UiBox>()) {
+            val align = SceneStyleModifiers.write(ComponentConfig.of<UiAlign>(), UiProps.AlignHorizontal, Alignment.CENTER)
+            add(SceneStyleModifiers.write(align, UiProps.AlignVertical, Alignment.CENTER).operation())
         }
-        if (widget is UiSceneView || widget is UiContainer || widget is UiImage) {
-            val size = node.addComponent<UiSize>()
-            val side = if (widget is UiImage) 64 else 120
-            SceneStyleModifiers.write(size, UiProps.Width, if (widget is UiImage) side.px else 160.px)
-            SceneStyleModifiers.write(size, UiProps.Height, side.px)
+        if (UiSceneView::class.java.isAssignableFrom(type.java) || UiContainer::class.java.isAssignableFrom(type.java) ||
+            type == UiImage::class) {
+            val side = if (type == UiImage::class) 64 else 120
+            val width = if (type == UiImage::class) side.px else 160.px
+            val size = SceneStyleModifiers.write(ComponentConfig.of<UiSize>(), UiProps.Width, width)
+            add(SceneStyleModifiers.write(size, UiProps.Height, side.px).operation())
         }
-        ScenePrefab.capture(node)
-    }
+    })
     if (!insertBranch(state, parent, prefab.insertion(parent, name))) return false
     state.ui.switch(SurfaceMode.UI, (UiHierarchy.surfaceOf(parent) ?: state.root).address)
     return true
@@ -50,20 +49,24 @@ internal val uiImageExtensions get() = (EditorAssetRegistry.dotExtensionsOf("tex
 private fun HollowIdeFileDrag.texture() = !isDirectory &&
     uiImageExtensions.any { path.endsWith(it, true) }
 
+private fun EvaluatedPrefab.hasWidgetRoot() = root.components.values.any { tag ->
+    val type = SceneComponentData.typeOf(tag) ?: return@any false
+    UiWidget::class.java.isAssignableFrom(type.type.java)
+}
+
 internal fun canDropSceneAsset(target: SceneObject, file: HollowIdeFileDrag): Boolean {
     if (!target.isUiNode()) return SceneAssetDrop.accepts(file, target)
-    val widget = target.componentOfType<UiWidget>(true)
-    if (widget is UiImage) return file.texture()
-    if (widget is UiSceneView) return SceneAssetDrop.accepts(file, target)
+    if (target.hasType<UiImage>(true)) return file.texture()
+    if (target.hasType<UiSceneView>(true)) return SceneAssetDrop.accepts(file, target)
     if (file.path.endsWith(ScenePrefab.EXTENSION, true)) {
         val id = SceneAssetDrop.assetReference(file) ?: return false
         val asset = ScenePrefabs.get(id, target.scene.context.side) ?: return false
         if (asset.ownerType != PrefabOwner.OBJECT) return false
         val evaluated = ScenePrefabs.evaluate(asset, side = target.scene.context.side)
-        if (evaluated.root.components.values.any { SceneComponentData.readPrefab(it).data is UiWidget })
+        if (evaluated.hasWidgetRoot())
             return asset.childProblem(target) == null
     }
-    return (widget is UiContainer || target.hasEnabledComponent<UiSurface>()) &&
+    return (target.hasType<UiContainer>(true) || target.hasType<UiSurface>()) &&
         (SceneAssetDrop.accepts(file) || file.texture())
 }
 
@@ -72,24 +75,22 @@ internal fun dropUiAsset(state: SceneEditorState, target: SceneObject, file: Hol
     val asset = (if (image) SceneAssetDrop.assetPathReference(file.path) else SceneAssetDrop.assetReference(file))
         ?: return false
     val name = file.path.substringAfterLast('/').substringBeforeLast('.')
-    when (val widget = target.componentOfType<UiWidget>(true)) {
-        is UiImage -> state.ui.edits.change(target, widget.componentId, widget.edited {
-            texture = asset
-            provider = null
-            setRefAddress("surface", null)
-        })
-        is UiSceneView -> return insertBranch(state, target, SceneAssetDrop.mountInsertion(file, target) ?: return false)
+    val widget = target.configEntry<UiImage>(true)
+    when {
+        widget != null -> state.ui.edits.change(target, widget.key, (widget.value as ComponentConfig)
+            .with(UiImage::texture, asset).with(UiImage::provider, null).with("surface", null))
+        target.hasType<UiSceneView>(true) -> return insertBranch(state, target, SceneAssetDrop.mountInsertion(file, target) ?: return false)
         else -> {
             if (file.path.endsWith(ScenePrefab.EXTENSION, true)) {
                 val prefab = SceneAssetDrop.read(file.path) ?: return false
                 val evaluated = ScenePrefabs.evaluate(prefab, side = target.scene.context.side)
-                if (evaluated.root.components.values.any { SceneComponentData.readPrefab(it).data is UiWidget }) {
+                if (evaluated.hasWidgetRoot()) {
                     val edit = SceneAssetDrop.mountInsertion(file, target) ?: return false
                     return insertBranch(state, target, edit)
                 }
             }
-            return if (image) insertWidget(state, target, name, UiImage(asset), name)
-            else insertWidget(state, target, name, UiSceneView(), name, SceneSource(asset))
+            return if (image) insertWidget(state, target, name, ComponentConfig.of<UiImage>().with("texture", asset), name)
+            else insertWidget(state, target, name, ComponentConfig.of<UiSceneView>(), name, SceneSource(asset))
         }
     }
     return true

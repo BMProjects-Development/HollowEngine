@@ -15,19 +15,16 @@ internal enum class PrefabTemplate(val fileName: String) {
     fun create(): ScenePrefab = when (this) {
         OBJECT -> ScenePrefab.empty()
         SCENE -> ScenePrefab.of(ownerType = PrefabOwner.SCENE)
-        WIDGET -> ScenePrefab.of(ops = listOf(component(UiButton(), UUID.randomUUID())))
+        WIDGET -> ScenePrefab.of(ops = listOf(ComponentConfig.of<UiButton>().operation()))
         PARTICLE -> {
-            val plane = VfxPlaneSpec()
+            val plane = requireNotNull(ComponentRegistry.ofOrNull(VfxPlaneSpec::class))
             val emitter = requireNotNull(ComponentRegistry.idFor(VfxEmitterSpec::class))
             ScenePrefab.of(
-                ops = listOf(component(plane, VfxBranch.settingsId), component(requireNotNull(VfxBranch.mesh(plane)), VfxBranch.meshId)),
+                ops = VfxBranch.singleNodePrefab(plane).ops,
                 conditions = listOf(PrefabCondition(listOf(emitter.toString()), ComponentSearch.PARENT)),
             )
         }
     }
-
-    private fun component(value: Component, id: UUID) =
-        PrefabOp.SetComponent(emptyList(), id, requireNotNull(SceneComponentData.encode(value, true)))
 }
 
 internal fun ScenePrefab.convertOwner(
@@ -80,7 +77,7 @@ internal fun ScenePrefab.convertOwner(
     val result = ScenePrefabs.evaluate(candidate, side = root.scene.context.side)
     require(result.diagnostics.isEmpty()) { result.diagnostics.joinToString { it.message } }
     require(!result.pending) { "The base is still loading" }
-    Scene(SceneContext.data(root.scene.context.side)).use { test ->
+    Scene(root.scene.context).use { test ->
         if (next == PrefabOwner.SCENE) {
             candidate.applyTo(test)
             for (branch in test.children) {

@@ -15,7 +15,7 @@ import ru.hollowhorizon.hollowengine.common.utils.math.*
 internal class SceneObjectGizmoTarget(
     private val document: HollowIdePrefabDocument,
     private val node: SceneObject,
-    pose: SceneObject = node,
+    private val pose: SceneObject = node,
 ) : GizmoTarget {
     private val startLocal = TrsTransformF().set(node.localTransform)
     private val parentWorldRotation = pose.parentRotation
@@ -23,7 +23,7 @@ internal class SceneObjectGizmoTarget(
         MutableMat4f().takeIf(parentMatrix::invert)
     }
 
-    val isConstrained: Boolean get() = SceneConstraintSolver.hasEffectiveConstraint(node)
+    val isConstrained: Boolean get() = SceneConstraintSolver.hasEffectiveConstraint(pose)
 
     override val values = GizmoTransformValues(
         Vec3f(pose.worldTransform.getTranslation()),

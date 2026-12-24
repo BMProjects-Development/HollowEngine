@@ -21,11 +21,11 @@ internal fun ComponentEditors.registerAnchorEditors() {
             ui.switch(SurfaceMode.UI, source.address)
             ui.targeting = !ui.targeting
         }
-        PointGrid(state, "$id-self", SurfaceHandle.SELF, current.selfPoint) {
-            change(current.edited { selfPoint = it })
+        PointGrid(state, "$id-self", SurfaceHandle.SELF, current[UiAnchor::selfPoint]) {
+            change(current.with(UiAnchor::selfPoint, it))
         }
-        PointGrid(state, "$id-target", SurfaceHandle.TARGET, current.targetPoint) {
-            change(current.edited { targetPoint = it })
+        PointGrid(state, "$id-target", SurfaceHandle.TARGET, current[UiAnchor::targetPoint]) {
+            change(current.with(UiAnchor::targetPoint, it))
         }
     }
     register(UiPivot::class) {
@@ -37,7 +37,7 @@ internal fun ComponentEditors.registerAnchorEditors() {
         PointGrid(state, "$id-pivot", SurfaceHandle.PIVOT,
             AnchorPoint(unit(pivot.x, item?.rect?.width), unit(pivot.y, item?.rect?.height))) {
             val next = pivot.copy(x = UiLength.Percent(it.x), y = UiLength.Percent(it.y))
-            change(current.edited { SceneStyleModifiers.write(this, UiProps.Pivot, next) })
+            change(SceneStyleModifiers.write(current, UiProps.Pivot, next))
         }
     }
 }

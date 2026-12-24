@@ -1,11 +1,12 @@
 package ru.hollowhorizon.hollowengine.common.models
 
-import ru.hollowhorizon.hollowengine.api.schema.ComponentSchema
 import ru.hollowhorizon.hollowengine.api.schema.GeneratedAccess
 import ru.hollowhorizon.hollowengine.api.schema.SchemaField
 import ru.hollowhorizon.hollowengine.common.animation.*
 import ru.hollowhorizon.hollowengine.common.decals.Decal
 import ru.hollowhorizon.hollowengine.common.scene.Component
+import ru.hollowhorizon.hollowengine.common.scene.ComponentConfig
+import ru.hollowhorizon.hollowengine.common.scene.componentClass
 import ru.hollowhorizon.hollowengine.common.scene.SceneObject
 import ru.hollowhorizon.hollowengine.common.scene.cloneConfig
 
@@ -31,7 +32,7 @@ object ComponentFields {
     )
 
     internal fun fieldName(spec: Any, stored: String): String =
-        if (spec is Decal) stored.removePrefix("decal.") else stored
+        if (Decal::class.java.isAssignableFrom(spec.componentClass)) stored.removePrefix("decal.") else stored
 
     private fun numbers(value: Any?): FloatArray? {
         val type = AnimationValueTypes.of(value) as? NumericType<*> ?: return null
@@ -39,7 +40,7 @@ object ComponentFields {
     }
 
     fun animatable(spec: Any): List<Field> = buildList {
-        if (spec !is AnimatorComponent) collect(spec, "", this)
+        if (!AnimatorComponent::class.java.isAssignableFrom(spec.componentClass)) collect(spec, "", this)
     }
 
     private fun collect(value: Any?, path: String, result: MutableList<Field>, schema: SchemaField? = null) {
@@ -56,7 +57,7 @@ object ComponentFields {
 
     private fun collectChildren(value: Any?, path: String, result: MutableList<Field>) {
         when (value) {
-            is GeneratedAccess -> for (field in value.animationFields()) {
+            is ComponentConfig, is GeneratedAccess -> for (field in value.animationFields()) {
                 if (!field.animatable) continue
                 collect(value.animationValue(field), join(path, field.key), result, field)
             }
@@ -90,8 +91,8 @@ object ComponentFields {
         var node: Any? = root
         for (key in keys) {
             node = when (val current = node) {
-                is GeneratedAccess -> {
-                    val field = ComponentSchema.of(current)?.get(key) ?: return null
+                is ComponentConfig, is GeneratedAccess -> {
+                    val field = current.animationSchema()?.get(key) ?: return null
                     if (animated && !field.animatable) return null
                     current.animationValue(field)
                 }
@@ -108,7 +109,7 @@ object ComponentFields {
     fun readDiscrete(spec: Any, property: String): DiscreteValue? {
         val keys = fieldName(spec, property).split('.')
         val owner = at(spec, keys.dropLast(1), animated = true) ?: return null
-        val field = ComponentSchema.of(owner)?.get(keys.last())
+        val field = owner.animationSchema()?.get(keys.last())
         val value = at(owner, listOf(keys.last()), animated = true) ?: return null
         return AnimationValueTypes.discrete(value, field)
     }
@@ -124,8 +125,8 @@ object ComponentFields {
         if (depth == keys.size) return value
         val key = keys[depth]
         return when (node) {
-            is GeneratedAccess -> {
-                val field = ComponentSchema.of(node)?.get(key) ?: return node
+            is ComponentConfig, is GeneratedAccess -> {
+                val field = node.animationSchema()?.get(key) ?: return node
                 val old = node.animationValue(field)
                 val next = replace(old, keys, depth + 1, value)
                 if (old == next) node else node.writeAnimationValue(field, next)
@@ -190,9 +191,9 @@ object ComponentFields {
         sample: DiscreteSample? = null, scope: SceneObject? = null, initial: ((String) -> Any?)? = null,
     ): Any? {
         val keys = name.split('.')
-        if (spec is AnimatorComponent) return null
+        if (AnimatorComponent::class.java.isAssignableFrom(spec.componentClass)) return null
         val owner = at(spec, keys.dropLast(1), animated = true) ?: return null
-        val field = ComponentSchema.of(owner)?.get(keys.last())
+        val field = owner.animationSchema()?.get(keys.last())
         val current = at(owner, listOf(keys.last()), animated = true) ?: return null
         val type = AnimationValueTypes.of(current) as? DiscreteType<*> ?: return null
         val bound = value.boundTo(type, field, current) ?: return null
@@ -225,6 +226,14 @@ object ComponentFields {
             return
         }
         when (a) {
+            is ComponentConfig if b is ComponentConfig && a.type == b.type -> {
+                for (field in a.animationFields(b)) {
+                    val name = join(path, field.key)
+                    val start = changes.size
+                    if (field in b || field !in a) diff(a.animationValue(field), b.animationValue(field), name, changes)
+                    if (changes.size == start && (field in a) != (field in b)) changes += name
+                }
+            }
             is GeneratedAccess if b is GeneratedAccess && a.javaClass == b.javaClass -> {
                 for (field in a.animationFields(b)) {
                     diff(a.animationValue(field), b.animationValue(field), join(path, field.key), changes)
@@ -243,12 +252,17 @@ object ComponentFields {
     }
 
     fun copy(from: Any, into: Any, names: Collection<String>): Any? {
-        if (from.javaClass != into.javaClass) return null
+        if (from.componentClass != into.componentClass) return null
         if (names.isEmpty()) return into
         var result = preview(into)
         for (name in names) {
             if (name.isEmpty()) return from
             val keys = name.split('.')
+            if (from is ComponentConfig && result is ComponentConfig && keys.size == 1) {
+                val field = from.type.schema[name] ?: return null
+                result = if (field in from) result.writeAnimationValue(field, from.animationValue(field)) else result.reset(field)
+                continue
+            }
             result = replace(result, keys, 0, at(from, keys)) ?: return null
         }
         return result

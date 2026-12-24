@@ -27,62 +27,62 @@ internal fun ComponentEditors.registerSurfaceEditors() {
         SurfaceOptions(state, node, id, current)
         Fields(exclude = buildSet {
             addAll(listOf("resolution", "background", "refreshRate", "theme", "stylesheet"))
-            if (current.resolution == null) add("fit")
+            if (current[UiSurface::resolution] == null) add("fit")
         })
         Details("advanced") {
             for (theme in listOf(true, false)) {
                 val label = surfaceText(if (theme) "theme" else "stylesheet")
                 FieldLabel(label, null)
-                AssetPathField((if (theme) current.theme else current.stylesheet).orEmpty(), label,
+                AssetPathField((if (theme) current[UiSurface::theme] else current[UiSurface::stylesheet]).orEmpty(), label,
                     "style-$id-$theme", { it.assets(listOf(".hss")) }, canOpen = true) { path ->
                     val name = path.takeIf { it.isNotBlank() }
-                    change(current.edited { if (theme) this.theme = name else stylesheet = name })
+                    change(current.with(if (theme) UiSurface::theme else UiSurface::stylesheet, name))
                 }
             }
             Fields(only = setOf("refreshRate"))
         }
     }
     register(ScreenProjection::class) {
-        val source = (node.component(id) as? UiProjection)?.resolveSurface()
+        val source = current.refAddress("source")?.let(node::resolveAddress)?.config<UiSurface>()
         if (source == null && current.refAddress("source") != null) surfaceHint(surfaceText("missing_target"))
         Fields(exclude = setOf("source", "hudLayer", "placement"))
         val layers = remember { VanillaHudLayers.all.map { it.toString() }.sorted() }
-        TextRow(surfaceText("hud_layer"), current.hudLayer.orEmpty(), "hud-$id",
+        TextRow(surfaceText("hud_layer"), current[ScreenProjection::hudLayer].orEmpty(), "hud-$id",
             completions = assetCompletions(layers), help = surfaceText("hud_hint")) { name ->
-            change(current.edited { hudLayer = name.takeIf { it.isNotBlank() } })
+            change(current.with(ScreenProjection::hudLayer, name.takeIf { it.isNotBlank() }))
         }
-        if (!current.hudLayer.isNullOrBlank()) {
+        if (!current[ScreenProjection::hudLayer].isNullOrBlank()) {
             PillFlow {
                 for (placement in HudPlacement.entries) {
-                    Pill(surfaceText("hud_${placement.name.lowercase()}"), current.placement == placement,
-                        "hud-$id-$placement") { change(current.edited { this.placement = placement }) }
+                    Pill(surfaceText("hud_${placement.name.lowercase()}"), current[ScreenProjection::placement] == placement,
+                        "hud-$id-$placement") { change(current.with(ScreenProjection::placement, placement)) }
                 }
             }
         }
         Source("source")
     }
     register(UiMarker::class) {
-        Fields(exclude = if (current.clampToEdge) emptySet() else setOf("edgeInset"))
+        Fields(exclude = if (current[UiMarker::clampToEdge]) emptySet() else setOf("edgeInset"))
     }
     register(UiPanel::class) {
-        Panel(current.panel) { path -> change(current.edited { panel = path }) }
+        Panel(current[UiPanel::panel]) { path -> change(current.with(UiPanel::panel, path)) }
         var open by remember(id) { mutableStateOf(false) }
         fun label(mode: UiPanelBackdrop) = surfaceText("panel_${mode.name.lowercase()}")
         surfaceHint(surfaceText("panel_backdrop"))
-        UiDropdown("panel-backdrop-$id", label(current.backdrop), open, { open = it },
+        UiDropdown("panel-backdrop-$id", label(current[UiPanel::backdrop]), open, { open = it },
             UiPanelBackdrop.entries.map { mode ->
-                UiDropdownItem(label(mode), mark = UiMenuParts.radio(current.backdrop == mode)) {
-                    change(current.edited { backdrop = mode })
+                UiDropdownItem(label(mode), mark = UiMenuParts.radio(current[UiPanel::backdrop] == mode)) {
+                    change(current.with(UiPanel::backdrop, mode))
                 }
             })
         Fields(exclude = buildSet {
             addAll(listOf("panel", "source", "backdrop"))
-            if (!current.interactive) add("reach")
+            if (!current[UiPanel::interactive]) add("reach")
         })
         Source("source")
     }
     register(UiScriptPanel::class) {
-        Panel(current.panel) { path -> change(current.edited { panel = path }) }
+        Panel(current[UiScriptPanel::panel]) { path -> change(current.with(UiScriptPanel::panel, path)) }
         Fields(exclude = setOf("panel"))
     }
     register(UiSceneView::class) {
@@ -93,12 +93,12 @@ internal fun ComponentEditors.registerSurfaceEditors() {
         }
     }
     register(UiImage::class) {
-        ImageSourceField(state.root, node, id, current) { change(it) }
+        ImageSourceField(state.root, node, id, current) { state.ui.edits.change(node, id, it) }
         Fields(exclude = setOf("texture", "slice", "surface", "provider"))
-        if (current.fit.isSliced && !current.texture.endsWith(".svg", true)) SliceFields(state, node, id, current)
+        if (current[UiImage::fit].isSliced && !current[UiImage::texture].endsWith(".svg", true)) SliceFields(state, node, id, current)
     }
     register(UiAction::class) {
-        Fields(exclude = if (current.action == SurfaceAction.EVENT) setOf("target") else setOf("event", "server"))
+        Fields(exclude = if (current[UiAction::action] == SurfaceAction.EVENT) setOf("target") else setOf("event", "server"))
     }
     register(UiText::class) { TextContent() }
     register(UiButton::class) { TextContent() }
@@ -107,10 +107,10 @@ internal fun ComponentEditors.registerSurfaceEditors() {
 @Composable
 private fun SceneComponentScope<*>.TextContent() {
     Fields()
-    if (node.componentOfType<UiTextStyle>(true) != null) return
+    if (node.config<UiTextStyle>(true) != null) return
     val styleId = remember(node) { UUID.randomUUID() }
     ColorSwatch("new-text-$id", surfaceText("text_color"), null) {
-        state.ui.edits.write(node, styleId, UiTextStyle().apply { SceneStyleModifiers.write(this, UiProps.Foreground, it) })
+        state.ui.edits.write(node, styleId, SceneStyleModifiers.write(ComponentConfig.of<UiTextStyle>(), UiProps.Foreground, it))
     }
 }
 

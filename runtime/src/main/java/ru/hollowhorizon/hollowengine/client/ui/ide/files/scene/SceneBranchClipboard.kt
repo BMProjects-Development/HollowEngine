@@ -3,6 +3,7 @@ package ru.hollowhorizon.hollowengine.client.ui.ide.files.scene
 import ru.hollowhorizon.hollowengine.client.keymap.HollowKeys
 import ru.hollowhorizon.hollowengine.common.scene.*
 import ru.hollowhorizon.hollowengine.common.ui.scene.UiContainer
+import ru.hollowhorizon.hollowengine.common.ui.scene.UiSceneView
 import ru.hollowhorizon.hollowengine.common.ui.scene.UiSurface
 import ru.hollowhorizon.hollowengine.common.ui.scene.UiWidget
 import ru.hollowhorizon.hollowengine.common.vfx.VfxBranch
@@ -57,9 +58,9 @@ internal fun SceneEditorState.branchShortcut(key: Int, modifiers: Int, repeat: B
         val snapshot = clipboard ?: return false
         val parent = when {
             selected == null -> if (ui.mode == SurfaceMode.UI) ui.address?.let(vfxDocument::node) ?: root else root
-            selected.childScope is LocalSceneScope -> selected
-            selected.componentOfType<UiContainer>(true) != null || selected.componentOfType<UiSurface>(true) != null -> selected
-            selected.componentOfType<UiWidget>(true) != null -> selected.parent ?: return false
+            selected.hasType<UiSceneView>(true) -> selected
+            selected.hasType<UiContainer>(true) || selected.hasType<UiSurface>(true) -> selected
+            selected.hasType<UiWidget>(true) -> selected.parent ?: return false
             else -> selected
         }
         if (parent.isSynthetic || ComponentHierarchy.childProblem(parent) != null) return false
@@ -68,12 +69,13 @@ internal fun SceneEditorState.branchShortcut(key: Int, modifiers: Int, repeat: B
     val node = selected ?: return false
     if (node === root || node.isImported || node.isSynthetic) return false
     if (duplicate) {
+        val parent = node.parent?.takeUnless { it === root }?.address
         val created = vfxDocument.duplicateNode(node.address) ?: return false
-        revealNode(node.parent?.takeUnless { it === root }?.address)
+        revealNode(parent)
         selectNode(created)
         return true
     }
-    val snapshot = SceneBranchCopy(node)
+    val snapshot = SceneBranchCopy(prefabDocument.root.resolveEditTarget(node.address) ?: return false)
     if (cut && !removeNode(this, node)) return false
     clipboard = snapshot
     return true

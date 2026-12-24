@@ -15,7 +15,7 @@ import java.util.UUID
 import ru.hollowhorizon.hollowengine.client.ui.UiAlign as Alignment
 
 private fun <C : UiStyleModifier, T> SceneComponentScope<C>.set(prop: UiStyleProp<T>, value: T?) {
-    change(current.edited { SceneStyleModifiers.write(this, prop, value) })
+    change(SceneStyleModifiers.write(current, prop, value))
 }
 
 private fun <T> SceneComponentScope<out UiStyleModifier>.get(prop: UiStyleProp<T>) = SceneStyleModifiers.read(current, prop)
@@ -118,7 +118,7 @@ internal fun ComponentEditors.registerPaintEditors() {
     }
     register(UiTextEffects::class) { TextEffectFields(id, current, ::change) }
     register(UiFilter::class) {
-        if (current.effect !is UiFilterEffect.LinearMask || current.backdrop) Fields(only = setOf("backdrop"))
+        if (current[UiFilter::effect] !is UiFilterEffect.LinearMask || current[UiFilter::backdrop]) Fields(only = setOf("backdrop"))
         FilterSection(state, node, id, current)
     }
 }

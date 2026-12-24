@@ -78,7 +78,7 @@ data class ScenePrefab private constructor(
         val evaluated = ScenePrefabs.evaluate(this, side = side)
         require(!evaluated.pending) { "Prefab '$base' is still loading" }
         require(evaluated.diagnostics.isEmpty()) { evaluated.diagnostics.joinToString { it.message } }
-        return Scene(SceneContext.data(side)).use { scene ->
+        return Scene(object : SceneContext by SceneContext.data(side), ComponentDocument {}).use { scene ->
             val root = scene.create("copy")
             root.setMountSource(SceneSource(base))
             PrefabOpApplier.mount(root, evaluated)
@@ -348,7 +348,7 @@ data class ScenePrefab private constructor(
                                 } else {
                                     op.component
                                 }
-                                val value = SceneComponentData.readPrefab(entryTag, copyPayload = !remapSelf, side = node.scene.context.side)
+                                val value = SceneComponentData.readPrefab(entryTag, copyPayload = !remapSelf, scene = node.scene)
                                 SceneComponentData.validatePrefab(node, op.id, value)
                                 if (syncOnly) require(SceneComponentData.synced(value.data)) {
                                     "Component cannot be edited over the network"

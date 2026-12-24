@@ -96,7 +96,7 @@ internal fun participantInspector(state: SceneEditorState, address: SceneAddress
                 if (choices.isNotEmpty()) {
                     var expanded by remember(address) { mutableStateOf(false) }
                     UiDropdown("participant-attach-$id", participantText("attach"), expanded, { expanded = it },
-                        componentItems(choices) { spec ->
+                        componentTypeItems(choices) { spec ->
                             session.addComponent(address.path, spec, address.isScene, source.id)?.let {
                                 state.expanded.add("participant/$id")
                                 state.selectComponent(address, it.id)

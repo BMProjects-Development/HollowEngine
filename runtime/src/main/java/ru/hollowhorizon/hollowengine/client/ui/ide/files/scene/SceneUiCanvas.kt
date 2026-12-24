@@ -47,7 +47,7 @@ internal fun SurfaceViewControls(state: SceneEditorState) {
     val sizeLabel = surfaceText(if (view.aspect == null) "preview_size" else "preview_aspect")
     var sizing by remember { mutableStateOf(false) }
     var sources by remember { mutableStateOf(false) }
-    val widget = state.selectedAddress?.let(state.vfxDocument::node)?.componentOfType<UiSceneView>()
+    val widget = state.selectedAddress?.let(state.vfxDocument::node)?.config<UiSceneView>()
     Column(modifier = Modifier.align(UiAlign.END, UiAlign.END).padding(5.px)) {
         if (sizing) Column(tags = listOf("surface-tools"), modifier = Modifier.size(206.px).align(horizontal = UiAlign.END)) {
             Text(sizeLabel, tags = listOf("insp-label"))

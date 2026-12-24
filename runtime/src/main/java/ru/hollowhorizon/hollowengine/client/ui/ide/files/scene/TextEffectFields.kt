@@ -9,10 +9,9 @@ import ru.hollowhorizon.hollowengine.client.ui.text.UiTextEffect
 import ru.hollowhorizon.hollowengine.client.ui.widgets.*
 import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorHidden
 import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorName
-import ru.hollowhorizon.hollowengine.common.scene.ComponentRegistry
-import ru.hollowhorizon.hollowengine.common.scene.edited
 import ru.hollowhorizon.hollowengine.common.ui.scene.SceneStyleModifiers
 import ru.hollowhorizon.hollowengine.common.ui.scene.UiTextEffects
+import ru.hollowhorizon.hollowengine.common.scene.*
 import java.util.UUID
 import kotlin.reflect.KClass
 import kotlin.reflect.full.createInstance
@@ -33,12 +32,10 @@ internal object TextEffectTypes {
 }
 
 @Composable
-internal fun TextEffectFields(id: UUID, spec: UiTextEffects, change: (UiTextEffects, String?) -> Unit) {
+internal fun TextEffectFields(id: UUID, spec: ComponentConfig, change: (ComponentConfig, String?) -> Unit) {
     val effects = SceneStyleModifiers.read(spec, UiProps.TextEffects).orEmpty()
     val animated = LocalAnimatedFields.current?.nested("textEffects")
-    fun set(next: List<UiTextEffect>, mergeKey: String? = null) = change(spec.edited {
-        SceneStyleModifiers.write(this, UiProps.TextEffects, next)
-    }, mergeKey)
+    fun set(next: List<UiTextEffect>, mergeKey: String? = null) = change(SceneStyleModifiers.write(spec, UiProps.TextEffects, next), mergeKey)
     for ((i, effect) in effects.withIndex()) key(i, effect::class) {
         var expanded by remember { mutableStateOf(true) }
         CollapsibleSection(TextEffectTypes.label(effect::class), expanded, "text-effect-$id-$i",

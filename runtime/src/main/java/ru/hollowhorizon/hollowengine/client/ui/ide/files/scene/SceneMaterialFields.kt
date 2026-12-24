@@ -52,9 +52,10 @@ internal fun MaterialPicker(id: UUID, name: String, backdrop: Boolean = false, c
 private fun SceneEditorState.sampledShader(node: SceneObject, id: UUID): Shader? {
     val session = animations.session ?: return null
     val base = node.component(id) ?: return null
-    return when (val shown = session.shownSpec(animations.componentKey(node, id), base)) {
-        is UiBackground -> (SceneStyleModifiers.read(shown, UiProps.Background) as? UiPaint.Shader)?.material
-        is UiFilter -> shown.effect as? Shader
+    val shown = session.shownSpec(animations.componentKey(node, id), base) as? ComponentConfig ?: return null
+    return when {
+        shown.isType<UiBackground>() -> (SceneStyleModifiers.read(shown, UiProps.Background) as? UiPaint.Shader)?.material
+        shown.isType<UiFilter>() -> shown[UiFilter::effect] as? Shader
         else -> null
     }
 }
@@ -62,7 +63,7 @@ private fun SceneEditorState.sampledShader(node: SceneObject, id: UUID): Shader?
 @Composable
 internal fun MaterialFields(
     state: SceneEditorState, node: SceneObject, id: UUID, effect: Shader, prefix: String,
-    filter: UiFilter? = null, set: (Shader) -> Unit,
+    filter: ComponentConfig? = null, set: (Shader) -> Unit,
 ) {
     if (filter == null) MaterialPicker(id, effect.name) { set(effect.copy(name = it)) }
     if (effect.name.isBlank()) return
@@ -80,14 +81,11 @@ internal fun MaterialFields(
     }
 
     val samplers = graph.properties.filter { it.type == ShaderType.TEXTURE }.map { it.name }
-    val sources = filter?.surfaces.orEmpty()
+    val sources = filter?.get(UiFilter::surfaces).orEmpty()
     val invalid = effect.problems(graph).keys + (sources.keys - samplers.toSet())
     fun update(shader: Shader, links: Map<String, SceneAddress>) {
         if (filter == null || links == sources) set(shader)
-        else state.ui.edits.change(node, id, filter.edited {
-            this.effect = shader
-            surfaces = links
-        }, null)
+        else state.ui.edits.change(node, id, filter.with(UiFilter::effect, shader).with(UiFilter::surfaces, links), null)
     }
     if (invalid.isNotEmpty()) {
         surfaceHint(surfaceText("changed") + " " + invalid.joinToString())

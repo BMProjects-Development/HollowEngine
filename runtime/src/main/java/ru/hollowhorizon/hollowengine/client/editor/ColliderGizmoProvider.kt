@@ -27,7 +27,8 @@ internal object ColliderGizmoProvider : ComponentGizmoProvider<Collider> {
             .mul(host.poseOf(node).worldTransform)
             .translate(component.offset)
             .rotate(component.orientation)
-        val half = Vec3f(component.size.x * 0.5f, component.size.y * 0.5f, component.size.z * 0.5f)
+        val start = component.size
+        val half = Vec3f(start.x * 0.5f, start.y * 0.5f, start.z * 0.5f)
         gizmo.box(colliderBase, half, FrameColor, width = 1.4f)
 
         fun worldPoint(local: Vec3f): Vec3 {
@@ -72,9 +73,9 @@ internal object ColliderGizmoProvider : ComponentGizmoProvider<Collider> {
             origin = Vec3f(half.x, 0f, 0f),
             axis = Vec3f.X_AXIS,
             color = GizmoColors.AXIS_X,
-            readout = { (component.size.x + it * 2f).coerceAtLeast(MIN_SIZE) },
+            readout = { (start.x + it * 2f).coerceAtLeast(MIN_SIZE) },
         ) { delta ->
-            val next = (component.size.x + delta * 2f).coerceAtLeast(MIN_SIZE)
+            val next = (start.x + delta * 2f).coerceAtLeast(MIN_SIZE)
             component.edited { size = Vec3f(next, size.y, size.z) }
         }
 
@@ -83,9 +84,9 @@ internal object ColliderGizmoProvider : ComponentGizmoProvider<Collider> {
             origin = Vec3f(0f, half.y, 0f),
             axis = Vec3f.Y_AXIS,
             color = GizmoColors.AXIS_Y,
-            readout = { (component.size.y + it * 2f).coerceAtLeast(MIN_SIZE) },
+            readout = { (start.y + it * 2f).coerceAtLeast(MIN_SIZE) },
         ) { delta ->
-            val next = (component.size.y + delta * 2f).coerceAtLeast(MIN_SIZE)
+            val next = (start.y + delta * 2f).coerceAtLeast(MIN_SIZE)
             component.edited { size = Vec3f(size.x, next, size.z) }
         }
 
@@ -94,9 +95,9 @@ internal object ColliderGizmoProvider : ComponentGizmoProvider<Collider> {
             origin = Vec3f(0f, 0f, half.z),
             axis = Vec3f.Z_AXIS,
             color = GizmoColors.AXIS_Z,
-            readout = { (component.size.z + it * 2f).coerceAtLeast(MIN_SIZE) },
+            readout = { (start.z + it * 2f).coerceAtLeast(MIN_SIZE) },
         ) { delta ->
-            val next = (component.size.z + delta * 2f).coerceAtLeast(MIN_SIZE)
+            val next = (start.z + delta * 2f).coerceAtLeast(MIN_SIZE)
             component.edited { size = Vec3f(size.x, size.y, next) }
         }
     }

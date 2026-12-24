@@ -4,17 +4,17 @@ import androidx.compose.runtime.mutableStateMapOf
 import ru.hollowhorizon.hollowengine.client.history.UndoLabel
 import ru.hollowhorizon.hollowengine.client.history.UndoOwner
 import ru.hollowhorizon.hollowengine.common.scene.SceneAddress
-import ru.hollowhorizon.hollowengine.common.vfx.VfxNodeSpec
+import ru.hollowhorizon.hollowengine.common.scene.ComponentConfig
 
 /**
- * Edits a [VfxNodeSpec] component attached to a [ru.hollowhorizon.hollowengine.common.scene.SceneObject],
+ * Edits a [ComponentConfig] component attached to a [ru.hollowhorizon.hollowengine.common.scene.SceneObject],
  * whether inside a standalone `.vfx` file, a prefab, or a live entity scene.
  */
 internal interface VfxNodeEditing : UndoOwner {
     val fieldKey: String
 
     /** Replaces the component spec as one history step. */
-    fun editSpec(spec: VfxNodeSpec, mergeKey: String? = null, label: UndoLabel? = null)
+    fun editSpec(spec: ComponentConfig, mergeKey: String? = null, label: UndoLabel? = null)
 
     /** Available target nodes as `(address, label)` for [ru.hollowhorizon.hollowengine.common.vfx.VfxBeamSpec]. */
     fun beamTargets(): List<Pair<SceneAddress, String>> = emptyList()
@@ -25,7 +25,7 @@ internal interface VfxNodeEditing : UndoOwner {
     fun endGesture()
 }
 
-internal fun VfxNodeEditing.replace(spec: VfxNodeSpec) =
+internal fun VfxNodeEditing.replace(spec: ComponentConfig) =
     editSpec(spec, mergeKey = "node:$fieldKey", label = UndoLabel("${UndoLabel.LANG}.vfx.node", fieldKey))
 
 /** What the inspector of an effect keeps from one node to the next: which sections are open, and the material it previews. */

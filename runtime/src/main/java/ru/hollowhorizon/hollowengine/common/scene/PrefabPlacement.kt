@@ -202,12 +202,12 @@ private class PlacementValidation(private val scene: Scene, private val previous
         val result = mutableListOf<ComponentPath.Member>()
         if (owner == null) return result
         for ((id, value) in owner.components) {
-            if (value !is Component) continue
+            if (value !is Component && value !is ComponentConfig) continue
             if (replace && previous?.defaults?.contains(SceneComponentRef(owner, id)) == true) {
                 val incoming = owner.createDefaultComponent(id)?.data
                 if (incoming == null || sameComponentConfig(incoming, value)) continue
             }
-            result += ComponentPath.Member(value.javaClass, owner.componentEnabled(id), id, value as? SceneScope)
+            result += ComponentPath.Member(value.componentClass, owner.componentEnabled(id), id, value as? SceneScope)
         }
         return result
     }
@@ -221,16 +221,15 @@ private class PlacementValidation(private val scene: Scene, private val previous
             val existing = list.firstOrNull { it.id == id }
             if (existing != null && ComponentRegistry.canonicalType(existing.type.kotlin) != type.type)
                 return "Component '$id' already has another type"
-            val scope = if (SceneScope::class.java.isAssignableFrom(type.type.java)) type.create() as SceneScope else null
             if (existing != null) list.remove(existing)
-            list += ComponentPath.Member(type.type.java, tag.getBoolean("enabled"), id, scope)
+            list += ComponentPath.Member(type.type.java, tag.getBoolean("enabled"), id)
         }
         return null
     }
 
     private fun verify(path: ComponentPath, sceneOwner: Boolean): String? {
         path.parent?.childProblem()?.let { return it }
-        if (path.members.count { it.scope != null } > 1) return "Only one scope is allowed per node"
+        if (path.members.count { it.isScope } > 1) return "Only one scope is allowed per node"
         val unique = hashSetOf<Class<*>>()
         for (member in path.members) {
             val type = ComponentRegistry.canonicalType(member.type.kotlin).java
@@ -238,7 +237,7 @@ private class PlacementValidation(private val scene: Scene, private val previous
             if (!rules.acceptsType(if (sceneOwner) Scene::class else SceneObject::class))
                 return "${type.simpleName} cannot be attached to this owner"
             if (rules.isUnique && !unique.add(type)) return "Duplicate component ${type.simpleName}"
-            if (!rules.acceptsExtensions(scene, path.scope)) return "${type.simpleName} requires ${rules.extensions.joinToString { it.java.simpleName }}"
+            if (!path.acceptsExtensions(rules)) return "${type.simpleName} requires ${rules.extensions.joinToString { it.java.simpleName }}"
             path.parent?.childProblem(type)?.let { return it }
             path.violation(member)?.let { return "${type.simpleName} ${it.description()}" }
         }

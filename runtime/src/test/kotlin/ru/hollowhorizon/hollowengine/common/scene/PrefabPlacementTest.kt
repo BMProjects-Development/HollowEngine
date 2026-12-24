@@ -165,9 +165,9 @@ class PrefabPlacementTest {
             assertContentEquals(bytes, doc.encode())
             assertTrue(doc.setOwnerType(PrefabOwner.SCENE))
             assertNull(doc.root.component(id))
-            assertIs<Value>(doc.root.scene.component(id))
+            assertEquals(Value::class, assertIs<ComponentConfig>(doc.root.scene.component(id)).type.type)
             assertTrue(doc.history.undo())
-            assertIs<Value>(doc.root.component(id))
+            assertEquals(Value::class, assertIs<ComponentConfig>(doc.root.component(id)).type.type)
             assertTrue(doc.history.redo())
             source.files[path] = prefab
             assertFalse(doc.setBase(path.toString()))

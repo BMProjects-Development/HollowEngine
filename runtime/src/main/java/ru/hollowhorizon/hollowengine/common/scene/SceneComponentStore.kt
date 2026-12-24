@@ -47,10 +47,17 @@ internal class SceneComponentStore(private val owner: ComponentOwner) {
     }
 
     val isolatesChildren: Boolean
-        get() = entries.values.any { it.active && (it.data as? TemplateChildrenOwner)?.isolatesChildren == true }
+        get() = if (owner.scene.context is ComponentDocument) owner.isActive && isolatesChildrenWhenActive
+        else entries.values.any { it.active && (it.data as? TemplateChildrenOwner)?.isolatesChildren == true }
 
     val isolatesChildrenWhenActive: Boolean
-        get() = entries.values.any { it.enabled && (it.data as? TemplateChildrenOwner)?.isolatesChildren == true }
+        get() = entries.values.any { entry ->
+            entry.enabled && when (val value = entry.data) {
+                is TemplateChildrenOwner -> value.isolatesChildren
+                is ComponentConfig -> value.isType<TemplateChildrenOwner>()
+                else -> false
+            }
+        }
 
     private fun publishScope(next: SceneScope?, failures: SceneFailures) {
         childScope = next
@@ -74,14 +81,14 @@ internal class SceneComponentStore(private val owner: ComponentOwner) {
     }
 
     fun add(value: Any, id: UUID, enabled: Boolean, local: Boolean = false): UUID {
-        require(value is Component)
+        require(value is Component || value is ComponentConfig && owner.scene.context is ComponentDocument)
         owner.attachmentProblem(value, local)?.let { throw IllegalArgumentException(it) }
-        value.requireDetached()
+        (value as? Component)?.requireDetached()
         return insert(promoteForSide(value), id, enabled, local, unknown = false)
     }
 
-    private fun promoteForSide(value: Component): Component {
-        if (!owner.scene.context.runsLifecycles) return value
+    private fun promoteForSide(value: Any): Any {
+        if (value !is Component || !owner.scene.context.runsLifecycles) return value
         val canonical = ComponentRegistry.canonicalType(value::class).java
         if (value.javaClass != canonical) return value
         val sided = ComponentRegistry.createRuntime(canonical, owner.scene.context.side) ?: return value
@@ -105,7 +112,7 @@ internal class SceneComponentStore(private val owner: ComponentOwner) {
                 ids.add(id)
             }
             entries[id] = entry
-            owner.scene.dependencies.observe(value.javaClass)
+            owner.scene.dependencies.observe(value.componentClass)
             val failures = SceneFailures()
             val batch = if (owner.scene.context.runsLifecycles) owner.scene.extensionOrNull<ComponentLoad>() else null
             if (value is Component) {
@@ -142,9 +149,10 @@ internal class SceneComponentStore(private val owner: ComponentOwner) {
     fun set(id: UUID, value: Any, replicate: Boolean = true) {
         checkAttached()
         val entry = requireNotNull(entries[id]) { "Unknown component $id" }
-        require(value is Component && ComponentRegistry.canonicalType(value::class) == entry.type)
+        require(value is Component && entry.data is Component || value is ComponentConfig && entry.data is ComponentConfig)
+        require(ComponentRegistry.canonicalType(value.componentClass.kotlin) == entry.type)
         if (value === entry.data) return
-        value.requireDetached()
+        (value as? Component)?.requireDetached()
         val binding = entry.binding
         if (binding != null) {
             binding.replace(value as GeneratedAccess, replicate)
