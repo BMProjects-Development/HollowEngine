@@ -192,6 +192,7 @@ internal fun SceneEditorPanel(file: HollowIdeOpenFile) {
             state.animations.document?.revision,
             state.animations.playbackPick,
             state.animations.audioPickId,
+            activeSession?.timeline?.selectedLane,
             state.animations.clipPickId,
             activeSession?.timeline?.hasInspectableSelection(),
         ),

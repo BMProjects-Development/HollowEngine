@@ -201,6 +201,20 @@
     padding: 0px 1px;
 }
 
+.button.timeline-audio-toggle {
+    size: 16px 16px;
+    padding: 0px;
+    border: 0px transparent;
+    border-radius: 3px;
+    background: transparent;
+    align-items: center center;
+}
+
+.timeline-audio-toggle .button-label { font-size: 9px; foreground: $text-soft; }
+.button.timeline-audio-toggle:hover { background: alpha($accent, 0.18); }
+.button.timeline-audio-toggle.active { background: $accent; }
+.timeline-audio-toggle.active .button-label { foreground: $white; }
+
 .timeline-row-toggle {
     padding: 2px;
 }

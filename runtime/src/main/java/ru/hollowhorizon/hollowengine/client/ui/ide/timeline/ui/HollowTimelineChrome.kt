@@ -529,7 +529,8 @@ private const val TrackRowEndPadding = 9f
 private class TrackMenu(val x: Float, val y: Float, val row: TimelineRow)
 
 private fun headerLabelWidth(row: TimelineRow): Float =
-    8f + row.depth * 10f + row.label.length * 5.2f + headerControlsWidth(row)
+    if (row.lane?.headerControls != null) TimelineMinHeaderWidth
+    else 8f + row.depth * 10f + row.label.length * 5.2f + headerControlsWidth(row)
 
 private fun headerControlsWidth(row: TimelineRow): Float = when (row.kind) {
     TimelineRowKind.SEGMENTS -> 36f
@@ -557,7 +558,7 @@ private fun TimelineHeaderRow(
         add("timeline-row")
         add(row.kind.name.lowercase())
         if (isFocused) add("focused")
-        if (row.selected) add("scene-selected")
+        if (row.selected || row.lane != null && controller.selectedLane === row.lane) add("scene-selected")
         if (row.pinned) add("pinned")
         if (row.locked) add("locked")
         if (!row.visible) add("muted")
@@ -565,7 +566,9 @@ private fun TimelineHeaderRow(
     Box(
         id = "header-${row.id}",
         tags = tags,
-        modifier = Modifier.position(0.px, top.px).size(width.px, row.height.px).onClick { event ->
+        modifier = Modifier.position(0.px, top.px).size(width.px, row.height.px).input(
+            hoverable = true, clickable = true,
+        ).onClick { event ->
             if (event.button == GLFW.GLFW_MOUSE_BUTTON_RIGHT) {
                 onMenu(event)
                 event.consume()
@@ -574,6 +577,7 @@ private fun TimelineHeaderRow(
             if (!event.isLeftButton()) return@onClick
             val doubleClick = clicks.click(event.frame?.nowMillis ?: return@onClick)
             when {
+                row.lane?.selectable == true -> controller.selectLane(row.lane)
                 doubleClick || (!isCurveView && row.curve != null) -> {
                     if (row.curve != null || (readOnly || !row.locked) && row.visible) {
                         controller.selectTrackKeys(rowCurves, additive = event.isAdditiveSelection())
@@ -617,6 +621,7 @@ private fun TimelineHeaderRow(
                 modifier = Modifier.size(0.px, UiLength.Fit).grow(1f).align(vertical = UiAlign.CENTER)
                     .textOverflow(UiTextOverflow.DOTS),
             )
+            row.lane?.headerControls?.invoke()
             HeaderControls(row, controller, refresh, readOnly)
         }
     }
@@ -793,6 +798,7 @@ private fun DisclosureArrow(id: String, expanded: Boolean, onClick: () -> Unit) 
  */
 private fun trackMenu(controller: TimelineController, row: TimelineRow, refresh: () -> Unit): List<UiDropdownItem> =
     buildList {
+        row.lane?.takeIf { it.selectable }?.menu?.let { addAll(it(controller.currentTime, null)) }
         add(
             UiDropdownItem(
                 (if (row.pinned) TimelineLang.TRACK_UNPIN else TimelineLang.TRACK_PIN).lang,

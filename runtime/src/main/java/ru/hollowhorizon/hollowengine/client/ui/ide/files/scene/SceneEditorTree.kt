@@ -277,6 +277,7 @@ private fun nodeMenu(state: SceneEditorState, node: SceneObject): List<UiDropdow
     if (activeSession != null && !state.prefabDocument.readOnly) {
         val targetPath = if (isRoot) emptyList() else PrefabOpEditor.relativePath(document.root, node)
         addAll(buildClipContextMenu(activeSession.clips, activeSession.timeline.currentTime, null, targetPath))
+        add(activeSession.audio.addMenu(SceneAddress.self(targetPath), activeSession.time))
     }
 
     if (!isRoot && address != null) {

@@ -98,7 +98,7 @@ class AudioEditsTest {
         val owner = SceneAddress.external(UUID.randomUUID(), "Hand")
         val doc = HollowIdeAnimationDocument(AnimationFormat.write(original.moveSound(clip.id, owner)))
         val session = AnimationTimelineSession(doc) { null }.apply { sync() }
-        val lane = session.audio.lanes.single()
+        val lane = requireNotNull(session.audio.laneFor(owner))
         session.timeline.selectSegment(lane, lane.segments.single())
         assertTrue(TimelineKeys.handle(session.timeline, GLFW.GLFW_KEY_C, GLFW.GLFW_MOD_CONTROL))
         session.timeline.applyCurrentTime(3f)

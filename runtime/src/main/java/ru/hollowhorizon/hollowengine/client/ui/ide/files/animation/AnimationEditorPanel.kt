@@ -104,7 +104,8 @@ internal fun AnimationEditorPanel(file: HollowIdeOpenFile) {
     }
 
     LaunchedEffect(state.selectedPath, state.selectedComponent) {
-        if (state.pick is AnimationPick.Playback || state.pick is AnimationPick.Clip || state.pick is AnimationPick.Audio) {
+        if (session.timeline.selectedLane != null || state.pick is AnimationPick.Playback ||
+            state.pick is AnimationPick.Clip || state.pick is AnimationPick.Audio) {
             session.timeline.selectSegment(null, null)
         }
         state.sceneLane = null
@@ -126,6 +127,7 @@ internal fun AnimationEditorPanel(file: HollowIdeOpenFile) {
         source = "anim-${file.path}",
         key = listOf(
             state.pick,
+            session.timeline.selectedLane,
             state.selectedPath,
             state.selectedComponent,
             bones,
@@ -488,6 +490,7 @@ internal class AnimationEditorState(val document: HollowIdeAnimationDocument, va
 
     fun select(path: List<String>, component: AnimationComponentKey? = null) {
         gizmo.settle()
+        if (session.timeline.selectedLane != null) session.timeline.clearSelection()
         selectedPath = path
         selectedComponent = component
         sceneLane = null
@@ -615,6 +618,8 @@ private fun animationSceneTarget(state: AnimationEditorState, filePath: String, 
     }
 
     fun pickLane(id: String, lane: SegmentLane) {
+        session.timeline.clearSelection()
+        state.pick = null
         state.sceneLane = id
         session.listing.selectLane(lane)
     }
@@ -666,6 +671,7 @@ private fun animationSceneTarget(state: AnimationEditorState, filePath: String, 
                     }
                 }
                 nodeById[id]?.let { (node, path) ->
+                    add(session.audio.addMenu(SceneAddress.self(path), session.time))
                     if (node.modelSource == null) {
                         addAll(buildClipContextMenu(session.clips, session.timeline.currentTime, null, path))
                     }

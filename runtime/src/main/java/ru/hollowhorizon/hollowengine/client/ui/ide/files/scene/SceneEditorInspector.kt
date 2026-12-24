@@ -67,6 +67,7 @@ internal fun sceneEditorInspectorTarget(state: SceneEditorState, title: String):
             onRemoved = { state.animations.playbackPick = null },
         )
     }
+    activeSession?.audio?.selectedOwner?.let { return audioTrackInspector(activeSession, it) }
     val soundId = state.animations.audioPickId
     if (soundId != null && activeSession != null) {
         return audioInspectorTarget(activeSession, soundId) { state.animations.audioPickId = null }

@@ -43,6 +43,14 @@ class TimelineController(override val history: UndoHistory = UndoHistory()) : Un
     /** Lanes of segments that stand on their own above the groups, such as a montage's clips. */
     val lanes = mutableStateListOf<SegmentLane>()
 
+    internal var selectedLane by mutableStateOf<SegmentLane?>(null)
+        private set
+
+    internal fun selectLane(lane: SegmentLane) {
+        clearSelection()
+        selectedLane = lane
+    }
+
     internal var laneEffects: HollowUiContent? = null
     internal var acceptsFile: ((String) -> Boolean)? = null
     internal var dropFile: ((SegmentLane?, String, Float) -> Unit)? = null
@@ -384,6 +392,7 @@ class TimelineController(override val history: UndoHistory = UndoHistory()) : Un
     }
 
     fun selectSegments(picks: List<SegmentPick>, additive: Boolean, notify: Boolean = true) {
+        selectedLane = null
         val previousLanes = selectedSegments.mapTo(LinkedHashSet()) { it.lane }
         val prevPrimary = selectedSegments.lastOrNull()
         if (!additive) {

@@ -39,7 +39,36 @@ internal class AnimationAudioLanes(private val session: AnimationTimelineSession
     private val waves = mutableStateMapOf<MediaSource, Result<AudioWaveform>>()
     private class Request(val target: SceneAddress, val source: MediaSource, val time: Float)
     private val requests = mutableStateListOf<Request>()
+    private var reserved = SceneAddress.self()
     val lanes get() = byTarget.values
+    val selectedOwner get() = timeline.selectedLane?.let(::target)
+
+    fun reserve(owner: SceneAddress): SegmentLane {
+        if (reserved != owner || owner !in byTarget) {
+            reserved = owner
+            syncOwners()
+        }
+        return byTarget.getValue(owner)
+    }
+
+    fun moveTrack(owner: SceneAddress, target: SceneAddress) {
+        if (document.readOnly || target == owner || asset.audio.any { it.target == target }) return
+        val wasMuted = muted(owner)
+        val wasSoloed = soloed(owner)
+        val pinned = byTarget[owner]?.isPinned == true
+        byTarget[owner]?.isPinned = false
+        mute.remove(owner)
+        solo.remove(owner)
+        if (wasMuted) mute[target] = true
+        if (wasSoloed) solo[target] = true
+        reserved = target
+        if (asset.audio.any { it.target == owner }) edit { it.moveSoundTrack(owner, target) }
+        syncOwners()
+        val lane = byTarget.getValue(target)
+        lane.isPinned = pinned || lane.isPinned
+        session.listing.selectLane(lane)
+        timeline.selectLane(lane)
+    }
 
     fun muted(target: SceneAddress) = mute[target] == true
     fun soloed(target: SceneAddress) = solo[target] == true
@@ -55,7 +84,6 @@ internal class AnimationAudioLanes(private val session: AnimationTimelineSession
     fun target(lane: SegmentLane) = byTarget.entries.firstOrNull { it.value === lane }?.key
 
     fun install() {
-        session.clips.audioMenu = ::addMenu
         timeline.laneEffects = { Analysis() }
         timeline.acceptsFile = { path ->
             !document.readOnly && path.substringAfterLast('.').lowercase() in SoundDecoders.extensions
@@ -97,10 +125,12 @@ internal class AnimationAudioLanes(private val session: AnimationTimelineSession
     }
 
     fun addMenu(owner: SceneAddress, time: Float): UiDropdownItem {
-        val sources = soundCandidates(IdeInspectorHost)
-        return UiDropdownItem(animationText("audio_add"), children = sources.map { path ->
-            UiDropdownItem(path) { add(owner, SoundSource.parse(path), time) }
-        }, childSearch = animationText("audio_search"))
+        return UiDropdownItem(animationText("audio_add"), children = choices(owner, time),
+            childSearch = animationText("audio_search"))
+    }
+
+    fun choices(owner: SceneAddress, time: Float) = soundCandidates(IdeInspectorHost).map { path ->
+        UiDropdownItem(path) { add(owner, SoundSource.parse(path), time) }
     }
 
     fun add(target: SceneAddress, source: SoundSource, at: Float) {
@@ -149,16 +179,28 @@ internal class AnimationAudioLanes(private val session: AnimationTimelineSession
         for (track in asset.audio) for (clip in track.clips) if (clip.volumeCurve.isNotEmpty()) add(track.target, clip)
     }
 
-    fun refresh() {
-        val targets = asset.audio.map { it.target }.toSet()
-        mute.keys.retainAll(targets)
-        solo.keys.retainAll(targets)
-        for (owner in byTarget.keys.toList()) if (owner !in targets) timeline.lanes.remove(byTarget.remove(owner))
-        for (track in asset.audio) {
-            val owner = track.target
+    private fun syncOwners() {
+        val owners = linkedSetOf(SceneAddress.self(), reserved)
+        asset.audio.mapTo(owners) { it.target }
+        byTarget.forEach { (owner, lane) -> if (lane.isPinned) owners.add(owner) }
+        mute.keys.retainAll(owners)
+        solo.keys.retainAll(owners)
+        for (owner in byTarget.keys.toList()) if (owner !in owners) {
+            val removed = byTarget.remove(owner)
+            if (timeline.selectedLane === removed) timeline.clearSelection()
+            timeline.lanes.remove(removed)
+        }
+        for (owner in owners) {
             val lane = byTarget.getOrPut(owner) { lane(owner).also { timeline.lanes.add(it) } }
             lane.nameState = listOfNotNull(animationText("audio"), label(owner).takeUnless { owner.isSelfRoot }).joinToString(" / ")
-            lane.segments.clear()
+        }
+    }
+
+    fun refresh() {
+        syncOwners()
+        lanes.forEach { it.segments.clear() }
+        for (track in asset.audio) {
+            val lane = byTarget.getValue(track.target)
             for (clip in track.clips) {
                 lane.segments.add(TimelineSegment(
                     clip.id, clip.start, clip.length ?: 0f, clip.title(), Color("55CBB4"),
@@ -177,6 +219,8 @@ internal class AnimationAudioLanes(private val session: AnimationTimelineSession
 
     private fun lane(owner: SceneAddress) = SegmentLane("audio|${owner.storageKey()}", "", arranged = true).apply {
         crossfades = false
+        selectable = true
+        headerControls = { AudioLaneControls(session, owner) }
         waveform = { segment ->
             val clip = asset.locateSound(segment.id)?.clip
             clip?.let { wave(it.source)?.getOrNull() }?.let {
@@ -187,7 +231,14 @@ internal class AnimationAudioLanes(private val session: AnimationTimelineSession
         onEdit = { segment -> editClip(segment.id) { it.edited(segment) } }
         menu = { time, segment ->
             val clip = segment?.let { asset.locateSound(it.id)?.clip }
-            if (clip == null) listOf(addMenu(owner, time)) else listOf(
+            val others = byTarget.keys.filter { it != owner }
+            if (clip == null) listOf(addMenu(owner, time)) else listOfNotNull(
+                if (others.isEmpty()) null else UiDropdownItem(animationText("audio_move"), children = others.map { target ->
+                    UiDropdownItem(label(target)) {
+                        edit { it.moveSound(clip.id, target) }
+                        select(clip.id)
+                    }
+                }),
                 UiDropdownItem(animationText("audio_split"), enabled = clip.source is MediaSource &&
                     time > clip.start && time < clip.end) { split(clip.id, time) },
                 UiDropdownItem(animationText("audio_delete")) { edit { it.withoutSounds(setOf(clip.id)) } },

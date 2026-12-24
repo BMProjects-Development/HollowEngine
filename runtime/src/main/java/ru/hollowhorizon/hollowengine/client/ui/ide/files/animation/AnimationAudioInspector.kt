@@ -22,13 +22,8 @@ internal fun audioInspectorTarget(session: AnimationTimelineSession, id: String,
         history = session.timeline.history,
     ) {
         val (track, clip) = session.document.animation.locateSound(id) ?: return@InspectorTarget
-        val owner = track.target
         fun edit(key: String, change: (AudioPlacement) -> AudioPlacement) =
             lanes.editClip(id, "sound-$id-$key", change)
-        fun trackEdit(key: String, change: (AnimationAudioTrack) -> AnimationAudioTrack) =
-            lanes.edit("audio-${owner.storageKey()}-$key") { data ->
-                data.copy(audio = data.audio.map { if (it.target == owner) change(it) else it })
-            }
         Column(tags = listOf("insp-body")) {
             Section(animationText("audio_clip")) {
                 SoundSourceField(null, null, clip.source.displayPath(), "sound-source-$id", clip.playback) { value ->
@@ -90,27 +85,44 @@ internal fun audioInspectorTarget(session: AnimationTimelineSession, id: String,
                     edit("playback") { it.copy(playback = next) }
                 }
             }
-            Section(animationText("audio_track")) {
-                FieldLabel(animationText("audio_owner"), null)
-                TargetMenu(session, "owner-$id", lanes.label(owner), emptyList()) { target ->
-                    lanes.edit { it.moveSound(id, target) }
-                    lanes.select(id)
-                }
-                NumberRow(animationText("audio_volume"), track.volume, "track-volume-$id", min = 0f, step = 0.01f) { next ->
-                    trackEdit("gain") { it.copy(volume = next) }
-                }
-                ToggleRow(animationText("audio_weight"), track.followWeight) { next ->
-                    trackEdit("weight") { it.copy(followWeight = next) }
-                }
-                Origin(session, "track-$id", track.origin, inherit = false) { next ->
-                    trackEdit("origin") { it.copy(origin = requireNotNull(next)) }
-                }
-                ToggleRow(animationText("audio_mute"), lanes.muted(owner)) { lanes.toggleMute(owner) }
-                ToggleRow(animationText("audio_solo"), lanes.soloed(owner)) { lanes.toggleSolo(owner) }
-            }
             InspectorButton(animationText("audio_delete"), id = "audio-delete-$id") {
                 lanes.edit { it.withoutSounds(setOf(id)) }
                 removed()
+            }
+        }
+    }
+}
+
+internal fun audioTrackInspector(session: AnimationTimelineSession, owner: SceneAddress): InspectorTarget {
+    val lanes = session.audio
+    val id = "audio-track-${owner.storageKey()}"
+    return InspectorTarget(
+        id = id,
+        title = lanes.label(owner),
+        icon = "hollowengine:textures/gui/icons/volume.svg",
+        subtitle = animationText("audio_track"),
+        history = session.timeline.history,
+    ) {
+        val tracks = session.document.animation.audio
+        val track = tracks.firstOrNull { it.target == owner } ?: AnimationAudioTrack(owner)
+        fun edit(key: String, change: (AnimationAudioTrack) -> AnimationAudioTrack) =
+            lanes.edit("$id-$key") { it.editSoundTrack(owner, change) }
+
+        Column(tags = listOf("insp-body")) {
+            Section(animationText("audio_track")) {
+                FieldLabel(animationText("audio_owner"), null)
+                TargetMenu(session, "owner-$id", lanes.label(owner), emptyList(),
+                    occupied = tracks.mapTo(mutableSetOf()) { it.target } - owner,
+                ) { target -> lanes.moveTrack(owner, target) }
+                NumberRow(animationText("audio_volume"), track.volume, "track-volume-$id", min = 0f, step = 0.01f) { next ->
+                    edit("gain") { it.copy(volume = next) }
+                }
+                ToggleRow(animationText("audio_weight"), track.followWeight, help = animationText("audio_weight_hint")) { next ->
+                    edit("weight") { it.copy(followWeight = next) }
+                }
+                Origin(session, id, track.origin, inherit = false) { next ->
+                    edit("origin") { it.copy(origin = requireNotNull(next)) }
+                }
             }
         }
     }
@@ -136,13 +148,16 @@ private fun Origin(
 
 @Composable
 private fun TargetMenu(
-    session: AnimationTimelineSession, id: String, title: String, choices: List<UiDropdownItem>, pick: (SceneAddress) -> Unit,
+    session: AnimationTimelineSession, id: String, title: String, choices: List<UiDropdownItem>,
+    occupied: Set<SceneAddress> = emptySet(), pick: (SceneAddress) -> Unit,
 ) {
     var open by remember(id) { mutableStateOf(false) }
     val items = if (!open) emptyList() else buildList {
         addAll(choices)
         fun offer(address: SceneAddress) {
-            add(UiDropdownItem(session.audio.label(address)) { pick(address) })
+            val label = session.audio.label(address)
+            if (address in occupied) add(UiDropdownItem(label, enabled = false))
+            else add(UiDropdownItem(label) { pick(address) })
         }
         fun visit(node: SceneObject?, path: SceneAddress) {
             offer(path)

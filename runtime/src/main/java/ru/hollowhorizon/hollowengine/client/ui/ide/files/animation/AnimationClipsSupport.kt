@@ -35,13 +35,12 @@ internal fun buildClipContextMenu(
         val scopeRoot = targetPath.takeIf { it.isNotEmpty() }?.let { clips.currentSceneRoot()?.resolveRelative(it) }
             ?: clips.currentSceneRoot()
         val choices = AnimationClipCatalog.candidates(scopeRoot, clips.previewTargetId(), clips.selfAnimationId())
-        val menu = if (choices.isNotEmpty()) {
+        return if (choices.isNotEmpty()) {
             val items = clipMenuItems(choices) { clips.addClip(it, time, targetPath) }
             listOf(UiDropdownItem(animationText("add_clip"), children = items, childSearch = animationText("search_clip")))
         } else {
             listOf(UiDropdownItem(animationText("add_clip")) { clips.addClip("", time, targetPath) })
         }
-        return menu + listOfNotNull(clips.audioMenu?.invoke(SceneAddress.self(targetPath), time))
     }
 
     val scopeRoot = placement.target?.let { clips.currentSceneRoot()?.resolveAddress(it) }

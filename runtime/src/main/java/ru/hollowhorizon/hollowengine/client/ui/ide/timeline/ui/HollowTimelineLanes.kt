@@ -106,7 +106,10 @@ internal fun TimelineLanes(
                     val row = rowAt(event.localY)
                     if (row != null) menu = TimelineMenuState(event.x, event.y, row.curve, time, row.locked, row.lane)
                 }
-                marquee.clickedRowY?.let { rowAt(it)?.curve }?.let { controller.targetTracks.add(it) }
+                marquee.clickedRowY?.let { rowAt(it) }?.let { row ->
+                    row.curve?.let { controller.targetTracks.add(it) }
+                    if (row.lane?.selectable == true) controller.selectLane(row.lane)
+                }
                 val band = marquee.finish()
                 if (band != null && band.isDrag) {
                     val keys = keysInMarquee(controller, rows, pxPerSec, band)

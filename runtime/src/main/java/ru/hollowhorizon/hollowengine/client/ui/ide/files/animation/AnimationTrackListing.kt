@@ -29,7 +29,7 @@ internal class AnimationTrackListing(
 
     override val scopes: List<TrackScopeOption> = listOf(
         TrackScopeOption(TrackListing.ALL_SCOPE, TimelineLang.TRACKS_SCOPE_ALL),
-        TrackScopeOption(AUDIO, animationKey("audio")),
+        TrackScopeOption(AUDIO, animationKey("audio_scope")),
         TrackScopeOption(SCOPE_CLIPS, TimelineLang.TRACKS_SCOPE_CLIPS),
         TrackScopeOption(SCOPE_PLAYBACK, TimelineLang.TRACKS_SCOPE_PLAYBACK),
         TrackScopeOption(SCOPE_BONES, TimelineLang.TRACKS_SCOPE_BONES),
@@ -102,11 +102,16 @@ internal class AnimationTrackListing(
         external: SceneAddress? = null,
     ) {
         val nodeAddress = external ?: if (sceneMotion) SceneAddress.scene() else path.takeIf { it.isNotEmpty() }?.let { tracks.addressFor(it) }
+        val sound = audio.reserve(external ?: SceneAddress.self(path))
         pickedGroup = selectedComponent?.let(::componentKey) ?: nodeAddress?.let(::boneKey)
-        selection = if (selectedComponent != null) setOf(componentKey(selectedComponent)) else buildSet {
-            add(boneKey(nodeAddress ?: SceneAddress.self()))
-            if (external == null) add(boneKey(SceneAddress.self(path)))
-            components.forEach { add(componentKey(it)) }
+        selection = buildSet {
+            add(laneKey(sound))
+            if (selectedComponent != null) add(componentKey(selectedComponent))
+            else {
+                add(boneKey(nodeAddress ?: SceneAddress.self()))
+                if (external == null) add(boneKey(SceneAddress.self(path)))
+                components.forEach { add(componentKey(it)) }
+            }
         }
         audio.lanes.filter(::selected).forEach { it.isListed = true }
         tracks.volumeOwners.forEach { (id, owner) -> if (selected(owner)) hidden -= id }

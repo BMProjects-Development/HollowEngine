@@ -27,9 +27,32 @@ internal fun AnimationAsset.withSound(track: AnimationAudioTrack, clip: AudioPla
     return copy(audio = tracks, duration = maxOf(duration, clip.end))
 }
 
+internal fun AnimationAsset.editSoundTrack(
+    owner: SceneAddress, change: (AnimationAudioTrack) -> AnimationAudioTrack,
+): AnimationAsset {
+    val existing = audio.firstOrNull { it.target == owner }
+    val next = change(existing ?: AnimationAudioTrack(owner))
+    if (next.target != owner && audio.any { it.target == next.target }) return this
+    val keep = next != AnimationAudioTrack(next.target)
+    return when {
+        existing == null -> if (keep) copy(audio = audio + next) else this
+        !keep -> copy(audio = audio - existing)
+        else -> copy(audio = audio.map { if (it === existing) next else it })
+    }
+}
+
+internal fun AnimationAsset.moveSoundTrack(owner: SceneAddress, target: SceneAddress) = editSoundTrack(owner) { track ->
+    val origin = when {
+        track.origin == AnimationAudioTrack(owner).origin -> AnimationAudioTrack(target).origin
+        track.origin.target == owner -> track.origin.copy(target = target)
+        else -> track.origin
+    }
+    track.copy(target = target, origin = origin)
+}
+
 internal fun AnimationAsset.withoutSounds(ids: Set<String>) = copy(audio = audio.mapNotNull { track ->
     val rest = track.clips.filterNot { it.id in ids }
-    if (rest.isEmpty()) null else track.copy(clips = rest)
+    track.copy(clips = rest).takeUnless { rest.isEmpty() && it == AnimationAudioTrack(it.target) }
 })
 
 internal fun AnimationAsset.moveSound(id: String, target: SceneAddress): AnimationAsset {

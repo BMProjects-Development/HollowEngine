@@ -62,6 +62,7 @@ internal fun animationInspectorTarget(
         }
     }
 
+    state.session.audio.selectedOwner?.let { return audioTrackInspector(state.session, it) }
     when (val pick = state.pick) {
         is AnimationPick.Playback -> return playbackInspectorTarget(
             lanes = state.session.playback,

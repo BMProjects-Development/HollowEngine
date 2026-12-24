@@ -4,6 +4,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import ru.hollowhorizon.hollowengine.client.ui.HollowUiContent
 import ru.hollowhorizon.hollowengine.client.ui.widgets.UiDropdownItem
 import ru.hollowhorizon.hollowengine.common.models.AnimationPlayMode
 import ru.hollowhorizon.hollowengine.common.utils.Color
@@ -126,6 +127,8 @@ class SegmentLane(
     val compact: Boolean = markers,
 ) {
     var nameState by mutableStateOf(name)
+    internal var selectable = false
+    internal var headerControls: HollowUiContent? = null
     internal var crossfades = !exclusive
     internal var waveform: ((TimelineSegment) -> SegmentWaveform?)? = null
     val segments = mutableStateListOf<TimelineSegment>()
