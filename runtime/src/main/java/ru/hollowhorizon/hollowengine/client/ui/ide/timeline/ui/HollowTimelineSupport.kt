@@ -9,7 +9,7 @@ import ru.hollowhorizon.hollowengine.client.ui.shape.Shape
 import ru.hollowhorizon.hollowengine.common.utils.Color
 import kotlin.math.*
 
-internal const val TimelineRulerHeight = 18f
+internal const val TimelineRulerHeight = 22f
 
 internal const val TimelineGroupRowHeight = 17f
 internal const val TimelinePropertyRowHeight = 16f
@@ -29,7 +29,7 @@ internal const val CurveValueGutter = 40f
 internal const val TimelineMinContentWidth = 600f
 internal const val TimelineMaxZoom = 500f
 internal const val TimelineMinZoom = 10f
-internal const val TimelineMinHeaderWidth = 120f
+internal const val TimelineMinHeaderWidth = 144f
 internal const val TimelineMaxHeaderWidth = 480f
 private const val TimelineAutoPanEdge = 48f
 internal const val TimelineScrollbarClearance = 12f
@@ -144,7 +144,7 @@ internal fun timelineRows(
             pinned = group.isPinned,
         )
         y += TimelineGroupRowHeight
-        if (group.isCollapsed) return
+        if (group.isCollapsed && controller.trackSearchQuery.isBlank()) return
 
         group.lanes.sortedByDescending { it.isPinned }
             .forEach { appendLane(it, depth + 1, locked, visible) }

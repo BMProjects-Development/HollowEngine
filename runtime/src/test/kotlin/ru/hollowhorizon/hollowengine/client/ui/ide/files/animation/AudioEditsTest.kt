@@ -27,6 +27,27 @@ class AudioEditsTest {
     }
 
     @Test
+    fun `sound visibility applies to every owner and its volume envelope together`() {
+        val actor = SceneAddress.external(UUID.randomUUID(), "Head")
+        val data = original.withSound(AnimationAudioTrack(actor),
+            clip.copy(id = "speech", volumeCurve = listOf(CurveKey(0f, 1f))))
+        val session = AnimationTimelineSession(HollowIdeAnimationDocument(AnimationFormat.write(data))) { null }
+        session.sync()
+        val listing = session.listing
+        val envelope = session.timeline.allProperties().first { it.id == "audio|speech" }
+        listing.toggleScope(AUDIO)
+        assertTrue(session.audio.lanes.none { it.isShown })
+        assertFalse(envelope.isListed)
+        assertTrue(session.clips.rootLane.isShown)
+        listing.toggleScope(AUDIO)
+        assertTrue(session.audio.lanes.all { it.isShown })
+        assertTrue(envelope.isListed)
+        listing.activeScope = AUDIO
+        assertFalse(session.clips.rootLane.isShown)
+        assertEquals(2, session.timeline.allShownLanes().size)
+    }
+
+    @Test
     fun `filtering by actor keeps only its sound lane and gain envelope`() {
         val actor = SceneAddress.external(UUID.randomUUID(), "Head")
         val keys = listOf(CurveKey(0f, 1f), CurveKey(1f, 0.5f))

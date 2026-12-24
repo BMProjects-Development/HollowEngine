@@ -43,14 +43,22 @@ internal class EditorSurfaceFrame(
 ) {
     fun parentOf(node: SceneObject): UiLayoutNode? = layouts[node.parent?.address] ?: parent
 
-    fun pick(point: UiVec3): SceneAddress? {
+    private val addresses = layouts.entries.associate { it.value.node to it.key }
+
+    fun pick(point: UiVec3, below: SceneAddress? = null): SceneAddress? {
         val x = point.x
         val y = point.y
         if (x < 0 || y < 0 || x >= view.size.width || y >= view.size.height) return null
-        val addresses = layouts.entries.associate { it.value.node to it.key }
+        var first: SceneAddress? = null
+        var passed = below == null
         return UiHitTester().findTopmost(frame.root, null, frame.layout, x, y, includePassive = true) { node, item ->
-            addresses[node]?.takeIf { item.inputContains(x, y) }
-        }
+            val address = addresses[node] ?: return@findTopmost null
+            if (item === parent || !item.inputContains(x, y)) return@findTopmost null
+            if (passed) return@findTopmost address
+            if (first == null) first = address
+            if (address == below) passed = true
+            null
+        } ?: first
     }
 }
 
@@ -106,6 +114,7 @@ internal class SceneUiWorkspace(private val state: SceneEditorState) {
     private var cameraButton: Int? = null
     val navigatesStage get() = mode == SurfaceMode.RESULT && showsStage
     private var clickTarget: SceneAddress? = null
+    private var lastClick: UiVec3? = null
     var textEdit by mutableStateOf<TextFieldState?>(null)
         private set
     private var editing: SceneAddress? = null
@@ -343,6 +352,7 @@ internal class SceneUiWorkspace(private val state: SceneEditorState) {
 
     fun press(event: UiEvent) {
         clickTarget = null
+        if (event.button != 0) lastClick = null
         finishText(true)
         val image = current ?: return
         val point = image.view.local(event.localX, event.localY)
@@ -364,22 +374,35 @@ internal class SceneUiWorkspace(private val state: SceneEditorState) {
                 state.clearSelection()
                 return
             }
-            if (targeting || state.prefabDocument.readOnly) {
+            if (targeting) {
                 selectHit(hit)
                 return
             }
             val selected = state.selectedAddress
+            val repeated = handle == null && selected != null && !orbit && lastClick?.let {
+                hypot(it.x - event.localX, it.y - event.localY) <= 3f
+            } == true && image.layouts[selected]?.inputContains(point.x, point.y) == true
+            if (state.prefabDocument.readOnly) {
+                selectHit(if (repeated) image.pick(point, selected) ?: hit else hit)
+                lastClick = UiVec3(event.localX, event.localY)
+                return
+            }
             val keepParent = selected != null && selected != hit && !orbit &&
                 image.layouts[selected]?.inputContains(point.x, point.y) == true &&
                 generateSequence(state.vfxDocument.node(hit)?.parent) { it.parent }.any { it.address == selected }
-            val dragTarget = if (keepParent) {
-                clickTarget = hit
+            val dragTarget = if (repeated || keepParent) {
+                clickTarget = if (repeated) image.pick(point, selected) else hit
                 checkNotNull(selected)
             } else {
                 if (hit != selected) selectHit(hit)
                 hit
             }
-            if (handle == null && !keepParent && clicks.isDoubleClick(hit) && beginText(hit)) return
+            if (handle == null && !keepParent && clicks.isDoubleClick(dragTarget) && beginText(dragTarget)) {
+                clickTarget = null
+                lastClick = null
+                return
+            }
+            lastClick = if (handle == null) UiVec3(event.localX, event.localY) else null
             gesture = edits.begin(image, dragTarget, point, handle ?: if (orbit) SurfaceHandle.ORBIT else SurfaceHandle.MOVE)
             if (gesture != null) state.beginGesture()
         }
@@ -387,6 +410,7 @@ internal class SceneUiWorkspace(private val state: SceneEditorState) {
 
     fun drag(event: UiEvent) {
         clickTarget = null
+        lastClick = null
         clicks.reset()
         val view = current?.view ?: return
         val point = view.local(event.localX, event.localY)
@@ -414,9 +438,10 @@ internal class SceneUiWorkspace(private val state: SceneEditorState) {
         }
         val hit = clickTarget
         clickTarget = null
-        if (hit != null) {
-            clicks.isDoubleClick(hit)
+        if (hit != null && hit != state.selectedAddress) {
             selectHit(hit)
+            clicks.isDoubleClick(hit)
+            lastClick = UiVec3(event.localX, event.localY)
         }
     }
 
@@ -441,6 +466,7 @@ internal class SceneUiWorkspace(private val state: SceneEditorState) {
         val active = gesture != null || panning != null || targeting || textEdit != null || cameraButton != null
         cameraButton = null
         clickTarget = null
+        lastClick = null
         clicks.reset()
         finishText(false)
         panning = null

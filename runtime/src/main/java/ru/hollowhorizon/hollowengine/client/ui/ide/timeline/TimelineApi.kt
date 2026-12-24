@@ -116,7 +116,7 @@ class ChannelCurve(val spec: ChannelSpec) {
         return true
     }
 
-    private fun ordered(): List<Keyframe> = if (isSorted()) keyframes else keyframes.sortedBy { it.time }
+    internal fun ordered(): List<Keyframe> = if (isSorted()) keyframes else keyframes.sortedBy { it.time }
 
     fun keyAt(time: Float, epsilon: Float = KEY_TIME_EPSILON): Keyframe? =
         keyframes.firstOrNull { abs(it.time - time) <= epsilon }
@@ -158,6 +158,12 @@ class ChannelCurve(val spec: ChannelSpec) {
         val keys = ordered()
         val index = keys.indexOfFirst { it === keyframe }
         if (index < 0) return ChannelTangents(keyframe.incoming, keyframe.outgoing)
+        return tangentsAt(keys, index)
+    }
+
+    internal fun tangentsAt(keys: List<Keyframe>, index: Int): ChannelTangents {
+        val keyframe = keys[index]
+        if (keyframe.handleMode != HandleMode.AUTO) return ChannelTangents(keyframe.incoming, keyframe.outgoing)
         val previous = keys.getOrNull(index - 1)
         val next = keys.getOrNull(index + 1)
         return TimelineCurve.autoTangents(
@@ -363,6 +369,11 @@ interface TrackListing {
         get() = ALL_SCOPE
         set(_) {}
 
+    fun includesScope(id: String): Boolean = activeScope == ALL_SCOPE || activeScope == id
+    fun toggleScope(id: String) {
+        activeScope = if (activeScope == id) ALL_SCOPE else id
+    }
+
     /** Gives every object its rows back, with the tracks the author closed, and lists more than the selection. */
     fun showAll()
 
@@ -378,6 +389,7 @@ class TrackGroup(name: String) {
     var nameState by mutableStateOf(name)
     /** Whether the scene object represented by this group is selected. */
     var isSelected by mutableStateOf(false)
+    internal var belongsToSelection by mutableStateOf(false)
     var isCollapsed by mutableStateOf(false)
     var isLocked by mutableStateOf(false)
     var isVisible by mutableStateOf(true)

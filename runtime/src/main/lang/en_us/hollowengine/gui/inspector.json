@@ -36,6 +36,11 @@
   "scene_node.scope_external": "World",
   "scene_node.no_external": "No external entities available",
   "search": "Search",
+  "sound.pick": "Choose a sound",
+  "sound.files": "Files",
+  "sound.events": "Minecraft events",
+  "sound.all": "All",
+  "sound.search": "File name or event ID",
   "sound.listen": "Listen",
   "sound.stop": "Stop",
   "unsupported": "%s cannot be edited here"

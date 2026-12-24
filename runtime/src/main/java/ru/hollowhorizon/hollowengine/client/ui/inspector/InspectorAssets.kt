@@ -3,6 +3,7 @@ package ru.hollowhorizon.hollowengine.client.ui.inspector
 import androidx.compose.runtime.*
 import net.minecraft.client.Minecraft
 import net.minecraft.resources.ResourceLocation
+import org.lwjgl.glfw.GLFW
 import ru.hollowhorizon.hollowengine.client.ui.*
 import ru.hollowhorizon.hollowengine.client.ui.widgets.*
 import ru.hollowhorizon.hollowengine.client.utils.IconHelper
@@ -130,6 +131,7 @@ fun AssetPathField(
     placeholder: String = "",
     canOpen: Boolean = false,
     createExtensions: List<String> = emptyList(),
+    picker: HollowUiContent? = null,
     onChange: (String) -> Unit,
 ) {
     val host = LocalInspectorHost.current
@@ -150,7 +152,7 @@ fun AssetPathField(
             tags = listOf("insp-input", "insp-inline-input"),
             modifier = Modifier.size(0.px, UiLength.Fit).grow(1f),
         )
-        AssetPickerButton(label, value, candidates, onChange)
+        if (picker == null) AssetPickerButton(label, value, candidates, onChange) else picker()
         if (canOpen || createExtensions.isNotEmpty()) {
             AssetActionButton(
                 extensions = createExtensions,
@@ -197,6 +199,12 @@ fun InspectorDialog(id: String, title: String, width: Float, onClose: () -> Unit
         layer = 100,
         modal = true,
         onDismiss = onClose,
+        modifier = Modifier.onKeyInput { event ->
+            if (event.key == GLFW.GLFW_KEY_ESCAPE) {
+                event.consume()
+                onClose()
+            }
+        },
     ) {
         Column(
             id = id,
@@ -216,6 +224,7 @@ fun InspectorDialog(id: String, title: String, width: Float, onClose: () -> Unit
 /** The tree of everything [request] offers, filtered as the user types. */
 @Composable
 fun AssetPickerDialog(request: InspectorAssetRequest, onClose: () -> Unit) {
+    if (request is SoundPickerRequest) return SoundPickerDialog(request, onClose)
     var filter by remember(request) { mutableStateOf("") }
     val expanded = remember(request) { mutableStateSetOf<String>() }
 

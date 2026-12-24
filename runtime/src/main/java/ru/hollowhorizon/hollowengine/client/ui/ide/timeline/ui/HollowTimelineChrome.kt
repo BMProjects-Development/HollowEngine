@@ -158,6 +158,16 @@ internal fun TimelineToolbar(
             refresh()
         }
         if (controller.viewMode == TimelineViewMode.CURVES) TimelineButton(
+            "hollowengine:textures/gui/icons/layers.svg",
+            "timeline-all-curves",
+            TimelineLang.ALL_CURVES.lang,
+            active = controller.graphOverview,
+        ) {
+            if (controller.graphOverview) controller.focusGraphSelection()
+            else controller.showAllCurves()
+            refresh()
+        }
+        if (controller.viewMode == TimelineViewMode.CURVES) TimelineButton(
             TimelineIcons.HANDLES,
             "timeline-curve-handles",
             TimelineLang.CURVE_HANDLES.lang,
@@ -194,8 +204,6 @@ internal fun TimelineToolbar(
         if ((features.record || features.capture) && !features.readOnly) TimelineSeparator()
 
         val curves = controller.viewMode == TimelineViewMode.CURVES
-        TrackSearchField(controller, refresh)
-        TimelineSeparator()
         TimelineButton(
             TimelineIcons.FRAME,
             "timeline-frame",
@@ -308,7 +316,6 @@ private fun SnapFpsField() {
     Text(TimelineLang.SNAP_UNIT.lang, tags = listOf("timeline-duration"))
 }
 
-/** Inline track filter field in the 22px toolbar; pinned tracks stay visible even when they do not match. */
 @Composable
 private fun TrackSearchField(controller: TimelineController, refresh: () -> Unit) {
     TextField(
@@ -317,7 +324,7 @@ private fun TrackSearchField(controller: TimelineController, refresh: () -> Unit
         placeholder = TimelineLang.TRACKS_SEARCH.lang,
         fontSize = 9f,
         tags = listOf("timeline-track-search"),
-        modifier = Modifier.tooltipOnHover(TimelineLang.TRACKS_SEARCH_HINT.lang),
+        modifier = Modifier.size(0.px, UiLength.Fit).grow(1f).tooltipOnHover(TimelineLang.TRACKS_SEARCH_HINT.lang),
         onChange = { next ->
             controller.trackSearchQuery = next
             refresh()
@@ -371,7 +378,6 @@ internal fun TimelineHeaders(
     readOnly: Boolean = false,
 ) {
     val width = controller.headerWidth
-    val labelWidth = maxOf(width, rows.maxOfOrNull { headerLabelWidth(it) } ?: width)
     var menu by remember { mutableStateOf<TrackMenu?>(null) }
     val ownsVerticalScroll = scroll === trackScroll
     val drawnRows = visibleRows(rows, trackScroll.offsetY, viewportHeight)
@@ -382,37 +388,51 @@ internal fun TimelineHeaders(
         modifier = Modifier.size(width.px, 100.percent),
     ) {
         // Corner cell, level with the ruler so the rows below line up with the lanes.
-        Box(
+        Row(
             tags = listOf("timeline-corner"),
-            modifier = Modifier.size(width.px, TimelineRulerHeight.px),
+            modifier = Modifier.size(width.px, TimelineRulerHeight.px).alignItems(vertical = UiAlign.CENTER)
+                .padding(4.px, 0.px).gap(2.px),
         ) {
+            TrackSearchField(controller, refresh)
+            if (controller.trackSearchQuery.isNotEmpty()) {
+                TimelineButton(TimelineIcons.CLOSE, "timeline-clear-search", TimelineLang.CLEAR_SEARCH.lang,
+                    tags = listOf("timeline-corner-button")) {
+                    controller.trackSearchQuery = ""
+                    refresh()
+                }
+            }
             val listing = controller.listing
-            val scopeLabel = listing?.scopes
-                ?.firstOrNull { it.id == listing.activeScope && it.id != TrackListing.ALL_SCOPE }
-                ?.labelKey?.lang
-            val title = scopeLabel ?: TimelineLang.TRACKS.lang
-            Text(title, tags = listOf("timeline-corner-label"), modifier = Modifier.align(vertical = UiAlign.CENTER))
             if (listing != null) {
-                TrackListingButton(controller, listing, refresh, Modifier.align(horizontal = UiAlign.END, vertical = UiAlign.CENTER))
+                val corner = listOf("timeline-corner-button")
+                TimelineButton("hollowengine:textures/gui/icons/mouse.svg", "timeline-only-selected",
+                    TimelineLang.TRACKS_ONLY_SELECTED.lang, active = listing.onlySelected, tags = corner) {
+                    listing.onlySelected = !listing.onlySelected
+                    refresh()
+                }
+                TimelineButton("hollowengine:textures/gui/icons/keyframe.svg", "timeline-only-keyed",
+                    TimelineLang.TRACKS_ONLY_KEYED.lang, active = controller.onlyKeyed, tags = corner) {
+                    controller.onlyKeyed = !controller.onlyKeyed
+                    refresh()
+                }
+                TrackListingButton(controller, listing, refresh, Modifier)
             }
         }
-        val overflows = labelWidth > width + 1f
         Box(
             tags = listOf("timeline-scroll"),
             modifier = Modifier.size(width.px, 0.px).grow(1f).clip().scrollable(
                 state = scroll,
                 vertical = ownsVerticalScroll,
-                horizontal = overflows,
-                hasHorizontalScrollbar = overflows,
-            ).onScroll { event -> scrollTrackList(event, trackScroll, scroll) },
+                horizontal = false,
+                hasHorizontalScrollbar = false,
+            ).onScroll { event -> scrollTrackList(event, trackScroll) },
         ) {
             Box(
                 modifier = Modifier.position(0.px, if (ownsVerticalScroll) 0.px else (-trackScroll.offsetY).px)
-                    .size(labelWidth.px, contentHeight.coerceAtLeast(1f).px),
+                    .size(width.px, contentHeight.coerceAtLeast(1f).px),
             ) {
                 drawnRows.forEach { row ->
                     key(row.id) {
-                        TimelineHeaderRow(row, controller, selectedKeys, labelWidth, refresh, readOnly) { event ->
+                        TimelineHeaderRow(row, controller, selectedKeys, width, refresh, readOnly) { event ->
                             if (!readOnly) menu = TrackMenu(event.x, event.y, row)
                         }
                     }
@@ -442,7 +462,7 @@ private fun TrackListingButton(
 ) {
     var open by remember { mutableStateOf(false) }
     var anchor by remember { mutableStateOf(UiRect.Zero) }
-    val filtered = listing.onlySelected || controller.onlyKeyed || controller.onlyAtPlayhead ||
+    val filtered = controller.onlyAtPlayhead ||
         listing.activeScope != TrackListing.ALL_SCOPE ||
         controller.hasPinnedTracks ||
         controller.trackSearchQuery.isNotBlank()
@@ -460,48 +480,23 @@ private fun TrackListingButton(
         anchorBounds = anchor,
         onExpandedChange = { if (!it) open = false },
         items = buildList {
-            if (listing.scopes.isNotEmpty()) {
-                listing.scopes.forEach { scope ->
-                    add(
-                        UiDropdownItem(
-                            scope.labelKey.lang,
-                            mark = UiMenuParts.radio(listing.activeScope == scope.id),
-                        ) {
-                            listing.activeScope = scope.id
+            for (scope in listing.scopes) {
+                val all = scope.id == TrackListing.ALL_SCOPE
+                add(UiDropdownItem(
+                    scope.labelKey.lang,
+                    mark = UiMenuParts.radio(listing.activeScope == scope.id),
+                    tail = if (all) null else ({
+                        VisibilityToggle("timeline-scope-${scope.id}", listing.includesScope(scope.id)) {
+                            listing.toggleScope(scope.id)
                             refresh()
-                        },
-                    )
-                }
-            }
-            if (controller.lanes.isNotEmpty()) {
-                controller.lanes.forEachIndexed { index, lane ->
-                    add(
-                        UiDropdownItem(
-                            lane.nameState,
-                            mark = UiMenuParts.check(lane.isListed),
-                            separatorBefore = index == 0 && isNotEmpty(),
-                        ) {
-                            lane.isListed = !lane.isListed
-                            refresh()
-                        },
-                    )
-                }
-            }
-            add(
-                UiDropdownItem(
-                    TimelineLang.TRACKS_ONLY_SELECTED.lang,
-                    mark = UiMenuParts.check(listing.onlySelected),
-                    separatorBefore = isNotEmpty(),
+                        }
+                    }),
                 ) {
-                    listing.onlySelected = !listing.onlySelected
+                    listing.activeScope = scope.id
                     refresh()
-                },
-            )
-            add(UiDropdownItem(TimelineLang.TRACKS_ONLY_KEYED.lang, mark = UiMenuParts.check(controller.onlyKeyed)) {
-                controller.onlyKeyed = !controller.onlyKeyed
-                refresh()
-            })
-            add(UiDropdownItem(TimelineLang.TRACKS_ONLY_AT_PLAYHEAD.lang, mark = UiMenuParts.check(controller.onlyAtPlayhead)) {
+                })
+            }
+            add(UiDropdownItem(TimelineLang.TRACKS_ONLY_AT_PLAYHEAD.lang, separatorBefore = true, mark = UiMenuParts.check(controller.onlyAtPlayhead)) {
                 controller.onlyAtPlayhead = !controller.onlyAtPlayhead
                 refresh()
             })
@@ -527,15 +522,6 @@ private fun TrackListingButton(
 private const val TrackRowEndPadding = 9f
 
 private class TrackMenu(val x: Float, val y: Float, val row: TimelineRow)
-
-private fun headerLabelWidth(row: TimelineRow): Float =
-    if (row.lane?.headerControls != null) TimelineMinHeaderWidth
-    else 8f + row.depth * 10f + row.label.length * 5.2f + headerControlsWidth(row)
-
-private fun headerControlsWidth(row: TimelineRow): Float = when (row.kind) {
-    TimelineRowKind.SEGMENTS -> 36f
-    else -> 74f
-}
 
 @Composable
 private fun TimelineHeaderRow(
@@ -568,7 +554,7 @@ private fun TimelineHeaderRow(
         tags = tags,
         modifier = Modifier.position(0.px, top.px).size(width.px, row.height.px).input(
             hoverable = true, clickable = true,
-        ).onClick { event ->
+        ).tooltipOnHover(row.label).onClick { event ->
             if (event.button == GLFW.GLFW_MOUSE_BUTTON_RIGHT) {
                 onMenu(event)
                 event.consume()
@@ -585,9 +571,13 @@ private fun TimelineHeaderRow(
                 }
                 else -> {
                     if (isCurveView && rowCurves.isNotEmpty()) {
-                        controller.focusCurves(rowCurves, additive = event.modifiers and GLFW.GLFW_MOD_CONTROL != 0)
+                        val shown = TimelineTracks(controller, graph = true).curves
+                        controller.focusCurves(
+                            rowCurves.filter { it in shown && it.isVisible && it.keyframes.isNotEmpty() },
+                            additive = event.modifiers and GLFW.GLFW_MOD_CONTROL != 0,
+                        )
                     }
-                    if (row.group != null) row.group.isCollapsed = !row.group.isCollapsed
+                    if (row.group != null && !isCurveView) row.group.isCollapsed = !row.group.isCollapsed
                     else if (!isCurveView && !event.isAdditiveSelection()) controller.clearSelection()
                 }
             }
@@ -599,7 +589,8 @@ private fun TimelineHeaderRow(
             modifier = Modifier.size(100.percent, 100.percent).alignItems(vertical = UiAlign.CENTER)
                 .padding(0.px, 0.px, TrackRowEndPadding.px, 0.px).gap(2.px),
         ) {
-            Box(modifier = Modifier.size((4f + row.depth * 10f).px, 1.px))
+            val indent = minOf(row.depth * 10f, width * 0.25f)
+            Box(modifier = Modifier.size((4f + indent).px, 1.px))
             when {
                 row.group != null -> DisclosureArrow("${row.id}-fold", !row.group.isCollapsed) {
                     row.group.isCollapsed = !row.group.isCollapsed

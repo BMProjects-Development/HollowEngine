@@ -14,6 +14,7 @@ object TimelineLang {
     const val TRACKS_SHOW_ALL = ROOT + "tracks.show_all"
     const val TRACKS_HIDE_UNSELECTED = ROOT + "tracks.hide_unselected"
     const val TRACKS_UNPIN_ALL = ROOT + "tracks.unpin_all"
+    const val CLEAR_SEARCH = ROOT + "tracks.clear_search"
     const val TRACKS_SEARCH = ROOT + "tracks.search"
     const val TRACKS_SEARCH_HINT = ROOT + "tracks.search_hint"
     const val TRACKS_SCOPE_ALL = ROOT + "tracks.scope_all"
@@ -28,6 +29,7 @@ object TimelineLang {
 
     const val VIEW_DOPE_SHEET = ROOT + "view.dope_sheet"
     const val VIEW_CURVES = ROOT + "view.curves"
+    const val ALL_CURVES = ROOT + "view.all_curves"
     const val FRAME_CURVES = ROOT + "view.frame_curves"
     const val CURVE_HANDLES = ROOT + "view.curve_handles"
     const val FRAME_TIME = ROOT + "view.frame_time"

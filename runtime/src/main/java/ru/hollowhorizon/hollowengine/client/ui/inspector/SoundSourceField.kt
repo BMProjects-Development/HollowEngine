@@ -1,7 +1,6 @@
 package ru.hollowhorizon.hollowengine.client.ui.inspector
 
 import androidx.compose.runtime.*
-import kotlinx.coroutines.delay
 import net.minecraft.client.Minecraft
 import ru.hollowhorizon.hollowengine.client.sounds.ClientSounds
 import ru.hollowhorizon.hollowengine.client.sounds.ManagedSound
@@ -36,6 +35,14 @@ fun SoundSourceField(
                     id = id,
                     candidates = ::soundCandidates,
                     exists = ::soundExists,
+                    picker = {
+                        val host = LocalInspectorHost.current
+                        if (host?.canPickAssets == true) {
+                            InspectorIconButton(InspectorIcons.FOLDER, InspectorLang.pick, tags = listOf("insp-pick-button")) {
+                                host.pickSound(label.orEmpty(), value, playback, onChange)
+                            }
+                        }
+                    },
                     onChange = onChange,
                 )
             }
@@ -47,31 +54,53 @@ fun SoundSourceField(
 /** Plays [value] as [playback] would, around the listener, and stops it on a second press. */
 @Composable
 fun SoundAuditionButton(value: String, playback: SoundPlayback = SoundPlayback()) {
-    var playing by remember { mutableStateOf(false) }
-    var sound by remember { mutableStateOf<ManagedSound?>(null) }
-    LaunchedEffect(playing) {
-        while (playing) {
-            delay(POLL_MILLIS)
-            if (sound?.isStopped != false) playing = false
-        }
-    }
-    val source = remember(value) { runCatching { SoundSource.parse(value) }.getOrNull() }
+    val audition = rememberSoundAudition()
+    val playing = audition.current == value
     InspectorIconButton(
         if (playing) STOP_ICON else PLAY_ICON,
         if (playing) "hollowengine.gui.inspector.sound.stop".lang else "hollowengine.gui.inspector.sound.listen".lang,
         active = playing,
-    ) {
-        if (playing) {
-            Minecraft.getInstance().execute { ClientSounds.stop(AUDITION, 0f) }
-            playing = false
-        } else if (source != null) {
-            sound = null
-            playing = true
-            Minecraft.getInstance().execute {
-                sound = ClientSounds.play(source, playback.copy(mode = SoundMode.GLOBAL), id = AUDITION, pauseWithGame = false)
+    ) { audition.toggle(value, playback) }
+}
+
+internal class SoundAudition {
+    private var active: ManagedSound? = null
+    var current by mutableStateOf<String?>(null)
+        private set
+
+    fun toggle(path: String, playback: SoundPlayback) {
+        val source = runCatching { SoundSource.parse(path) }.getOrNull() ?: return
+        Minecraft.getInstance().execute {
+            val same = active?.input == source
+            release()
+            if (!same) {
+                val sound = ClientSounds.play(source, playback.copy(mode = SoundMode.GLOBAL), pauseWithGame = false)
+                active = sound
+                current = path
+                sound.onEnd = {
+                    if (active === sound) {
+                        active = null
+                        current = null
+                    }
+                }
             }
         }
     }
+
+    fun stop() = Minecraft.getInstance().execute { release() }
+
+    private fun release() {
+        active?.let { ClientSounds.stop(it.id, 0f) }
+        active = null
+        current = null
+    }
+}
+
+@Composable
+internal fun rememberSoundAudition(): SoundAudition {
+    val player = remember { SoundAudition() }
+    DisposableEffect(player) { onDispose { player.stop() } }
+    return player
 }
 
 /** The sound events of the loaded packs, and the sound files the decoders read. */
@@ -91,7 +120,5 @@ internal fun soundExists(value: String): Boolean {
     }
 }
 
-private const val AUDITION = "hollowengine:inspector/audition"
-private const val PLAY_ICON = "hollowengine:textures/gui/icons/play.svg"
-private const val STOP_ICON = "hollowengine:textures/gui/icons/stop.svg"
-private const val POLL_MILLIS = 200L
+internal const val PLAY_ICON = "hollowengine:textures/gui/icons/play.svg"
+internal const val STOP_ICON = "hollowengine:textures/gui/icons/stop.svg"

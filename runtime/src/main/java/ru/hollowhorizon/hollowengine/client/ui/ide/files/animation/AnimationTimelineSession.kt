@@ -80,6 +80,7 @@ internal class AnimationTimelineSession(
     internal val extraction = ClipExtraction(this, tracks::selectedChannels)
 
     init {
+        timeline.onlyKeyed = true
         timeline.keyClipboard = animationClipboard
         timeline.canEditKeys = { !document.readOnly }
         timeline.resolvePasteTracks = listing::resolvePasteTracks

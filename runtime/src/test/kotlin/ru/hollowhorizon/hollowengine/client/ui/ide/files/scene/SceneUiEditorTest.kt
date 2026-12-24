@@ -376,6 +376,34 @@ class SceneUiEditorTest : SceneEditorFixture() {
     }
 
     @Test
+    fun `clicks cycle through a stack while dragging keeps the chosen layer`() = editor {
+        assertTrue(insertWidget(this, root, "bottom", UiBox(), ""))
+        assertTrue(insertWidget(this, root, "top", UiBox(), ""))
+        frame()
+        ui.switch(SurfaceMode.UI)
+        ui.snapping = false
+        clearSelection()
+        frame()
+        val image = assertNotNull(ui.current)
+        val top = root.child("top")!!
+        val bottom = root.child("bottom")!!
+        val point = image.view.canvas(UiVec3(136f, 85f))
+        val click = UiEvent(UiEventKind.PRESS, image.frame.root, localX = point.x, localY = point.y)
+        for (node in listOf(top, bottom, top, bottom)) {
+            ui.press(click)
+            ui.release(click)
+            assertEquals(node.address, selectedAddress)
+            frame()
+        }
+        ui.press(click)
+        ui.drag(click.copy(dragTotalX = 12f))
+        ui.release(click)
+        assertEquals(bottom.address, selectedAddress)
+        assertEquals(6f, bottom.localTransform.translation.x, 0.001f)
+        assertEquals(0f, top.localTransform.translation.x, 0.001f)
+    }
+
+    @Test
     fun `decorations are selectable and canvas movement commits or cancels one gesture`() = editor {
         frame()
         ui.switch(SurfaceMode.UI)

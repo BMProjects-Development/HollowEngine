@@ -122,32 +122,35 @@
 .dock-stripe-button {
     border-radius: $radius;
     scale: 0.75;
-    opacity: 0.6;
     transition:
             background 120ms ease-out,
-            opacity 120ms ease-out,
             translate 110ms cubic-bezier(0.2, 0.8, 0.2, 1);
 }
 
 .dock-stripe-button:hover {
     background: $bg-hover;
     scale: 0.95;
-    opacity: 1;
 }
 
 .dock-stripe-button.dragging {
     background: $bg-selected;
     scale: 1;
-    opacity: 1;
 }
 
 .dock-stripe-button.selected {
     background: $bg-selected;
-    opacity: 1;
 }
 
 .dock-stripe-icon {
     size: 12px 12px;
+    opacity: 0.6;
+    transition: opacity 120ms ease-out;
+}
+
+.dock-stripe-button:hover .dock-stripe-icon,
+.dock-stripe-button.dragging .dock-stripe-icon,
+.dock-stripe-button.selected .dock-stripe-icon {
+    opacity: 1;
 }
 
 .dock-pinned-panel {

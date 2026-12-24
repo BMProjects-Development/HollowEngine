@@ -12,7 +12,7 @@ import ru.hollowhorizon.hollowengine.client.ui.ide.files.sounds.analyzeAudio
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.sounds.audioSourceOf
 import ru.hollowhorizon.hollowengine.client.ui.ide.projectPathReference
 import ru.hollowhorizon.hollowengine.client.ui.ide.timeline.*
-import ru.hollowhorizon.hollowengine.client.ui.inspector.soundCandidates
+import ru.hollowhorizon.hollowengine.client.ui.inspector.pickSound
 import ru.hollowhorizon.hollowengine.client.ui.notification.HollowNotifications
 import ru.hollowhorizon.hollowengine.client.ui.widgets.UiDropdownItem
 import ru.hollowhorizon.hollowengine.common.animation.*
@@ -124,13 +124,11 @@ internal class AnimationAudioLanes(private val session: AnimationTimelineSession
         }
     }
 
-    fun addMenu(owner: SceneAddress, time: Float): UiDropdownItem {
-        return UiDropdownItem(animationText("audio_add"), children = choices(owner, time),
-            childSearch = animationText("audio_search"))
-    }
+    fun addMenu(owner: SceneAddress, time: Float) = UiDropdownItem(animationText("audio_add")) { pick(owner, time) }
 
-    fun choices(owner: SceneAddress, time: Float) = soundCandidates(IdeInspectorHost).map { path ->
-        UiDropdownItem(path) { add(owner, SoundSource.parse(path), time) }
+    fun pick(owner: SceneAddress, time: Float) {
+        if (document.readOnly) return
+        IdeInspectorHost.pickSound(animationText("audio_add")) { path -> add(owner, SoundSource.parse(path), time) }
     }
 
     fun add(target: SceneAddress, source: SoundSource, at: Float) {

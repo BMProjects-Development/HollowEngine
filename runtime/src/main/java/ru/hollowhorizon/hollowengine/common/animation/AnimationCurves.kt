@@ -82,6 +82,11 @@ data class AnimCurve(val keys: List<CurveKey> = emptyList()) {
         private const val NEWTON_STEPS = 8
         private const val BISECTION_STEPS = 24
 
+        internal fun tangentScale(span: Float, outLength: Float, inLength: Float): Float {
+            val total = outLength + inLength
+            return if (total > span) span / total else 1f
+        }
+
         /** Samples one cubic Bezier segment defined by key times, values, and curve-space tangent offsets. */
         fun sampleBezierSegment(
             startTime: Float,
@@ -102,8 +107,7 @@ data class AnimCurve(val keys: List<CurveKey> = emptyList()) {
 
             val outLength = outTime.coerceAtLeast(0f)
             val inLength = (-inTime).coerceAtLeast(0f)
-            val total = outLength + inLength
-            val scale = if (total > span) span / total else 1f
+            val scale = tangentScale(span, outLength, inLength)
 
             val p1 = startValue + outValue * scale
             val p2 = endValue + inValue * scale

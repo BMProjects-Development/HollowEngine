@@ -261,7 +261,7 @@ private fun TimelineLane(
 
         val keys = visibleKeys(row, visibleTimes.start, visibleTimes.endInclusive)
         if (curve.spec.isToggle) ToggleIntervals(controller, row, curve, pxPerSec, visibleTimes)
-        else KeyConnections(controller, row, pxPerSec, keys)
+        else KeyConnections(controller, row, curve, pxPerSec, visibleTimes)
         keys.forEachIndexed { index, keyframe ->
             val halfSize = TimelineKeyframeSize * 0.5f
             val leftHalfWidth = keys.getOrNull(index - 1)?.let { previous ->
@@ -422,24 +422,32 @@ private fun ToggleIntervals(
 }
 
 @Composable
-private fun KeyConnections(controller: TimelineController, row: TimelineRow, pxPerSec: Float, keys: List<Keyframe>) {
-    val alpha = if (row.visible) 1f else 0.25f
+private fun KeyConnections(
+    controller: TimelineController, row: TimelineRow, curve: ChannelCurve, pxPerSec: Float,
+    visible: ClosedFloatingPointRange<Float>,
+) {
     val color = row.color?.toUiColor() ?: TimelineColors.Blue
+    val keys = curve.ordered()
     for (index in 0 until keys.lastIndex) {
         val first = keys[index]
         val second = keys[index + 1]
-        val x = controller.timeX(first.time, pxPerSec)
-        val width = (second.time - first.time) * pxPerSec
+        if (first.time > visible.endInclusive) break
+        if (second.time < visible.start || !curve.flatBetween(keys, index)) continue
+        val start = maxOf(visible.start, first.time)
+        val width = (minOf(visible.endInclusive, second.time) - start) * pxPerSec
         if (width <= 1f) continue
-        val hold = first.interpolation == CurveInterpolation.CONSTANT
-        val spline = first.interpolation == CurveInterpolation.BEZIER
-        val thickness = if (spline) 3f else 2f
-        Box(
-            modifier = Modifier.position(x.px, (row.height * 0.5f - thickness * 0.5f).px).size(width.px, thickness.px)
-                .background(color.withAlpha(alpha * (if (hold) 0.8f else 0.45f))).borderRadius(thickness * 0.5f)
-                .inputTransparent(),
-        )
+        Box(modifier = Modifier.position(controller.timeX(start, pxPerSec).px, (row.height / 2f - 1f).px)
+            .size(width.px, 2.px).background(color.withAlpha(if (row.visible) 0.65f else 0.2f)).inputTransparent())
     }
+}
+
+internal fun ChannelCurve.flatBetween(keys: List<Keyframe>, index: Int): Boolean {
+    val a = keys[index]
+    val b = keys[index + 1]
+    if (a.discrete != null || b.discrete != null) return a.discrete == b.discrete
+    if (a.value != b.value) return false
+    if (!spec.supportsCurveEditor || a.interpolation != CurveInterpolation.BEZIER) return true
+    return tangentsAt(keys, index).outgoing.value == 0f && tangentsAt(keys, index + 1).incoming.value == 0f
 }
 
 /** Darkens the time the playback never reaches: before zero and past the end of the work area. */

@@ -36,6 +36,11 @@
   "scene_node.scope_external": "В мире",
   "scene_node.no_external": "Нет доступных сущностей в мире",
   "search": "Поиск",
+  "sound.pick": "Выбрать звук",
+  "sound.files": "Файлы",
+  "sound.events": "События Minecraft",
+  "sound.all": "Все",
+  "sound.search": "Название файла или ID события",
   "sound.listen": "Прослушать",
   "sound.stop": "Остановить",
   "unsupported": "%s нельзя отредактировать здесь"

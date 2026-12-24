@@ -24,12 +24,13 @@ internal class AnimationTrackListing(
     private var selection: Set<String> = emptySet()
     private var pickedGroup: String? = null
     private var onlySelectedState by mutableStateOf(false)
-    private var activeScopeState by mutableStateOf(TrackListing.ALL_SCOPE)
+    private var hiddenScopes by mutableStateOf(emptySet<String>())
+    private val categories get() = scopes.map { it.id }.filter { it != TrackListing.ALL_SCOPE }
     private var showAllActive = false
 
     override val scopes: List<TrackScopeOption> = listOf(
         TrackScopeOption(TrackListing.ALL_SCOPE, TimelineLang.TRACKS_SCOPE_ALL),
-        TrackScopeOption(AUDIO, animationKey("audio_scope")),
+        TrackScopeOption(AUDIO, animationKey("audio")),
         TrackScopeOption(SCOPE_CLIPS, TimelineLang.TRACKS_SCOPE_CLIPS),
         TrackScopeOption(SCOPE_PLAYBACK, TimelineLang.TRACKS_SCOPE_PLAYBACK),
         TrackScopeOption(SCOPE_BONES, TimelineLang.TRACKS_SCOPE_BONES),
@@ -37,11 +38,32 @@ internal class AnimationTrackListing(
     )
 
     override var activeScope: String
-        get() = activeScopeState
+        get() = if (hiddenScopes.isEmpty()) TrackListing.ALL_SCOPE else categories.singleOrNull(::includesScope).orEmpty()
         set(value) {
-            activeScopeState = value
+            hiddenScopes = if (value == TrackListing.ALL_SCOPE) emptySet() else categories.filterTo(mutableSetOf()) { it != value }
+            revealCategory(value)
             applyListing()
         }
+
+    override fun includesScope(id: String) = id !in hiddenScopes
+
+    override fun toggleScope(id: String) {
+        if (id in hiddenScopes) {
+            hiddenScopes -= id
+            revealCategory(id)
+        } else hiddenScopes += id
+        applyListing()
+    }
+
+    private fun scopeOf(lane: SegmentLane) = when {
+        audio.target(lane) != null -> AUDIO
+        clips.isClipLane(lane) -> SCOPE_CLIPS
+        else -> SCOPE_PLAYBACK
+    }
+
+    private fun revealCategory(id: String) {
+        for (lane in timeline.lanes) if (scopeOf(lane) == id || id == TrackListing.ALL_SCOPE) lane.isListed = true
+    }
 
     override var onlySelected: Boolean
         get() = onlySelectedState
@@ -102,6 +124,7 @@ internal class AnimationTrackListing(
         external: SceneAddress? = null,
     ) {
         val nodeAddress = external ?: if (sceneMotion) SceneAddress.scene() else path.takeIf { it.isNotEmpty() }?.let { tracks.addressFor(it) }
+        val previous = selection
         val sound = audio.reserve(external ?: SceneAddress.self(path))
         pickedGroup = selectedComponent?.let(::componentKey) ?: nodeAddress?.let(::boneKey)
         selection = buildSet {
@@ -112,6 +135,16 @@ internal class AnimationTrackListing(
                 if (external == null) add(boneKey(SceneAddress.self(path)))
                 components.forEach { add(componentKey(it)) }
             }
+        }
+        if (selection != previous) {
+            timeline.sceneSelectionChanged()
+            fun reveal(group: TrackGroup): Boolean {
+                var selected = groupKeys[group] in selection
+                for (child in group.children) if (reveal(child)) selected = true
+                if (selected) group.isCollapsed = false
+                return selected
+            }
+            timeline.groups.forEach { reveal(it) }
         }
         audio.lanes.filter(::selected).forEach { it.isListed = true }
         tracks.volumeOwners.forEach { (id, owner) -> if (selected(owner)) hidden -= id }
@@ -174,7 +207,7 @@ internal class AnimationTrackListing(
     override fun showAll() {
         sceneBones().forEach { tracks.addBone(it) }
         showAllActive = true
-        activeScopeState = TrackListing.ALL_SCOPE
+        hiddenScopes = emptySet()
         hidden.clear()
         timeline.lanes.forEach { it.isListed = true }
         timeline.onlyKeyed = false
@@ -251,28 +284,22 @@ internal class AnimationTrackListing(
     fun applyListing() {
         timeline.groups.forEach(::applyListing)
         timeline.lanes.forEach { lane ->
-            val owner = audio.target(lane)
-            val scope = when {
-                owner != null -> AUDIO
-                clips.isClipLane(lane) -> SCOPE_CLIPS
-                else -> SCOPE_PLAYBACK
-            }
-            lane.isFiltered = (activeScopeState != TrackListing.ALL_SCOPE && activeScopeState != scope) ||
+            lane.isFiltered = !includesScope(scopeOf(lane)) ||
                 (onlySelectedState && !selected(lane))
         }
     }
 
     private fun applyListing(group: TrackGroup) {
         group.isSelected = pickedGroup != null && groupKeys[group] == pickedGroup
+        group.belongsToSelection = groupKeys[group] in selection
         group.children.forEach(::applyListing)
         val key = groupKeys[group]
-        val propertiesMatchScope = when (activeScopeState) {
-            AUDIO -> key == AUDIO
-            SCOPE_CLIPS -> key == CLIP_WEIGHTS_GROUP_KEY
-            SCOPE_PLAYBACK -> false
-            SCOPE_BONES -> key != null && key.startsWith(BONE)
-            SCOPE_COMPONENTS -> key != null && key.startsWith(FIELD)
-            else -> true
+        val propertiesMatchScope = when {
+            key == AUDIO -> includesScope(AUDIO)
+            key == CLIP_WEIGHTS_GROUP_KEY -> includesScope(SCOPE_CLIPS)
+            key?.startsWith(BONE) == true -> includesScope(SCOPE_BONES)
+            key?.startsWith(FIELD) == true -> includesScope(SCOPE_COMPONENTS)
+            else -> hiddenScopes.isEmpty()
         }
         val selectionAllows = key == null || !onlySelectedState || key in selection ||
             (key == CLIP_WEIGHTS_GROUP_KEY && laneKey(clips.rootLane) in selection)
@@ -288,11 +315,11 @@ internal class AnimationTrackListing(
             lane.isListed = if (laneKey(lane) in hidden) {
                 false
             } else if (clips.isObjectClipLane(lane)) {
-                val scopeAllowsClips = activeScopeState == TrackListing.ALL_SCOPE || activeScopeState == SCOPE_CLIPS
+                val scopeAllowsClips = includesScope(SCOPE_CLIPS)
                 scopeAllowsClips && selectionAllows
             } else {
                 val scopeAllowsWindows =
-                    activeScopeState == TrackListing.ALL_SCOPE || activeScopeState == SCOPE_COMPONENTS
+                    includesScope(SCOPE_COMPONENTS)
                 scopeAllowsWindows && selectionAllows && (showAllActive || (key != null && key in touched))
             }
         }

@@ -67,8 +67,7 @@
 .timeline-time:focus { border: 1px $accent; }
 
 .timeline-track-search {
-    size: 96px fit;
-    min-height: 16px;
+    height: 18px;
     padding: 1px 5px;
     background: $bg-field;
     border-radius: $radius-small;
@@ -108,16 +107,9 @@
     background: $bg-panel;
 }
 
-.timeline-corner-label {
-    margin: 0px 0px 0px 8px;
-    foreground: $text-faint;
-    font-size: $font-size-small;
-}
-
 /* The ruler is lower than a toolbar, so the button by the title is smaller than the others. */
 .icon-button.timeline-corner-button {
     padding: 2px;
-    margin: 0px 4px 0px 0px;
 }
 
 .icon-button.timeline-corner-button .button-icon {
@@ -229,14 +221,14 @@
 .timeline-row-toggle:hover .button-icon { tint: $white; }
 
 /* Taking a track off the list or pinning it is rare; only show on hover unless already active. */
-.timeline-row-toggle.hide-track,
-.timeline-row-toggle.pin-track {
+.timeline-row-toggle.hide-track .button-icon,
+.timeline-row-toggle.pin-track .button-icon {
     opacity: 0;
-    transition: opacity 110ms ease-out, background 110ms ease-out;
+    transition: opacity 110ms ease-out;
 }
 
-.timeline-row:hover .timeline-row-toggle.hide-track,
-.timeline-row:hover .timeline-row-toggle.pin-track { opacity: 1; }
+.timeline-row:hover .timeline-row-toggle.hide-track .button-icon,
+.timeline-row:hover .timeline-row-toggle.pin-track .button-icon { opacity: 1; }
 
 .timeline-splitter {
     background: $bg-window;

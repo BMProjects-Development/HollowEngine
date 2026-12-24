@@ -8,6 +8,7 @@ import ru.hollowhorizon.hollowengine.client.ui.*
 import ru.hollowhorizon.hollowengine.client.ui.ide.timeline.TimelineController
 import ru.hollowhorizon.hollowengine.client.ui.ide.timeline.TimelinePlayheadHold
 import ru.hollowhorizon.hollowengine.client.ui.ide.timeline.TimelineViewMode
+import ru.hollowhorizon.hollowengine.client.ui.ide.timeline.focusGraphSelection
 import ru.hollowhorizon.hollowengine.client.ui.layout.UiRect
 import ru.hollowhorizon.hollowengine.client.ui.scroll.UiScrollHandle
 import ru.hollowhorizon.hollowengine.client.ui.scroll.rememberScrollState
@@ -87,6 +88,25 @@ fun HollowTimelineEditor(
                 zoomGlide.advance(now, controller, scroll)
                 playheadHold.advance(controller, now)
                 syncViewStart(controller, scroll, curveTransforms, segmentTransforms)
+            }
+        }
+    }
+
+    val needsFocus = isCurveView && !controller.graphOverview &&
+        rows.any { it.visible && it.curve?.keyframes?.isNotEmpty() == true } &&
+        rows.none { it.visible && it.curve != null && controller.isFocused(it.curve) }
+    LaunchedEffect(controller, isCurveView, controller.sceneSelectionRevision, needsFocus, controller.trackSearchQuery) {
+        if (needsFocus) controller.focusGraphSelection()
+        val target = when {
+            controller.trackSearchQuery.isNotBlank() -> rows.firstOrNull { !it.pinned }
+            isCurveView && controller.focusedCurves.isNotEmpty() -> rows.firstOrNull { it.curve != null && controller.isFocused(it.curve) }
+            else -> rows.firstOrNull { it.selected } ?: rows.firstOrNull { it.group?.belongsToSelection == true }
+        }
+        if (target != null) {
+            val top = target.y - TimelineRulerHeight
+            val height = laneViewport.height - TimelineScrollbarClearance
+            if (top < trackScroll.offsetY || top + target.height > trackScroll.offsetY + height) {
+                trackScroll.scrollTo(y = (top - TimelineGroupRowHeight).coerceAtLeast(0f))
             }
         }
     }
@@ -340,17 +360,9 @@ private fun zoomValuesAt(controller: TimelineController, localY: Float, height: 
     axis.glideTo(cursorValue + (localY - height * 0.5f) / height * span, span)
 }
 
-/** The wheel over the track list: down the tracks, or with Shift along long names. */
-internal fun scrollTrackList(event: UiEvent, tracks: UiScrollHandle, names: UiScrollHandle) {
+internal fun scrollTrackList(event: UiEvent, tracks: UiScrollHandle) {
     event.consume()
-    val down = -event.rawScrollY
-    val sideways = -event.rawScrollX
-    if (currentUiKeyModifiers() and GLFW.GLFW_MOD_SHIFT != 0) {
-        names.animateScrollBy(deltaX = (down + sideways) * TimelineScrollStep)
-        return
-    }
-    if (sideways != 0f) names.animateScrollBy(deltaX = sideways * TimelineScrollStep)
-    if (down != 0f) tracks.animateScrollBy(deltaY = down * TimelineScrollStep)
+    if (event.rawScrollY != 0f) tracks.animateScrollBy(deltaY = -event.rawScrollY * TimelineScrollStep)
 }
 
 @Composable

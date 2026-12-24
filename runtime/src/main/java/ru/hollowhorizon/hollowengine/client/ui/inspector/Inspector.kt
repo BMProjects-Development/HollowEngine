@@ -53,7 +53,7 @@ interface InspectorHost {
     fun createAsset(extensions: List<String>, ownerAssetPath: String? = null): String? = null
 }
 
-class InspectorAssetRequest(
+open class InspectorAssetRequest(
     val title: String,
     val candidates: List<String>,
     val current: String,

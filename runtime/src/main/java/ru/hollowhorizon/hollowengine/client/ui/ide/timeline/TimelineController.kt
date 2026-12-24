@@ -80,6 +80,15 @@ class TimelineController(override val history: UndoHistory = UndoHistory()) : Un
     val selectedKeyframes = mutableStateListOf<Keyframe>()
 
     val focusedCurves = mutableStateListOf<ChannelCurve>()
+    internal var graphOverview by mutableStateOf(false)
+    internal var sceneSelectionRevision by mutableStateOf(0)
+        private set
+
+    internal fun sceneSelectionChanged() {
+        sceneSelectionRevision++
+        graphOverview = false
+        focusedCurves.clear()
+    }
     internal val targetTracks = mutableStateListOf<ChannelCurve>()
     var isWorkAreaSelected by mutableStateOf(false)
     var isCameraPreviewEnabled by mutableStateOf(false)
@@ -484,6 +493,8 @@ class TimelineController(override val history: UndoHistory = UndoHistory()) : Un
         }
         targetTracks.clear()
         targetTracks.addAll(focusedCurves)
+        graphOverview = focusedCurves.isEmpty()
+        if (viewMode == TimelineViewMode.CURVES) frameCurves()
     }
 
     fun selectStacked(pressed: Keyframe, stacked: List<Keyframe>, additive: Boolean) {
@@ -908,31 +919,10 @@ class TimelineController(override val history: UndoHistory = UndoHistory()) : Un
         val wasDopeSheet = viewMode == TimelineViewMode.DOPE_SHEET
         focusedCurves.removeAll { !it.spec.supportsCurveEditor }
         viewMode = TimelineViewMode.CURVES
-        if (wasDopeSheet) frameCurves()
+        if (wasDopeSheet) focusGraphSelection()
     }
 
-    fun frameCurves() {
-        var lowest = Float.MAX_VALUE
-        var highest = -Float.MAX_VALUE
-        val shown = TimelineTracks(this, graph = true).curves
-        allProperties().forEach { property ->
-            if (!property.isVisible) return@forEach
-            property.curves.forEach { curve ->
-                if (!curve.isVisible) return@forEach
-                if (curve !in shown) return@forEach
-                if (focusedCurves.isNotEmpty() && !isFocused(curve)) return@forEach
-                curve.keyframes.forEach { key ->
-                    lowest = min(lowest, key.value)
-                    highest = max(highest, key.value)
-                }
-            }
-        }
-        if (lowest > highest) {
-            curveAxis.glideTo(0f, DEFAULT_CURVE_SPAN)
-            return
-        }
-        curveAxis.glideTo((lowest + highest) * 0.5f, max(highest - lowest, 1f) * 1.4f)
-    }
+    fun frameCurves() = fitGraph(DEFAULT_CURVE_SPAN)
 
     val canEditSelectedCurves: Boolean
         get() = selectedKeyframes.any { key -> curveOf(key)?.spec?.supportsCurveEditor == true }

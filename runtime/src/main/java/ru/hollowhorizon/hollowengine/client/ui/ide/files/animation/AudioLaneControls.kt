@@ -1,11 +1,9 @@
 package ru.hollowhorizon.hollowengine.client.ui.ide.files.animation
 
-import androidx.compose.runtime.*
+import androidx.compose.runtime.Composable
 import ru.hollowhorizon.hollowengine.client.ui.*
 import ru.hollowhorizon.hollowengine.client.ui.inspector.InspectorIcons
-import ru.hollowhorizon.hollowengine.client.ui.layout.UiRect
 import ru.hollowhorizon.hollowengine.client.ui.widgets.Button
-import ru.hollowhorizon.hollowengine.client.ui.widgets.ContextMenu
 import ru.hollowhorizon.hollowengine.client.ui.widgets.IconButton
 import ru.hollowhorizon.hollowengine.common.scene.SceneAddress
 
@@ -21,16 +19,7 @@ internal fun AudioLaneControls(session: AnimationTimelineSession, owner: SceneAd
         lanes.toggleSolo(owner)
     }
     if (session.document.readOnly) return
-    var anchor by remember { mutableStateOf(UiRect.Zero) }
-    var at by remember { mutableStateOf<Float?>(null) }
     IconButton(
         InspectorIcons.ADD, animationText("audio_add"), id = "$id-add", tags = listOf("timeline-row-toggle"),
-        modifier = Modifier.onPlaced { anchor = it },
-    ) { at = session.time }
-    at?.let { time ->
-        ContextMenu(
-            "$id-sources", anchor, remember(time) { lanes.choices(owner, time) },
-            search = animationText("audio_search"), onExpandedChange = { if (!it) at = null },
-        )
-    }
+    ) { lanes.pick(owner, session.time) }
 }
