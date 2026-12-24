@@ -172,10 +172,10 @@ private fun keysInMarquee(
     pxPerSec: Float,
     marquee: TimelineMarquee,
 ): List<Keyframe> = rows.filter { it.kind != TimelineRowKind.SEGMENTS && (!it.locked || it.readOnly) }.flatMap { row ->
-    val curve = row.curve ?: return@flatMap emptyList()
+    if (row.group != null && (!row.group.isCollapsed || controller.trackSearchQuery.isNotBlank())) return@flatMap emptyList()
     val y = row.y - TimelineRulerHeight + row.height * 0.5f
-    curve.keyframes.filter { key -> marquee.contains(controller.timeX(key.time, pxPerSec), y) }
-}
+    row.curves.flatMap { curve -> curve.keyframes.filter { key -> marquee.contains(controller.timeX(key.time, pxPerSec), y) } }
+}.distinct()
 
 internal fun segmentsInMarquee(
     controller: TimelineController,
@@ -248,32 +248,28 @@ private fun TimelineLane(
         id = "lane-${row.id}",
         modifier = Modifier.position(0.px, top.px).size(contentWidth.px, row.height.px).background(background),
     ) {
-        Box(
-            modifier = Modifier.position(0.px, (row.height - 1f).px).size(contentWidth.px, 1.px)
-                .background(TimelineColors.Border).inputTransparent(),
-        )
+        TimelineRowDivider()
         val lane = row.lane
         if (lane != null) {
-            SegmentLaneContent(row, lane, controller, pxPerSec, hotSegments, refresh, onSegmentMenu)
+            SegmentLaneContent(row, lane, controller, pxPerSec, visibleTimes, hotSegments, refresh, onSegmentMenu)
             return@Box
         }
-        val curve = row.curve ?: return@Box
-
-        val keys = visibleKeys(row, visibleTimes.start, visibleTimes.endInclusive)
-        if (curve.spec.isToggle) ToggleIntervals(controller, row, curve, pxPerSec, visibleTimes)
-        else KeyConnections(controller, row, curve, pxPerSec, visibleTimes)
+        val curve = row.curve
+        val columns = if (curve == null) remember(keysRevision, row.groupCurves, visibleTimes) {
+            row.keyColumns(visibleTimes, controller.dragDriver)
+        } else null
+        val keys = columns?.map { it.first() } ?: visibleKeys(row, visibleTimes.start, visibleTimes.endInclusive)
+        if (curve != null) {
+            if (curve.spec.isToggle) ToggleIntervals(controller, row, curve, pxPerSec, visibleTimes)
+            else KeyConnections(controller, row, curve, pxPerSec, visibleTimes)
+        }
         keys.forEachIndexed { index, keyframe ->
-            val halfSize = TimelineKeyframeSize * 0.5f
-            val leftHalfWidth = keys.getOrNull(index - 1)?.let { previous ->
-                ((keyframe.time - previous.time) * pxPerSec * 0.5f).coerceIn(0f, halfSize)
-            } ?: halfSize
-            val rightHalfWidth = keys.getOrNull(index + 1)?.let { next ->
-                ((next.time - keyframe.time) * pxPerSec * 0.5f).coerceIn(0f, halfSize)
-            } ?: halfSize
+            val leftHalfWidth = keyHitWidth(keys.getOrNull(index - 1)?.let { keyframe.time - it.time }, pxPerSec)
+            val rightHalfWidth = keyHitWidth(keys.getOrNull(index + 1)?.let { it.time - keyframe.time }, pxPerSec)
             key(keyframe) {
                 TimelineKeyframe(
                     keyframe, keysRevision, keys, curve, row, controller, pxPerSec,
-                    leftHalfWidth, rightHalfWidth, keyframe in hotKeys, refresh, onContextMenu,
+                    leftHalfWidth, rightHalfWidth, keyframe in hotKeys, refresh, onContextMenu, columns?.get(index),
                 )
             }
         }
@@ -285,7 +281,7 @@ private fun TimelineKeyframe(
     keyframe: Keyframe,
     keysRevision: Int,
     keys: List<Keyframe>,
-    curve: ChannelCurve,
+    curve: ChannelCurve?,
     row: TimelineRow,
     controller: TimelineController,
     pxPerSec: Float,
@@ -294,9 +290,10 @@ private fun TimelineKeyframe(
     preview: Boolean,
     refresh: () -> Unit,
     onContextMenu: (UiEvent, ChannelCurve?, Float) -> Unit,
+    column: List<Keyframe>?,
 ) {
     if (keysRevision < 0) return
-    val selected = controller.isSelected(keyframe)
+    val selected = column?.all(controller::isSelected) ?: controller.isSelected(keyframe)
     val color = keyframeColor(row.color?.toUiColor() ?: TimelineColors.Blue, selected, row.visible)
     val halfSize = TimelineKeyframeSize * 0.5f
     val x = controller.timeX(keyframe.time, pxPerSec) - leftHalfWidth
@@ -304,9 +301,10 @@ private fun TimelineKeyframe(
     val press = remember { KeyPressGesture() }
     val clicks = remember { DoubleClickTracker() }
     Box(
-        id = "key-${System.identityHashCode(curve)}-${System.identityHashCode(keyframe)}",
+        id = if (column == null) "key-${System.identityHashCode(curve)}-${System.identityHashCode(keyframe)}"
+            else "summary-${row.id}-${System.identityHashCode(keyframe)}",
         tags = buildList {
-            add("timeline-keyframe")
+            add(if (column == null) "timeline-keyframe" else "timeline-summary-key")
             if (preview) add("marquee-hit")
             if (selected) add("selected")
             if (row.locked) add("locked")
@@ -315,7 +313,7 @@ private fun TimelineKeyframe(
             .cursor(if (row.locked) UiCursorShape.DEFAULT else UiCursorShape.MOVE).onPress { event ->
                 if (row.locked && !row.readOnly) return@onPress
                 if (event.isRightButton()) {
-                    if (!selected) controller.select(listOf(keyframe), additive = false)
+                    if (!selected) controller.select(column ?: listOf(keyframe), additive = false)
                     onContextMenu(event, curve, keyframe.time)
                     event.consume()
                     refresh()
@@ -324,12 +322,13 @@ private fun TimelineKeyframe(
                 if (!event.isLeftButton()) return@onPress
                 event.consume()
                 if (row.readOnly) {
-                    controller.selectStacked(keyframe, stackedOnLane(keys, keyframe, pxPerSec), event.isAdditiveSelection())
+                    if (column != null) controller.select(column, event.isAdditiveSelection())
+                    else controller.selectStacked(keyframe, stackedOnLane(keys, keyframe, pxPerSec), event.isAdditiveSelection())
                     refresh()
                     return@onPress
                 }
-                press.begin(keyframe, event.modifiers, controller) { stackedOnLane(keys, keyframe, pxPerSec) }
-                if (event.modifiers == 0 && clicks.isDoubleClick(keyframe)) controller.cycleKeyValue(curve, keyframe)
+                press.begin(keyframe, event.modifiers, controller, column) { stackedOnLane(keys, keyframe, pxPerSec) }
+                if (curve != null && event.modifiers == 0 && clicks.isDoubleClick(keyframe)) controller.cycleKeyValue(curve, keyframe)
                 refresh()
             }.onDrag { event ->
                 if (row.locked) return@onDrag
@@ -350,7 +349,8 @@ private fun TimelineKeyframe(
         Box(
             tags = listOf("timeline-keyframe-visual"),
             modifier = Modifier.position((leftHalfWidth - halfSize).px, 0.px)
-                .size(TimelineKeyframeSize.px, TimelineKeyframeSize.px).shape(TimelineDiamondShape).shapeFill(color)
+                .size(TimelineKeyframeSize.px, TimelineKeyframeSize.px).shape(TimelineDiamondShape)
+                .then(if (column == null || selected || preview) Modifier.shapeFill(color) else Modifier.shapeStroke(color, 1.3f.px))
                 .inputTransparent(),
         )
     }
@@ -360,6 +360,7 @@ private fun stackedOnLane(keys: List<Keyframe>, pressed: Keyframe, pxPerSec: Flo
     keys.filter { abs(it.time - pressed.time) * pxPerSec <= TimelineKeyframeSize * 0.5f }
 
 internal class KeyPressGesture {
+    private var column: List<Keyframe>? = null
     private var pendingClone = false
     private var dragging = false
 
@@ -367,19 +368,27 @@ internal class KeyPressGesture {
         keyframe: Keyframe,
         modifiers: Int,
         controller: TimelineController,
+        column: List<Keyframe>? = null,
         stacked: () -> List<Keyframe>,
     ) {
+        this.column = column
         dragging = false
         pendingClone = modifiers and GLFW.GLFW_MOD_CONTROL != 0
         if (pendingClone) return
-        controller.selectStacked(keyframe, stacked(), additive = modifiers and GLFW.GLFW_MOD_SHIFT != 0)
+        val additive = modifiers and GLFW.GLFW_MOD_SHIFT != 0
+        when {
+            column == null -> controller.selectStacked(keyframe, stacked(), additive)
+            additive -> controller.toggleSelection(column)
+            !column.all(controller::isSelected) -> controller.select(column, additive = false)
+        }
     }
 
     fun drag(event: UiEvent, controller: TimelineController, keyframe: Keyframe, curve: Boolean) {
         if (dragging) return
         if (pendingClone) {
             if (abs(event.dragTotalX) <= MinDragUnit && abs(event.dragTotalY) <= MinDragUnit) return
-            if (!controller.isSelected(keyframe)) controller.select(listOf(keyframe), additive = false)
+            val source = column ?: listOf(keyframe)
+            if (!source.all(controller::isSelected)) controller.select(source, additive = false)
             if (!controller.beginCloneDrag(keyframe, withValues = curve)) return
             pendingClone = false
             dragging = true
@@ -393,8 +402,9 @@ internal class KeyPressGesture {
         if (dragging) {
             controller.endKeyframeDrag()
         } else if (pendingClone) {
-            controller.toggleSelection(listOf(keyframe))
+            controller.toggleSelection(column ?: listOf(keyframe))
         }
+        column = null
         pendingClone = false
         dragging = false
     }

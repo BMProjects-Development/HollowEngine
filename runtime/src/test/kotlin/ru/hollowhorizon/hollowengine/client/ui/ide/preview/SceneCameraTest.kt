@@ -191,6 +191,7 @@ class SceneCameraTest : UiSceneFixture() {
             val target = SceneAddress.self(eye.name)
             val clip = AnimationAsset(properties = listOf(
                 PropertyAnimationTrack(target, sky.componentId, ComponentFields.ENABLED_PROPERTY, toggle),
+                PropertyAnimationTrack(target, filter.componentId, "world", toggle),
                 PropertyAnimationTrack(target, filter.componentId, "npcs", toggle),
                 PropertyAnimationTrack(target, filter.componentId, "sceneObjects", toggle),
             ))
@@ -200,12 +201,14 @@ class SceneCameraTest : UiSceneFixture() {
                 return sample(night)
             }
             val dark = seek(0.75f)
+            assertFalse(night.needsWorldChunks)
             assertNull(dark.environment)
-            assertEquals(second.visibility.copy(npcs = false, sceneObjects = false), dark.visibility)
+            assertEquals(second.visibility.copy(npcs = false, sceneObjects = false, world = false), dark.visibility)
             assertEquals(first.environment, sample(day).environment)
             assertEquals(first.visibility, sample(day).visibility)
             assertEquals(second.environment, seek(0f).environment)
             assertEquals(second.visibility, sample(night).visibility)
+            assertTrue(night.needsWorldChunks)
             playback.clear()
             eye.setComponentEnabled(filter.componentId, false)
             assertEquals(WorldViewVisibility.ALL, sample(night).visibility)

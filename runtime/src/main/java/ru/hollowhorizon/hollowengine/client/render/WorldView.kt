@@ -156,9 +156,11 @@ data class WorldViewVisibility(
     val sceneObjects: Boolean = true,
     val excludedEntities: Set<UUID> = emptySet(),
     internal val hiddenStandIns: Set<UUID> = emptySet(),
+    val world: Boolean = true,
 ) {
     fun shows(entity: Entity?): Boolean = when {
-        this === ALL || entity == null -> true
+        this === ALL -> true
+        entity == null -> world
         entity.uuid in excludedEntities -> false
         entity is LocalPlayer -> viewer
         entity is Player -> otherPlayers

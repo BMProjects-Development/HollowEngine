@@ -12,6 +12,7 @@ import ru.hollowhorizon.hollowengine.client.ui.widgets.SceneViewportRenderer
 import ru.hollowhorizon.hollowengine.client.ui.widgets.SceneViewportState
 import ru.hollowhorizon.hollowengine.common.scene.SceneCamera
 import ru.hollowhorizon.hollowengine.common.scene.spatialScope
+import ru.hollowhorizon.hollowengine.common.scene.needsWorldChunks
 import ru.hollowhorizon.hollowengine.common.ui.scene.SurfaceResolution
 import ru.hollowhorizon.hollowengine.fabric.internal.rendering.IrisPreviewPipeline
 import java.util.IdentityHashMap
@@ -93,7 +94,7 @@ internal object SceneCameraImages {
             } else {
                 val view = output.world ?: return emptyImage()
                 if (view.texture == 0) return emptyImage()
-                output.texture.publishColor(view.texture, output.worldSize, opaque = true)
+                output.texture.publishColor(view.texture, output.worldSize, opaque = output.opaque)
                 output.ready = true
             }
             return output.texture.location.takeIf { output.ready }
@@ -119,6 +120,7 @@ internal object SceneCameraImages {
         var drawing = false
         var ready = false
         var world: WorldPreviewView? = null
+        val opaque get() = sampled.visibility.world
         lateinit var worldSize: SurfaceResolution
         private lateinit var sampled: WorldCameraPreviewFrame
         private var localRenderer: SceneViewportRenderer? = null
@@ -139,7 +141,7 @@ internal object SceneCameraImages {
                 WorldCameraPreviewRenderer.add(it)
                 world = it
             }
-            view.editorChunks = editor
+            view.editorChunks = editor && frame.camera.needsWorldChunks
             view.prepareOnly = !visible
             visible = false
             editor = false

@@ -167,7 +167,7 @@ class TimelineRowsTest {
             timeline.addProperty(listOf("Bone_$i"), AnimProperty("bone-$i", "Pos", FloatPropertyType(), 0f))
         }
         val rows = timelineRows(timeline)
-        assertTrue(rows.size >= 400)
+        assertEquals(200, rows.size)
 
         val topWindow = visibleRows(rows, scrollY = 0f, viewportHeight = 200f, overscan = 32f)
         val midWindow = visibleRows(rows, scrollY = 2500f, viewportHeight = 200f, overscan = 32f)

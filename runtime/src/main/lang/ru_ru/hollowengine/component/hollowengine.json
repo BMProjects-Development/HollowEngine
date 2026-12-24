@@ -21,6 +21,7 @@
   "audio_listener": "Слушатель",
   "audio_listener.volume": "Громкость",
   "camera_visibility": "Видимость в кадре",
+  "camera_visibility.world": "Мир",
   "camera_visibility.viewer": "Зритель",
   "camera_visibility.otherPlayers": "Другие игроки",
   "camera_visibility.npcs": "NPC",

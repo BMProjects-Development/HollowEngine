@@ -54,7 +54,7 @@ internal fun SceneCameraFrame.worldFrame(): WorldCameraPreviewFrame {
         if (time == null && weather == null) null else WorldPreviewEnvironment(time, weather)
     }
     val visibility = node.componentOfType<SceneCameraVisibility>()?.takeIf { it.isActive }?.let {
-        WorldViewVisibility(it.viewer, it.otherPlayers, it.npcs, it.otherEntities, it.sceneObjects)
+        WorldViewVisibility(it.viewer, it.otherPlayers, it.npcs, it.otherEntities, it.sceneObjects, world = it.world)
     } ?: WorldViewVisibility.ALL
     return WorldCameraPreviewFrame(pose, overrides, worldEye = absolute, lens = lens, camera = camera, visibility = visibility)
 }

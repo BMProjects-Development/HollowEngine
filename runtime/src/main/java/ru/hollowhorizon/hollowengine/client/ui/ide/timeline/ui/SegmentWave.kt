@@ -7,20 +7,23 @@ import ru.hollowhorizon.hollowengine.client.ui.ide.timeline.TimelineSegment
 import ru.hollowhorizon.hollowengine.client.ui.layout.UiRect
 import ru.hollowhorizon.hollowengine.client.ui.style.UiPaint
 import kotlin.math.ceil
+import kotlin.math.floor
 import kotlin.math.max
 import kotlin.math.sqrt
 
 @Composable
 internal fun SegmentWave(
-    wave: SegmentWaveform, segment: TimelineSegment, width: Float, height: Float, pixels: Float, x: Float, color: UiColor,
+    wave: SegmentWaveform, segment: TimelineSegment, width: Float, height: Float, pixels: Float,
+    visibleTimes: ClosedFloatingPointRange<Float>, color: UiColor,
 ) {
-    val first = max(1, (-x).toInt())
-    val last = minOf(width.toInt() - 1, ceil(LocalUiViewport.current.width - x).toInt())
+    // Clip in segment-local pixels so scrolling changes the draw range without shifting the samples.
+    val first = max(1, floor((visibleTimes.start - segment.start) * pixels).toInt())
+    val last = minOf(width.toInt() - 1, ceil((visibleTimes.endInclusive - segment.start) * pixels).toInt())
     val area = height - 14f
     if (first >= last || area <= 0f || wave.peaks.isEmpty() || wave.duration <= 0) return
     val trim = segment.trimIn
     val rate = segment.speed / pixels
-    Box(modifier = Modifier.position(first.px, 12.px).size((last - first).px, area.px).inputTransparent()
+    Box(tags = listOf("timeline-waveform"), modifier = Modifier.position(first.px, 12.px).size((last - first).px, area.px).inputTransparent()
         .drawBehind(key = listOf(wave, trim, rate, first, last, color)) {
             val paint = UiPaint.Color(color)
             val scale = wave.peaks.size / wave.duration

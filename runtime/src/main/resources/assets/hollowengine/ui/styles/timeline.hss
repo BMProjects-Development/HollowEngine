@@ -125,6 +125,12 @@
 
 .timeline-row:hover { background: $bg-raised; }
 
+.timeline-row-divider {
+    size: 100% 1px;
+    align: start end;
+    background: $bg-raised;
+}
+
 .timeline-row.group { background: $bg-field; }
 
 .timeline-row.group:hover { background: $bg-raised; }
@@ -139,7 +145,7 @@
     foreground: $text;
     font-size: $font-size;
     wrap: false;
-    text-overflow: dots;
+    text-overflow: show;
 }
 
 .timeline-row.group .timeline-row-label { foreground: $text-strong; }
@@ -154,6 +160,13 @@
 .timeline-row.scene-selected { background: alpha($accent, 0.18); }
 .timeline-row.scene-selected:hover { background: alpha($accent, 0.28); }
 .timeline-row.scene-selected .timeline-row-label { foreground: $accent; }
+
+.timeline-path-separator {
+    foreground: $text-faint;
+    padding: 0px 2px;
+    font-size: $font-size;
+    wrap: false;
+}
 
 .timeline-row.pinned { border-left: 2px $accent; }
 

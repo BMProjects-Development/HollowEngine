@@ -79,7 +79,15 @@ class SceneCameraVisibility(
     var npcs: Boolean = true,
     var otherEntities: Boolean = true,
     var sceneObjects: Boolean = true,
+    var world: Boolean = true,
 ) : Component()
+
+/** Remote entities still need tracking even in shots with a transparent background. */
+val SceneCamera.needsWorldChunks: Boolean
+    get() {
+        val filter = sceneObject?.componentOfType<SceneCameraVisibility>() ?: return true
+        return filter.world || filter.otherPlayers || filter.npcs || filter.otherEntities
+    }
 
 /** Linear gain for spatial audio. The camera does not need a visible texture consumer. */
 @Registerable

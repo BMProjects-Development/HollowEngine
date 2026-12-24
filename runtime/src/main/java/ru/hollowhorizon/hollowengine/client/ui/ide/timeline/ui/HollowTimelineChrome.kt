@@ -9,7 +9,6 @@ import ru.hollowhorizon.hollowengine.client.ui.docking.LocalDockPanelTitle
 import ru.hollowhorizon.hollowengine.client.ui.ide.timeline.*
 import ru.hollowhorizon.hollowengine.client.ui.layout.UiRect
 import ru.hollowhorizon.hollowengine.client.ui.scroll.UiScrollHandle
-import ru.hollowhorizon.hollowengine.client.ui.style.UiTextOverflow
 import ru.hollowhorizon.hollowengine.client.ui.widgets.*
 import ru.hollowhorizon.hollowengine.client.utils.lang
 import kotlin.math.abs
@@ -521,6 +520,11 @@ private fun TrackListingButton(
 /** Room at the end of a track row, so the list's scrollbar does not sit on the row's buttons. */
 private const val TrackRowEndPadding = 9f
 
+@Composable
+internal fun TimelineRowDivider() {
+    Box(tags = listOf("timeline-row-divider"), modifier = Modifier.inputTransparent())
+}
+
 private class TrackMenu(val x: Float, val y: Float, val row: TimelineRow)
 
 @Composable
@@ -539,6 +543,7 @@ private fun TimelineHeaderRow(
     val isFocused = if (isCurveView) rowCurves.isNotEmpty() && rowCurves.all { controller.isFocused(it) }
     else row.curve != null && (row.curve in controller.targetTracks ||
         row.curve.keyframes.let { it.isNotEmpty() && it.all(selectedKeys::contains) })
+    val nameScroll = remember(row.label) { TimelinePathPan() }
     val clicks = remember(row.id) { TimelineTrackClicks() }
     val tags = buildList {
         add("timeline-row")
@@ -554,7 +559,7 @@ private fun TimelineHeaderRow(
         tags = tags,
         modifier = Modifier.position(0.px, top.px).size(width.px, row.height.px).input(
             hoverable = true, clickable = true,
-        ).tooltipOnHover(row.label).onClick { event ->
+        ).onScroll(nameScroll::scroll).tooltipOnHover(row.label).onClick { event ->
             if (event.button == GLFW.GLFW_MOUSE_BUTTON_RIGHT) {
                 onMenu(event)
                 event.consume()
@@ -585,19 +590,16 @@ private fun TimelineHeaderRow(
             refresh()
         },
     ) {
+        TimelineRowDivider()
         Row(
             modifier = Modifier.size(100.percent, 100.percent).alignItems(vertical = UiAlign.CENTER)
                 .padding(0.px, 0.px, TrackRowEndPadding.px, 0.px).gap(2.px),
         ) {
-            val indent = minOf(row.depth * 10f, width * 0.25f)
+            val indent = minOf(row.depth * 10f, width * 0.15f)
             Box(modifier = Modifier.size((4f + indent).px, 1.px))
-            when {
-                row.group != null -> DisclosureArrow("${row.id}-fold", !row.group.isCollapsed) {
-                    row.group.isCollapsed = !row.group.isCollapsed
-                    refresh()
-                }
-
-                else -> Box(modifier = Modifier.size(10.px, 1.px))
+            if (row.group != null) DisclosureArrow("${row.id}-fold", !row.group.isCollapsed) {
+                row.group.isCollapsed = !row.group.isCollapsed
+                refresh()
             }
             row.color?.let { swatch ->
                 Box(
@@ -606,12 +608,7 @@ private fun TimelineHeaderRow(
                         .margin(0.px, 0.px, 3.px, 0.px),
                 )
             }
-            Text(
-                row.label,
-                tags = listOf("timeline-row-label"),
-                modifier = Modifier.size(0.px, UiLength.Fit).grow(1f).align(vertical = UiAlign.CENTER)
-                    .textOverflow(UiTextOverflow.DOTS),
-            )
+            TimelinePathLabel(row.label, nameScroll)
             row.lane?.headerControls?.invoke()
             HeaderControls(row, controller, refresh, readOnly)
         }

@@ -10,6 +10,7 @@ import ru.hollowhorizon.hollowengine.client.ui.ide.preview.watchCameraChunks
 import ru.hollowhorizon.hollowengine.client.ui.scene.forEachVisibleWorldCamera
 import ru.hollowhorizon.hollowengine.common.events.ClientOnly
 import ru.hollowhorizon.hollowengine.common.scene.worldPosition
+import ru.hollowhorizon.hollowengine.common.scene.needsWorldChunks
 
 /** Client thread. Subscribe before sending the first playhead so a remote batch cannot miss the tiled cache. */
 @ClientOnly
@@ -24,6 +25,7 @@ internal class CutsceneChunkWatch(private val level: ClientLevel, private val st
     fun prepare(run: CutsceneRun, frame: HollowUiFrame, now: Long): Boolean {
         val report = lastReport
         frame.forEachVisibleWorldCamera { camera ->
+            if (!camera.needsWorldChunks) return@forEachVisibleWorldCamera
             val point = camera.sceneObject?.worldPosition() ?: return@forEachVisibleWorldCamera
             if (point.isFinite) gate.request(ChunkPos(BlockPos.containing(point.x, point.y, point.z)))
         }

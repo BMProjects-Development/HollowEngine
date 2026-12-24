@@ -2,6 +2,7 @@ package ru.hollowhorizon.hollowengine.client.vfx.render
 
 import com.mojang.blaze3d.systems.RenderSystem
 import net.minecraft.client.Minecraft
+import net.minecraft.world.phys.Vec3
 import org.joml.Matrix4f
 import org.lwjgl.opengl.GL33
 import ru.hollowhorizon.hollowengine.client.camera.CameraContext
@@ -39,14 +40,14 @@ object VfxWorldRenderer {
         when (event.stage) {
             RenderStage.AFTER_SKY -> view.frame.clear()
 
-            RenderStage.AFTER_WEATHER -> view.effects.drawEffects(event)
+            RenderStage.AFTER_WEATHER -> view.effects.drawEffects(event.camera.position, event.poseStack.last().pose())
             else -> Unit
         }
     }
 
     @SubscribeEvent(10)
     fun onLevelDone(event: RenderLevelStageEvent) {
-        if (!RenderManager.isShadowPass) WorldViews.current.effects.onLevelDone(event)
+        if (event.stage == RenderStage.AFTER_LEVEL && !RenderManager.isShadowPass) WorldViews.current.effects.finish()
     }
 
     fun onShaderPackFrameFinished() = WorldViews.current.effects.onShaderPackFrameFinished()
@@ -78,8 +79,8 @@ internal class WorldEffects(private val worldView: WorldView) : AutoCloseable {
     private var frameView: RenderView? = null
 
     /** Before the overlays of the level, so that a gizmo or a selection outline stays readable. */
-    fun onLevelDone(event: RenderLevelStageEvent) {
-        if (event.stage != RenderStage.AFTER_LEVEL || deferred != null) return
+    fun finish() {
+        if (deferred != null) return
         val view = frameView ?: return
         if (activePasses.activePasses(isPreview = false) { it.order >= RenderPasses.POST.order }.isEmpty()) return
         activePasses.execute(view) { it.order >= RenderPasses.POST.order }
@@ -122,9 +123,8 @@ internal class WorldEffects(private val worldView: WorldView) : AutoCloseable {
         return CameraEffects(context, posts).world(worldView)
     }
 
-    fun drawEffects(event: RenderLevelStageEvent) {
+    fun drawEffects(camera: Vec3, levelPose: Matrix4f) {
         val world = worldView.frame
-        val camera = event.camera.position
         val scene = VfxScenes.current()
         frame.clear()
         frame.posts.addAll(posts)
@@ -137,7 +137,6 @@ internal class WorldEffects(private val worldView: WorldView) : AutoCloseable {
         world.clear()
         deferred = null
         frameView = null
-        val levelPose = event.poseStack.last().pose()
         scene?.forEachPlayback { playback ->
             if (!worldView.visibility.shows(playback.entity)) return@forEachPlayback
             playback.collectInWorld(frame, placeInWorld(playback, levelPose, camera.x, camera.y, camera.z), camera)

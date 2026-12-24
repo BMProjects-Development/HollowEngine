@@ -58,6 +58,7 @@ private class SegmentDrag {
     var active = false
     var moved = false
     var openOnRelease = false
+    var nextMarker: TimelineSegment? = null
     var multiStarts: List<Pair<TimelineController.SegmentPick, Float>> = emptyList()
 
     /** Whether the drag has left the row it started on, and the segment follows the pointer up and down. */
@@ -80,6 +81,7 @@ private class SegmentDrag {
         row = segment.row
         moved = false
         this.openOnRelease = openOnRelease
+        nextMarker = null
         this.multiStarts = multiStarts
         acrossRows = false
     }
@@ -92,15 +94,28 @@ internal fun SegmentLaneContent(
     lane: SegmentLane,
     controller: TimelineController,
     pxPerSec: Float,
+    visibleTimes: ClosedFloatingPointRange<Float>,
     hotSegments: Set<TimelineSegment>,
     refresh: () -> Unit,
     onMenu: (UiEvent, TimelineSegment) -> Unit,
 ) {
-    val levels = row.levels
+    if (lane.markers) {
+        val columns = lane.segments.groupBy { it.start }.toSortedMap()
+        val times = columns.keys.toList()
+        times.forEachIndexed { index, time ->
+            val left = keyHitWidth(times.getOrNull(index - 1)?.let { time - it }, pxPerSec)
+            val right = keyHitWidth(times.getOrNull(index + 1)?.let { it - time }, pxPerSec)
+            val markers = columns.getValue(time)
+            for ((i, segment) in markers.withIndex()) key(segment.id) {
+                val next = if (markers.size > 1) markers[(i + 1) % markers.size] else null
+                Block(row, lane, segment, controller, pxPerSec, visibleTimes, segment in hotSegments, refresh, onMenu, left, right, next)
+            }
+        }
+        return
+    }
     lane.segments.forEach { segment ->
         key(segment.id) {
-            val level = levels[segment] ?: 0
-            Block(row, lane, segment, level, levels, controller, pxPerSec, segment in hotSegments, refresh, onMenu)
+            Block(row, lane, segment, controller, pxPerSec, visibleTimes, segment in hotSegments, refresh, onMenu)
         }
     }
 }
@@ -110,14 +125,18 @@ private fun Block(
     row: TimelineRow,
     lane: SegmentLane,
     segment: TimelineSegment,
-    level: Int,
-    levels: Map<TimelineSegment, Int>,
     controller: TimelineController,
     pxPerSec: Float,
+    visibleTimes: ClosedFloatingPointRange<Float>,
     preview: Boolean,
     refresh: () -> Unit,
     onMenu: (UiEvent, TimelineSegment) -> Unit,
+    left: Float = TimelineKeyframeSize / 2f,
+    right: Float = TimelineKeyframeSize / 2f,
+    next: TimelineSegment? = null,
 ) {
+    val levels = row.levels
+    val level = levels[segment] ?: 0
     val drag = remember { SegmentDrag() }
     val selected = controller.isSegmentSelected(segment)
     val x = controller.timeX(segment.start, pxPerSec)
@@ -128,7 +147,7 @@ private fun Block(
 
     var shownY by remember { mutableStateOf(slot) }
     var dragY by remember { mutableStateOf(0f) }
-    LaunchedEffect(slot, drag.acrossRows) {
+    if (!lane.markers) LaunchedEffect(slot, drag.acrossRows) {
         if (drag.acrossRows) return@LaunchedEffect
         var last = 0L
         while (abs(shownY - slot) > 0.25f) {
@@ -173,6 +192,7 @@ private fun Block(
             controller.selectedSegments.map { it to it.segment.start }
         } else emptyList()
         drag.begin(segment, grip, openOnRelease = false, multiStarts = multi)
+        if (selected && multi.isEmpty()) drag.nextMarker = next
         event.consume()
         refresh()
         return true
@@ -219,7 +239,14 @@ private fun Block(
             segment.onOpenSource?.invoke()
             return
         }
-        if (row.locked || !drag.moved) return
+        if (row.locked) return
+        if (!drag.moved) {
+            drag.nextMarker?.let {
+                controller.selectSegment(lane, it)
+                refresh()
+            }
+            return
+        }
         drag.moved = false
         val multi = drag.multiStarts
         drag.multiStarts = emptyList()
@@ -240,13 +267,14 @@ private fun Block(
                 if (selected) add("selected")
                 if (preview) add("marquee-hit")
             },
-            modifier = Modifier.position((x - TimelineKeyframeSize / 2f).px, (y + (height - TimelineKeyframeSize) / 2f).px)
-                .size(TimelineKeyframeSize.px, TimelineKeyframeSize.px)
+            modifier = Modifier.position((x - left).px, (y + (height - TimelineKeyframeSize) / 2f).px)
+                .size((left + right).px, TimelineKeyframeSize.px).layer(if (selected) 1 else 0)
                 .input(hoverable = true, clickable = true, draggable = true).cursor(UiCursorShape.MOVE)
                 .tooltipOnHover("${segment.label}: ${keyTimeLabel(segment.start)}")
                 .onPress { press(it, SegmentGrip.MOVE) }.onDrag(::move).onRelease { release() },
         ) {
-            Box(tags = listOf("timeline-keyframe-visual"), modifier = Modifier.size(100.percent, 100.percent)
+            Box(tags = listOf("timeline-keyframe-visual"), modifier = Modifier
+                .position((left - TimelineKeyframeSize / 2f).px, 0.px).size(TimelineKeyframeSize.px, TimelineKeyframeSize.px)
                 .shape(TimelineDiamondShape).shapeFill(keyframeColor(color, selected, row.visible)).inputTransparent())
         }
         return
@@ -284,7 +312,7 @@ private fun Block(
         if (rise > 0f) Fade(0f, rise, height, rising = true)
         if (fall > 0f) Fade(width - fall, fall, height, rising = false)
         CycleDots(segment, width, height, pxPerSec, alphaScale)
-        lane.waveform?.invoke(segment)?.let { wave -> SegmentWave(wave, segment, width, height, pxPerSec, x, color) }
+        lane.waveform?.invoke(segment)?.let { wave -> SegmentWave(wave, segment, width, height, pxPerSec, visibleTimes, color) }
         if (lane.crossfades) {
             CrossfadeOverlays(lane, segment, level, levels, width, height, pxPerSec)
         }

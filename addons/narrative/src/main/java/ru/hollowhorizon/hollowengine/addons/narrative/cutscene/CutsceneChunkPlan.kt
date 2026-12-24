@@ -66,7 +66,7 @@ internal class CutsceneChunkPlan(
                     if (eye.spatialScope != null || !eye.isActive || !eye.isVisible) continue
                     val camera = eye.component(link.target.id) as? SceneCamera ?: continue
                     if (!eye.componentEnabled(link.target.id) || link.output !in camera.textureOutputs) continue
-                    if (!camera.validClipRange) continue
+                    if (!camera.validClipRange || !camera.needsWorldChunks) continue
                     val point = eye.worldPosition()
                     if (!point.isFinite) continue
                     centers.add(ChunkPos(BlockPos.containing(point.x, point.y, point.z)))

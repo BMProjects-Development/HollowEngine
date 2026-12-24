@@ -68,7 +68,7 @@ class TimelineController(override val history: UndoHistory = UndoHistory()) : Un
      */
     var viewStart by mutableStateOf(0f)
     var viewMode by mutableStateOf(TimelineViewMode.DOPE_SHEET)
-    var headerWidth by mutableStateOf(240f)
+    var headerWidth by mutableStateOf(312f)
     var trackSearchQuery by mutableStateOf("")
     var onlyKeyed by mutableStateOf(false)
     var onlyAtPlayhead by mutableStateOf(false)

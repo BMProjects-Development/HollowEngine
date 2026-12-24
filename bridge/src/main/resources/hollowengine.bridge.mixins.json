@@ -18,6 +18,7 @@
   "client": [
     "client.CameraInvoker",
     "client.ClientAttributeSyncMixin",
+    "client.EntityRenderDispatcherAccessor",
     "client.LevelRendererInvoker",
     "client.LevelWeatherAccessor",
     "client.LightTextureAccessor",

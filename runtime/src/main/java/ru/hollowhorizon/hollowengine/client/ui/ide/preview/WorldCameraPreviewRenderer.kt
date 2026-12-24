@@ -158,7 +158,7 @@ internal object WorldCameraPreviewRenderer {
         val sorting = RenderSystem.getVertexSorting()
         val centers = LinkedHashSet<ChunkPos>()
 
-        playerSections.addAll(visibleSections)
+        var renderedTerrain = false
         isRendering = true
         try {
             for (view in views) {
@@ -171,6 +171,8 @@ internal object WorldCameraPreviewRenderer {
                 val width = (bounds.width * scale).roundToInt().coerceAtLeast(1)
                 val height = (bounds.height * scale).roundToInt().coerceAtLeast(1)
                 val frame = view.frame()
+                val terrain = frame.visibility.world
+                if (view.prepareOnly && !terrain) continue
                 val pose = frame.pose
                 val aspect = width.toFloat() / height
                 view.guide = frame.cameraPath?.let { WorldCameraGuide(pose, aspect, it) }
@@ -198,7 +200,7 @@ internal object WorldCameraPreviewRenderer {
                 val world = resources.world
                 val time = frame.camera?.scene?.presentationTime ?: TickHandler.gameTime / 20f
                 val context = CameraContext(world.id, source, level, player, time, partialTick, lens.aspect, frame.camera)
-                if (!sodium && dispatcher != null) targets.updateTerrain(level, dispatcher, previewDistance)
+                if (terrain && !sodium && dispatcher != null) targets.updateTerrain(level, dispatcher, previewDistance)
                 WorldViews.withView(world, frame.visibility) {
                     val resolved = world.effects.prepare(context)
                     val projection = lens.copy(fov = resolved.fov).projection()
@@ -209,23 +211,31 @@ internal object WorldCameraPreviewRenderer {
                         if (editor && view.editorChunks) centers.add(ChunkPos(camera.blockPosition))
                         activeCamera = camera
                         targets.bind()
-                        shader.bind(main, targets.target())
+                        if (terrain) shader.bind(main, targets.target())
                         if (restoreEnvironment != null) lightState.`hollowengine$setDirty`(true)
                         light.updateLightTexture(partialTick)
                         val viewMatrix = Matrix4f().rotation(camera.rotation().conjugate(Quaternionf()))
                         RenderSystem.setProjectionMatrix(projection, VertexSorting.DISTANCE_TO_ORIGIN)
                         targets.target().bindWrite(true)
-                        if (sodium) levelRenderer.needsUpdate()
-                        levelRenderer.prepareCullFrustum(camera.position, viewMatrix, projection)
-                        levelRenderer.renderLevel(delta, false, camera, renderer, light, viewMatrix, projection)
-                        shader.finish()
+                        if (terrain) {
+                            if (!renderedTerrain) {
+                                playerSections.addAll(visibleSections)
+                                renderedTerrain = true
+                            }
+                            if (sodium) levelRenderer.needsUpdate()
+                            levelRenderer.prepareCullFrustum(camera.position, viewMatrix, projection)
+                            levelRenderer.renderLevel(delta, false, camera, renderer, light, viewMatrix, projection)
+                            shader.finish()
+                        } else {
+                            resources.isolated().draw(level, camera, delta, viewMatrix, projection)
+                        }
                         if (view in views) {
                             resources.image = Image(targets.target(), projection, resolved)
                             view.texture = targets.target().colorTextureId
                         }
                     } finally {
                         try {
-                            shader.unbind()
+                            if (terrain) shader.unbind()
                         } finally {
                             targets.unbind()
                             activeCamera = null
@@ -239,10 +249,12 @@ internal object WorldCameraPreviewRenderer {
                 }
             }
         } finally {
-            visibleSections.clear()
-            visibleSections.addAll(playerSections)
-            playerSections.clear()
-            if (sodium) levelRenderer.needsUpdate()
+            if (renderedTerrain) {
+                visibleSections.clear()
+                visibleSections.addAll(playerSections)
+                playerSections.clear()
+                if (sodium) levelRenderer.needsUpdate()
+            }
             RenderSystem.setProjectionMatrix(previousProjection, sorting)
             main.bindWrite(true)
             GlStateManager._glBindFramebuffer(GL30.GL_READ_FRAMEBUFFER, readFramebuffer)
@@ -266,8 +278,11 @@ internal object WorldCameraPreviewRenderer {
         val targets = WorldPreviewTargets(width, height)
         val shader = IrisPreviewPipeline()
         var image: Image? = null
+        private var isolated: IsolatedCameraPass? = null
+        fun isolated() = isolated ?: IsolatedCameraPass(world).also { isolated = it }
 
         override fun close() {
+            isolated?.close()
             world.close()
             shader.close()
             targets.close()

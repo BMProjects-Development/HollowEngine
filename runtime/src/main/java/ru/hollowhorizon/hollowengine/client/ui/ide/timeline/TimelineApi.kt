@@ -386,6 +386,8 @@ interface TrackListing {
 }
 
 class TrackGroup(name: String) {
+    /** Untranslated name for matching a component to its namesake field. */
+    internal var sourceName: String? = null
     var nameState by mutableStateOf(name)
     /** Whether the scene object represented by this group is selected. */
     var isSelected by mutableStateOf(false)

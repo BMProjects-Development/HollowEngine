@@ -29,13 +29,17 @@ internal const val CurveValueGutter = 40f
 internal const val TimelineMinContentWidth = 600f
 internal const val TimelineMaxZoom = 500f
 internal const val TimelineMinZoom = 10f
-internal const val TimelineMinHeaderWidth = 144f
+internal const val TimelineMinHeaderWidth = 232f
 internal const val TimelineMaxHeaderWidth = 480f
 private const val TimelineAutoPanEdge = 48f
 internal const val TimelineScrollbarClearance = 12f
 internal const val TimelineCullMargin = 120f
 private const val RowVirtualOverscan = 96f
 private const val DefaultVirtualViewportHeight = 600f
+
+/** Adjacent diamonds share the hit area at their midpoint, even when their drawings overlap. */
+internal fun keyHitWidth(gap: Float?, pixels: Float): Float =
+    if (gap == null) TimelineKeyframeSize / 2f else (gap * pixels * 0.5f).coerceIn(0f, TimelineKeyframeSize / 2f)
 
 internal val TimelineDiamondShape: Shape = GenericShape { size ->
     moveTo(size.width * 0.5f, 0f)
@@ -76,13 +80,15 @@ internal data class TimelineRow(
     val color: Color? = null,
     val selected: Boolean = false,
     val pinned: Boolean = false,
+    val related: Boolean = false,
+    val groupCurves: List<ChannelCurve> = emptyList(),
 ) {
     val curves: List<ChannelCurve>
         get() = when {
             lane != null -> emptyList()
             curve != null -> listOf(curve)
             property != null -> property.curves
-            group != null -> group.allProperties().flatMap { it.curves }
+            group != null -> groupCurves
             else -> emptyList()
         }
 }
@@ -96,14 +102,19 @@ internal fun timelineRows(
     var y = TimelineRulerHeight
     val shown = TimelineTracks(controller, curveEditorOnly)
 
-    fun appendLane(lane: SegmentLane, depth: Int, locked: Boolean, visible: Boolean) {
+    fun appendLane(
+        lane: SegmentLane, depth: Int, locked: Boolean, visible: Boolean,
+        prefix: String = "", selected: Boolean = false, related: Boolean = false,
+    ) {
         if (lane !in shown.lanes) return
-        val levels = lane.levels(TimelineKeyframeSize / controller.pixelsPerSecond)
+        val levels = lane.levels()
         val count = (levels.values.maxOrNull() ?: 0) + if (lane.isRearranging) 2 else 1
         val height = count * lane.levelHeight
         rows += TimelineRow(
             id = "timeline-lane-${System.identityHashCode(lane)}",
-            label = lane.nameState,
+            label = prefix + lane.nameState,
+            selected = selected,
+            related = related,
             depth = depth,
             y = y,
             height = height,
@@ -122,81 +133,55 @@ internal fun timelineRows(
     }
 
     fun appendGroup(
-        group: TrackGroup,
-        depth: Int,
-        parentLocked: Boolean,
-        parentVisible: Boolean,
+        group: TrackGroup, depth: Int, parentLocked: Boolean, parentVisible: Boolean,
+        prefix: String = "", parentSelected: Boolean = false, parentRelated: Boolean = false,
     ) {
         if (group !in shown.groups) return
         val locked = parentLocked || group.isLocked
         val visible = parentVisible && group.isVisible
-        rows += TimelineRow(
-            id = "timeline-group-${System.identityHashCode(group)}",
-            label = group.nameState,
-            depth = depth,
-            y = y,
-            height = TimelineGroupRowHeight,
-            kind = TimelineRowKind.GROUP,
-            group = group,
-            selected = group.isSelected,
-            locked = locked,
-            visible = visible,
-            pinned = group.isPinned,
-        )
-        y += TimelineGroupRowHeight
-        if (group.isCollapsed && controller.trackSearchQuery.isBlank()) return
-
-        group.lanes.sortedByDescending { it.isPinned }
-            .forEach { appendLane(it, depth + 1, locked, visible) }
-        group.children.sortedByDescending { it.hasPinnedContent }.forEach {
-            appendGroup(it, depth + 1, locked, visible)
+        val selected = parentSelected || group.isSelected
+        val related = parentRelated || group.belongsToSelection
+        val folded = group.isCollapsed && controller.trackSearchQuery.isBlank()
+        val path = prefix + group.nameState
+        val lanes = group.lanes.filter { it in shown.lanes }.sortedByDescending { it.isPinned }
+        val children = group.children.filter { it in shown.groups }.sortedByDescending { it.hasPinnedContent }
+        val properties = group.properties.sortedByDescending { it.isPinned }
+        val count = lanes.size + children.size + properties.sumOf { p -> p.curves.count { it in shown.curves } }
+        // Keep controls for a group whose state cannot be changed through its only child.
+        val merge = count == 1 && !folded && !group.isPinned && !group.isLocked && group.isVisible
+        if (!merge) {
+            rows += TimelineRow(
+                id = "timeline-group-${System.identityHashCode(group)}",
+                label = path, depth = depth, y = y, height = TimelineGroupRowHeight,
+                kind = TimelineRowKind.GROUP, group = group, selected = selected, related = related,
+                locked = locked, visible = visible, pinned = group.isPinned, readOnly = readOnly,
+                groupCurves = group.summaryCurves(shown, readOnly || curveEditorOnly),
+            )
+            y += TimelineGroupRowHeight
+            if (folded) return
         }
-        group.properties.sortedByDescending { it.isPinned }.forEach { property ->
-            val propertyVisible = visible && property.isVisible
-            val propertyLocked = locked || property.isLocked
-
-            val singleCurve = property.curves.singleOrNull()
-            if (singleCurve != null) {
-                if (singleCurve !in shown.curves) return@forEach
+        val childDepth = if (merge) depth else depth + 1
+        val childPrefix = if (merge) "$path / " else ""
+        for (lane in lanes) appendLane(lane, childDepth, locked, visible, childPrefix, merge && selected, merge && related)
+        for (child in children) appendGroup(child, childDepth, locked, visible, childPrefix, merge && selected, merge && related)
+        for (property in properties) {
+            val single = property.curves.size == 1
+            for (curve in property.curves) {
+                if (curve !in shown.curves) continue
+                val field = property.nameState
+                val redundant = merge && (field.equals(group.nameState, true) || field.equals(group.sourceName, true))
+                val label = if (redundant) path else childPrefix + field
                 rows += TimelineRow(
-                    id = "timeline-property-${System.identityHashCode(property)}",
-                    label = property.nameState,
-                    depth = depth + 1,
-                    y = y,
-                    height = TimelinePropertyRowHeight,
-                    kind = TimelineRowKind.PROPERTY,
-                    property = property,
-                    curve = singleCurve,
-                    locked = propertyLocked,
-                    readOnly = readOnly,
-                    visible = propertyVisible && singleCurve.isVisible,
-                    color = singleCurve.color,
-                    selected = group.isSelected,
-                    pinned = property.isPinned,
+                    id = if (single) "timeline-property-${System.identityHashCode(property)}"
+                        else "timeline-channel-${System.identityHashCode(curve)}",
+                    label = if (single) label else "$label ${curve.name}",
+                    depth = childDepth, y = y, height = if (single) TimelinePropertyRowHeight else TimelineChannelRowHeight,
+                    kind = if (single) TimelineRowKind.PROPERTY else TimelineRowKind.CHANNEL,
+                    property = property, curve = curve, locked = locked || property.isLocked, readOnly = readOnly,
+                    visible = visible && property.isVisible && curve.isVisible, color = curve.color,
+                    selected = selected, related = related, pinned = property.isPinned,
                 )
-                y += TimelinePropertyRowHeight
-                return@forEach
-            }
-
-            // A property of several channels has no row of its own: each channel is a track named after both.
-            property.curves.filter { it in shown.curves }.forEach { curve ->
-                rows += TimelineRow(
-                    id = "timeline-channel-${System.identityHashCode(curve)}",
-                    label = "${property.nameState} ${curve.name}",
-                    depth = depth + 1,
-                    y = y,
-                    height = TimelineChannelRowHeight,
-                    kind = TimelineRowKind.CHANNEL,
-                    property = property,
-                    curve = curve,
-                    locked = propertyLocked,
-                    readOnly = readOnly,
-                    visible = propertyVisible && curve.isVisible,
-                    color = curve.color,
-                    selected = group.isSelected,
-                    pinned = property.isPinned,
-                )
-                y += TimelineChannelRowHeight
+                y += if (single) TimelinePropertyRowHeight else TimelineChannelRowHeight
             }
         }
     }

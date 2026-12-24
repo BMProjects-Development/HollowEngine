@@ -17,7 +17,7 @@ import kotlin.math.ceil
 import kotlin.math.floor
 import kotlin.math.round
 
-private const val TimelineScrollStep = 44f
+internal const val TimelineScrollStep = 44f
 private const val TimelineValueZoomStep = 0.12f
 private const val TimelineValuePanStep = 0.08f
 internal const val TimelineMinValueSpan = 0.001f
@@ -100,7 +100,7 @@ fun HollowTimelineEditor(
         val target = when {
             controller.trackSearchQuery.isNotBlank() -> rows.firstOrNull { !it.pinned }
             isCurveView && controller.focusedCurves.isNotEmpty() -> rows.firstOrNull { it.curve != null && controller.isFocused(it.curve) }
-            else -> rows.firstOrNull { it.selected } ?: rows.firstOrNull { it.group?.belongsToSelection == true }
+            else -> rows.firstOrNull { it.selected } ?: rows.firstOrNull { it.related }
         }
         if (target != null) {
             val top = target.y - TimelineRulerHeight

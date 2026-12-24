@@ -21,6 +21,7 @@
   "audio_listener": "Audio listener",
   "audio_listener.volume": "Volume",
   "camera_visibility": "Camera visibility",
+  "camera_visibility.world": "World",
   "camera_visibility.viewer": "Viewer",
   "camera_visibility.otherPlayers": "Other players",
   "camera_visibility.npcs": "NPCs",

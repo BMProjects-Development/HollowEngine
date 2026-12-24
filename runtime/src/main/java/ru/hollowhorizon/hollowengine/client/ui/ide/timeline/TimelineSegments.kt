@@ -173,14 +173,15 @@ class SegmentLane(
     }
 
     /** Which row of the lane each segment goes on. */
-    fun levels(markerSpan: Float = 0f): Map<TimelineSegment, Int> {
+    fun levels(): Map<TimelineSegment, Int> {
+        if (markers) return emptyMap()
         if (arranged) return segments.associateWith { it.row.coerceAtLeast(0) }
         val ends = ArrayList<Float>()
         val levels = HashMap<TimelineSegment, Int>()
         segments.sortedBy { it.start }.forEach { segment ->
             val free = ends.indexOfFirst { it <= segment.start + OVERLAP_EPSILON }
             val level = if (free >= 0) free else ends.size.also { ends += 0f }
-            ends[level] = if (markers) segment.start + markerSpan else segment.end
+            ends[level] = segment.end
             levels[segment] = level
         }
         return levels
