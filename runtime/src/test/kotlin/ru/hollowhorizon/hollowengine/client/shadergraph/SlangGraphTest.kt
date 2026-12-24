@@ -27,9 +27,9 @@ class SlangGraphTest {
         assertEquals(emptyList(), preview.diagnostics)
         assertEquals(nodes.size + 1, preview.previewIndex.size)
         val fragment = ShaderGraphTemplates.preview(preview)
-        assertContains(fragment, "heGraph(")
+        assertContains(fragment, "void main(")
         assertContains(fragment, "dFdx(")
-        assertContains(fragment, "sg_show(")
+        assertFalse("PreviewScreen" in fragment)
         assertContains(fragment, "textureSize(")
         assertFalse("= textureSize((profile" in fragment)
         assertContains(ShaderGraphTemplates.previewVertex(preview), "heGraph(")
@@ -57,7 +57,7 @@ class SlangGraphTest {
             }
         }
         val preview = ShaderGraphCompiler.compilePreview(graph.copy(nodes = graph.nodes + other))
-        assertContains(ShaderGraphTemplates.preview(preview), "heGraph(")
+        assertContains(ShaderGraphTemplates.preview(preview), "void main(")
     }
 
     @Test
@@ -66,11 +66,11 @@ class SlangGraphTest {
             struct Sample { float3 tint; };
             Sample s;
             s.tint = tex.SampleLevel(uv, 0).rgb;
-            return s.tint * he.values[3].rgb;
+            return s.tint * he.tint.rgb;
         """.trimIndent()
         val node = ShaderGraphNode("a", ShaderNodeLibrary.SLANG_INLINE,
             options = mapOf("parameters" to "Sampler2D tex, float2 uv", "body" to body))
-        val graph = graph(node, offset = true)
+        val graph = graph(node, offset = true).withNode(ShaderGraphNode("constant", ShaderNodeLibrary.SLANG_CONSTANT, options = mapOf("name" to "tint")))
         assertEquals(graph, ShaderGraphFormat.read(ShaderGraphFormat.write(graph)))
         val code = ShaderGraphCompiler.compile(graph)
         assertEquals(ShaderType.TEXTURE, code.types.input("a", "tex"))
@@ -111,27 +111,26 @@ class SlangGraphTest {
     }
 
     @Test
-    fun `constant writes are atomic isolated bounded and independent of compiled code`() {
-        val slot = ShaderGraphConstants.COUNT - 1
-        val node = ShaderGraphNode("a", ShaderNodeLibrary.SLANG_CONSTANT, options = mapOf("slot" to "$slot"))
-        val code = ShaderGraphCompiler.compile(graph(node))
+    fun `graphs declare named constants and snapshots follow each program layout`() {
+        fun constant(name: String) = ShaderGraphNode(name, ShaderNodeLibrary.SLANG_CONSTANT, options = mapOf("name" to name))
+        val graph = graph(constant("tint")).copy(nodes = graph(constant("tint")).nodes + (0..70).map { constant("field$it") })
+        val code = ShaderGraphCompiler.compile(graph)
+        assertEquals(72, code.constants.size)
         val before = ShaderGraphTemplates.surface(code, templates.first()).fragment
+        assertContains(before, "block_HEGraphConstants")
         try {
-            ShaderGraphConstants.set(slot, 1f, 2f, 3f, 4f)
+            ShaderGraphConstants.set("tint", 1f, 2f, 3f, 4f)
             val snapshot = ShaderGraphConstants.snapshot
-            ShaderGraphConstants.set(slot, 1f, 2f, 3f, 4f)
+            ShaderGraphConstants.set("tint", 1f, 2f, 3f, 4f)
             assertSame(snapshot, ShaderGraphConstants.snapshot)
-            ShaderGraphConstants.set(slot, 5f)
-            assertEquals(listOf(1f, 2f, 3f, 4f), snapshot.values.takeLast(4))
-            assertEquals(listOf(5f, 0f, 0f, 0f), ShaderGraphConstants.snapshot.values.takeLast(4))
+            ShaderGraphConstants.set("tint", 5f)
+            assertEquals(listOf(1f, 2f, 3f, 4f), snapshot.pack(listOf("field1", "tint")).takeLast(4))
+            assertEquals(listOf(5f, 0f, 0f, 0f), ShaderGraphConstants.snapshot.pack(code.constants).take(4))
             assertEquals(before, ShaderGraphTemplates.surface(code, templates.first()).fragment)
-            for (bad in listOf(-1, slot + 1)) {
-                assertFailsWith<IllegalArgumentException> { ShaderGraphConstants.set(bad, 0f) }
-                assertEquals(ShaderProblem.SLANG_ERROR,
-                    ShaderGraphCompiler.compile(graph(node.copy(options = mapOf("slot" to "$bad")))).diagnostics.single().problem)
-            }
+            assertFailsWith<IllegalArgumentException> { ShaderGraphConstants.set("bad name", 0f) }
+            assertEquals(ShaderProblem.SLANG_ERROR, ShaderGraphCompiler.compile(graph(constant("bad name"))).diagnostics.single().problem)
         } finally {
-            ShaderGraphConstants.clear(slot)
+            ShaderGraphConstants.clear("tint")
         }
     }
 

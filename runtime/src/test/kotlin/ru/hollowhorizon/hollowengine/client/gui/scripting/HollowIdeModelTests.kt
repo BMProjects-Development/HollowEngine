@@ -1,5 +1,7 @@
 package ru.hollowhorizon.hollowengine.client.gui.scripting
 
+import com.mojang.blaze3d.systems.RenderSystem
+import ru.hollowhorizon.hollowengine.client.shadergraph.*
 import ru.hollowhorizon.hollowengine.client.ui.ide.*
 import ru.hollowhorizon.hollowengine.common.files.DirectoryManager
 import java.nio.file.Files
@@ -76,6 +78,40 @@ class HollowIdeModelTests {
 
         assertEquals("first.kts", model.selectedTreePath)
         assertEquals(listOf("first.kts", "second.kts"), model.selectedTreePaths.toList())
+    }
+
+    @Test
+    fun `renaming moving and deleting folders refreshes nested shader assets`() {
+        val assets = Files.createDirectories(DirectoryManager.HOLLOW_ENGINE.resolve("assets"))
+        val root = Files.createTempDirectory(assets, "ide-shader-").toFile()
+        val base = "assets/${root.name}/shaders"
+        val model = HollowIdeModel(testFileTypes())
+        fun checkFolder(folder: String, present: Boolean) {
+            val prefix = "${root.name}:shaders/$folder/nested"
+            assertEquals(present, ShaderMaterials.functions.values.any { it.location == "$prefix/fade.slang" })
+            assertEquals(present, "$prefix/glow.shadergraph" in ShaderMaterials.functions)
+            assertEquals(present, ShaderMaterials.code("$prefix/test.material") != null)
+        }
+        try {
+            val nested = root.resolve("shaders/initial/nested").apply { mkdirs() }
+            nested.resolve("fade.slang").writeText("float fade(float x) { return x; }")
+            nested.resolve("glow.shadergraph").writeText(ShaderGraphFormat.write(defaultFunctionGraph()))
+            nested.resolve("test.material").writeText(ShaderGraphFormat.write(ShaderNodeLibrary.defaultSurface()))
+            root.resolve("shaders/target").mkdirs()
+            assertEquals(HollowIdeFileOperationResult.Success, model.rename("$base/initial", "effects"))
+            RenderSystem.replayQueue()
+            checkFolder("effects", true)
+            assertEquals(HollowIdeFileOperationResult.Success, model.moveInto(listOf("$base/effects"), "$base/target"))
+            RenderSystem.replayQueue()
+            checkFolder("effects", false)
+            checkFolder("target/effects", true)
+            assertEquals(HollowIdeFileOperationResult.Success, model.delete(listOf("$base/target")))
+            RenderSystem.replayQueue()
+            checkFolder("target/effects", false)
+        } finally {
+            root.deleteRecursively()
+            ShaderMaterials.clear()
+        }
     }
 
     @Test

@@ -137,22 +137,23 @@ object HollowIdeOverlay {
     private val renderer = MinecraftUiRenderer()
     private val pipeline = PipelinedUiFrameBuilder()
     private val closeFiles = HollowIdeCloseFiles(model, dock)
-    private val doubleShift = DoubleShiftGesture()
+    private val windowActions: IdeWindowActions = object : IdeWindowActions {
+        override fun beforeInput() = pipeline.await()
+        override fun onFocus() {
+            mainInput.reset()
+            gameCaptureRequested = false
+            surface.runtime.unfocus()
+        }
+        override fun onUnhandledKey(key: Int, modifiers: Int) = historyKey(key, modifiers)
+        override fun cancelInteraction() = cancelDocumentInteraction()
+        override val navigation: IdeNavigationController get() = HollowIdeOverlay.navigation
+    }
+    private val mainInput: IdeWindowInput = IdeWindowInput(windowActions)
     private val navigationMouseButtons = mutableSetOf<Int>()
     private val detachedWindows = HollowIdeDetachedWindows(
         dock = dock,
-        beforeInput = pipeline::await,
+        actions = windowActions,
         beforeClose = { tabs -> closeFiles.confirm(tabs.map(DockItem::id)) },
-        onFocus = {
-            doubleShift.reset()
-            gameCaptureRequested = false
-            surface.runtime.unfocus()
-        },
-        onUnhandledKey = ::historyKey,
-        onSearchEverywhere = ::openSearchEverywhere,
-        onNavigationMouse = ::handleNavigationMouse,
-        onNavigationKey = ::handleNavigationKey,
-        cancelInteraction = ::cancelDocumentInteraction,
         onFailure = { HollowNotifications.error(it) },
         mainRuntime = surface.runtime,
         revealMainDock = {
@@ -204,9 +205,6 @@ object HollowIdeOverlay {
     private val editorSessions = mutableMapOf<String, HollowIdeEditorSession>()
     private val editorStates = mutableMapOf<String, TextFieldState>()
     private val restoredDecompiledDocuments = linkedMapOf<String, HollowIdeOpenFile>()
-    private val navigationHistory = IdeNavigationHistory()
-    private var navigationRequest = 0L
-    private var replayingNavigation = false
     private val histories = IdeHistories(model) { file -> editorStates[file.path]?.history }
     private val fileViews = mutableMapOf<String, HollowIdeFileView>()
     private var fileContextMenu by mutableStateOf<FileContextMenu?>(null)
@@ -230,7 +228,7 @@ object HollowIdeOverlay {
             }
         },
         onFocusLost = {
-            doubleShift.reset()
+            mainInput.reset()
             if (dragAndDrop.item?.externalFiles?.isNotEmpty() == true) {
                 pipeline.await()
                 exportFileDrag()
@@ -239,6 +237,16 @@ object HollowIdeOverlay {
     )
     private val findStates = mutableStateMapOf<String, HollowIdeFindState>()
     private val search = HollowIdeSearchController()
+    private val navigation: IdeNavigationController = IdeNavigationController(
+        object : IdeNavigationHost {
+            override fun activeRuntime() = HollowIdeOverlay.activeRuntime()
+            override fun selectedText() = focusedEditorFile()?.let { editorStates[it.path]?.selectedText() }
+            override fun releaseGame() { gameCaptureRequested = false }
+            override fun showFile(file: HollowIdeOpenFile) = openFileDockItem(file)
+            override fun editor(file: HollowIdeOpenFile) = editorState(file)
+            override fun showToolWindow(id: String) { toolWindow(id)?.let { dock.openToolWindow(it, model) } }
+        }, dock, model, remoteProject, detachedWindows, editorStates, search,
+    )
     private val codeRename = HollowIdeCodeRename(
         model = model,
         sessionOf = ::editorSession,
@@ -367,7 +375,7 @@ object HollowIdeOverlay {
     }
 
     fun collapse() {
-        doubleShift.reset()
+        mainInput.reset()
         collapsed = true
         openDropdown = null
     }
@@ -565,21 +573,20 @@ object HollowIdeOverlay {
 
     fun handleMouseButton(x: Float, y: Float, button: Int, action: Int): Boolean {
         if (action == GLFW.GLFW_RELEASE && navigationMouseButtons.remove(button)) return true
-        if (action == GLFW.GLFW_PRESS) doubleShift.reset()
         if (nativeFileDragActive) return true
         if (!isVisible()) return false
         pipeline.await()
-        if (action == GLFW.GLFW_PRESS && expanded &&
-            handleNavigationMouse(button, currentUiKeyModifiers())
+        val point = HollowIdePointerWrap.wrap(hollowIdeOverlayPoint(x, y))
+        settleGesture()
+        val owner = pointerOwner(point)
+        if (action == GLFW.GLFW_PRESS && expanded && owner == PointerOwner.EDITOR &&
+            navigation.handleNavigationMouse(button, currentUiKeyModifiers())
         ) {
             navigationMouseButtons += button
             return true
         }
-        val point = HollowIdePointerWrap.wrap(hollowIdeOverlayPoint(x, y))
-
-        settleGesture()
         return when (action) {
-            GLFW.GLFW_PRESS -> when (beginGesture(pointerOwnerAt(point))) {
+            GLFW.GLFW_PRESS -> when (beginGesture(owner)) {
                 PointerOwner.GAME -> {
                     focusGamePanel()
                     false
@@ -608,7 +615,7 @@ object HollowIdeOverlay {
                     settleGesture()
                     return true
                 }
-                when (endGesture(pointerOwnerAt(point))) {
+                when (endGesture(owner)) {
                     PointerOwner.GAME -> false
                     PointerOwner.EDITOR -> surface.runtime.mouseReleased(
                         point.x, point.y, button, currentUiKeyModifiers()
@@ -629,7 +636,6 @@ object HollowIdeOverlay {
     }
 
     fun handleMouseScroll(x: Float, y: Float, scrollX: Double, scrollY: Double): Boolean {
-        doubleShift.reset()
         if (nativeFileDragActive) return true
         if (!isVisible()) return false
         if (isGameCaptured) return false
@@ -649,33 +655,10 @@ object HollowIdeOverlay {
 
     fun handleKey(key: Int, scanCode: Int, action: Int, modifiers: Int): Boolean {
         if (nativeFileDragActive || !expanded) {
-            doubleShift.reset()
+            mainInput.reset()
             return nativeFileDragActive
         }
-        if (action == GLFW.GLFW_PRESS && handleNavigationKey(key, modifiers)) return true
-        if (key == GLFW.GLFW_KEY_ESCAPE && action == GLFW.GLFW_PRESS) {
-            pipeline.await()
-            if (cancelDocumentInteraction()) return true
-        }
-        if (isGameViewportActive) {
-            doubleShift.reset()
-            if (key == GLFW.GLFW_KEY_ESCAPE && action == GLFW.GLFW_PRESS) {
-                pipeline.await()
-                if (surface.runtime.keyPressed(key, scanCode, modifiers, repeat = false)) return true
-            }
-            return false
-        }
-        if (doubleShift.key(key, action, modifiers)) {
-            pipeline.await()
-            openSearchEverywhere()
-            return true
-        }
-        if (action == GLFW.GLFW_PRESS || action == GLFW.GLFW_REPEAT) {
-            pipeline.await()
-            val taken = surface.runtime.keyPressed(key, scanCode, modifiers, repeat = action == GLFW.GLFW_REPEAT)
-            if (!taken && action == GLFW.GLFW_PRESS) historyKey(key, modifiers)
-        }
-        return true
+        return mainInput.key(surface.runtime, key, scanCode, action, modifiers, isGameViewportActive)
     }
 
     /**
@@ -825,7 +808,7 @@ object HollowIdeOverlay {
         contributions.start()
         restoreLayout()
         dock.onFocusChanged = { previous, _ ->
-            if (!replayingNavigation && previous != null) navigationPoint(previous)?.let(::recordNavigation)
+            navigation.focusChanged(previous)
         }
         surface.pointerWrap = HollowIdePointerWrap
         TagModuleRevision.observe(::rereadFilesSoon)
@@ -1337,116 +1320,7 @@ object HollowIdeOverlay {
     }
 
     private fun openSearch() {
-        search.open(focusedEditorFile()?.let { editorStates[it.path]?.selectedText() })
-    }
-
-    private fun openSearchEverywhere() {
-        if (search.visible || activeRuntime().lastFrame?.nodes?.any {
-                it.resolvedSnapshot.modal && !it.inPassiveSubtree()
-            } == true
-        ) return
-        search.open(focusedEditorFile()?.let { editorStates[it.path]?.selectedText() }, HollowIdeSearchScope.ALL)
-    }
-
-    private fun handleNavigationMouse(button: Int, modifiers: Int): Boolean = when {
-        HollowKeys.NAVIGATE_BACK.matchesMouse(button, modifiers) -> navigateHistory(IdeNavigationDirection.BACK)
-        HollowKeys.NAVIGATE_FORWARD.matchesMouse(button, modifiers) -> navigateHistory(IdeNavigationDirection.FORWARD)
-        else -> false
-    }
-
-    private fun handleNavigationKey(key: Int, modifiers: Int): Boolean = when {
-        HollowKeys.NAVIGATE_BACK.matches(key, modifiers) -> navigateHistory(IdeNavigationDirection.BACK)
-        HollowKeys.NAVIGATE_FORWARD.matches(key, modifiers) -> navigateHistory(IdeNavigationDirection.FORWARD)
-        else -> false
-    }
-
-    private fun navigationPoint(itemId: String?): IdeNavigationPoint? {
-        itemId ?: return null
-        val path = fileDockItemPath(itemId)
-        val editor = path?.let(editorStates::get)
-        val file = path?.let(model.files::get)
-        val remote = file?.analysisProject?.let { project ->
-            file.remoteLanguagePath?.let { remotePath ->
-                IdeNavigationPoint.RemoteSource(project, remotePath, file.textOrNull.takeIf { file.remote == null })
-            }
-        }
-        return IdeNavigationPoint(itemId, path, editor?.caret, editor?.scroll?.offset, remote)
-    }
-
-    private fun recordNavigation(point: IdeNavigationPoint) {
-        navigationRequest++
-        navigationHistory.record(point)
-    }
-
-    private fun navigateHistory(direction: IdeNavigationDirection): Boolean {
-        pipeline.await()
-        if (activeRuntime().lastFrame?.nodes?.any { it.resolvedSnapshot.modal && !it.inPassiveSubtree() } == true) return false
-        val origin = navigationPoint(dock.focusedItemId)
-        val request = ++navigationRequest
-        fun next() {
-            val target = navigationHistory.target(direction, origin) ?: return
-            restoreNavigationPoint(target, request) { restored ->
-                if (navigationRequest != request) return@restoreNavigationPoint
-                navigationHistory.complete(direction, target, origin, restored)
-                if (!restored) next()
-            }
-        }
-        next()
-        return true
-    }
-
-    private fun restoreNavigationPoint(point: IdeNavigationPoint, request: Long, completed: (Boolean) -> Unit) {
-        fun show(file: HollowIdeOpenFile) {
-            if (navigationRequest != request) return
-            replayingNavigation = true
-            try {
-                gameCaptureRequested = false
-                openFileDockItem(file)
-                val runtime = detachedWindows.runtimeForEditor(file.id)
-                if (point.caret != null && file.textOrNull != null) {
-                    val editor = editorState(file)
-                    point.scroll?.let { editor.scroll.jumpTo(it.x, it.y) }
-                    editor.moveCaret(point.caret)
-                    runtime.requestFocus("editor-${file.id}")
-                } else runtime.unfocus()
-            } finally {
-                replayingNavigation = false
-            }
-            completed(true)
-        }
-
-        val path = point.filePath
-        if (path == null) {
-            replayingNavigation = true
-            val restored = try {
-                gameCaptureRequested = false
-                if (!dock.focus(point.itemId)) toolWindow(point.itemId)?.let { dock.openToolWindow(it, model) }
-                val focused = dock.focusedItemId == point.itemId
-                if (focused) detachedWindows.runtimeForEditor(point.itemId).unfocus()
-                focused
-            } finally {
-                replayingNavigation = false
-            }
-            completed(restored)
-            return
-        }
-        model.files[path]?.let { file ->
-            show(file)
-            return
-        }
-        val remote = point.remote
-        if (remote != null) {
-            if (!remoteProject.isCurrent(remote.project)) {
-                completed(false)
-            } else if (remote.readOnlyText != null) {
-                show(model.openReadOnly(path, remote.readOnlyText, remote.path, remote.project))
-            } else remoteProject.loadNavigationFile(remote.project, remote.path) { file ->
-                if (file != null) show(file) else completed(false)
-            }
-            return
-        }
-        val file = (model.openFile(path) as? HollowIdeOpenResult.File)?.file
-        if (file != null) show(file) else completed(false)
+        navigation.openSearchEverywhere()
     }
 
     @Composable
@@ -1951,14 +1825,8 @@ object HollowIdeOverlay {
 
     /** Opens the project-wide search overlay, wherever the focus is. */
     private fun handleSearchOverlayShortcut(key: Int, modifiers: Int): Boolean {
-        when {
-            HollowKeys.SEARCH_FILES.matches(key, modifiers) -> search.open(null, HollowIdeSearchScope.FILES)
-            HollowKeys.SEARCH_TEXT.matches(key, modifiers) -> search.open(
-                focusedEditorFile()?.let { editorStates[it.path]?.selectedText() }, HollowIdeSearchScope.TEXT,
-            )
-            HollowKeys.SEARCH.matches(key, modifiers) -> openSearch()
-            else -> return false
-        }
+        if (!HollowKeys.SEARCH.matches(key, modifiers)) return false
+        navigation.openSearchEverywhere()
         return true
     }
 
@@ -1987,7 +1855,7 @@ object HollowIdeOverlay {
         HollowKeys.NEXT_MATCH.matches(key, modifiers) -> focusedEditorFile()?.let { navigateFind(it, 1) } == true
         HollowKeys.PREVIOUS_MATCH.matches(key, modifiers) -> focusedEditorFile()?.let { navigateFind(it, -1) } == true
         HollowKeys.FORMAT.matches(key, modifiers) -> focusedEditorFile()?.let(::formatFile) == true
-        HollowKeys.FIND.matches(key, modifiers) -> openFind(replace = false)
+        HollowKeys.FIND.matches(key, modifiers) -> openFind(replace = false) || navigation.openSearchEverywhere()
         HollowKeys.REPLACE.matches(key, modifiers) -> openFind(replace = true)
         HollowKeys.SAVE.matches(key, modifiers) -> focusedFile()?.let { file ->
             val saved = model.save(file.path)
@@ -2170,10 +2038,10 @@ object HollowIdeOverlay {
 
     private fun goToDefinition(file: HollowIdeOpenFile, editor: TextFieldState, offset: Int) {
         val text = editor.text
-        val request = navigationRequest
+        val request = navigation.navigationRequest
         val session = editorSession(file.path)
         session.resolveDefinition(text, offset) { definition ->
-            if (navigationRequest != request || dock.focusedItemId != file.id ||
+            if (navigation.navigationRequest != request || dock.focusedItemId != file.id ||
                 model.files[file.path] !== file || editor.text != text
             ) return@resolveDefinition
             if (definition == null) {
@@ -2289,11 +2157,11 @@ object HollowIdeOverlay {
 
     private fun openDefinition(location: DefinitionLocation, from: HollowIdeOpenFile? = null, preferredScreenY: Float? = null) {
         val definition = location.withNormalizedLineSeparators()
-        val origin = navigationPoint(dock.focusedItemId)
-        val request = navigationRequest
+        val origin = navigation.navigationPoint(dock.focusedItemId)
+        val request = navigation.navigationRequest
         fun reveal(file: HollowIdeOpenFile) {
             if (origin != null && origin.itemId == file.id && origin.caret != null && origin.caret != definition.offset) {
-                recordNavigation(origin)
+                navigation.recordNavigation(origin)
             }
             focusEditorAt(file, definition.offset, preferredScreenY)
         }
@@ -2304,7 +2172,7 @@ object HollowIdeOverlay {
                 reveal(from)
                 return
             }
-            remoteProject.openDefinition(remote, definition.path, { navigationRequest == request }, ::reveal)
+            remoteProject.openDefinition(remote, definition.path, { navigation.navigationRequest == request }, ::reveal)
             return
         }
         val file = if (definition.text != null || definition.readOnly) {
@@ -2335,7 +2203,7 @@ object HollowIdeOverlay {
         Minecraft.getInstance().execute {
             pipeline.await()
             val editorKey = "editor-${file.id}"
-            if (file.type.id == BuiltinTextFileTypeId || file.path in editorStates) {
+            if (file.textOrNull != null || file.path in editorStates) {
                 val editor = editorState(file)
                 if (preferredScreenY != null) editor.moveCaretNearTop(offset, preferredScreenY)
                 else editor.moveCaret(offset)

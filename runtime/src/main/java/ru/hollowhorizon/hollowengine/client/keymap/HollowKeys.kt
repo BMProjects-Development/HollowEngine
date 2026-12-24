@@ -21,8 +21,6 @@ object HollowKeys {
 
     // General
     val SEARCH = action("general.search", GENERAL, key(GLFW.GLFW_KEY_N, CONTROL))
-    val SEARCH_FILES = action("general.search_files", GENERAL, key(GLFW.GLFW_KEY_N, CONTROL or SHIFT))
-    val SEARCH_TEXT = action("general.search_text", GENERAL, key(GLFW.GLFW_KEY_F, CONTROL or SHIFT))
     val NAVIGATE_BACK = HollowKeymap.register(HollowKeyAction(
         "general.navigate_back", GENERAL,
         listOf(HollowKeyChord.mouse(GLFW.GLFW_MOUSE_BUTTON_4), key(GLFW.GLFW_KEY_LEFT, CONTROL or ALT)),
@@ -66,7 +64,7 @@ object HollowKeys {
     val REPLACE = action("code.replace", CODE, key(GLFW.GLFW_KEY_R, CONTROL))
     val NEXT_MATCH = action("code.next_match", CODE, key(GLFW.GLFW_KEY_F3))
     val PREVIOUS_MATCH = action("code.previous_match", CODE, key(GLFW.GLFW_KEY_F3, SHIFT))
-    val DEFINITION = action("code.definition", CODE, key(GLFW.GLFW_KEY_F4), key(GLFW.GLFW_KEY_B, CONTROL))
+    val DEFINITION = action("code.definition", CODE, key(GLFW.GLFW_KEY_F4))
     val DEFINITION_MOUSE = HollowKeymap.register(HollowKeyAction(
         "code.definition_mouse", CODE,
         listOf(HollowKeyChord.mouse(GLFW.GLFW_MOUSE_BUTTON_LEFT, CONTROL), HollowKeyChord.mouse(GLFW.GLFW_MOUSE_BUTTON_MIDDLE)),

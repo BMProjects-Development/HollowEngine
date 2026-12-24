@@ -5,7 +5,16 @@ internal data class SlangToken(val start: Int, val text: String, val kind: Token
     val end get() = start + text.length
 }
 
-internal object SlangScriptingAnalyzer : ScriptingAnalyzer {
+internal class SlangFileAnalyzer(private val resolve: (String) -> String?) :
+    LocalCompletionAnalyzer, ScriptingAnalyzer by SlangScriptingAnalyzer {
+    override fun candidates(text: String, offset: Int) = SlangCompletions.items(text, offset, emptyMap(), "", resolve)
+
+    override fun completions(name: String, text: String, offset: Int, sink: CompletionSink) {
+        sink.emit(candidates(text, offset))
+    }
+}
+
+internal object SlangScriptingAnalyzer : LocalCompletionAnalyzer {
     internal val keywords = """
         return if else switch case default for while do break continue discard true false
         struct class interface enum namespace typedef typealias using extension generic where
@@ -14,7 +23,6 @@ internal object SlangScriptingAnalyzer : ScriptingAnalyzer {
         row_major column_major precise nointerpolation linear centroid sample noperspective
         __target_intrinsic differentiable try catch throw throws is as
     """.trimIndent().split(Regex("""\s+""")).toSet()
-    private val type = Regex("""(?:bool|int|uint|float|half|double|int64_t|uint64_t)[1-4]?(?:x[1-4])?|void|vector|matrix|(?:RW)?(?:Texture|Sampler)(?:1D|2D|3D|Cube)(?:MS)?(?:Array)?|SamplerState|SamplerComparisonState|(?:RW)?(?:Structured|ByteAddress|Constant)?Buffer""")
     private val word = Regex("""[a-zA-Z_]\w*""")
     private val number = Regex("""(?:0[xX][\da-fA-F]+|0[bB][01]+|(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?)[fFhHuUlL]*""")
 
@@ -56,7 +64,7 @@ internal object SlangScriptingAnalyzer : ScriptingAnalyzer {
                     while (next < text.length && text[next].isWhitespace()) next++
                     when {
                         name in keywords -> TokenType.KEYWORD
-                        type.matches(name) -> TokenType.CLASS
+                        name in SlangTypes.names -> TokenType.CLASS
                         text.getOrNull(next) == '(' -> TokenType.FUNCTION
                         text.getOrNull(start - 1) == '.' -> TokenType.FIELD
                         else -> TokenType.VARIABLE
@@ -74,43 +82,48 @@ internal object SlangScriptingAnalyzer : ScriptingAnalyzer {
 
     override fun diagnostic(name: String, text: String): List<Diagnostic> = emptyList()
 
-    override fun completions(name: String, text: String, offset: Int, sink: CompletionSink) {
-        sink.emit(SlangCompletions.items(text, offset))
-    }
+    override fun candidates(text: String, offset: Int) = candidates(text, offset, emptyMap(), "")
+
+    fun candidates(text: String, offset: Int, pins: Map<String, String>, declarations: String) =
+        SlangCompletions.items(text, offset, pins, declarations)
 
     override fun lightweightHighlightLine(name: String, line: String) = highlight(name, line, 0).first()
 
     /** Keep lexical kinds stable for signature parsing and pin renames. */
     fun styledTokens(text: String, pins: Set<String> = emptySet()) = sequence {
+        val all = tokens(text).toList()
+        val code = all.filter { it.text.isNotBlank() && it.kind != TokenType.COMMENT }
+        val declarations = SlangDeclarations(emptyMap())
+        declarations.index(text, code, caret = 0)
+        val functions = declarations.functions.mapTo(hashSetOf()) { it.name }
         val parameters = mutableSetOf<String>()
-        var previous: TokenType? = null
+        var index = 0
         var header = false
         var depth = 0
-        for (token in tokens(text)) {
-            if (token.kind == TokenType.FUNCTION && previous == TokenType.CLASS && depth == 0) header = true
-            if (header && token.kind == TokenType.VARIABLE && previous == TokenType.CLASS) parameters += token.text
+        for (token in all) {
+            val previous = code.getOrNull(index - 1)
+            val significant = code.getOrNull(index) === token
+            val call = significant && code.getOrNull(index + 1)?.text == "("
+            val afterType = previous?.kind == TokenType.CLASS || previous?.text in declarations.types
+            if (call && afterType && depth == 0) header = true
+            if (header && token.kind == TokenType.VARIABLE && afterType && !call) parameters += token.text
             val kind = when {
+                !significant -> token.kind
+                previous?.text == "." && (token.kind == TokenType.FIELD || token.kind == TokenType.VARIABLE ||
+                    token.kind == TokenType.FUNCTION) -> if (call) TokenType.METHOD else TokenType.FIELD
+                token.text in SlangTypes.primitiveNames && !call -> TokenType.KEYWORD
+                token.text in declarations.types -> TokenType.CLASS
+                call && (token.kind == TokenType.FUNCTION || token.kind == TokenType.VARIABLE) -> when {
+                    afterType || token.text in functions -> TokenType.FUNCTION
+                    token.text in SlangCompletions.intrinsicNames -> TokenType.EXTENSION_RECEIVER
+                    else -> TokenType.FUNCTION
+                }
                 token.kind == TokenType.VARIABLE && (token.text in pins || token.text in parameters) -> TokenType.PARAMETER
-                token.kind == TokenType.FUNCTION && previous != TokenType.CLASS -> TokenType.METHOD
                 else -> token.kind
             }
-            val rgb = when (kind) {
-                TokenType.COMMENT -> 0x8797A6
-                TokenType.KEYWORD -> 0xD6A0FF
-                TokenType.CLASS -> 0x58D5BF
-                TokenType.FUNCTION -> 0xFFE292
-                TokenType.METHOD -> 0x8ABFFF
-                TokenType.NUMERIC_LITERAL -> 0xFFB988
-                TokenType.PARAMETER -> 0xA6DCFF
-                TokenType.FIELD -> 0xF5A8C8
-                TokenType.STRING -> 0xB6DC95
-                TokenType.ANNOTATION -> 0xE2C58C
-                TokenType.DEFAULT -> 0xAAB6C5
-                else -> 0xE4E9F0
-            }
-            yield(token to SpanStyle(kind, italic = false, bold = false, highlight = false, colorOverride = rgb or (0xFF shl 24)))
-            if (token.text.isBlank() || token.kind == TokenType.COMMENT) continue
-            previous = token.kind
+            yield(token to SpanStyle(kind, italic = false, bold = false, highlight = false))
+            if (!significant) continue
+            index++
             when (token.text) {
                 "{" -> {
                     depth++

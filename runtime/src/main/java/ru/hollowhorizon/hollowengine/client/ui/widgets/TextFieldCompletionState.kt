@@ -30,7 +30,6 @@ class TextFieldCompletionState(
     val active: Boolean get() = items.isNotEmpty()
 
     private var opened = false
-    private var immediateList = false
     private var autoOpenPending = false
     private var replacementStart = 0
     private var replacementEnd = 0
@@ -82,10 +81,9 @@ class TextFieldCompletionState(
         val replacement = completionWordRange(text, caret)
         val prefix = text.substring(replacement.first, caret.coerceIn(0, text.length))
         val context = UiCompletionContext(text, caret)
-        val immediate = if (explicit) contributor.explicitItems(context) else null
-        immediateList = immediate != null
-        val found = rankAgainst(immediate ?: contributor.complete(context), prefix).ifEmpty {
-            if (immediate == null || prefix.isEmpty()) emptyList() else rankAgainst(immediate, "")
+        val candidates = contributor.complete(context)
+        val found = rankAgainst(candidates, prefix).ifEmpty {
+            if (explicit && prefix.isNotEmpty()) rankAgainst(candidates, "") else emptyList()
         }
         val line = completionLineRange(text, caret)
         val keepSelection = opened && prefix == lastPrefix
@@ -98,7 +96,6 @@ class TextFieldCompletionState(
         lineStart = line.first
         lineEnd = line.last
         if (found.isEmpty()) {
-            if (immediate != null) return close()
             // Nothing yet (e.g. analysis still running) - keep retrying while the caret stays put.
             autoOpenPending = true
             val narrowed = if (opened) rankAgainst(items, prefix) else emptyList()
@@ -130,7 +127,6 @@ class TextFieldCompletionState(
 
     fun close(): Boolean {
         val hadState = items.isNotEmpty() || opened || autoOpenPending
-        immediateList = false
         items = emptyList()
         opened = false
         autoOpenPending = false
@@ -254,7 +250,7 @@ class TextFieldCompletionState(
             lastRevision = revision
             return
         }
-        if (autoOpenPending || (opened && revision != lastRevision && !immediateList)) open()
+        if (autoOpenPending || (opened && revision != lastRevision)) open()
         lastRevision = revision
     }
 }

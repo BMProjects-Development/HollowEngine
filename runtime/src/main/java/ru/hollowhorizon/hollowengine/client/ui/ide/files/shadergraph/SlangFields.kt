@@ -72,14 +72,14 @@ private fun functionItems(node: ShaderGraphNode, file: SlangFile?, pick: (String
 internal fun SlangFileField(node: ShaderGraphNode, option: ShaderOptionSpec, actions: ShaderFieldActions) {
     val id = "gn-option-${node.id}-${option.name}"
     Text(optionTitle(option), tags = listOf("gn-pin-label"), modifier = Modifier.size(0.px, UiLength.Auto).grow(1f))
-    if (option.name == "file") {
+    if (option.kind == ShaderOptionKind.SLANG_FILE) {
         CommitField(id, node.slangLocation, Modifier.size(218.px, FieldHeight.px)) {
             actions.setOption(node.id, option.name, it)
         }
     } else {
         val file = node.slangFile
         val current = file?.select(node.options)?.name ?: node.options["function"] ?: graphText("slang.no_functions")
-        Chip(id, "$current  ▾", 218f) { x, y ->
+        Chip(id, current, 218f) { x, y ->
             actions.openMenu(x, y, functionItems(node, file) { actions.setOption(node.id, option.name, it) })
         }
     }
@@ -103,12 +103,7 @@ private const val typeWidth = 78f
 private const val removeWidth = 22f
 
 @Composable
-internal fun SlangCodeHeader() {
-    SlangHeading(graphText("option.body"))
-}
-
-@Composable
-private fun SlangHeading(title: String) {
+internal fun SlangHeading(title: String) {
     Text(title, tags = listOf("gn-pin-label"), modifier = Modifier.size(0.px, UiLength.Auto).grow(1f))
 }
 
@@ -160,7 +155,7 @@ internal fun SlangPortField(graph: ShaderGraph, node: ShaderGraphNode, row: Shad
         CommitField(id, pin.name, Modifier.size(0.px, FieldHeight.px).grow(1f)) { name ->
             if (slangIdentifier.matches(name)) change(pin.copy(name = name))
         }
-        Chip("$id-type", "${pin.type.slang}  ▾", typeWidth) { x, y ->
+        Chip("$id-type", pin.type.slang, typeWidth) { x, y ->
             actions.openMenu(x, y, types(row.output, pin.type) { change(pin.copy(type = it)) })
         }
     } else {
@@ -171,9 +166,9 @@ internal fun SlangPortField(graph: ShaderGraph, node: ShaderGraphNode, row: Shad
     val fallback = input.fallback
     val canEdit = !row.output && pin.type.isVector && graph.linkInto(node.id, pin.name) == null
     when {
-        row.primary -> SlangDetail("return …")
-        row.output && !editable -> SlangDetail(pin.direction.name.lowercase())
-        row.output -> SlangDetail("${pin.name} = …")
+        row.primary -> SlangDetail(graphText("slang.return"))
+        row.output && !editable -> SlangDetail(graphText(if (pin.direction == SlangDirection.INOUT) "slang.inout" else "slang.assign"))
+        row.output -> SlangDetail(graphText("slang.assign"))
         graph.linkInto(node.id, pin.name) != null -> SlangDetail(graphText("slang.linked"))
         canEdit && node.pinExpression(pin.name) != null -> SlangDetail("Slang")
         fallback != null -> SlangDetail(fallback.label())
@@ -193,7 +188,7 @@ internal fun SlangPortField(graph: ShaderGraph, node: ShaderGraphNode, row: Shad
     else if (!row.output) Box(modifier = Modifier.size(ModeWidth.px, 1.px))
     if (editable) {
         if (row.primary) Box(modifier = Modifier.size(removeWidth.px, 1.px))
-        else Chip("$id-remove", "X", removeWidth) { _, _ -> change(null) }
+        else Chip("$id-remove", "X", removeWidth, "gn-remove") { _, _ -> change(null) }
     }
 }
 

@@ -61,12 +61,17 @@ internal fun ShaderGraph.editSlangPin(id: String, output: Boolean, old: String, 
     val values = node.values.toMutableMap()
     if (!output) {
         val stored = values.remove(old)
-        val preset = options.remove("source.$old")
+        val preset = options.remove("source.$old") ?: ShaderInput.forExpression(old)?.slangPreset
         val expression = options.remove("expr.$old")
+        val expressionType = options.remove("exprType.$old")
         if (replacement != null && replacement.type.isVector) {
             if (stored != null) values[replacement.name] = stored
-            if (preset != null) options["source.${replacement.name}"] = preset
+            // An empty explicit source prevents a new name like "time" from acquiring a fallback.
+            if (preset != null || ShaderInput.forExpression(replacement.name) != null) {
+                options["source.${replacement.name}"] = preset.orEmpty()
+            }
             if (expression != null) options["expr.${replacement.name}"] = expression
+            if (expressionType != null) options["exprType.${replacement.name}"] = expressionType
         }
     }
     val updated = node.copy(values = values, options = options)

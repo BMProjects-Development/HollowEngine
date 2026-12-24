@@ -1,41 +1,58 @@
 package ru.hollowhorizon.hollowengine.client.shadergraph
 
 import org.lwjgl.opengl.GL32.*
+import java.util.concurrent.atomic.AtomicReference
 
-/**
- * Global client parameters shared by materials, post effects and previews. Each index corresponds
- * to one std140 float4 in Slang's he.values. Script writes do not require a GL context.
- */
+/** Script callbacks can run outside the render thread. Publish all four components together. */
 object ShaderGraphConstants {
-    const val COUNT = 64
     internal const val BLOCK = "block_HEGraphConstants_0"
-    internal class Snapshot(val values: FloatArray)
+    private data class Value(val x: Float, val y: Float, val z: Float, val w: Float)
+    internal class Snapshot private constructor(private val entries: Map<String, Value>) {
+        constructor() : this(emptyMap())
 
-    @Volatile
-    internal var snapshot = Snapshot(FloatArray(COUNT * 4))
-        private set
+        fun with(name: String, x: Float, y: Float, z: Float, w: Float): Snapshot {
+            val value = Value(x, y, z, w).takeUnless { x == 0f && y == 0f && z == 0f && w == 0f }
+            if (entries[name] == value) return this
+            return Snapshot(if (value == null) entries - name else entries + (name to value))
+        }
+
+        fun pack(names: List<String>): FloatArray {
+            val result = FloatArray(names.size * 4)
+            names.forEachIndexed { index, name ->
+                val value = entries[name] ?: return@forEachIndexed
+                result[index * 4] = value.x
+                result[index * 4 + 1] = value.y
+                result[index * 4 + 2] = value.z
+                result[index * 4 + 3] = value.w
+            }
+            return result
+        }
+    }
+
+    private val current = AtomicReference(Snapshot())
+    internal val snapshot: Snapshot get() = current.get()
 
     @JvmStatic
-    @Synchronized
-    fun set(slot: Int, x: Float, y: Float = 0f, z: Float = 0f, w: Float = 0f) {
-        require(slot in 0 until COUNT) { "Invalid Slang constant slot: $slot" }
-        val offset = slot * 4
-        val old = snapshot.values
-        if (old[offset] == x && old[offset + 1] == y && old[offset + 2] == z && old[offset + 3] == w) return
-        val next = old.copyOf()
-        next[offset] = x
-        next[offset + 1] = y
-        next[offset + 2] = z
-        next[offset + 3] = w
-        snapshot = Snapshot(next)
+    fun set(name: String, x: Float, y: Float = 0f, z: Float = 0f, w: Float = 0f) {
+        require(slangIdentifier.matches(name)) { "Invalid Slang constant name: $name" }
+        current.updateAndGet { it.with(name, x, y, z, w) }
     }
 
     @JvmStatic
-    fun clear(slot: Int) = set(slot, 0f)
+    fun clear(name: String) = set(name, 0f)
+}
+
+/** The graph declares its own std140 layout, shared by both stages. */
+internal fun constantDeclarations(names: Collection<String>) = buildString {
+    if (names.isEmpty()) return@buildString
+    appendLine("struct HEGraphConstants {")
+    names.forEach { appendLine("    float4 $it;") }
+    appendLine("};")
+    appendLine("ConstantBuffer<HEGraphConstants> he;")
 }
 
 /** A program owns its UBO. Preserve indexed ranges as well as the generic binding used by Iris. */
-internal class GraphConstantBuffer private constructor(private val binding: Int) : AutoCloseable {
+internal class GraphConstantBuffer private constructor(private val binding: Int, private val names: List<String>) : AutoCloseable {
     private val buffer = glGenBuffers()
     private var uploaded: ShaderGraphConstants.Snapshot? = null
     private var previous = -1
@@ -53,16 +70,14 @@ internal class GraphConstantBuffer private constructor(private val binding: Int)
                 size = glGetInteger64i(GL_UNIFORM_BUFFER_SIZE, binding)
             }
         }
-        try {
-            if (uploaded !== current) {
-                glBindBuffer(GL_UNIFORM_BUFFER, buffer)
-                glBufferData(GL_UNIFORM_BUFFER, current.values, GL_DYNAMIC_DRAW)
-                uploaded = current
-            }
-            glBindBufferBase(GL_UNIFORM_BUFFER, binding, buffer)
-        } finally {
-            glBindBuffer(GL_UNIFORM_BUFFER, generic)
+        if (uploaded !== current) {
+            val data = current.pack(names)
+            glBindBuffer(GL_UNIFORM_BUFFER, buffer)
+            glBufferData(GL_UNIFORM_BUFFER, data, GL_DYNAMIC_DRAW)
+            uploaded = current
         }
+        glBindBufferBase(GL_UNIFORM_BUFFER, binding, buffer)
+        glBindBuffer(GL_UNIFORM_BUFFER, generic)
     }
 
     fun restore() {
@@ -80,12 +95,14 @@ internal class GraphConstantBuffer private constructor(private val binding: Int)
     }
 
     companion object {
-        fun create(program: Int): GraphConstantBuffer? {
+        fun create(program: Int, names: List<String>): GraphConstantBuffer? {
             val block = glGetUniformBlockIndex(program, ShaderGraphConstants.BLOCK)
             if (block == GL_INVALID_INDEX) return null
+            val bytes = glGetActiveUniformBlocki(program, block, GL_UNIFORM_BLOCK_DATA_SIZE)
+            require(bytes == names.size * 16) { "Unexpected graph constant layout: $bytes bytes for ${names.size} fields" }
             val binding = glGetInteger(GL_MAX_UNIFORM_BUFFER_BINDINGS) - 1
             glUniformBlockBinding(program, block, binding)
-            return GraphConstantBuffer(binding)
+            return GraphConstantBuffer(binding, names)
         }
     }
 }

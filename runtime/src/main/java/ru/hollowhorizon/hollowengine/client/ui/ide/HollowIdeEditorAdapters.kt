@@ -156,18 +156,16 @@ internal class HollowIdeEditorSession(
 
     /** Called while the UI frame is built, off the client thread: it only reads published snapshots. */
     val completions: UiCompletionContributor = object : UiCompletionContributor {
-        override val closeOnDelimiter get() = currentAnalyzer() === SlangScriptingAnalyzer
-
-        override fun explicitItems(context: UiCompletionContext): List<UiTextCompletion>? {
-            if (currentAnalyzer() !== SlangScriptingAnalyzer) return null
-            return SlangCompletions.items(context.text, context.caret).map { it.toUi() }
-        }
+        override val closeOnDelimiter get() = currentAnalyzer() is LocalCompletionAnalyzer
 
         override fun complete(context: UiCompletionContext): List<UiTextCompletion> {
             val analyzer = currentAnalyzer()
             if (context.intentions) {
                 requestIntentions(context.text, context.caret, analyzer)
                 return intentionSnapshot.itemsAt(context.text, context.caret, analyzer)
+            }
+            if (analyzer is LocalCompletionAnalyzer) {
+                return analyzer.candidates(context.text, context.caret).map { it.toUi() }
             }
             requestCompletions(context.text, context.caret, analyzer)
             return completionSnapshot.itemsAt(

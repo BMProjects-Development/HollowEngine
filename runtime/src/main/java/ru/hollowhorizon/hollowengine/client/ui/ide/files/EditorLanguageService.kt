@@ -33,7 +33,7 @@ object JavaEditorLanguageService : EditorLanguageService {
 }
 
 object SlangEditorLanguageService : EditorLanguageService {
-    override val analyzer: ScriptingAnalyzer = SlangScriptingAnalyzer
+    override val analyzer: ScriptingAnalyzer = SlangFileAnalyzer(ShaderMaterials::moduleSource)
 }
 
 object PlainEditorLanguageService : EditorLanguageService {

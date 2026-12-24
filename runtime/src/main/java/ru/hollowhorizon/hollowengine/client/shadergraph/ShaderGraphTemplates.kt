@@ -22,7 +22,7 @@ class ShaderGraphTemplate(
  *
  * Markers in a template: `//#uniforms` for the properties, `//#functions` for what the nodes share,
  * `//#vertex` and `//#fragment` for each stage's code with the output node's inputs written to
- * `sg_out_*`, and `//#preview` for the preview program.
+ * `sg_out_*`. The preview fragment host is compiled directly from Slang.
  */
 object ShaderGraphTemplates {
     private const val ROOT = "/assets/hollowengine/shaders/graph/"
@@ -63,6 +63,8 @@ object ShaderGraphTemplates {
         readTemplate(ROOT + "filter_mask.fsh")
     }
 
+    internal val previewHost by lazy { readTemplate(ROOT + "preview.slangh") }
+
     /** The previews of the editor: a quad over a small target per node. */
     val PREVIEW = ShaderGraphTemplate(
         name = "preview",
@@ -78,6 +80,7 @@ object ShaderGraphTemplates {
             code.vertex, true, code.properties, code.vertexLibraries, template.available,
             if (moved) mapOf("sg_out_vertex_offset" to ShaderType.VEC3) else emptyMap(),
             if (moved) "heWrite_sg_out_vertex_offset(${code.outputs.getValue(SurfaceOutputs.VERTEX_OFFSET)});" else "",
+            code.constants,
         )
         val emission = SurfaceOutputs.EMISSION in code.linkedOutputs
         val outputs = linkedMapOf(
@@ -92,7 +95,7 @@ object ShaderGraphTemplates {
             appendLine("heWrite_sg_out_alpha_clip(${code.outputs.getValue(SurfaceOutputs.ALPHA_CLIP)});")
             if (emission) appendLine("heWrite_sg_out_emission(${code.outputs.getValue(SurfaceOutputs.EMISSION)});")
         }
-        val fragment = SlangStage(code.fragment, false, code.properties, code.fragmentLibraries, template.available, outputs, body)
+        val fragment = SlangStage(code.fragment, false, code.properties, code.fragmentLibraries, template.available, outputs, body, code.constants)
         return ShaderGraphSources(
             vertex = vertex.fill(requireNotNull(template.vertexSource), "//#vertex"),
             fragment = fragment.fill(template.fragmentSource, "//#fragment")
@@ -108,6 +111,7 @@ object ShaderGraphTemplates {
                 heWrite_sg_out_color(${code.outputs.getValue(PostOutputs.COLOR)});
                 heWrite_sg_out_alpha(${code.outputs.getValue(PostOutputs.ALPHA)});
             """.trimIndent(),
+            code.constants,
         )
         return ShaderGraphSources(
             vertex = requireNotNull(POST.vertexSource),
@@ -117,13 +121,13 @@ object ShaderGraphTemplates {
 
     fun preview(code: ShaderPreviewCode): String = SlangStage(
         code.statements, false, code.properties, code.libraries, PREVIEW.available,
-        mapOf("fragColor" to ShaderType.VEC4), code.selection, preview = true,
-    ).fill(PREVIEW.fragmentSource, "//#preview", previewValues(code))
+        mapOf("fragColor" to ShaderType.VEC4), code.selection, code.constants, preview = code.target,
+    ).previewFragment(PREVIEW.fragmentSource, previewValues(code))
 
     fun previewVertex(code: ShaderPreviewCode): String = SlangStage(
         code.vertex, true, code.properties, code.vertexLibraries, ShaderTarget.SURFACE.inputs,
         if (code.displaced.isEmpty()) emptyMap() else mapOf("sg_out_vertex_offset" to ShaderType.VEC3),
-        code.vertexSelection, preview = true,
+        code.vertexSelection, code.constants, preview = code.target,
     ).fill(requireNotNull(PREVIEW.vertexSource), "//#vertex", previewValues(code))
 
     private fun previewValues(code: ShaderPreviewCode): String =

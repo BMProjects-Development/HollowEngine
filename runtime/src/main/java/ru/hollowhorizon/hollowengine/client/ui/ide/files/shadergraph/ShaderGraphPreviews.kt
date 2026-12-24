@@ -151,7 +151,6 @@ internal class ShaderGraphPreviews {
         shader.safeGetUniform("PreviewPremultiplied").set(if (images.premultiplied) 1f else 0f)
         shader.safeGetUniform("PreviewFlat").set(if (flat) 1f else 0f)
         shader.safeGetUniform("PreviewSize").set(width.toFloat(), height.toFloat())
-        shader.safeGetUniform("PreviewScreen").set(if (graph.target == ShaderTarget.POST) 1f else 0f)
         shader.setSampler("PreviewScene", images.main)
         shader.setSampler("PreviewDepth", images.depth)
         shader.setSampler("Sampler0", images.main)
@@ -246,12 +245,12 @@ internal class ShaderGraphPreviews {
                     ShaderGraphUniform("PreviewTime", "float", listOf(0f)),
                     ShaderGraphUniform("PreviewPremultiplied", "float", listOf(0f)),
                     ShaderGraphUniform("PreviewFlat", "float", listOf(1f)),
-                    ShaderGraphUniform("PreviewScreen", "float", listOf(0f)),
                     ShaderGraphUniform("PreviewSize", "float", listOf(PIXELS.toFloat(), PIXELS.toFloat())),
                 ) + ShaderGraphPrograms.propertyUniforms(graph.properties),
             ),
             stages = mapOf("vsh" to vertexSource, "fsh" to source),
             format = meshes.format,
+            constants = compiled.constants,
         )
         program = built.getOrNull()
         error = built.exceptionOrNull()?.let {

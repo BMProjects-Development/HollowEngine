@@ -48,7 +48,7 @@ internal class ShaderPinExpression(val source: String, graph: ShaderGraph, type:
         inputs.map { SlangPin(it.type, requireNotNull(it.slangPreset)) }
     val resultType by lazy {
         ShaderType.entries.firstOrNull { it.isVector && it.slang == type } ?: run {
-            // The legacy width parser understands vector operations but has no buffer indexing syntax.
+            // The legacy width parser understands vector operations but not uniform block fields.
             val normalized = constantRead.replace(source, "float4(0.0)")
             ShaderExpression.parse(normalized).width { name ->
                 parameters.find { it.name == name }?.type?.width
@@ -67,7 +67,7 @@ internal class ShaderPinExpression(val source: String, graph: ShaderGraph, type:
     }
 
     companion object {
-        private val constantRead = Regex("""\bhe\s*\.\s*values\s*\[\s*\d+\s*]""")
+        private val constantRead = Regex("""\bhe\s*\.\s*[A-Za-z_]\w*""")
         private val derivatives = setOf("ddx", "ddy", "fwidth", "ddx_fine", "ddy_fine", "ddx_coarse", "ddy_coarse")
         private val forbidden = setOf(";", "{", "}", "return", "discard")
     }

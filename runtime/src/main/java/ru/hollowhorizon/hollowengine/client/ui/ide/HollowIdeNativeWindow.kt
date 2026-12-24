@@ -26,7 +26,6 @@ internal class HollowIdeNativeWindow(
     private var lastTitle = ""
     private var pointer = HollowIdeOverlayPoint(-1f, -1f)
     private var pointerScale = HollowIdeOverlayPoint(1f, 1f)
-    private val doubleShift = DoubleShiftGesture()
 
     fun consumeCloseRequest(): Boolean {
         if (!GLFW.glfwWindowShouldClose(handle)) return false
@@ -49,22 +48,18 @@ internal class HollowIdeNativeWindow(
     }
 
     fun show(
-        beforeInput: () -> Unit,
+        actions: IdeWindowActions,
         onFocus: (Boolean) -> Unit,
-        onUnhandledKey: (Int, Int) -> Unit,
-        onSearchEverywhere: () -> Unit,
-        onNavigationMouse: (Int, Int) -> Boolean,
-        onNavigationKey: (Int, Int) -> Boolean,
-        cancelInteraction: () -> Boolean,
         onDockRelease: () -> Boolean,
         content: HollowUiContent,
     ) {
+        val input = IdeWindowInput(actions)
         surface.setContent(content)
         GLFW.glfwSetWindowFocusCallback(handle) { _, focused ->
-            beforeInput()
+            actions.beforeInput()
             onFocus(focused)
             if (!focused) {
-                doubleShift.reset()
+                input.reset()
                 pressedButton = null
                 chrome.end()
                 surface.runtime.cancelPointerInput()
@@ -73,7 +68,7 @@ internal class HollowIdeNativeWindow(
             }
         }
         GLFW.glfwSetCursorPosCallback(handle) { _, x, y ->
-            beforeInput()
+            actions.beforeInput()
             val previous = pointer
             pointer = localPointer(x, y)
             pressedButton?.let { button ->
@@ -87,12 +82,11 @@ internal class HollowIdeNativeWindow(
             if (!entered && pressedButton == null) pointer = HollowIdeOverlayPoint(-1f, -1f)
         }
         GLFW.glfwSetMouseButtonCallback(handle) { _, button, action, modifiers ->
-            beforeInput()
+            actions.beforeInput()
             pointer = cursorPosition(handle, ::localPointer)
             when {
                 action == GLFW.GLFW_PRESS -> {
-                    doubleShift.reset()
-                    if (onNavigationMouse(button, modifiers)) return@glfwSetMouseButtonCallback
+                    if (actions.navigation.handleNavigationMouse(button, modifiers)) return@glfwSetMouseButtonCallback
                     onFocus(true)
                     if (surface.runtime.mouseClicked(pointer.x, pointer.y, button, modifiers)) pressedButton = button
                 }
@@ -112,8 +106,7 @@ internal class HollowIdeNativeWindow(
             }
         }
         GLFW.glfwSetScrollCallback(handle) { _, dx, dy ->
-            beforeInput()
-            doubleShift.reset()
+            actions.beforeInput()
             pointer = cursorPosition(handle, ::localPointer)
             surface.runtime.mouseScrolled(
                 pointer.x,
@@ -124,28 +117,15 @@ internal class HollowIdeNativeWindow(
             )
         }
         GLFW.glfwSetKeyCallback(handle) { _, key, scanCode, action, modifiers ->
-            if (doubleShift.key(key, action, modifiers)) {
-                beforeInput()
-                onSearchEverywhere()
-                return@glfwSetKeyCallback
-            }
-            if (action == GLFW.GLFW_PRESS || action == GLFW.GLFW_REPEAT) {
-                beforeInput()
-                val repeat = action == GLFW.GLFW_REPEAT
-                if (!repeat && onNavigationKey(key, modifiers)) return@glfwSetKeyCallback
-                if (!repeat && key == GLFW.GLFW_KEY_ESCAPE && cancelInteraction()) return@glfwSetKeyCallback
-                if (!surface.runtime.keyPressed(key, scanCode, modifiers, repeat) && !repeat) {
-                    onUnhandledKey(key, modifiers)
-                }
-            }
+            input.key(surface.runtime, key, scanCode, action, modifiers)
         }
         GLFW.glfwSetCharCallback(handle) { _, codePoint ->
-            beforeInput()
+            actions.beforeInput()
             val modifiers = currentUiKeyModifiers(handle)
             Character.toChars(codePoint).forEach { surface.runtime.charTyped(it, modifiers) }
         }
         GLFW.glfwSetDropCallback(handle) { _, count, paths ->
-            beforeInput()
+            actions.beforeInput()
             val files = List(count) { File(GLFWDropCallback.getName(paths, it)) }
             pointer = cursorPosition(handle, ::localPointer)
             dragAndDrop.begin(UiDragItem(HollowIdeExternalFileDrag(files)), pointer.x, pointer.y)

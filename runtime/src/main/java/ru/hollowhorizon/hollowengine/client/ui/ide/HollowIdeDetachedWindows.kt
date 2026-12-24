@@ -13,14 +13,8 @@ import ru.hollowhorizon.hollowengine.client.utils.lang
 
 internal class HollowIdeDetachedWindows(
     private val dock: DockingState,
-    private val beforeInput: () -> Unit,
+    private val actions: IdeWindowActions,
     private val beforeClose: (List<DockItem>) -> Boolean,
-    private val onFocus: () -> Unit,
-    private val onUnhandledKey: (Int, Int) -> Unit,
-    private val onSearchEverywhere: () -> Unit,
-    private val onNavigationMouse: (Int, Int) -> Boolean,
-    private val onNavigationKey: (Int, Int) -> Boolean,
-    private val cancelInteraction: () -> Boolean,
     private val onFailure: (String) -> Unit,
     private val mainRuntime: HollowUiRuntime,
     private val revealMainDock: () -> Boolean,
@@ -218,13 +212,8 @@ internal class HollowIdeDetachedWindows(
             val opened = HollowIdeNativeWindow.create(window.title, window.width, window.height, request.position)
             native = opened
             opened.show(
-                beforeInput = beforeInput,
+                actions = actions,
                 onFocus = { focused -> updateFocus(window.id, focused) },
-                onUnhandledKey = onUnhandledKey,
-                onSearchEverywhere = onSearchEverywhere,
-                onNavigationMouse = onNavigationMouse,
-                onNavigationKey = onNavigationKey,
-                cancelInteraction = cancelInteraction,
                 onDockRelease = { finishNativeDrag(window.id) },
             ) { content(window.id, opened) }
             val attached =
@@ -262,7 +251,7 @@ internal class HollowIdeDetachedWindows(
                 dock.floatingWindows.firstOrNull { it.id == id && it.detached }?.stack?.selectedItem ?: return
             focusedWindowId = id
             dock.focus(selected.id)
-            onFocus()
+            actions.onFocus()
         } else if (focusedWindowId == id) {
             focusedWindowId = null
             dock.finishTabDrag()

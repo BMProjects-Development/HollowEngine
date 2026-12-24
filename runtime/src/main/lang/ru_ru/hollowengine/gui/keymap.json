@@ -21,8 +21,6 @@
   "context.viewport": "3D-вид",
   "context.graph": "Графы нод",
   "action.general.search": "Поиск по проекту",
-  "action.general.search_files": "Перейти к файлу по имени",
-  "action.general.search_text": "Найти текст по всему проекту",
   "action.general.navigate_back": "Вернуться назад",
   "action.general.navigate_forward": "Перейти вперёд",
   "action.general.save": "Сохранить активный файл",

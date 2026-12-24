@@ -1,5 +1,7 @@
 package ru.hollowhorizon.hollowengine.common
 
+import ru.hollowhorizon.hollowengine.client.shadergraph.NativeSlangCompiler
+import ru.hollowhorizon.hollowengine.client.shadergraph.SlangBackend
 import com.intellij.openapi.diagnostic.Logger
 import kotlinx.coroutines.*
 import org.jetbrains.kotlin.scripting.definitions.ScriptDefinition
@@ -48,13 +50,18 @@ class ScriptingEnvironmentInitializerImpl(
     @Volatile
     private var built: BuiltEnvironment? = null
 
+    private var slang: NativeSlangCompiler? = null
+
     override suspend fun load(context: HollowAddonContext, scope: CoroutineScope) {
         loaded = LoadedAddon(context.addonFile, scope)
         setUp(context.addonFile, scope)
+        context.hostServices.publish<SlangBackend>(NativeSlangCompiler().also { slang = it })
         context.hostServices.publish<ScriptingEnvironmentInitializer>(this)
     }
 
     override suspend fun unload(context: HollowAddonContext) {
+        slang?.close()
+        slang = null
         loaded = null
         built = null
         ScriptingEnvironment.clear()

@@ -6,6 +6,8 @@ import net.minecraft.server.packs.PackType
 import net.minecraft.server.packs.PathPackResources
 import net.minecraft.server.packs.repository.PackSource
 import net.minecraft.server.packs.resources.MultiPackResourceManager
+import org.junit.jupiter.api.io.TempDir
+import java.io.File
 import java.nio.file.Path
 import java.util.Optional
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.HollowIdeShaderGraphDocument
@@ -86,12 +88,13 @@ class ShaderFunctionsTest {
     @Test
     fun `vector expressions keep their shape before coercion and explicit widths support arbitrary Slang`() {
         val graph = call("hollowengine:math/multiply")
-            .withPinExpression("n", "A", "he.values[2].xyz")
+            .withNode(ShaderGraphNode("tint", ShaderNodeLibrary.SLANG_CONSTANT, options = mapOf("name" to "tint")))
+            .withPinExpression("n", "A", "he.tint.xyz")
             .withPinExpression("n", "B", "uv")
         val code = compile(graph)
         assertEquals(ShaderType.VEC3, code.types.input("n", "A"))
         assertContains(code.fragment.text, "float3(heNode1::evaluate(sg_uv), 0.0)")
-        val typed = graph.withPinExpression("n", "A", "he.values[int(time) % 4]")
+        val typed = graph.withPinExpression("n", "A", "he.tint * sin(time)")
             .withOption("n", "exprType.A", "float4")
         assertEquals(ShaderType.VEC4, compile(typed).types.input("n", "A"))
         assertNull(typed.withPinExpression("n", "A", null).node("n")?.options?.get("exprType.A"))
@@ -100,7 +103,8 @@ class ShaderFunctionsTest {
     @Test
     fun `master expressions contribute their inputs to both shader stages and previews`() {
         val graph = ShaderGraph(nodes = listOf(ShaderGraphNode("out", ShaderNodeLibrary.SURFACE_OUTPUT)))
-            .withPinExpression("out", SurfaceOutputs.COLOR, "float3(uv, 1.0) * he.values[2].xyz")
+            .withNode(ShaderGraphNode("tint", ShaderNodeLibrary.SLANG_CONSTANT, options = mapOf("name" to "tint")))
+            .withPinExpression("out", SurfaceOutputs.COLOR, "float3(uv, 1.0) * he.tint.xyz")
             .withPinExpression("out", SurfaceOutputs.VERTEX_OFFSET, "float3(sin(time), 0, 0)")
         val code = compile(graph)
         assertTrue(ShaderInput.TIME in code.inputs)
@@ -145,6 +149,71 @@ class ShaderFunctionsTest {
         assertTrue(ShaderInput.TIME in code.inputs)
         assertTrue(code.properties.isEmpty())
         assertContains(ShaderGraphTemplates.surface(code, ShaderGraphTemplates.MESH).vertex, "sin(")
+    }
+
+    @Test
+    fun `export cannot borrow a function from the editor or load a file from the classpath`(@TempDir root: File) {
+        save(file, "float fade(float x) { return x; }")
+        val id = ShaderMaterials.functions.values.single { it.location == file }.kind.id
+        val disk = root.resolve("function.material")
+        fun exportFailure(graph: ShaderGraph): String {
+            disk.writeText(ShaderGraphFormat.write(graph))
+            val error = assertFailsWith<IllegalArgumentException> {
+                ShaderMaterials.bakeAssets(sequenceOf("assets/test/materials/function.material" to disk))
+            }
+            return error.message.orEmpty()
+        }
+        assertContains(exportFailure(call(id)), "UNKNOWN_NODE")
+        assertNotNull(ShaderNodeTypes.of(id))
+        val graph = call(ShaderNodeLibrary.SLANG_FILE).withOption("n", "file", "test:shaders/pins.slang")
+            .withOption("n", "function", "tint")
+        assertNotNull(graph.node("n")?.slangFile)
+        assertContains(exportFailure(graph), "Missing Slang resource in export")
+        assertNotNull(graph.node("n")?.slangFile)
+    }
+
+    @Test
+    fun `editor and export enforce the same UTF-8 byte limit`(@TempDir root: File) {
+        val disk = root.resolve("fade.slang")
+        val files = sequenceOf("assets/test/shaders/effects/fade.slang" to disk)
+        val valid = "float fade(float x) { return x; } //".padEnd(256 * 1024 - 2) + "я"
+        disk.writeText(valid)
+        save(file, valid)
+        assertTrue(ShaderMaterials.functions.values.any { it.location == file })
+        assertTrue(ShaderMaterials.bakeAssets(files).isEmpty())
+        disk.appendText("!")
+        save(file, "$valid!")
+        assertFalse(ShaderMaterials.functions.values.any { it.location == file })
+        val error = assertFailsWith<IllegalArgumentException> { ShaderMaterials.bakeAssets(files) }
+        assertContains(error.message.orEmpty(), "256 KiB")
+
+        val functionFile = root.resolve("glow.shadergraph")
+        val graphFiles = sequenceOf("assets/test/shaders/effects/glow.shadergraph" to functionFile)
+        for (invalid in listOf(" ".repeat(256 * 1024 + 1).encodeToByteArray(), byteArrayOf(0xFF.toByte()))) {
+            functionFile.writeBytes(invalid)
+            val document = HollowIdeShaderGraphDocument(invalid, function = true)
+            assertNotNull(document.error)
+            assertContentEquals(invalid, document.encode())
+            assertFailsWith<IllegalArgumentException> { ShaderMaterials.bakeAssets(graphFiles) }
+        }
+    }
+
+    @Test
+    fun `nested graph samples use the root target in materials and previews`() {
+        fun body(type: String, pin: String) = defaultFunctionGraph()
+            .withOption("return", "result", "float3")
+            .withNode(ShaderGraphNode("f", type))
+            .withLink("f", pin, "return", RETURN_PIN)
+        save(function, ShaderGraphFormat.write(body("hollowengine:texture/sample", "RGB")))
+        val wrapper = "test:shaders/wrapper.shadergraph"
+        save(wrapper, ShaderGraphFormat.write(body(function, "Out")))
+        val post = ShaderNodeLibrary.defaultPost().withNode(ShaderGraphNode("f", wrapper))
+            .withLink("f", "Out", "output", PostOutputs.COLOR)
+        val code = ShaderGraphCompiler.compile(post)
+        assertEquals(emptyList(), code.diagnostics)
+        assertContains(code.fragment.text, "sg_source(sg_texture_uv)")
+        assertContains(ShaderGraphCompiler.compilePreview(post).statements.text, "sg_source(sg_texture_uv)")
+        assertContains(ShaderGraphCompiler.compile(call(wrapper)).fragment.text, "Sampler0.Sample(sg_texture_uv)")
     }
 
     @Test

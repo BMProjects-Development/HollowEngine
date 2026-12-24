@@ -1,5 +1,13 @@
 package ru.hollowhorizon.hollowengine.common.scripting.ide
 
+interface LocalCompletionAnalyzer : ScriptingAnalyzer {
+    fun candidates(text: String, offset: Int): List<CompletionItem>
+
+    override fun completions(name: String, text: String, offset: Int, sink: CompletionSink) {
+        sink.emit(candidates(text, offset))
+    }
+}
+
 interface ScriptingAnalyzer {
     fun highlight(name: String, text: String, offset: Int): List<TextLine>
 

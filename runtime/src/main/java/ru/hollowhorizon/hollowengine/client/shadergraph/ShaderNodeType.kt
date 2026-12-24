@@ -76,6 +76,8 @@ enum class ShaderOptionKind {
     /** Slang, as the expression node takes it. */
     EXPRESSION,
 
+    SLANG_FILE, SLANG_FUNCTION,
+
     /** A multi-line Slang function body. */
     SLANG,
 
@@ -153,6 +155,8 @@ class ShaderEmitContext internal constructor(
     private val inputCode: Map<String, String>,
     private val outputVariables: Map<String, String>,
     private val kind: ShaderNodeType,
+    /** The root material's target, also inside graph functions. */
+    val effectiveTarget: ShaderTarget,
     internal val localPrefix: String = "",
     internal val before: StringBuilder = StringBuilder(),
     private val declare: ((SlangFunction) -> String)? = null,
@@ -235,6 +239,11 @@ class ShaderNodeBuilder internal constructor(private val id: String, private val
 
     fun toggle(name: String, default: Boolean = false) {
         options += ShaderOptionSpec(name, ShaderOptionKind.TOGGLE, listOf("false", "true"), default.toString())
+    }
+
+    internal fun slangFile(default: String, function: String) {
+        options += ShaderOptionSpec("file", ShaderOptionKind.SLANG_FILE, emptyList(), default)
+        options += ShaderOptionSpec("function", ShaderOptionKind.SLANG_FUNCTION, emptyList(), function)
     }
 
     fun text(name: String, default: String = "") {

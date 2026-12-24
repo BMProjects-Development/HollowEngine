@@ -12,6 +12,8 @@ import ru.hollowhorizon.hollowengine.client.ui.shape.SvgFileParser
 import ru.hollowhorizon.hollowengine.client.ui.widgets.UiCompletionContext
 import ru.hollowhorizon.hollowengine.client.utils.IconHelper
 import ru.hollowhorizon.hollowengine.common.scripting.ide.SlangScriptingAnalyzer
+import ru.hollowhorizon.hollowengine.common.scripting.ide.LocalCompletionAnalyzer
+import ru.hollowhorizon.hollowengine.common.scripting.ide.SlangFileAnalyzer
 import ru.hollowhorizon.hollowengine.common.scripting.ide.CompletionItem
 import ru.hollowhorizon.hollowengine.common.scripting.ide.TokenType
 import kotlin.test.*
@@ -34,7 +36,7 @@ class SlangEditorTest {
             assertEquals(kind, tokens.first { it.text == word }.kind)
         }
         val analyzer = EditorLanguageService("slang").analyzer
-        assertSame(SlangScriptingAnalyzer, analyzer)
+        assertIs<SlangFileAnalyzer>(analyzer)
         val lines = analyzer.highlight("test.slang", text, 0)
         assertEquals(text.lines(), lines.map { line -> line.spans.joinToString("") { it.first } })
         assertEquals(TokenType.COMMENT, lines[1].spans.first().second.color)
@@ -44,13 +46,33 @@ class SlangEditorTest {
     }
 
     @Test
-    fun `file palette distinguishes types functions parameters locals and swizzles`() {
+    fun `file palette uses theme colors for declarations and intrinsics`() {
         val line = "float shift(float2 uv) { float j = sin(uv.x); return j; }"
         val colors = SlangScriptingAnalyzer.highlight("x.slang", line, 0).single().spans.toMap()
         val names = listOf("float", "shift", "uv", "j", "sin", "x", "return")
-        assertEquals(names.size, names.map { assertNotNull(colors.getValue(it).colorOverride) }.distinct().size)
+        assertTrue(names.all { colors.getValue(it).colorOverride == null })
+        assertEquals(listOf(TokenType.KEYWORD, TokenType.FUNCTION, TokenType.PARAMETER, TokenType.VARIABLE,
+            TokenType.EXTENSION_RECEIVER, TokenType.FIELD, TokenType.KEYWORD), names.map { colors.getValue(it).color })
+        assertNotEquals(colors.getValue("shift").color.toKool(), colors.getValue("sin").color.toKool())
         val icon = assertNotNull(javaClass.getResource("/assets/hollowengine/textures/gui/icons/files/slang.svg"))
         assertEquals(6, SvgFileParser.parse(icon.readText()).elements.size)
+    }
+
+    @Test
+    fun `slang constructors members and user functions keep their colors across comments`() {
+        val source = """
+            float3 spectrum(float2 uv) { return float3(lerp /* mix */ (uv . x, 1.0, sin(uv.y))); }
+            float sin(float v) { return v; }
+            float3 jitter(float2 uv) { return spectrum(uv) + obj.lerp(uv); }
+        """.trimIndent()
+        val spans = SlangScriptingAnalyzer.highlight("x.slang", source, 0).flatMap { it.spans }
+        fun colors(word: String) = spans.filter { it.first == word }.map { it.second.color }
+        assertEquals(listOf(TokenType.KEYWORD, TokenType.CLASS, TokenType.KEYWORD), colors("float3"))
+        assertEquals(listOf(TokenType.EXTENSION_RECEIVER, TokenType.METHOD), colors("lerp"))
+        assertEquals(listOf(TokenType.FIELD), colors("x"))
+        assertEquals(List(2) { TokenType.FUNCTION }, colors("sin"))
+        assertEquals(List(2) { TokenType.FUNCTION }, colors("spectrum"))
+        assertEquals(listOf(TokenType.NUMERIC_LITERAL), colors("1.0"))
     }
 
     @Test
@@ -72,8 +94,61 @@ class SlangEditorTest {
         assertTrue(complete(head + "\"bu|\"").isEmpty())
         val fields = complete(head + "uv.|").map { it.name }
         assertTrue("xy" in fields && "z" !in fields && "w" !in fields)
-        assertEquals("values[]", complete(head + "he.|").single().insert)
-        assertEquals("values", complete(head + "he.va|[0]").single().insert)
+        assertTrue(complete(head + "he.|").isEmpty())
+        val graph = assertNotNull(slangInsight(emptyList(), listOf("tint", "speed")).completions)
+        assertEquals(setOf("tint", "speed"), graph.complete(UiCompletionContext("he.", 3)).map { it.label }.toSet())
+        assertEquals("shade", complete("struct Box<T> { T shade; }; Box<float3> b; b.|").single().name)
+        assertTrue(complete("TexturePretender obj; obj.|").isEmpty())
+        assertTrue(complete("Texture2D<float4> tex; tex.|").any { it.name == "Sample" })
+        val fn = complete("T mixValue<T>(T a, T b) { return a; } |").single { it.name == "mixValue" }
+        assertEquals("(T a, T b)", assertIs<CompletionItem.Declaration>(fn).middle)
+    }
+
+    @Test
+    fun `only imported modules and their dependencies contribute to the current file`() {
+        val modules = mapOf(
+            "palette" to "import test.base; float3 tint(float3 c) { return c; }",
+            "base" to "import test.palette; struct Data { float amount; };",
+            "other" to "float hidden(float x) { return x; }",
+        )
+        try {
+            modules.forEach { (name, source) -> ShaderMaterials.slangChanged("test:shaders/$name.slang", source) }
+            val text = "import test.palette; Data value; "
+            val analyzer = assertIs<LocalCompletionAnalyzer>(EditorLanguageService("slang").analyzer)
+            val items = analyzer.candidates(text, text.length)
+            assertTrue(items.any { it.name == "tint" })
+            assertFalse(items.any { it.name == "hidden" })
+            val field = text + "value."
+            assertEquals("amount", analyzer.candidates(field, field.length).single().name)
+            assertFailsWith<IllegalArgumentException> { ShaderMaterials.slangSource("test:shaders/palette.slang") }
+            ShaderMaterials.slangChanged("test:shaders/base.slang", "float scale(float x) { return x * 2.0; }")
+            val source = ShaderMaterials.slangSource("test:shaders/palette.slang")
+            assertContains(source, "float scale(")
+            assertFalse("import " in source)
+        } finally {
+            modules.keys.forEach { ShaderMaterials.slangChanged("test:shaders/$it.slang", removed = true) }
+        }
+    }
+
+    @Test
+    fun `renaming default inline pins preserves implicit inputs and expression types`() {
+        val graph = ShaderGraph(nodes = listOf(inline, master)).withLink("n", "Out", "out", SurfaceOutputs.COLOR)
+            .editSlangPin("n", false, "uv", SlangPin(ShaderType.VEC2, "coords"))
+            .editSlangPin("n", false, "time", SlangPin(ShaderType.FLOAT, "clockTime"))
+        val code = ShaderGraphCompiler.compile(ShaderGraphFormat.read(ShaderGraphFormat.write(graph)))
+        assertEquals(emptyList(), code.diagnostics)
+        assertContains(code.fragment.text, "evaluate(sg_uv, sg_time)")
+
+        val renamed = graph.addSlangPin("n", false, ShaderType.FLOAT)
+            .withPinExpression("n", "value1", "float2(1, 2)")
+            .withOption("n", "exprType.value1", "float2")
+            .editSlangPin("n", false, "value1", SlangPin(ShaderType.FLOAT, "time"))
+        val node = assertNotNull(renamed.node("n"))
+        assertEquals("float2", node.options["exprType.time"])
+        assertNull(node.options["exprType.value1"])
+        assertNull(node.slangInput(SlangPin(ShaderType.FLOAT, "time")).fallback)
+        val removed = renamed.editSlangPin("n", false, "time", null)
+        assertNull(removed.node("n")?.options?.get("exprType.time"))
     }
 
     @Test
@@ -198,6 +273,7 @@ class SlangEditorTest {
             assertSame(before, other.slangFile)
         } finally {
             ShaderMaterials.changed(location, null)
+            ShaderMaterials.slangChanged(source, removed = true)
         }
     }
 
@@ -263,7 +339,7 @@ class SlangEditorTest {
             val stages = ShaderGraphTemplates.surface(code, ShaderGraphTemplates.MESH)
             assertContains(stages.fragment, "void main(")
             assertContains(stages.vertex, "void main(")
-            assertContains(ShaderGraphTemplates.preview(ShaderGraphCompiler.compilePreview(graph)), "heGraph(")
+            assertContains(ShaderGraphTemplates.preview(ShaderGraphCompiler.compilePreview(graph)), "void main(")
         }
     }
 }

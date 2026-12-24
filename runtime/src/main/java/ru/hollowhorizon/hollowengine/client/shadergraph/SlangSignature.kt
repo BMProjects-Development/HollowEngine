@@ -2,6 +2,7 @@ package ru.hollowhorizon.hollowengine.client.shadergraph
 
 import ru.hollowhorizon.hollowengine.common.scripting.ide.SlangScriptingAnalyzer
 import ru.hollowhorizon.hollowengine.common.scripting.ide.TokenType
+import ru.hollowhorizon.hollowengine.common.scripting.ide.slangImports
 
 internal enum class SlangDirection { IN, OUT, INOUT }
 
@@ -128,6 +129,19 @@ private fun parseHeader(header: List<String>): SlangSignature? {
 }
 
 internal class SlangFile(val source: String) {
+    val imports = slangImports(SlangScriptingAnalyzer.tokens(source)
+        .filter { it.kind != TokenType.COMMENT && it.text.isNotBlank() }.toList())
+
+    fun withoutImports(): String = buildString {
+        var start = 0
+        for (directive in imports) {
+            append(source, start, directive.start)
+            append(' ')
+            start = directive.end
+        }
+        append(source, start, source.length)
+    }
+
     val functions = slangSignatures(source)
     private val overloaded = functions.groupingBy { it.name }.eachCount()
     fun selector(signature: SlangSignature) = if (overloaded[signature.name] == 1) signature.name else signature.key

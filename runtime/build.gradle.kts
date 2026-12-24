@@ -47,13 +47,6 @@ val sourceSets = extensions.getByType<SourceSetContainer>()
 val generatedAssetsDir = layout.buildDirectory.dir("generated/sources/assets/kotlin")
 val mergedLangDir = layout.buildDirectory.dir("generated/lang/assets/$modId/lang")
 val runtimeMappingAttribute = Attribute.of("hollowengine.runtime.mapping", String::class.java)
-val slangCompilers = configurations.create("slangCompilers") {
-    isCanBeConsumed = false
-    isTransitive = false
-}
-val slangPlatforms = listOf("windows", "linux", "macos").flatMap { os ->
-    listOf("x86_64", "aarch64").map { arch -> "$os-$arch" }
-}
 val shadowBundle = configurations.create("shadowBundle") {
     isCanBeResolved = true
     isCanBeConsumed = false
@@ -109,9 +102,6 @@ loom {
 }
 
 dependencies {
-    slangPlatforms.forEach { platform ->
-        add(slangCompilers.name, "io.github.refux:slang-java-natives:0.0.13:$platform@jar")
-    }
     "minecraft"("com.mojang:minecraft:$minecraftVersion")
     "mappings"(loom.layered {
         officialMojangMappings()
@@ -215,23 +205,33 @@ val hasEngineScripts = engineScriptsDirectory.isDirectory &&
     engineScriptsDirectory.walkTopDown().any { it.isFile && it.extension == "kts" }
 apply(from = rootProject.file("gradle/runtime-scripts.gradle.kts"))
 
-val unpackSlang by tasks.registering(Sync::class) {
-    includeEmptyDirs = false
-    from(provider { slangCompilers.map { zipTree(it) } }) {
-        include("META-INF/natives/**/lib/*slang-compiler*")
-    }
-    from("src/main/slang-notices") { into("META-INF/licenses/slang") }
-    into(layout.buildDirectory.dir("generated/slang"))
-    doLast {
-        for (platform in slangPlatforms) {
-            val lib = destinationDir.resolve("META-INF/natives/${platform.replace('-', '/')}/lib")
-            check(lib.listFiles()?.singleOrNull()?.isFile == true) { "Missing Slang compiler for $platform" }
-        }
-    }
+kotlin.sourceSets.named("test") { kotlin.srcDir(rootProject.file("addons/compiler/src/slang/kotlin")) }
+val slangTooling = files(provider { project(":addons:compiler").tasks.named("unpackSlang").get() })
+val bakedMaterials = layout.buildDirectory.dir("generated/materials")
+val bakeMaterials by tasks.registering(JavaExec::class) {
+    classpath = sourceSets["test"].runtimeClasspath + slangTooling
+    mainClass.set("ru.hollowhorizon.hollowengine.client.shadergraph.BakeMaterialsKt")
+    val materials = file("src/main/resources/assets")
+    inputs.dir(materials.resolve("hollowengine/materials"))
+    outputs.dir(bakedMaterials)
+    workingDir = layout.buildDirectory.get().asFile
+    args(materials.absolutePath, bakedMaterials.get().asFile.absolutePath)
 }
 
+val verifyBakedMaterials by tasks.registering(JavaExec::class) {
+    group = "verification"
+    description = "Loads every built-in material without the SDK or native Slang libraries."
+    dependsOn(bakeMaterials)
+    val test = sourceSets["test"]
+    classpath = test.runtimeClasspath.minus(files(test.output.resourcesDir)) + files(bakedMaterials)
+    mainClass.set("ru.hollowhorizon.hollowengine.client.shadergraph.BakeMaterialsKt")
+    workingDir = layout.buildDirectory.get().asFile
+    args(file("src/main/resources/assets").absolutePath, bakedMaterials.get().asFile.absolutePath, "verify")
+}
+tasks.check { dependsOn(verifyBakedMaterials) }
+
 val runtimeShadowJar = tasks.named<ShadowJar>("shadowJar") {
-    from(unpackSlang)
+    from(bakeMaterials)
     archiveClassifier.set("dev")
     configurations = listOf(shadowBundle)
     duplicatesStrategy = DuplicatesStrategy.EXCLUDE
@@ -362,7 +362,8 @@ val embeddedFabricRuntimeElements = configurations.create("embeddedFabricRuntime
 }
 
 tasks.withType<Test>().configureEach {
-    classpath += files(unpackSlang)
+    systemProperty("hollowengine.slang.cache", layout.buildDirectory.dir("test-natives").get().asFile.absolutePath)
+    classpath += slangTooling
     useJUnitPlatform()
 }
 

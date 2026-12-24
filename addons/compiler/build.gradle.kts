@@ -31,6 +31,7 @@ val ijJava = "261.25134.137"
 
 val runtimeProjectPath = ":runtime"
 kotlin.sourceSets.named("main") {
+    kotlin.srcDir("src/slang/kotlin")
     kotlin.srcDir("schema/src/main/kotlin")
 }
 val minecraftTestClasspath = project(runtimeProjectPath).configurations.named("compileClasspath").map { classpath ->
@@ -48,6 +49,13 @@ val patchedLightTreeJar = tasks.register<ShadowJar>("patchedLightTreeJar") {
     relocate("org.jetbrains.kotlin.com.google", "com.google")
 }
 
+val slangCompilers = configurations.create("slangCompilers") {
+    isCanBeConsumed = false
+    isTransitive = false
+}
+val slangPlatforms = listOf("windows", "linux", "macos").flatMap { os ->
+    listOf("x86_64", "aarch64").map { arch -> "$os-$arch" }
+}
 val compilerPlugins = configurations.create("compilerPlugins") {
     isCanBeConsumed = false
     isCanBeResolved = true
@@ -66,6 +74,14 @@ val compilerPluginRuntimeJar = tasks.register<ShadowJar>("compilerPluginRuntimeJ
 
 repositories {
     mavenCentral()
+    maven("https://libraries.minecraft.net/") {
+        content { includeModule("net.java.dev.jna", "jna") }
+        metadataSources {
+            mavenPom()
+            artifact()
+            ignoreGradleMetadataRedirection()
+        }
+    }
     maven("https://www.jetbrains.com/intellij-repository/releases/")
     maven("https://packages.jetbrains.team/maven/p/ij/intellij-dependencies/")
     maven("https://repo.spongepowered.org/repository/maven-public/")
@@ -73,6 +89,10 @@ repositories {
 }
 
 dependencies {
+    slangPlatforms.forEach { platform ->
+        add(slangCompilers.name, "io.github.refux:slang-java-natives:0.0.13:$platform@jar")
+    }
+    compileOnly("net.java.dev.jna:jna:5.14.0")
     compileOnlyApi("org.jetbrains.kotlinx:kotlinx-coroutines-core:1.11.0")
     compileOnly("org.jetbrains.kotlin:kotlin-reflect:$kotlinVersion")
 
@@ -207,8 +227,25 @@ val processAddonResources = tasks.named<ProcessResources>("processResources") {
     }
 }
 
+val unpackSlang by tasks.registering(Sync::class) {
+    includeEmptyDirs = false
+    from(provider { slangCompilers.map { zipTree(it) } }) {
+        include("META-INF/natives/**/lib/*slang-compiler*")
+        rename { "slang-compiler" }
+    }
+    from("src/main/slang-notices") { into("META-INF/licenses/slang") }
+    into(layout.buildDirectory.dir("generated/slang"))
+    doLast {
+        for (platform in slangPlatforms) {
+            val lib = destinationDir.resolve("META-INF/natives/${platform.replace('-', '/')}/lib")
+            check(lib.listFiles()?.singleOrNull()?.isFile == true) { "Missing Slang compiler for $platform" }
+        }
+    }
+}
+
 val compilerClassesJar = tasks.named<ShadowJar>("shadowJar") {
     archiveClassifier.set("classes-agnostic")
+    from(unpackSlang)
     mergeServiceFiles()
 
     dependencies {

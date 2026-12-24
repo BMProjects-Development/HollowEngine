@@ -10,6 +10,7 @@ import ru.hollowhorizon.hollowengine.client.history.UndoLabel
 import ru.hollowhorizon.hollowengine.client.history.UndoOwner
 import ru.hollowhorizon.hollowengine.client.shadergraph.ShaderGraph
 import ru.hollowhorizon.hollowengine.client.shadergraph.ShaderGraphFormat
+import ru.hollowhorizon.hollowengine.client.shadergraph.ShaderMaterials
 import ru.hollowhorizon.hollowengine.client.shadergraph.ShaderNodeLibrary
 import ru.hollowhorizon.hollowengine.client.shadergraph.readFunctionGraph
 import ru.hollowhorizon.hollowengine.client.ui.ChangeSignal
@@ -26,7 +27,7 @@ class HollowIdeShaderGraphDocument(
     var error by mutableStateOf<String?>(null)
         private set
 
-    private var original: String = ""
+    private var original = byteArrayOf()
 
     override val readOnly: Boolean get() = locked || error != null
 
@@ -72,10 +73,10 @@ class HollowIdeShaderGraphDocument(
     }
 
     override fun encode(): ByteArray =
-        if (readOnly) original.toByteArray() else ShaderGraphFormat.write(graph).toByteArray()
+        if (readOnly) original.copyOf() else ShaderGraphFormat.write(graph).toByteArray()
 
     override fun reload(bytes: ByteArray) {
-        if (!readOnly && bytes.toString(Charsets.UTF_8) == ShaderGraphFormat.write(graph)) return
+        if (!readOnly && bytes.contentEquals(encode())) return
         history.clear()
         load(bytes)
         isModified = false
@@ -87,12 +88,13 @@ class HollowIdeShaderGraphDocument(
     }
 
     private fun load(bytes: ByteArray) {
-        original = bytes.toString(Charsets.UTF_8)
+        original = bytes.copyOf()
         try {
+            val source = if (function) bytes.inputStream().use(ShaderMaterials::readShaderSource) else bytes.decodeToString()
             graph = when {
-                function -> readFunctionGraph(original)
-                original.isBlank() -> ShaderNodeLibrary.defaultSurface()
-                else -> ShaderGraphFormat.readMaterial(original)
+                function -> readFunctionGraph(source)
+                source.isBlank() -> ShaderNodeLibrary.defaultSurface()
+                else -> ShaderGraphFormat.readMaterial(source)
             }
             error = null
         } catch (e: Exception) {

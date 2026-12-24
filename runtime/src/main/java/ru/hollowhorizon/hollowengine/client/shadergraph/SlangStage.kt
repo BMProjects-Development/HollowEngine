@@ -15,7 +15,8 @@ internal class SlangStage(
     private val inputs: Set<ShaderInput>,
     private val outputs: Map<String, ShaderType>,
     private val selection: String,
-    private val preview: Boolean = false,
+    private val constants: List<String>,
+    private val preview: ShaderTarget? = null,
 ) {
     private val locals = listOf(
         ShaderInput.UV, ShaderInput.TEXTURE_UV, ShaderInput.COLOR, ShaderInput.TIME,
@@ -31,30 +32,30 @@ internal class SlangStage(
     }
 
     private fun source() = buildString {
-        appendLine("struct HEGraphConstants { float4 values[${ShaderGraphConstants.COUNT}]; };")
-        appendLine("ConstantBuffer<HEGraphConstants> he;")
+        append(constantDeclarations(constants))
         fun intrinsic(target: String, signature: String) {
             appendLine("__target_intrinsic(glsl, \"$target\") $signature;")
         }
-        intrinsic("sg_frame_uv", "float2 sg_frame_uv(float2 uv)")
-        intrinsic("sg_scene_color", "float3 sg_scene_color(float2 uv)")
-        intrinsic("sg_project", "float3 sg_project(float3 point)")
-        intrinsic("sg_source", "float4 sg_source(float2 uv)")
-        intrinsic("sg_scene_depth", "float sg_scene_depth()")
-        intrinsic("sg_fragment_depth", "float sg_fragment_depth()")
+        if (preview != null && !vertex) {
+            val scene = if (preview == ShaderTarget.POST) "PostScene" else "SurfaceScene"
+            appendLine("typedef $scene Scene;")
+            appendLine(ShaderGraphTemplates.previewHost)
+        } else {
+            intrinsic("sg_frame_uv", "float2 sg_frame_uv(float2 uv)")
+            intrinsic("sg_scene_color", "float3 sg_scene_color(float2 uv)")
+            intrinsic("sg_project", "float3 sg_project(float3 point)")
+            intrinsic("sg_source", "float4 sg_source(float2 uv)")
+            intrinsic("sg_scene_depth", "float sg_scene_depth()")
+            intrinsic("sg_fragment_depth", "float sg_fragment_depth()")
+        }
         for (type in ShaderType.entries.filter { it.isVector }) {
             val t = type.slang
             // Preserve GLSL's floor-based modulo for negative graph inputs.
             appendLine("$t sg_mod($t x, $t y) { return x - y * floor(x / y); }")
             appendLine("$t sg_atan($t x) { return atan(x); }")
             appendLine("$t sg_atan($t y, $t x) { return atan2(y, x); }")
-            if (preview) intrinsic("sg_show", "float4 sg_show($t value)")
         }
-        if (preview) {
-            intrinsic("sg_show_signed", "float4 sg_show_signed(float3 value)")
-            intrinsic("sg_show_shape", "float4 sg_show_shape()")
-            intrinsic("sg_surface", "float4 sg_surface(float3 color, float alpha, float3 emission, float cutoff)")
-            intrinsic("sg_post", "float4 sg_post(float3 color, float alpha)")
+        if (preview != null) {
             intrinsic("PreviewValues[\$0]", "float4 hePreview(int index)")
         }
         libraries.forEach { appendLine(it.code.trimIndent()) }
@@ -79,24 +80,43 @@ internal class SlangStage(
             intrinsic("($name)", "$type heRead_$name()")
             appendLine("#define $name heRead_$name()")
         }
-        locals.forEach { read(it.glsl, it.type.slang) }
+        if (preview == null || vertex) locals.forEach { read(it.glsl, it.type.slang) }
+        else {
+            read("PreviewTime", "float")
+            read("objectPosition", "float3")
+            read("worldNormal", "float3")
+        }
         read("Sampler0", "Sampler2D")
         read("SourceSize", "float2")
         read("LogicalSize", "float2")
-        if (preview) read("PreviewNode", "int")
+        if (preview != null) read("PreviewNode", "int")
         properties.forEach { read(propertyUniform(it.name), it.type.slang) }
         outputs.forEach { (name, type) ->
             intrinsic("($name = \$0)", "void heWrite_$name(${type.slang} value)")
         }
         appendLine("void main() {")
-        if (preview) outputs.forEach { (name, type) -> appendLine("${type.slang} $name = 0.0;") }
+        if (preview != null && !vertex) {
+            appendLine("""
+                float2 sg_uv = Scene::uv();
+                float2 sg_texture_uv = sg_uv;
+                float2 sg_screen_uv = Scene::screenUV();
+                float4 sg_color = float4(1.0);
+                float sg_time = PreviewTime;
+                float3 sg_position = Scene::position();
+                float3 sg_object_position = objectPosition;
+                float3 sg_normal = normalize(worldNormal);
+                float3 sg_view_direction = Scene::viewDirection();
+                float3 sg_node_position = Scene::nodePosition();
+            """.trimIndent())
+        }
+        if (preview != null) outputs.forEach { (name, type) -> appendLine("${type.slang} $name = 0.0;") }
         stage.statements.forEachIndexed { index, statement ->
             stage.owners.getOrNull(index)?.let { locate(it) }
             appendLine(statement)
         }
         appendLine("#line 1 \"output.slang\"")
         appendLine(selection)
-        if (preview) outputs.keys.forEach { appendLine("heWrite_$it($it);") }
+        if (preview != null) outputs.keys.forEach { appendLine("heWrite_$it($it);") }
         appendLine("}")
     }
 
@@ -104,6 +124,20 @@ internal class SlangStage(
         val uniforms = properties.map { "uniform ${it.type.glsl} ${propertyUniform(it.name)};" } + extraUniforms
         val base = template.replace("//#uniforms", uniforms.filter { it.isNotBlank() }.joinToString("\n"))
         if (outputs.isEmpty()) return base.replace("//#functions", "").replace(marker, "")
+        val params = locals.map { "${it.type.glsl} ${it.glsl}" } + outputs.map { (name, type) -> "out ${type.glsl} $name" }
+        val arguments = locals.map { it.glsl } + outputs.keys
+        val functions = compile().replace("void main()", "void heGraph(${params.joinToString()})")
+        return base.replace("//#functions", functions).replace(marker, "heGraph(${arguments.joinToString()});")
+    }
+
+    fun previewFragment(bindings: String, previewValues: String): String = buildString {
+        appendLine(bindings)
+        properties.forEach { appendLine("uniform ${it.type.glsl} ${propertyUniform(it.name)};") }
+        appendLine(previewValues)
+        append(compile())
+    }
+
+    private fun compile(): String {
         val glsl = try {
             SlangCompiler.glsl(source(), vertex)
         } catch (e: SlangFailure) {
@@ -119,13 +153,10 @@ internal class SlangStage(
 
         // Slang emits a standalone Vulkan-style GLSL entry point. Keep its functions and std140
         // layout, but let Minecraft supply the GLSL version and OpenGL assign the UBO binding.
-        val params = locals.map { "${it.type.glsl} ${it.glsl}" } + outputs.map { (name, type) -> "out ${type.glsl} $name" }
-        val arguments = locals.map { it.glsl } + outputs.keys
         check("void main()" in glsl) { "Missing Slang entry point" }
-        val functions = glsl.lineSequence().filterNot {
+        return glsl.lineSequence().filterNot {
             it.startsWith("#version ") || defaultLayout.matches(it) || it == "layout(binding = 0)"
-        }.joinToString("\n").replace("void main()", "void heGraph(${params.joinToString()})")
-        return base.replace("//#functions", functions).replace(marker, "heGraph(${arguments.joinToString()});")
+        }.joinToString("\n")
     }
 
     private companion object {

@@ -2,14 +2,17 @@ package ru.hollowhorizon.hollowengine.client.ui.ide
 
 import org.lwjgl.glfw.GLFW
 import ru.hollowhorizon.hollowengine.client.keymap.HollowKeyChord
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.TimeSource
 
-/** Recognition of two consecutive short presses of the “Shift” key without any intervening actions involving the keyboard or mouse. */
+/** Two short Shift taps without another key in between. */
 internal class DoubleShiftGesture {
     private var pressedKey: Int? = null
-    private var pressedAt = 0L
-    private var lastTap: Long? = null
+    private var pressedAt = Duration.ZERO
+    private var lastTap: Duration? = null
 
-    fun key(key: Int, action: Int, modifiers: Int, now: Long = System.nanoTime()): Boolean {
+    fun key(key: Int, action: Int, modifiers: Int, now: Duration = start.elapsedNow()): Boolean {
         val shift = key == GLFW.GLFW_KEY_LEFT_SHIFT || key == GLFW.GLFW_KEY_RIGHT_SHIFT
         if (!shift) {
             if (action != GLFW.GLFW_RELEASE) reset()
@@ -31,13 +34,13 @@ internal class DoubleShiftGesture {
             }
 
             GLFW.GLFW_RELEASE -> {
-                if (pressedKey != key || now - pressedAt > TapWindowNanos) {
+                if (pressedKey != key || now - pressedAt > tapWindow) {
                     reset()
                     return false
                 }
                 pressedKey = null
                 val previous = lastTap
-                if (previous != null && pressedAt - previous <= TapWindowNanos) {
+                if (previous != null && pressedAt - previous <= tapWindow) {
                     reset()
                     return true
                 }
@@ -53,6 +56,7 @@ internal class DoubleShiftGesture {
     }
 
     private companion object {
-        const val TapWindowNanos = 350_000_000L
+        val start = TimeSource.Monotonic.markNow()
+        val tapWindow = 350.milliseconds
     }
 }

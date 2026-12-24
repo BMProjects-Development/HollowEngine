@@ -94,7 +94,7 @@ private fun NodeRow(
             is ShaderNodeRow.Expression -> PinExpressionField(graph, node, row.name, actions)
             is ShaderNodeRow.Ports -> SlangPortHeader(row.output, node.type == ShaderNodeLibrary.SLANG_INLINE)
             is ShaderNodeRow.AddPort -> SlangAddPort(graph.target, node, row.output, actions)
-            is ShaderNodeRow.CodeHeader -> SlangCodeHeader()
+            is ShaderNodeRow.CodeHeader -> SlangHeading(graphText("option.body"))
             is ShaderNodeRow.Port -> SlangPortField(graph, node, row, actions)
             is ShaderNodeRow.Output -> {
                 Box(modifier = Modifier.size(0.px, 1.px).grow(1f))

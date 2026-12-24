@@ -10,6 +10,7 @@ import net.minecraft.server.packs.resources.Resource
 import net.minecraft.server.packs.resources.ResourceManager
 import ru.hollowhorizon.hollowengine.HollowEngine
 import ru.hollowhorizon.hollowengine.client.shadergraph.ShaderInput.*
+import java.io.File
 import java.util.Optional
 import java.util.concurrent.ConcurrentHashMap
 
@@ -22,20 +23,27 @@ object ShaderMaterials {
     }
 
     private class Sources {
-        val files = ConcurrentHashMap<String, Result<SlangFile>>()
+        // Eager entries are immutable after publication. Unlisted files may be requested by both
+        // the IDE frame builder and the render thread, including simultaneous cache misses.
+        val files = mutableMapOf<String, Result<SlangFile>>()
+        val unlisted = ConcurrentHashMap<String, Result<SlangFile>>()
         val functions = linkedMapOf<String, ShaderFunction>()
 
-        fun index(location: String, load: () -> String) {
-            if (!isShaderFunctionAsset(location)) return
+        fun index(location: String, source: String) {
+            if (!isShaderFunctionAsset(location)) {
+                if (location.endsWith(".slang")) unlisted[location] = Result.success(SlangFile(source))
+            } else if (location.endsWith(FUNCTION_EXTENSION)) {
+                functions[location] = graphFunction(location, readFunctionGraph(source))
+            } else {
+                val file = SlangFile(source)
+                files[location] = Result.success(file)
+                for (function in slangFunctions(location, file)) functions[function.kind.id] = function
+            }
+        }
+
+        fun tryIndex(location: String, load: () -> String) {
             try {
-                val source = load()
-                if (location.endsWith(FUNCTION_EXTENSION)) {
-                    functions[location] = graphFunction(location, readFunctionGraph(source))
-                } else {
-                    val file = SlangFile(source)
-                    files[location] = Result.success(file)
-                    for (function in slangFunctions(location, file)) functions[function.kind.id] = function
-                }
+                index(location, load())
             } catch (failure: Exception) {
                 HollowEngine.LOGGER.warn("Could not index shader functions in {}: {}", location, failure.message)
             }
@@ -70,7 +78,42 @@ object ShaderMaterials {
     private var catalog by mutableStateOf(Catalog(null, emptyMap()))
     internal val version: Any get() = catalog
     internal val slangVersion: Any get() = catalog.sources
-    internal val functions: Map<String, ShaderFunction> get() = catalog.sources.functions
+    private val exportSources = ThreadLocal<Sources>()
+    private val sources get() = exportSources.get() ?: catalog.sources
+    internal val functions: Map<String, ShaderFunction> get() = sources.functions
+
+    /** Resolve dependencies from the files being packed, without mutating the live render catalog. */
+    internal fun bakeAssets(files: Sequence<Pair<String, File>>): Map<String, String> {
+        val materials = mutableListOf<File>()
+        val local = Sources()
+        for ((path, file) in files) {
+            val location = locationOf(path)
+            when {
+                isGraph(path) -> materials += file
+                isShaderFunctionAsset(location) || path.endsWith(".slang") -> try {
+                    require(ResourceLocation.tryParse(location) != null) { "Invalid shader resource: $location" }
+                    local.index(location, file.inputStream().use(::readShaderSource))
+                } catch (e: Exception) {
+                    throw IllegalArgumentException("Cannot index $file: ${e.message}", e)
+                }
+            }
+        }
+        exportSources.set(local)
+        try {
+            return buildMap {
+                for (file in materials) {
+                    try {
+                        putAll(SlangCompiler.bake(ShaderGraphFormat.readMaterial(file.readText())))
+                    } catch (e: Exception) {
+                        throw IllegalArgumentException("Cannot compile $file: ${e.message}", e)
+                    }
+                }
+            }
+        } finally {
+            exportSources.remove()
+        }
+    }
+
     val graphs get() = catalog.listed
     private val cache = mutableMapOf<String, Compiled?>()
     private val reported = mutableSetOf<Pair<String, String>>()
@@ -99,7 +142,14 @@ object ShaderMaterials {
         return ShaderGraphPrograms.create(name, json, stages, format).also { maskProgram = it }.getOrNull()
     }
 
+    internal fun compiledStage(path: String): String? {
+        val resource = catalog.manager?.getResource(ResourceLocation.fromNamespaceAndPath("hollowengine", path))
+        val stream = resource?.orElse(null)?.open() ?: javaClass.getResourceAsStream("/assets/hollowengine/$path")
+        return stream?.bufferedReader()?.use { it.readText() }
+    }
+
     internal fun clear() {
+        SlangCompiler.clear()
         maskProgram?.getOrNull()?.close()
         maskProgram = null
         WorldPostInputs.clear()
@@ -113,7 +163,7 @@ object ShaderMaterials {
         clear()
         val sources = Sources()
         for ((id, resource) in manager.listResources("shaders") { isShaderFunctionAsset(it.path) }) {
-            sources.index(id.toString()) { resource.open().use { readText(it) } }
+            sources.tryIndex(id.toString()) { resource.open().use(::readShaderSource) }
         }
         catalog = Catalog(manager, buildMap {
             for ((id, resource) in manager.listResources("materials") { isGraph(it.path) }) {
@@ -123,50 +173,96 @@ object ShaderMaterials {
     }
 
     internal fun changed(location: String, graph: ShaderGraph?) {
-        cache.remove(location)?.close()
-        reported.removeAll { it.first == location }
-        catalog = Catalog(catalog.manager, if (graph == null) graphs - location else graphs + (location to graph), catalog.sources)
+        assetsChanged(emptyMap(), mapOf(location to graph))
     }
 
     fun read(location: String): ShaderGraph? = catalog.read(location)
 
     internal fun slangFile(location: String): Result<SlangFile> {
         val current = catalog
-        return current.sources.files.computeIfAbsent(location) {
+        val exporting = exportSources.get()
+        val source = exporting ?: current.sources
+        return source.files[location] ?: source.unlisted.computeIfAbsent(location) {
             runCatching {
+                require(exporting == null) { "Missing Slang resource in export: $location" }
                 require(location.endsWith(".slang")) { "Expected a .slang file" }
                 SlangFile(readSource(location, current.manager))
             }
         }
     }
 
-    internal fun slangSource(location: String): String = slangFile(location).getOrThrow().source
+    internal fun moduleSource(location: String): String? = sources.files[location]?.getOrNull()?.source
 
-    /** Run on the render thread after a local source save. */
-    internal fun slangChanged(location: String, savedSource: String? = null, removed: Boolean = false): Set<String> {
-        val dirty = mutableSetOf(location)
-        fun dependsOnChange(graph: ShaderGraph) = graph.nodes.any { node ->
-            node.type in dirty || node.type.startsWith("$location/") ||
-                node.type == ShaderNodeLibrary.SLANG_FILE && node.slangLocation == location
+    /** Assemble a node's private namespace in dependency order, with diamond imports included once. */
+    internal fun slangSource(location: String): String {
+        val root = slangFile(location).getOrThrow()
+        if (root.imports.isEmpty()) return root.source
+        val modules = sources.files
+        val visiting = linkedSetOf<String>()
+        val emitted = mutableSetOf<String>()
+        val result = StringBuilder()
+        fun appendModule(id: String, file: SlangFile) {
+            if (id in emitted) return
+            require(visiting.add(id)) { "Cyclic Slang import: $id" }
+            require(visiting.size <= 64) { "Too many nested imports in $location" }
+            for (dependency in file.imports) {
+                val path = dependency.location
+                val imported = requireNotNull(modules[path]?.getOrNull()) { "Unknown Slang module $path" }
+                appendModule(path, imported)
+            }
+            visiting.remove(id)
+            emitted += id
+            result.appendLine(file.withoutImports())
+            require(result.length <= 1024 * 1024) { "Slang module exceeds 1 MiB: $location" }
         }
+        appendModule(location, root)
+        return result.toString()
+    }
+
+    internal fun slangChanged(location: String, savedSource: String? = null, removed: Boolean = false): Set<String> {
+        val text = if (removed) null else runCatching {
+            savedSource?.byteInputStream()?.use(::readShaderSource) ?: readSource(location, catalog.manager)
+        }.onFailure { HollowEngine.LOGGER.warn("Could not read {}: {}", location, it.message) }.getOrNull()
+        return assetsChanged(mapOf(location to text), emptyMap())
+    }
+
+    private fun affectedMaterials(changedSources: Set<String>): Set<String> {
+        if (changedSources.isEmpty()) return emptySet()
+        val dirty = changedSources.toMutableSet()
+        fun dependsOnChange(graph: ShaderGraph) = graph.nodes.any { node ->
+            node.type in dirty || node.type.substringBeforeLast('/') in dirty ||
+                node.type == ShaderNodeLibrary.SLANG_FILE && node.slangLocation in dirty
+        }
+        val dependencies = catalog.sources.files + catalog.sources.unlisted
         do {
             val size = dirty.size
-            for (function in functions.values) {
+            for ((path, file) in dependencies) {
+                if (file.getOrNull()?.imports?.any { it.location in dirty } == true) dirty += path
+            }
+            for (function in catalog.sources.functions.values) {
                 if (function.graph != null && dependsOnChange(function.graph)) dirty += function.location
             }
         } while (dirty.size != size)
-        val affected = cache.filterValues { it != null && dependsOnChange(it.graph) }.keys.toSet()
+        return cache.filterValues { it != null && dependsOnChange(it.graph) }.keys
+    }
+
+    /** Publish a local file operation once, invalidating callers against the previous dependency graph. */
+    internal fun assetsChanged(changes: Map<String, String?>, materials: Map<String, ShaderGraph?>): Set<String> {
+        val affected = materials.keys + affectedMaterials(changes.keys)
         affected.forEach { cache.remove(it)?.close() }
         reported.removeAll { it.first in affected }
-        val retained = Sources()
-        retained.files.putAll(catalog.sources.files)
-        retained.files.remove(location)
-        retained.functions.putAll(functions.filterValues { it.location != location })
-        if (savedSource != null && location.endsWith(".slang") && !isShaderFunctionAsset(location)) {
-            retained.files[location] = Result.success(SlangFile(savedSource))
+        val retained = if (changes.isEmpty()) catalog.sources else Sources().apply {
+            catalog.sources.files.filterTo(files) { it.key !in changes }
+            catalog.sources.unlisted.filterTo(unlisted) { it.key !in changes }
+            catalog.sources.functions.filterTo(functions) { it.value.location !in changes }
+            for ((location, source) in changes) if (source != null) tryIndex(location) { source }
         }
-        if (!removed) retained.index(location) { savedSource ?: readSource(location, catalog.manager) }
-        catalog = Catalog(catalog.manager, graphs, retained)
+        val updated = if (materials.isEmpty()) graphs else graphs.toMutableMap().apply {
+            for ((location, graph) in materials) {
+                if (graph == null) remove(location) else put(location, graph)
+            }
+        }
+        catalog = Catalog(catalog.manager, updated, retained)
         return affected
     }
 
@@ -177,10 +273,10 @@ object ShaderMaterials {
         }
         val stream = if (manager != null) manager.getResource(id).orElse(null)?.open()
         else javaClass.getResourceAsStream("/assets/${id.namespace}/${id.path}")
-        return requireNotNull(stream) { "Missing Slang resource: $location" }.use { readText(it) }
+        return requireNotNull(stream) { "Missing Slang resource: $location" }.use(::readShaderSource)
     }
 
-    private fun readText(stream: java.io.InputStream): String {
+    internal fun readShaderSource(stream: java.io.InputStream): String {
         val bytes = stream.readNBytes(256 * 1024 + 1)
         require(bytes.size <= 256 * 1024) { "Shader source exceeds 256 KiB" }
         return bytes.decodeToString(throwOnInvalidSequence = true)
@@ -267,7 +363,7 @@ object ShaderMaterials {
             },
         )
         return ShaderGraphPrograms.create(
-            name, json, mapOf("vsh" to sources.vertex, "fsh" to sources.fragment), format
+            name, json, mapOf("vsh" to sources.vertex, "fsh" to sources.fragment), format, code.constants
         ).getOrThrow()
     }
 }

@@ -51,6 +51,7 @@ class ShaderGraphCode(
     val inputs: Set<ShaderInput>,
     val diagnostics: List<ShaderDiagnostic>,
     val types: ShaderGraphTypes,
+    val constants: List<String> = emptyList(),
 )
 
 /** A value typed on a node that the preview program reads from `PreviewValues[index]`. */
@@ -74,6 +75,8 @@ class ShaderPreviewCode(
     val spatial: Set<String>,
     val values: List<ShaderValueSlot>,
     val selection: String,
+    val target: ShaderTarget,
+    val constants: List<String>,
     val diagnostics: List<ShaderDiagnostic>,
 )
 
@@ -129,6 +132,7 @@ object ShaderGraphCompiler {
             inputs = used,
             diagnostics = diagnostics.distinct(),
             types = resolved.types(),
+            constants = resolved.constants,
         )
     }
 
@@ -184,6 +188,8 @@ object ShaderGraphCompiler {
             displaced = moved.map { it.node }.toSet(),
             properties = graph.properties,
             statements = emitted.code,
+            target = graph.target,
+            constants = resolved.constants,
             statementNodes = emitted.code.owners,
             inputs = inputs + vertex.inputs,
             previewIndex = previewIndex,
@@ -257,6 +263,7 @@ private class StageFunctions {
     val vertex = arrayListOf<SlangFunction>()
     val fragment = arrayListOf<SlangFunction>()
     fun forStage(vertex: Boolean) = if (vertex) this.vertex else fragment
+    val constants = linkedSetOf<String>()
     var expandedNodes = 0
 }
 
@@ -268,7 +275,9 @@ private class ResolvedGraph(
     private val path: List<String> = emptyList(),
     private val prefix: String = "",
     private val owner: String? = null,
+    private val effectiveTarget: ShaderTarget = graph.target,
 ) {
+    val constants get() = helpers.constants.toList()
     val diagnostics = ArrayList<ShaderDiagnostic>()
     private val kinds = LinkedHashMap<String, ShaderNodeType>()
     private val indices = HashMap<String, Int>()
@@ -282,6 +291,7 @@ private class ResolvedGraph(
     val master: ShaderGraphNode?
 
     init {
+        helpers.constants += graph.constantNames
         graph.nodes.forEachIndexed { index, node ->
             val kind = ShaderNodeTypes.of(node.type)
             if (kind == null) {
@@ -331,7 +341,9 @@ private class ResolvedGraph(
             val kind = typeOf(node)
             val textures = kind.codeInputs(node).filter { inputTypes[node.id to it.name] == ShaderType.TEXTURE }
                 .associate { pin -> pin.name to inputCode(node, pin, vertex = false, sink = sink) }
-            val context = ShaderEmitContext(graph, node, ShaderType.FLOAT, ShaderType.TEXTURE, false, textures, emptyMap(), kind)
+            val context = ShaderEmitContext(
+                graph, node, ShaderType.FLOAT, ShaderType.TEXTURE, false, textures, emptyMap(), kind, effectiveTarget,
+            )
             return output.expression(context)
         }
         return "sg_$prefix${indices.getValue(node.id)}_${output.name.filter { it.isLetterOrDigit() || it == '_' }}"
@@ -521,7 +533,7 @@ private class ResolvedGraph(
                 if (type != ShaderType.TEXTURE) {
                     val context = ShaderEmitContext(
                         graph, node, dynamics.getValue(node.id), type, vertex, code, written, kind,
-                        localPrefix = "heArg$local",
+                        effectiveTarget, localPrefix = "heArg$local",
                     ) { function ->
                         val index = functions.size
                         functions += if (owner == null) function else SlangFunction(owner, function.name, function.body, function.file)
@@ -558,7 +570,7 @@ private class ResolvedGraph(
             if (property.type.isVector) append("${property.type.slang} $name = $value;")
             property.name to if (property.type.isVector) name else value
         }
-        val child = ResolvedGraph(body, null, helpers, parameters, path + node.type, local, owner ?: node.id)
+        val child = ResolvedGraph(body, null, helpers, parameters, path + node.type, local, owner ?: node.id, effectiveTarget)
         val root = body.linkInto(result.id, RETURN_PIN)
         val stage = child.emit(child.reachableFrom(listOfNotNull(root?.from)), vertex)
         stage.code.statements.forEach(append)

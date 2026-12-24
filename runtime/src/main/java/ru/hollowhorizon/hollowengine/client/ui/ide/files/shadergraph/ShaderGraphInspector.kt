@@ -64,22 +64,16 @@ private fun NodeFields(document: HollowIdeShaderGraphDocument, node: ShaderGraph
     if (kind.options.isNotEmpty()) {
         Section(graphText("options")) {
             kind.options.forEach { option ->
-                if (node.type == ShaderNodeLibrary.SLANG_FILE && option.name == "file") {
-                    Hint(node.slangLocation)
-                    return@forEach
-                }
-                if (node.type == ShaderNodeLibrary.SLANG_FILE && option.name == "function") {
-                    val file = node.slangFile
-                    Label(optionTitle(option))
-                    file?.functions?.forEach { fn ->
-                        InspectorButton(fn.header) { document.edit { it.withOption(node.id, "function", file.selector(fn)) } }
-                    }
-                    return@forEach
-                }
                 val current = node.options[option.name] ?: option.default
                 fun set(value: String) = document.edit { it.withOption(node.id, option.name, value) }
                 val id = "gn-inspector-option-${node.id}-${option.name}"
                 when (option.kind) {
+                    ShaderOptionKind.SLANG_FILE -> TextRow(optionTitle(option), current, id = id, onChange = ::set)
+                    ShaderOptionKind.SLANG_FUNCTION -> {
+                        Label(optionTitle(option))
+                        val file = node.slangFile
+                        file?.functions?.forEach { fn -> InspectorButton(fn.header) { set(file.selector(fn)) } }
+                    }
                     ShaderOptionKind.CHOICE -> {
                         Label(optionTitle(option))
                         Pills(option.values, current, { optionValueTitle(option, it) }, ::set)
@@ -89,7 +83,7 @@ private fun NodeFields(document: HollowIdeShaderGraphDocument, node: ShaderGraph
                     ShaderOptionKind.TEXT -> TextRow(optionTitle(option), current, id = id, onChange = ::set)
                     ShaderOptionKind.SLANG -> {
                         Label(optionTitle(option))
-                        Row(tags = listOf("insp-input-row")) { SlangField(node, current, id, ::set) }
+                        Row(tags = listOf("insp-input-row")) { SlangField(document.graph, node, current, id, ::set) }
                     }
                     ShaderOptionKind.EXPRESSION -> TextRow(
                         optionTitle(option),
@@ -121,11 +115,11 @@ private fun NodeFields(document: HollowIdeShaderGraphDocument, node: ShaderGraph
                 val expression = node.pinExpression(pin.name)
                 fun change(source: String?) = document.edit { it.withPinExpression(node.id, pin.name, source) }
                 if (expression != null) {
-                    val insight = slangInsight(document.graph.expressionPins())
+                    val insight = slangInsight(document.graph.expressionPins(), document.graph.constantNames)
                     TextRow(pin.name, expression, id = "gn-inspector-expr-${node.id}-${pin.name}",
                         completions = insight.completions, highlighter = insight.highlighter, onChange = ::change)
                 } else if (pin.fallback == null) ValueRow(document, node, pin)
-                else Label("${pin.name} · ${pin.fallback.slangPreset ?: pin.fallback.name}")
+                else Label(pin.name)
                 InspectorButton(graphText(if (expression == null) "pin_expression" else "pin_value")) {
                     change(if (expression == null) node.initialExpression(pin) else null)
                 }

@@ -1,6 +1,7 @@
 package ru.hollowhorizon.hollowengine.common.addons.project
 
 import ru.hollowhorizon.hollowengine.HollowEngineBuild
+import ru.hollowhorizon.hollowengine.client.shadergraph.ShaderMaterials
 import ru.hollowhorizon.hollowengine.common.addons.HollowAddonLayout
 import ru.hollowhorizon.hollowengine.common.addons.HollowAddonMappingNamespace
 import ru.hollowhorizon.hollowengine.common.addons.HollowAddonRuntimeEnvironment
@@ -194,6 +195,9 @@ object ProjectExporter {
                 table?.let { remapTable ->
                     val bytes = ByteArrayOutputStream().also(remapTable::write).toByteArray()
                     put(HollowAddonLayout.REMAP_TABLE) { it.write(bytes) }
+                }
+                ShaderMaterials.bakeAssets(HollowProject.files("assets", projectRoot).asSequence()).forEach { (stage, source) ->
+                    put(stage) { it.write(source.toByteArray()) }
                 }
                 for (directory in HollowProject.sceneAssetDirectories) {
                     HollowProject.files(directory, projectRoot).forEach { (path, file) ->

@@ -91,8 +91,7 @@ private fun functionNode(file: Boolean) = shaderNode(
     group("expression")
     icon(SLANG_ICON)
     if (file) {
-        text("file", FILE)
-        text("function", "waves")
+        slangFile(FILE, "waves")
     } else {
         slang("body", SLANG_BODY)
     }
@@ -116,22 +115,27 @@ private fun functionNode(file: Boolean) = shaderNode(
     }
 }
 
+internal val ShaderGraphNode.constantName get() = options["name"] ?: "value"
+
+internal val ShaderGraph.constantNames get() = nodes.asSequence()
+    .filter { it.type == ShaderNodeLibrary.SLANG_CONSTANT }
+    .map { it.constantName }.filter(slangIdentifier::matches).distinct().toList()
+
 internal val slangNodes = listOf(
     functionNode(false),
     functionNode(true),
     shaderNode(ShaderNodeLibrary.SLANG_CONSTANT, ShaderNodeCategory.INPUT) {
         group("value")
         icon(SLANG_ICON)
-        text("slot", "0")
+        text("name", "value")
         resultType()
         check { node ->
-            val slot = (node.options["slot"] ?: "0").toIntOrNull()
-            if (slot != null && slot in 0 until ShaderGraphConstants.COUNT) null
-            else ShaderDiagnostic(ShaderProblem.SLANG_ERROR, node.id, "Invalid constant buffer slot")
+            if (slangIdentifier.matches(node.constantName)) null
+            else ShaderDiagnostic(ShaderProblem.SLANG_ERROR, node.id, "Invalid Slang constant name")
         }
         output("Out", typeOf = { resultType() }) {
-            val slot = option("slot").toIntOrNull()?.takeIf { it in 0 until ShaderGraphConstants.COUNT } ?: 0
-            "he.values[$slot].${"xyzw".take(outputType.width)}"
+            if (slangIdentifier.matches(node.constantName)) "he.${node.constantName}.${"xyzw".take(outputType.width)}"
+            else shaderLiteral(outputType, emptyList())
         }
     },
 )

@@ -192,7 +192,7 @@ object ShaderNodeLibrary {
             val uv = input("UV", type = VEC2, fallback = ShaderInput.TEXTURE_UV)
             output("RGBA", VEC4) {
                 val at = sampledUv(uv.code, uv.linked, toggle("flip_x"), toggle("flip_y"))
-                if (graph.target == ShaderTarget.POST && texture.code == ShaderInput.MAIN_TEXTURE.glsl) "sg_source($at)"
+                if (effectiveTarget == ShaderTarget.POST && texture.code == ShaderInput.MAIN_TEXTURE.glsl) "sg_source($at)"
                 else if (vertex) "${texture.code}.SampleLevel($at, 0.0)" else "${texture.code}.Sample($at)"
             }
             output("RGB", VEC3) { "${output("RGBA")}.rgb" }

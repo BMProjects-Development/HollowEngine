@@ -63,7 +63,7 @@ HollowEngine is a content creation engine for Minecraft. It combines Kotlin scri
 ## Quick Start
 
 1. Install the HollowEngine jar into your `mods/` folder. One jar covers both Fabric and NeoForge.
-2. If you use scripting, install `HollowEngineCompiler-*.jar` as well. Addons work from `mods/` like any other mod, or from `hollowengine/addons/` if you prefer to keep them apart. If both folders contain the same addon id, the newest version is selected at startup.
+2. For Kotlin scripting or material authoring, install the HollowEngine SDK (`HollowEngineCompiler-*.jar`). Exported materials include compiled shaders and run without the SDK. Addons work from `mods/` like any other mod, or from `hollowengine/addons/` if you prefer to keep them apart. If both folders contain the same addon id, the newest version is selected at startup.
 3. For stories and cutscenes, install `HollowEngineNarrative-*.jar` and add `hollowengine-narrative` to **Depends on addons** in the project settings.
 4. Start Minecraft.
 5. Open the in-game editor and begin creating content.

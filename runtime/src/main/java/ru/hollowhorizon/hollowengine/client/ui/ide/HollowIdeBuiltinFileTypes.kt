@@ -1,5 +1,6 @@
 package ru.hollowhorizon.hollowengine.client.ui.ide
 
+import ru.hollowhorizon.hollowengine.client.ui.ide.files.shadergraph.shaderAssetChanged
 import ru.hollowhorizon.hollowengine.client.shadergraph.FUNCTION_EXTENSION
 import ru.hollowhorizon.hollowengine.client.shadergraph.SLANG_ICON
 import ru.hollowhorizon.hollowengine.client.shadergraph.ShaderGraphFormat
@@ -89,6 +90,7 @@ internal fun HollowIdeFileTypeRegistry.registerBuiltinFileTypes(
                 HollowIdeShaderGraphDocument(bytes, locked = path.startsWith("resource://"), function = true)
             },
             editor = shaderGraphEditor,
+            onLocalChange = ::shaderAssetChanged,
         ),
     )
     register(
@@ -98,6 +100,7 @@ internal fun HollowIdeFileTypeRegistry.registerBuiltinFileTypes(
             priority = 285,
             loader = { path, bytes -> HollowIdeShaderGraphDocument(bytes, locked = path.startsWith("resource://")) },
             editor = shaderGraphEditor,
+            onLocalChange = ::shaderAssetChanged,
         ),
     )
     register(
@@ -164,6 +167,15 @@ internal fun HollowIdeFileTypeRegistry.registerBuiltinFileTypes(
             priority = 100,
             loader = ::HollowIdeImageDocument,
             editor = imageEditor,
+        ),
+    )
+    register(
+        HollowIdeFileType.extensions(
+            id = "slang",
+            extensions = listOf(".slang"),
+            loader = HollowIdeTextDocument::open,
+            editor = textEditor,
+            onLocalChange = ::shaderAssetChanged,
         ),
     )
     register(

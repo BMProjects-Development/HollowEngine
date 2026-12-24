@@ -21,8 +21,6 @@
   "context.viewport": "3D view",
   "context.graph": "Node graphs",
   "action.general.search": "Search across the project",
-  "action.general.search_files": "Go to file by name",
-  "action.general.search_text": "Find text across the project",
   "action.general.navigate_back": "Navigate back",
   "action.general.navigate_forward": "Navigate forward",
   "action.general.save": "Save the focused file",
