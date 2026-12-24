@@ -63,13 +63,10 @@ private class ClipSessions(private val scope: CoroutineScope) {
         val width = args.int("max_width", 960)
         if (width !in 64..1920) throw ToolInputException("Expected max_width between 64 and 1920")
         suspend fun record(stop: Deferred<Unit>?): RecordedClip {
-            var started = false
-            return media.record(options) frame@{
-                if (started && stop?.isCompleted == true) return@frame null
-                started = true
+            return media.record(options, clipFrameSource(stop) {
                 val frame = FrameCapture.capture(source, null, crop) ?: error("No frame within 10 seconds")
                 frame.image(width)
-            }
+            })
         }
         if (action == "start") {
             start { record(it) }
