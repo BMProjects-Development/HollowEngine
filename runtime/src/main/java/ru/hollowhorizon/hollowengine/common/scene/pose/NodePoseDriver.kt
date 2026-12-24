@@ -1,6 +1,8 @@
 package ru.hollowhorizon.hollowengine.common.scene.pose
 
 import ru.hollowhorizon.hollowengine.client.models.internal.ModelSceneInstance
+import ru.hollowhorizon.hollowengine.client.sounds.AnimationAudioPlayer
+import ru.hollowhorizon.hollowengine.common.utils.isPhysicalClient
 import ru.hollowhorizon.hollowengine.client.models.internal.animator.*
 import ru.hollowhorizon.hollowengine.client.models.internal.v2.applyRigConstraintsToPose
 import ru.hollowhorizon.hollowengine.common.animation.AnimationScenePlayer
@@ -23,6 +25,7 @@ internal class NodePoseDriver(
     val pipeline: PosePipeline = PosePipeline(),
 ) {
     private val scenePlayer = AnimationScenePlayer()
+    private var audio: MutableMap<Any, AnimationAudioPlayer>? = null
     private var activeRoot: SceneObject? = null
     private var activeInstance: ModelSceneInstance? = null
     private var activeModel: ScenePoseModel? = null
@@ -146,6 +149,7 @@ internal class NodePoseDriver(
         }
 
         if (!hasWork) {
+            if (isPhysicalClient) releaseAudio()
             wasPosed = false
             model?.onPosed()
             return null
@@ -187,10 +191,37 @@ internal class NodePoseDriver(
 
     private fun completePose(pending: PendingPose, hasLiveEffects: Boolean) {
         pending.model?.onPosed()
+        if (isPhysicalClient && pending.context.entity?.level()?.isClientSide == true &&
+            pending.context.sceneSample == null) updateAudio(pending)
         wasPosed = pending.context.sceneSample != null || !pipeline.isEmpty || hasLiveEffects
     }
 
+    private fun updateAudio(pending: PendingPose) {
+        val frames = pending.context.animations
+        if (audio == null && frames.none { it.audioSource != null }) return
+        val playing = audio ?: mutableMapOf<Any, AnimationAudioPlayer>().also { audio = it }
+        playing.entries.removeIf { (key, voice) ->
+            if (frames.any { it.audioSource == key }) false else {
+                voice.close()
+                true
+            }
+        }
+        for (frame in frames) {
+            val key = frame.audioSource ?: continue
+            playing.getOrPut(key) { AnimationAudioPlayer() }.update(
+                pending.root, frame.animation, frame.time, frame.audioSpeed != 0f,
+                frame.audioSpeed, frame.audioWeight, seek = frame.audioSeek, loops = frame.audioLoops,
+            )
+        }
+    }
+
+    private fun releaseAudio() {
+        audio?.values?.forEach { it.close() }
+        audio = null
+    }
+
     fun reset() {
+        if (isPhysicalClient) releaseAudio()
         val failures = SceneFailures()
         val plainTarget = cachedPlainTarget
         failures.capture { scenePlayer.clear() }

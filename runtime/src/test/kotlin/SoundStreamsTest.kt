@@ -1,5 +1,7 @@
 import net.minecraft.client.sounds.AudioStream
 import org.junit.jupiter.api.Test
+import ru.hollowhorizon.hollowengine.client.sounds.AudioRegion
+import ru.hollowhorizon.hollowengine.client.sounds.AudioRegionStream
 import ru.hollowhorizon.hollowengine.client.sounds.PlaybackSoundStream
 import ru.hollowhorizon.hollowengine.client.sounds.WavSoundStream
 import ru.hollowhorizon.hollowengine.common.sounds.SoundPlayback
@@ -17,6 +19,19 @@ import java.lang.Short.reverseBytes as reverseShortBytes
 
 
 class SoundStreamsTest {
+    @Test
+    fun `a trimmed loop wraps inside a buffer and seeks to the correct phase`() {
+        val region = AudioRegion(start = 0.002, length = 0.008, period = 0.003)
+        val data = ShortArray(10) { it.toShort() }
+        fun render(at: Double, size: Int) = AudioRegionStream(region, at) { offset ->
+            PlaybackSoundStream({ pcm(data) }, SoundPlayback(), offset)
+        }.use { readSamples(it, size) }
+        val expected = listOf(2, 3, 4, 2, 3, 4, 2, 3)
+        assertEquals(expected, render(0.002, 32))
+        assertEquals(expected, render(0.002, 4))
+        assertEquals(expected.drop(4), render(0.006, 6))
+    }
+
     @Test
     fun `wav skips padded metadata and streams partial reads`() {
         val bytes = wav(shortArrayOf(-32768, -1, 0, 32767), junk = true)

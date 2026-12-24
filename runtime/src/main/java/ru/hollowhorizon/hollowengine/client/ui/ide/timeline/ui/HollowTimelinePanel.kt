@@ -39,6 +39,7 @@ fun HollowTimelineEditor(
     showTracks: Boolean = true,
     emptyContent: HollowUiContent? = null,
 ) {
+    controller.laneEffects?.invoke()
     val bump = refresh
     val scroll = rememberScrollState()
     DisposableEffect(controller) {

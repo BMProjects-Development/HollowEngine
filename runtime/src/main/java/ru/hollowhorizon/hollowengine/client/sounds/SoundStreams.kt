@@ -22,7 +22,12 @@ object SoundStreams {
     fun handles(id: ResourceLocation) = id.path.substringAfterLast('.') in SoundSource.fileExtensions + SoundDecoders.extensions
 
     fun register(id: ResourceLocation, source: MediaSource, settings: SoundPlayback, start: Double, failure: (Throwable) -> Unit) {
-        streams[id] = Entry(source, settings, start, failure)
+        register(id, source, settings, start, null, failure)
+    }
+
+    internal fun register(id: ResourceLocation, source: MediaSource, settings: SoundPlayback, start: Double,
+                          region: AudioRegion?, failure: (Throwable) -> Unit) {
+        streams[id] = Entry(source, settings, start, region, failure)
     }
 
     fun remove(id: ResourceLocation) { streams.remove(id)?.close() }
@@ -49,17 +54,17 @@ object SoundStreams {
         }, Util.backgroundExecutor())
     }
 
-    private class Entry(val source: MediaSource, val settings: SoundPlayback, val start: Double, val failure: (Throwable) -> Unit) {
+    private class Entry(val source: MediaSource, val settings: SoundPlayback, val start: Double, val region: AudioRegion?, val failure: (Throwable) -> Unit) {
         private var closed = false
         private var stream: AudioStream? = null
         fun open(resources: ResourceProvider): AudioStream {
             synchronized(this) { check(!closed) { "Sound was stopped before its stream opened" } }
-            val opened = try {
-                PlaybackSoundStream({ SoundDecoders.open(source, resources) }, settings, start) { at ->
-                    SoundDecoders.openAt(source, resources, at)
-                }
+            fun decode(offset: Double) = PlaybackSoundStream({ SoundDecoders.open(source, resources) }, settings, offset) { at ->
+                SoundDecoders.openAt(source, resources, at)
             }
-            catch (error: Exception) { failure(error); throw error }
+            val opened = try {
+                if (region == null) decode(start) else AudioRegionStream(region, start, ::decode)
+            } catch (error: Exception) { failure(error); throw error }
             synchronized(this) {
                 if (closed) { opened.close(); error("Sound was stopped while opening its stream") }
                 stream = opened

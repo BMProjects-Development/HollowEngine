@@ -17,9 +17,10 @@ internal class AnimationSegmentActions(private val session: AnimationTimelineSes
     private class Selection(
         val clips: List<AnimationClipPlacement>,
         val events: Map<Int, TimelineEvent>,
+        val sounds: List<LocatedAudio>,
     ) {
-        val start = listOfNotNull(clips.minOfOrNull { it.start }, events.values.minOfOrNull { it.time }).min()
-        val end = listOfNotNull(clips.maxOfOrNull { it.end }, events.values.maxOfOrNull { it.time }).max()
+        val start = listOfNotNull(sounds.minOfOrNull { it.clip.start }, clips.minOfOrNull { it.start }, events.values.minOfOrNull { it.time }).min()
+        val end = listOfNotNull(sounds.maxOfOrNull { it.clip.end }, clips.maxOfOrNull { it.end }, events.values.maxOfOrNull { it.time }).max()
     }
 
     private var clipboard: Selection? = null
@@ -33,8 +34,9 @@ internal class AnimationSegmentActions(private val session: AnimationTimelineSes
             val index = events.segments.indexOf(pick.segment)
             index to (asset.events.getOrNull(index) ?: return null)
         }
-        if (picks.isEmpty() || selectedClips.size + selectedEvents.size != picks.size) return null
-        return Selection(selectedClips, selectedEvents)
+        val sounds = picks.filter { session.audio.target(it.lane) != null }.mapNotNull { asset.locateSound(it.segment.id) }
+        if (picks.isEmpty() || selectedClips.size + selectedEvents.size + sounds.size != picks.size) return null
+        return Selection(selectedClips, selectedEvents, sounds)
     }
 
     override fun copy(picks: List<SegmentPick>): Boolean {
@@ -47,7 +49,7 @@ internal class AnimationSegmentActions(private val session: AnimationTimelineSes
     override fun delete(picks: List<SegmentPick>): Boolean {
         val selected = selection(picks) ?: return false
         document.edit(label = TimelineEdits.DELETE_KEYS) { asset ->
-            asset.copy(
+            asset.withoutSounds(selected.sounds.mapTo(hashSetOf()) { it.clip.id }).copy(
                 clips = asset.clips - selected.clips.toSet(),
                 events = asset.events.filterIndexed { index, _ -> index !in selected.events },
             )
@@ -74,17 +76,23 @@ internal class AnimationSegmentActions(private val session: AnimationTimelineSes
             it.copy(time = it.time + shift, name = name)
         }
         val addedClips = selection.clips.map { it.copy(id = UUID.randomUUID().toString(), start = it.start + shift) }
+        val sounds = selection.sounds.map { (track, clip) ->
+            LocatedAudio(track, clip.copy(id = UUID.randomUUID().toString(), start = clip.start + shift))
+        }
         document.edit(label = label) {
             it.copy(
                 clips = it.clips + addedClips,
                 events = it.events + addedEvents,
                 duration = maxOf(it.duration, selection.end + shift),
-            )
+            ).let { base -> sounds.fold(base) { data, item -> data.withSound(item.track, item.clip) } }
         }
         addedClips.forEach(clips::reveal)
         if (addedEvents.isNotEmpty()) events.isListed = true
         session.sync()
         val picks = buildList {
+            for (lane in session.audio.lanes) for (segment in lane.segments) {
+                if (sounds.any { it.clip.id == segment.id }) add(SegmentPick(lane, segment))
+            }
             for (lane in clips.allLanes) for (segment in lane.segments) {
                 if (addedClips.any { it.id == segment.id }) add(SegmentPick(lane, segment))
             }
@@ -103,18 +111,22 @@ internal class AnimationSegmentActions(private val session: AnimationTimelineSes
 
     override fun commitBatch(picks: List<SegmentPick>): Boolean {
         val clipEdits = picks.filter { clips.isClipLane(it.lane) }.associate { it.segment.id to it.segment }
+        val soundEdits = picks.filter { session.audio.target(it.lane) != null }.associate { it.segment.id to it.segment }
         val eventEdits = picks.filter { it.lane === events }.associate { events.segments.indexOf(it.segment) to it.segment.start }
         document.history.transaction {
             document.edit(label = TimelineEdits.MOVE_KEYS) { asset ->
                 asset.copy(
+                    audio = asset.audio.map { track ->
+                        track.copy(clips = track.clips.map { clip -> soundEdits[clip.id]?.let(clip::edited) ?: clip })
+                    },
                     clips = asset.clips.map { clip ->
                         clipEdits[clip.id]?.let { clips.applySegmentToPlacement(clip, it) } ?: clip
                     },
                     events = asset.events.mapIndexed { i, event -> eventEdits[i]?.let { event.copy(time = it) } ?: event },
-                        duration = maxOf(asset.duration, picks.maxOfOrNull { it.segment.end } ?: 0f),
+                    duration = maxOf(asset.duration, picks.maxOfOrNull { it.segment.end } ?: 0f),
                 )
             }
-            picks.filter { it.lane !== events && !clips.isClipLane(it.lane) }
+            picks.filter { it.lane !== events && !clips.isClipLane(it.lane) && session.audio.target(it.lane) == null }
                 .forEach { it.lane.onEdit?.invoke(it.segment) }
         }
         session.sync()

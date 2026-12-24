@@ -2,6 +2,7 @@ package ru.hollowhorizon.hollowengine.client.ui.ide.timeline.ui
 
 import androidx.compose.runtime.*
 import org.lwjgl.glfw.GLFW
+import ru.hollowhorizon.hollowengine.client.ui.ide.HollowIdeFileDrag
 import ru.hollowhorizon.hollowengine.client.keymap.HollowKeys
 import ru.hollowhorizon.hollowengine.client.ui.*
 import ru.hollowhorizon.hollowengine.client.ui.ide.timeline.*
@@ -54,9 +55,23 @@ internal fun TimelineLanes(
     segmentTransforms.viewport = scroll.viewport
     TrackDopePointer(segmentTransforms)
     DopePointerWrap(segmentTransforms, scroll)
+    val files = if (controller.dropFile == null) Modifier else Modifier.dropTarget(
+        id = "timeline-files",
+        accepts = { item ->
+            val file = item.payload as? HollowIdeFileDrag
+            file != null && !file.isDirectory && controller.acceptsFile?.invoke(file.path) == true
+        },
+        onDrop = { item, x, y ->
+            val file = item.payload as? HollowIdeFileDrag ?: return@dropTarget false
+            val bounds = segmentTransforms.content
+            val lane = rowAt(y - bounds.y)?.lane
+            controller.dropFile?.invoke(lane, file.path, controller.timelineTimeAt(x - bounds.x, pxPerSec).coerceAtLeast(0f))
+            true
+        },
+    )
     Box(
         id = LaneContentId,
-        modifier = Modifier.size(contentWidth.px, surfaceHeight.px).onPlaced { segmentTransforms.content = it }
+        modifier = Modifier.size(contentWidth.px, surfaceHeight.px).onPlaced { segmentTransforms.content = it }.then(files)
             .input(draggable = true)
             .onPress { event ->
                 when {

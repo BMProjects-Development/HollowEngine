@@ -1,5 +1,6 @@
 package ru.hollowhorizon.hollowengine.client.scene
 
+import ru.hollowhorizon.hollowengine.client.sounds.AnimationAudioPlayer
 import ru.hollowhorizon.hollowengine.client.models.internal.animations.AnimationClip
 import ru.hollowhorizon.hollowengine.client.models.internal.animations.AuthoredAnimationClip
 import ru.hollowhorizon.hollowengine.client.vfx.SceneVfxEffects
@@ -57,6 +58,7 @@ class SceneAnimationPlayback : AutoCloseable {
     private var root: SceneObject? = null
     private var source: AnimationClip? = null
     private var inputs: Map<String, Float>? = null
+    internal val audio = AnimationAudioPlayer(preview = true)
     private var simulatedStep = 0
     private val controlled = mutableSetOf<SceneVfxEffects>()
 
@@ -65,6 +67,7 @@ class SceneAnimationPlayback : AutoCloseable {
     }
 
     override fun close() {
+        audio.close()
         controlled.forEach { it.releaseTimeline() }
         controlled.clear()
         val previous = root

@@ -45,6 +45,11 @@ class AnimationMoment(
 ) {
     internal var contributions: List<ClipContribution> = emptyList()
     internal var additive = false
+    internal var audioSource: Any? = null
+    internal var audioSpeed = 1f
+    internal var audioWeight = weight
+    internal var audioLoops = 0
+    internal var audioSeek = false
 }
 
 /**
@@ -63,6 +68,7 @@ data class AnimationAsset(
     val events: List<TimelineEvent> = emptyList(),
     @EncodeDefault private val formatVersion: Int = 2,
     val companionOwner: String = "",
+    val audio: List<AnimationAudioTrack> = emptyList(),
 ) {
     /** Companion references remain local when the owning asset and its folder move together. */
     internal fun relativeTo(id: String): AnimationAsset =

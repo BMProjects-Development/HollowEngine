@@ -104,7 +104,7 @@ internal fun AnimationEditorPanel(file: HollowIdeOpenFile) {
     }
 
     LaunchedEffect(state.selectedPath, state.selectedComponent) {
-        if (state.pick is AnimationPick.Playback || state.pick is AnimationPick.Clip) {
+        if (state.pick is AnimationPick.Playback || state.pick is AnimationPick.Clip || state.pick is AnimationPick.Audio) {
             session.timeline.selectSegment(null, null)
         }
         state.sceneLane = null
@@ -458,6 +458,7 @@ internal class AnimationEditorState(val document: HollowIdeAnimationDocument, va
     val session = AnimationTimelineSession(
         document,
         selfIdProvider = { animationId(path) },
+        previewView = { viewer.viewport.viewMatrix() },
     ) { viewer.mount.sceneRoot }.also { session ->
         session.onPick = { pick ->
             this.pick = pick

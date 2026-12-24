@@ -3,6 +3,9 @@ package ru.hollowhorizon.hollowengine.client.ui.ide.files.sounds
 import androidx.compose.runtime.*
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.isActive
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.currentCoroutineContext
+import javax.sound.sampled.AudioFormat
 import kotlinx.coroutines.withContext
 import net.minecraft.client.Minecraft
 import net.minecraft.resources.ResourceLocation
@@ -124,34 +127,7 @@ private class AudioFileState(path: String) {
     private var sound: ManagedSound? = null
 
     suspend fun load() {
-        val result = withContext(Dispatchers.IO) {
-            runCatching {
-                SoundDecoders.open(source, Minecraft.getInstance().resourceManager).use { stream ->
-                    val format = stream.format
-                    val channels = format.channels
-                    val blocks = ArrayList<Float>()
-                    var peak = 0
-                    var inBlock = 0
-                    var frames = 0L
-                    while (true) {
-                        val chunk = stream.read(CHUNK).order(ByteOrder.LITTLE_ENDIAN)
-                        if (!chunk.hasRemaining()) break
-                        while (chunk.remaining() >= channels * 2) {
-                            repeat(channels) { peak = max(peak, abs(chunk.short.toInt())) }
-                            frames++
-                            if (++inBlock == BLOCK) {
-                                blocks += peak / 32768f
-                                peak = 0
-                                inBlock = 0
-                            }
-                        }
-                    }
-                    if (inBlock > 0) blocks += peak / 32768f
-                    Triple(blocks.toFloatArray(), frames / format.sampleRate.toDouble(), format)
-                }
-            }
-        }
-        result.onSuccess { (blocks, seconds, format) ->
+        analyzeAudio(source).onSuccess { (blocks, seconds, format) ->
             peaks = blocks
             duration = seconds
             info = "${format.sampleRate.toInt()} Hz | ${if (format.channels == 1) text("mono") else text("stereo")}"
@@ -248,3 +224,39 @@ internal fun audioSourceOf(path: String): MediaSource {
 }
 
 private const val PACK_PREFIX = "resource://client/assets/"
+
+internal data class AudioWaveform(val peaks: FloatArray, val duration: Double, val format: AudioFormat)
+
+internal suspend fun analyzeAudio(source: MediaSource, limitSeconds: Double? = null): Result<AudioWaveform> {
+    return withContext(Dispatchers.IO) {
+        runCatching {
+            SoundDecoders.open(source, Minecraft.getInstance().resourceManager).use { stream ->
+                val format = stream.format
+                val channels = format.channels
+                require(channels in 1..2 && format.sampleRate > 0) { "Invalid audio format" }
+                val blocks = ArrayList<Float>()
+                var peak = 0
+                var inBlock = 0
+                var frames = 0L
+                val limit = limitSeconds?.let { (it * format.sampleRate).toLong().coerceAtLeast(1L) } ?: Long.MAX_VALUE
+                while (frames < limit) {
+                    currentCoroutineContext().ensureActive()
+                    val chunk = stream.read(CHUNK).order(ByteOrder.LITTLE_ENDIAN)
+                    if (!chunk.hasRemaining()) break
+                    while (frames < limit && chunk.remaining() >= channels * 2) {
+                        repeat(channels) { peak = max(peak, abs(chunk.short.toInt())) }
+                        frames++
+                        if (++inBlock == BLOCK) {
+                            blocks += peak / 32768f
+                            peak = 0
+                            inBlock = 0
+                        }
+                    }
+                }
+                if (inBlock > 0) blocks += peak / 32768f
+                require(frames > 0) { "No audio samples" }
+                AudioWaveform(blocks.toFloatArray(), frames / format.sampleRate.toDouble(), format)
+            }
+        }
+    }
+}

@@ -67,6 +67,10 @@ internal fun sceneEditorInspectorTarget(state: SceneEditorState, title: String):
             onRemoved = { state.animations.playbackPick = null },
         )
     }
+    val soundId = state.animations.audioPickId
+    if (soundId != null && activeSession != null) {
+        return audioInspectorTarget(activeSession, soundId) { state.animations.audioPickId = null }
+    }
     val clipPickId = state.animations.clipPickId
     if (clipPickId != null && activeSession != null) {
         val sceneRoot = activeSession.currentSceneRoot() ?: state.prefabDocument.root

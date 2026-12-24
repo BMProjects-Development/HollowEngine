@@ -42,6 +42,7 @@ internal fun PropertyAnimationTrack.componentKey(): AnimationComponentKey? {
 
 internal const val FIELD = "field|"
 internal const val BONE = "bone|"
+internal const val AUDIO = "audio"
 internal const val CLIP_WEIGHTS_GROUP_KEY = "clip_weights"
 internal const val EPSILON = 1e-4f
 internal const val KEY_EPSILON = 1e-5f
@@ -60,6 +61,7 @@ internal class AnimationTimelineTracks(
     private val document: EditableAnimation,
     private val clips: AnimationClipLanes,
     private val attachments: AnimationAttachments,
+    private val audio: AnimationAudioLanes,
 ) {
     private val animation get() = document.animation
     var restValue: (SceneAddress, NodeTrackProperty) -> Vec3f? = { _, _ -> null }
@@ -67,6 +69,7 @@ internal class AnimationTimelineTracks(
     private val properties = linkedMapOf<String, AnimProperty<*>>()
     private val bones = linkedMapOf<Pair<SceneAddress, NodeTrackProperty>, AnimProperty<*>>()
     val fieldTargets = linkedMapOf<String, Pair<AnimationComponentKey, String>>()
+    val volumeOwners = mutableMapOf<String, SceneAddress>()
     val groupKeys = hashMapOf<TrackGroup, String>()
     private val boneGroups = hashMapOf<SceneAddress, TrackGroup>()
     private val specs = hashMapOf<AnimationComponentKey, Any>()
@@ -116,6 +119,7 @@ internal class AnimationTimelineTracks(
         attachments.clearLanes()
         clips.clearObjectLanes()
         groupKeys.clear()
+        volumeOwners.clear()
         boneGroups.clear()
         fieldTargets.clear()
         properties.clear()
@@ -172,6 +176,17 @@ internal class AnimationTimelineTracks(
         clips.addObjectLanes { path ->
             val address = addressFor(path)
             addBone(address, byNode[address].orEmpty())
+        }
+        audio.volumeTracks { owner, clip ->
+            val path = listOf(animationText("audio_gain"))
+            val group = timeline.group(path)
+            groupKeys[group] = AUDIO
+            val property = timeline.addProperty(path, AnimProperty(
+                id = "audio|${clip.id}", name = clip.title(), type = FloatPropertyType(animationText("audio_gain")),
+                defaultValue = clip.playback.volume,
+            ))
+            volumeOwners[property.id] = owner
+            fill(property, listOf(TrackCurve(0, true, clip.volumeCurve.map { it.copy(time = it.time + clip.start) })))
         }
         clips.addWeightTracks(
             registerGroup = { group -> groupKeys[group] = CLIP_WEIGHTS_GROUP_KEY },
@@ -320,8 +335,17 @@ internal class AnimationTimelineTracks(
             }
         }
         val nextClips = clips.collectUpdatedClips(::propertyOf)
+        val sounds = animation.audio.map { track ->
+            track.copy(clips = track.clips.map { clip ->
+                val curve = propertyOf("audio|${clip.id}")?.curves?.firstOrNull()
+                if (curve == null) clip else clip.copy(volumeCurve = curve.keyframes.map {
+                    val key = it.toStored(curve)
+                    key.copy(time = (key.time - clip.start).coerceIn(0f, clip.length ?: animation.duration))
+                }.sortedBy { it.time })
+            })
+        }
         document.edit(recorded = false) {
-            it.copy(clips = nextClips, properties = nextProperties, nodes = nextNodes, duration = timeline.workAreaEnd)
+            it.copy(clips = nextClips, audio = sounds, properties = nextProperties, nodes = nextNodes, duration = timeline.workAreaEnd)
         }
     }
 

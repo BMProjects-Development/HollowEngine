@@ -23,6 +23,9 @@ private fun participantText(key: String) = "hollowengine.gui.ide.objects.partici
 internal fun participantMenu(state: SceneEditorState, address: SceneAddress?): List<UiDropdownItem> = buildList {
     val document = state.animations.embedded ?: return@buildList
     addAll(document.participantActions(address?.owner))
+    if (address != null) state.animations.session?.takeUnless { it.document.readOnly }?.let {
+        add(it.audio.addMenu(address, it.time))
+    }
     val actor = state.animations.participants.actors[address?.owner] ?: return@buildList
     add(UiDropdownItem(participantText("copy")) { state.copyParticipant(actor) })
 }

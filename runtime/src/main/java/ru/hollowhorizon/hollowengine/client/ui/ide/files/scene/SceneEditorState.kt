@@ -168,6 +168,7 @@ internal class SceneEditorState(
         gizmo.settle()
         selectionRevision++
         animations.playbackPick = null
+        animations.audioPickId = null
         animations.clipPickId = null
         selectionCleared = false
         selectedAddress = address

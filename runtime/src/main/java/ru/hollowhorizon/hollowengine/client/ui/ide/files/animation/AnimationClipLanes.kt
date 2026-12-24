@@ -3,6 +3,7 @@ package ru.hollowhorizon.hollowengine.client.ui.ide.files.animation
 import ru.hollowhorizon.hollowengine.client.history.UndoLabel
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.EditableAnimation
 import ru.hollowhorizon.hollowengine.client.ui.ide.timeline.*
+import ru.hollowhorizon.hollowengine.client.ui.widgets.UiDropdownItem
 import ru.hollowhorizon.hollowengine.common.animation.AnimationClipPlacement
 import ru.hollowhorizon.hollowengine.common.animation.TrackCurve
 import ru.hollowhorizon.hollowengine.common.animation.sceneTargetOf
@@ -20,6 +21,10 @@ internal class AnimationClipLanes(
     private val onSyncRequested: () -> Unit,
     private val onPickClip: (String?) -> Unit,
 ) {
+    var audioMenu: ((SceneAddress, Float) -> UiDropdownItem)? = null
+    fun laneTarget(lane: SegmentLane): SceneAddress? =
+        objectLanes.entries.firstOrNull { it.value === lane }?.let { SceneAddress.self(it.key) }
+
     val rootLane = SegmentLane(
         id = "nla-clips",
         name = animationText("lane_clips"),

@@ -65,6 +65,7 @@ class AnimationController(initialSpec: AnimationControllerLayerSpec) {
 
         val from = states[running.from] ?: current
         val to = states[running.to] ?: current
+        val start = context.animations.size
         val fromPose = from.sample(target, allowed, context) ?: AnimationPose()
 
         if (!running.entered) {
@@ -74,7 +75,10 @@ class AnimationController(initialSpec: AnimationControllerLayerSpec) {
 
         running.elapsed += context.deltaTime
         val factor = if (running.duration <= 0f) 1f else (running.elapsed / running.duration).coerceIn(0f, 1f)
+        val middle = context.animations.size
         val toPose = to.sample(target, allowed, context) ?: AnimationPose()
+        for (i in start until middle) context.animations[i].audioWeight *= 1f - factor
+        for (i in middle until context.animations.size) context.animations[i].audioWeight *= factor
 
         if (factor >= 1f) {
             stateId = running.to
@@ -159,7 +163,7 @@ class ClipState(private var spec: ClipStateSpec) : AnimationState {
         val sampleTime = playback.advance(animation.duration, spec.playMode, speed, context.deltaTime)
         playback.collect(motion)
         currentTime = playback.time
-        return animation.sampleAt(target, context, sampleTime, allowed, 1f).also {
+        return animation.sampleAt(target, context, sampleTime, allowed, 1f, this, speed, playback.loops).also {
             if (motion != null) it.motion = motion.delta
         }
     }

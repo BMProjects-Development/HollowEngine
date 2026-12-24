@@ -59,6 +59,14 @@ internal fun CutsceneAsset.dependencies(
             val path = if (track.target == null && track.node.isNotBlank()) SceneAddress.self(track.node) else track.target
             collect(target(path), prefix + track.property.name, shared = shared(path))
         }
+        for (track in asset.audio) {
+            fun sound(address: SceneAddress?) {
+                if (address != null) collect(target(address), prefix + "Audio", shared = shared(address))
+            }
+            sound(track.target)
+            sound(track.origin.target)
+            track.clips.forEach { sound(it.origin?.target) }
+        }
         for (attachment in asset.attachments) {
             val type = attachment.component.getString("type")
             collect(target(attachment.target), prefix + type, shared = shared(attachment.target))
@@ -120,6 +128,11 @@ internal fun CutsceneAsset.replaceParticipant(
     }
     val updated = animation.copy(
         attachments = attachments,
+        audio = animation.audio.filterNot { removed(it.target) }.map { track ->
+            val retained = track.clips.filterNot { removed((it.origin ?: track.origin).target) }
+            val origin = if (removed(track.origin.target)) track.origin.copy(target = null) else track.origin
+            track.copy(origin = origin, clips = retained).remap(::move)
+        },
         nodes = animation.nodes.filterNot { removed(it.target) }.map { it.copy(target = it.target?.let(::move)) },
         clips = animation.clips.filterNot { removed(it.target) || it.id in shared }.map { it.copy(target = it.target?.let(::move)) },
         properties = animation.properties.mapNotNull { track ->

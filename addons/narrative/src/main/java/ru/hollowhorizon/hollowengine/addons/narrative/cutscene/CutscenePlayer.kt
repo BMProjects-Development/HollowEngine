@@ -16,6 +16,7 @@ import ru.hollowhorizon.hollowengine.common.events.entity.player.PlayerEvent
 import ru.hollowhorizon.hollowengine.common.events.entity.EntityEvent
 import ru.hollowhorizon.hollowengine.HollowEngine
 import ru.hollowhorizon.hollowengine.client.render.WorldSceneBinding
+import ru.hollowhorizon.hollowengine.client.sounds.AnimationAudioPlayer
 import ru.hollowhorizon.hollowengine.client.render.WorldViews
 import ru.hollowhorizon.hollowengine.client.ui.HollowUiFrame
 import ru.hollowhorizon.hollowengine.client.ui.render.MinecraftUiRenderer
@@ -42,6 +43,8 @@ object CutscenePlayer {
         var frame: HollowUiFrame? = null
         val renderer = lazy { MinecraftUiRenderer() }
         val clock = if (stream?.shared == true) CutsceneClock() else null
+        val audio = AnimationAudioPlayer()
+        var audioSeek = run.seconds > 0f
         var generation = -1L
         private var changed = false
         private val listeners = if (run.asset.participants.isEmpty()) emptyList() else listOf(
@@ -61,6 +64,7 @@ object CutscenePlayer {
         }
 
         fun release(reason: CutsceneResult, notifyServer: Boolean) {
+            audio.close()
             listeners.forEach { it.close() }
             try {
                 run.finish(reason)
@@ -158,6 +162,8 @@ object CutscenePlayer {
     internal fun clock(id: UUID, ticks: Long, seconds: Float, generation: Long) = present { active ->
         if (active.stream?.id != id || generation < active.generation) return@present
         if (active.generation != generation) {
+            active.audioSeek = active.generation >= 0 || seconds > 0f
+            if (active.audioSeek) active.audio.close()
             active.generation = generation
             active.chunks?.generation = generation
             active.clock?.align(ticks)
@@ -230,9 +236,14 @@ object CutscenePlayer {
         }
         active.updateCast()
         if (active.run.follows) active.run.follow(CutsceneAnchors.target(active.run.anchor, player) ?: active.fallback)
-        if (!client.isPaused && active.chunks?.waiting != true) {
+        var wraps = 0
+        val playing = !client.isPaused && active.chunks?.waiting != true && !active.run.paused && active.run.speed > 0f
+        if (playing) {
             val delta = client.timer.realtimeDeltaTicks
-            active.run.advance(active.clock?.advance(delta) ?: (delta / ServerCutsceneRun.TICKS_PER_SECOND))
+            val elapsed = active.clock?.advance(delta) ?: (delta / ServerCutsceneRun.TICKS_PER_SECOND)
+            val run = active.run
+            if (run.loop && run.asset.duration > 0f) wraps = ((run.seconds + elapsed * run.speed) / run.asset.duration).toInt()
+            run.advance(elapsed)
         }
         active.run.result?.let {
             release(it)
@@ -245,6 +256,12 @@ object CutscenePlayer {
         val frame = if (width > 0f && height > 0f) active.view.frame(width, height, now) else null
         active.frame = frame?.takeIf {
             active.chunks?.prepare(active.run, it, now) != false && (active.clock == null || active.generation >= 0)
+        }
+        if (active.frame != null || !active.audioSeek) {
+            val run = active.run
+            active.audio.update(run.root, run.asset.animation, run.seconds, playing && active.frame != null,
+                run.speed, seek = active.audioSeek, loops = wraps)
+            active.audioSeek = false
         }
         active.frame?.let {
             it.prepareCameraImages(window.width, window.height)

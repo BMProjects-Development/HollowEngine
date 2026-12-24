@@ -94,6 +94,7 @@ class ModelAnimator {
             if (sampled == null) return@forEach
             val finalWeight = weight * sampled.weightScale
             if (finalWeight <= 0f) return@forEach
+            if (layer !is ClipLayer) for (i in first until context.animations.size) context.animations[i].audioWeight *= finalWeight
 
             context.motionFrame?.let { frame ->
                 val motion = sampled.pose.motion

@@ -3,6 +3,7 @@
 package ru.hollowhorizon.hollowengine.client.ui.ide.timeline
 
 import ru.hollowhorizon.hollowengine.common.animation.DiscreteValue
+import ru.hollowhorizon.hollowengine.client.ui.HollowUiContent
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
@@ -42,6 +43,9 @@ class TimelineController(override val history: UndoHistory = UndoHistory()) : Un
     /** Lanes of segments that stand on their own above the groups, such as a montage's clips. */
     val lanes = mutableStateListOf<SegmentLane>()
 
+    internal var laneEffects: HollowUiContent? = null
+    internal var acceptsFile: ((String) -> Boolean)? = null
+    internal var dropFile: ((SegmentLane?, String, Float) -> Unit)? = null
     var currentTime by mutableStateOf(0f)
     var isPlaying by mutableStateOf(false)
     var workAreaEnd by mutableStateOf(10f)
@@ -201,16 +205,24 @@ class TimelineController(override val history: UndoHistory = UndoHistory()) : Un
         return findIn(groups)
     }
 
+    internal var seekGeneration = 0
+        private set
+    internal var loopCount = 0
+        private set
+
     fun onUpdate(deltaSeconds: Float) {
         if (isPlaying) {
-            val by = deltaSeconds * playbackSpeed.value
-            applyCurrentTime(currentTime + by)
-
             val end = workAreaEnd
-            if (currentTime >= end) {
-                applyCurrentTime(0f)
-                if (playbackMode.value == PlaybackMode.ONCE) {
+            val next = currentTime + deltaSeconds * playbackSpeed.value
+            when {
+                next < end -> setPlayhead(next)
+                end > 0f && playbackMode.value == PlaybackMode.LOOP -> {
+                    loopCount += (next / end).toInt()
+                    setPlayhead(next % end)
+                }
+                else -> {
                     isPlaying = false
+                    setPlayhead(0f)
                 }
             }
         }
@@ -225,6 +237,11 @@ class TimelineController(override val history: UndoHistory = UndoHistory()) : Un
     }
 
     fun applyCurrentTime(time: Float) {
+        if (time != currentTime) seekGeneration++
+        setPlayhead(time)
+    }
+
+    private fun setPlayhead(time: Float) {
         currentTime = time.coerceIn(0f, workAreaEnd)
         onTimeChanged?.invoke()
     }

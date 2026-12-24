@@ -184,7 +184,7 @@ internal class BoundAnimationPlan(
         stack.remove(asset)
         return parts.mapValues { (_, part) ->
             asset.copy(clips = part.clips, nodes = part.nodes, properties = part.fields,
-                attachments = part.attachments, events = emptyList())
+                attachments = part.attachments, events = emptyList(), audio = emptyList())
         }
     }
 

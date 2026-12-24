@@ -28,6 +28,7 @@ class TimelineSegment(
     sourceDuration: Float? = null,
     playMode: AnimationPlayMode? = null,
     val supportsTimeStretch: Boolean = false,
+    val point: Boolean = false,
     badge: String? = null,
     var onOpenSource: (() -> Unit)? = null,
 ) {
@@ -36,6 +37,17 @@ class TimelineSegment(
     var label by mutableStateOf(label)
     var fadeIn by mutableStateOf(fadeIn)
     var fadeOut by mutableStateOf(fadeOut)
+    /** Keep the opposite edge first, even when a resize cuts through its entire fade. */
+    internal fun setFades(rise: Float, fall: Float, editingStart: Boolean) {
+        if (editingStart) {
+            fadeOut = fall.coerceIn(0f, length)
+            fadeIn = rise.coerceIn(0f, length - fadeOut)
+        } else {
+            fadeIn = rise.coerceIn(0f, length)
+            fadeOut = fall.coerceIn(0f, length - fadeIn)
+        }
+    }
+
     var trimIn by mutableStateOf(trimIn)
     var speed by mutableStateOf(speed)
     var sourceDuration by mutableStateOf(sourceDuration)
@@ -114,6 +126,8 @@ class SegmentLane(
     val compact: Boolean = markers,
 ) {
     var nameState by mutableStateOf(name)
+    internal var crossfades = !exclusive
+    internal var waveform: ((TimelineSegment) -> SegmentWaveform?)? = null
     val segments = mutableStateListOf<TimelineSegment>()
 
     /** Whether the lane has a row in the track list; the owner decides, and the author can close it. */
@@ -194,3 +208,7 @@ interface SegmentActions {
     fun delete(picks: List<TimelineController.SegmentPick>): Boolean = false
     fun commitBatch(picks: List<TimelineController.SegmentPick>): Boolean = false
 }
+
+internal class SegmentWaveform(
+    val peaks: FloatArray, val duration: Double, val period: Float?, val phase: Float,
+)

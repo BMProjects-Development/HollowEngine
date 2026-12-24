@@ -7,8 +7,22 @@ import ru.hollowhorizon.hollowengine.common.animation.AnimationNla
 /** Playback resolves its clock and weight before sampling. Sampling never advances playback or emits events. */
 internal fun AnimationClip.sampleAt(
     target: PoseTarget, context: AnimatorEvaluationContext, seconds: Float, allowed: Set<Int>, weight: Float,
-): AnimationPose = asset?.sampleAt(target, context, seconds, allowed, weight)
-    ?: samplePose(target, seconds, allowed, context.molang)
+    audioSource: Any? = null, speed: Float = 1f, loops: Int = 0, seek: Boolean = false,
+): AnimationPose {
+    val authored = asset ?: return samplePose(target, seconds, allowed, context.molang)
+    val first = context.animations.size
+    val pose = authored.sampleAt(target, context, seconds, allowed, weight)
+    if (context.isClientSide && audioSource != null && context.animations.size > first &&
+        (authored.audio.isNotEmpty() || authored.clips.isNotEmpty())) {
+        context.animations.last().let {
+            it.audioSource = audioSource
+            it.audioSpeed = speed
+            it.audioLoops = loops
+            it.audioSeek = seek
+        }
+    }
+    return pose
+}
 
 internal fun AnimationAsset.sampleAt(
     target: PoseTarget, context: AnimatorEvaluationContext, seconds: Float, allowed: Set<Int>, weight: Float,

@@ -155,6 +155,7 @@ internal class SceneParticipants(
             if (visibilityChanged) publishVisible(root)
             player.seek(root, plan.getValue(root), timeline.time, data, shown.getValue(root), batch)
             batch.evaluate()
+            timeline.evaluateAudio(player, root)
             error = null
         } catch (failure: IllegalArgumentException) {
             error = failure.message ?: failure.javaClass.simpleName

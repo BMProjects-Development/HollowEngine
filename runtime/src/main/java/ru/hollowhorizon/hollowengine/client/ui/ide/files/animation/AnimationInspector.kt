@@ -72,6 +72,7 @@ internal fun animationInspectorTarget(
         )
 
         is AnimationPick.Component -> return componentInspectorTarget(state, pick.key, bones)
+        is AnimationPick.Audio -> return audioInspectorTarget(state.session, pick.id) { state.pick = null }
         is AnimationPick.Clip -> return clipInspectorTarget(state.session, pick.id, bones) { state.pick = null }
         null -> Unit
     }

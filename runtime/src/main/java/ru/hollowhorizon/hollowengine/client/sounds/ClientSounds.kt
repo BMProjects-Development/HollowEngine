@@ -68,12 +68,20 @@ object ClientSounds {
         start: Double = 0.0,
         pauseWithGame: Boolean,
         onEnd: ((playedThrough: Boolean) -> Unit)? = null,
+    ): ManagedSound = playSource(source, settings, emitter, id, timeoutSeconds, start, pauseWithGame, onEnd)
+
+    internal fun playSource(
+        source: SoundSource, settings: SoundPlayback, emitter: SoundEmitter,
+        id: String = UUID.randomUUID().toString(), timeoutSeconds: Float = DEFAULT_TIMEOUT,
+        start: Double, pauseWithGame: Boolean, onEnd: ((Boolean) -> Unit)? = null, region: AudioRegion? = null,
+        previewListeners: List<ListeningPoint>? = null,
     ): ManagedSound {
         check(Minecraft.getInstance().isSameThread) { "Play sounds on the client thread" }
         require(timeoutSeconds.isFinite() && timeoutSeconds >= 0f)
         replays.remove(id)
         sounds[id]?.let { playing ->
-            if (start == 0.0 && playing.reconfigure(source, settings, emitter)) {
+            if (start == 0.0 && playing.region == region && playing.reconfigure(source, settings, emitter)) {
+                playing.previewListeners = previewListeners
                 playing.configureGamePause(pauseWithGame, engineHeld)
                 onEnd?.let { playing.onEnd = it }
                 return playing
@@ -83,7 +91,8 @@ object ClientSounds {
             replaced.onEnd = null
             replaced.close()
         }
-        val sound = ManagedSound(id, source, settings, emitter, start.coerceAtLeast(0.0), pauseWithGame)
+        val sound = ManagedSound(id, source, settings, emitter, start.coerceAtLeast(0.0), region, pauseWithGame)
+        sound.previewListeners = previewListeners
         sound.timeoutSeconds = timeoutSeconds
         sound.onEnd = onEnd
         sounds[id] = sound

@@ -34,6 +34,7 @@ class ManagedSound internal constructor(
     settings: SoundPlayback,
     private var emitter: SoundEmitter,
     internal val start: Double = 0.0,
+    internal val region: AudioRegion? = null,
     pauseWithGame: Boolean = true,
 ) : AbstractTickableSoundInstance(
     SoundEvent.createVariableRangeEvent(input.eventLocation()),
@@ -69,6 +70,7 @@ class ManagedSound internal constructor(
     private var falloffGain = 1f
     private var dopplerShift = 1f
     private var spread = 0f
+    internal var previewListeners: List<ListeningPoint>? = null
     private var spatialized = true
 
     /** When the fade before stopping began, in nanoseconds, and how long it lasts. */
@@ -110,7 +112,7 @@ class ManagedSound internal constructor(
         eventPitch = selected?.pitch?.sample(random) ?: 1f
         eventRange = selected?.attenuationDistance?.toFloat() ?: DEFAULT_RANGE
         resolved = true
-        SoundStreams.register(streamId, source, settings, start) { error ->
+        SoundStreams.register(streamId, source, settings, start, region) { error ->
             Minecraft.getInstance().execute { failure = error; close() }
         }
         sound = object : Sound(
@@ -213,7 +215,7 @@ class ManagedSound internal constructor(
         if (settings.mode == SoundMode.GLOBAL) return placeAtListener()
         val shape = state.shape
         val nearest = Vector3f()
-        val listeners = CameraAudio.listeners
+        val listeners = previewListeners ?: CameraAudio.listeners
         val from: Vec3
         fun sample(position: Vec3): Vec3 {
             val depth = shape?.depth(position, nearest) ?: state.position.distanceTo(position).toFloat()
@@ -308,7 +310,7 @@ class ManagedSound internal constructor(
         if (started && !isPaused && updatesWhile(enginePaused)) position += seconds * pitchPlayed()
     }
 
-    private fun pitchPlayed(): Float = Mth.clamp(getPitch(), MIN_PITCH, MAX_PITCH)
+    private fun pitchPlayed(): Float = if (region != null) getPitch() else Mth.clamp(getPitch(), MIN_PITCH, MAX_PITCH)
 
     private fun categoryVolume(): Float {
         val category = source

@@ -5,12 +5,16 @@ import net.minecraft.client.resources.sounds.SoundInstance
 import net.minecraft.client.sounds.ChannelAccess
 import net.minecraft.sounds.SoundSource
 import net.minecraft.world.phys.Vec3
+import org.joml.Matrix4f
 import org.joml.Quaterniond
 import org.joml.Vector3d
+import org.joml.Vector3f
 import ru.hollowhorizon.hollowengine.client.render.WorldViews
+import ru.hollowhorizon.hollowengine.common.scene.Scene
 import ru.hollowhorizon.hollowengine.common.scene.SceneObject
 import ru.hollowhorizon.hollowengine.common.scene.forEachAudioListener
 import ru.hollowhorizon.hollowengine.common.scene.worldPosition
+import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
 import kotlin.math.exp
 
 internal class ListeningPoint(
@@ -53,23 +57,43 @@ internal object CameraAudio {
         restore = false
     }
 
+    private fun listener(node: SceneObject, gain: Float): ListeningPoint? {
+        val eye = node.worldPosition()
+        val turn = node.scene.context.worldSpace().rotation * node.worldTransform.getRotation()
+        if (!eye.isFinite || !turn.sqrLength().isFinite() || turn.sqrLength() <= 0f) return null
+        val view = Quaterniond(turn.x.toDouble(), turn.y.toDouble(), turn.z.toDouble(), turn.w.toDouble())
+            .normalize().conjugate()
+        return ListeningPoint(Vec3(eye.x, eye.y, eye.z), view, gain)
+    }
+
+    /** Preview listeners belong to one document and never redirect the game's other sounds. */
+    fun preview(scene: Scene, viewport: (() -> Matrix4f)?) = buildList {
+        scene.forEachAudioListener { node, volume -> listener(node, volume)?.let(::add) }
+        if (isEmpty() && viewport != null) {
+            val view = viewport()
+            val eye = view.originAffine(Vector3f())
+            val space = scene.context.worldSpace()
+            val point = space.toWorld(Vec3f(eye.x, eye.y, eye.z))
+            val turn = space.rotation
+            val rotation = Quaterniond(turn.x.toDouble(), turn.y.toDouble(), turn.z.toDouble(), turn.w.toDouble())
+            val orientation = view.getNormalizedRotation(Quaterniond()).mul(rotation.normalize().conjugate())
+            add(ListeningPoint(Vec3(point.x, point.y, point.z), orientation, 1f))
+        }
+    }
+
     fun update(seconds: Float) {
         val next = mutableMapOf<SceneObject, ListeningPoint>()
         for (connection in WorldViews.primary.context.snapshot()) {
             if (connection.replaces != null) continue
             connection.binding.scene.forEachAudioListener { node, volume ->
-                val eye = node.worldPosition()
-                val turn = node.scene.context.worldSpace().rotation * node.worldTransform.getRotation()
-                if (!eye.isFinite || !turn.sqrLength().isFinite() || turn.sqrLength() <= 0f) return@forEachAudioListener
-                val view = Quaterniond(turn.x.toDouble(), turn.y.toDouble(), turn.z.toDouble(), turn.w.toDouble())
-                    .normalize().conjugate()
-                val position = Vec3(eye.x, eye.y, eye.z)
+                val point = listener(node, volume) ?: return@forEachAudioListener
+                val position = point.position
                 val old = points[node]
                 val velocity = if (old == null || seconds <= 0f) Vec3.ZERO else {
                     val keep = exp(-seconds / 0.15).toDouble()
                     old.velocity.scale(keep).add(position.subtract(old.position).scale((1.0 - keep) / seconds))
                 }
-                next[node] = ListeningPoint(position, view, volume, velocity)
+                next[node] = ListeningPoint(position, point.view, volume, velocity)
             }
         }
         restore = points.isNotEmpty() && next.isEmpty()

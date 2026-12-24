@@ -75,6 +75,7 @@ internal class SceneAnimationHost(
         private set
 
     var playbackPick by mutableStateOf<PlaybackPick?>(null)
+    var audioPickId by mutableStateOf<String?>(null)
     var clipPickId by mutableStateOf<String?>(null)
 
     val hasActiveTimeline: Boolean get() = session != null
@@ -167,6 +168,7 @@ internal class SceneAnimationHost(
         participants.close()
         saveIfModified()
         playbackPick = null
+        audioPickId = null
         clipPickId = null
         playback.close()
         if (option == null) {
@@ -182,9 +184,13 @@ internal class SceneAnimationHost(
                 ?: AnimationFormat.write(AnimationAsset(duration = 5f))
             HollowIdeAnimationDocument(bytes, locked = option.filePath == null, history = prefabDocument.history, sourceId = option.animId)
         }
-        val nextSession = AnimationTimelineSession(doc, selfIdProvider = { option.animId }) { preview.previewRoot }.apply {
+        val nextSession = AnimationTimelineSession(
+            doc, selfIdProvider = { option.animId },
+            previewView = if (option.embedded) null else preview.viewport::viewMatrix,
+        ) { preview.previewRoot }.apply {
             onPick = { pick ->
                 playbackPick = if (pick is AnimationPick.Playback) pick.pick else null
+                audioPickId = (pick as? AnimationPick.Audio)?.id
                 clipPickId = if (pick is AnimationPick.Clip) pick.id else null
             }
             sync(prefabDocument.configurationRevision)

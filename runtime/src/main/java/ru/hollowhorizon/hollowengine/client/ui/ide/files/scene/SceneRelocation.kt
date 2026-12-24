@@ -74,6 +74,15 @@ internal fun AnimationAsset.unresolvedTargets(root: SceneObject): Set<String> = 
         } else checkPath(track)
     }
     clips.forEach(::checkPath)
+    for (track in audio) {
+        fun checkSound(address: SceneAddress?) {
+            if (address != null && !address.isExternal && !address.isScene && root.resolveAddress(address) == null)
+                add(address.path.joinToString("/"))
+        }
+        checkSound(track.target)
+        checkSound(track.origin.target)
+        track.clips.forEach { checkSound(it.origin?.target) }
+    }
     fun owner(track: AnimationTarget): ComponentOwner? =
         if (track.target == SceneAddress.scene()) root.scene else checkPath(track)
     val temporary = attachments.mapNotNull { attachment ->
@@ -114,6 +123,7 @@ internal fun AnimationAsset.relocated(from: List<String>, to: List<String>, root
             )
         },
         clips = clips.map { it.copy(target = it.target?.let(::move)) },
+        audio = audio.map { it.remap(::move) },
         attachments = attachments.map {
             val data = it.component.copy()
             SceneAddressRewriter.remapLocal(data, ::move)

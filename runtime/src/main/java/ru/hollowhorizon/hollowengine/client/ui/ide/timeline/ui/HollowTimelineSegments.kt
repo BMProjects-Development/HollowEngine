@@ -231,7 +231,7 @@ private fun Block(
         refresh()
     }
 
-    if (lane.markers) {
+    if (lane.markers || segment.point) {
         Box(
             id = "marker-${lane.id}-${segment.id}",
             tags = buildList {
@@ -269,7 +269,7 @@ private fun Block(
             .border(1.px, borderColor, radius = 4f).clip()
             .then(if (lane.compact) Modifier.tooltipOnHover("${segment.label} | ${formatSegmentRange(segment)}") else Modifier)
             .drawBehind(key = listOf(width.roundToInt(), height.roundToInt(), selected, color, row.visible)) {
-                if (!lane.compact) drawDiagonalHatching(width, height, stripeColor)
+                if (!lane.compact && lane.waveform == null) drawDiagonalHatching(width, height, stripeColor)
                 if (width > 4f) {
                     drawRect(
                         UiRect(1f, 1f, (width - 2f).coerceAtLeast(0f), 1f),
@@ -279,12 +279,13 @@ private fun Block(
             }.input(hoverable = true, clickable = true, draggable = true).cursor(UiCursorShape.MOVE)
             .onPress { event -> press(event, SegmentGrip.MOVE) }.onDrag(::move).onRelease { release() },
     ) {
-        if (segment.fadeIn > 0f) Fade(0f, segment.fadeIn * pxPerSec, height, rising = true)
-        if (segment.fadeOut > 0f) Fade(
-            width - segment.fadeOut * pxPerSec, segment.fadeOut * pxPerSec, height, rising = false
-        )
+        val rise = minOf(width, segment.fadeIn * pxPerSec)
+        val fall = minOf(width, segment.fadeOut * pxPerSec)
+        if (rise > 0f) Fade(0f, rise, height, rising = true)
+        if (fall > 0f) Fade(width - fall, fall, height, rising = false)
         CycleDots(segment, width, height, pxPerSec, alphaScale)
-        if (!lane.exclusive) {
+        lane.waveform?.invoke(segment)?.let { wave -> SegmentWave(wave, segment, width, height, pxPerSec, x, color) }
+        if (lane.crossfades) {
             CrossfadeOverlays(lane, segment, level, levels, width, height, pxPerSec)
         }
         val textWidth = (width - 12f).coerceAtLeast(0f)
@@ -294,7 +295,7 @@ private fun Block(
                 tags = listOf("timeline-segment-label"),
                 modifier = Modifier.position(6.px, 2.px).size(textWidth.px, 11.px).inputTransparent(),
             )
-            if (showSubtitle) {
+            if (showSubtitle && lane.waveform == null) {
                 Text(
                     formatSegmentRange(segment),
                     tags = listOf("timeline-segment-sublabel"),
@@ -622,7 +623,7 @@ private fun drag(
             val nextLength = (end - start).coerceAtLeast(minimum)
             segment.start = start
             segment.length = nextLength
-            segment.fadeIn = drag.fadeIn.coerceAtMost(segment.length - segment.fadeOut)
+            segment.setFades(drag.fadeIn, drag.fadeOut, editingStart = true)
             if (stretching) {
                 val contentSpan = drag.length * drag.speed
                 segment.trimIn = drag.trimIn
@@ -650,7 +651,7 @@ private fun drag(
             val wanted = snapTimelineTime(end + delta).let { stick(it, cycleMagnets) ?: it }
             val nextLength = (wanted.coerceAtMost(right) - drag.start).coerceAtLeast(minOf(MinLength, drag.length))
             segment.length = nextLength
-            segment.fadeOut = drag.fadeOut.coerceAtMost(segment.length - segment.fadeIn)
+            segment.setFades(drag.fadeIn, drag.fadeOut, editingStart = false)
             segment.trimIn = drag.trimIn
             if (stretching) {
                 val contentSpan = drag.length * drag.speed
@@ -663,8 +664,8 @@ private fun drag(
             }
         }
 
-        SegmentGrip.FADE_IN -> segment.fadeIn = (drag.fadeIn + delta).coerceIn(0f, segment.length - segment.fadeOut)
-        SegmentGrip.FADE_OUT -> segment.fadeOut = (drag.fadeOut - delta).coerceIn(0f, segment.length - segment.fadeIn)
+        SegmentGrip.FADE_IN -> segment.setFades(drag.fadeIn + delta, drag.fadeOut, editingStart = true)
+        SegmentGrip.FADE_OUT -> segment.setFades(drag.fadeIn, drag.fadeOut - delta, editingStart = false)
     }
     drag.moved = true
 }

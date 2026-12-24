@@ -1,5 +1,6 @@
 package ru.hollowhorizon.hollowengine.client.ui.ide.files.animation
 
+import org.joml.Matrix4f
 import ru.hollowhorizon.hollowengine.client.history.UndoLabel
 import ru.hollowhorizon.hollowengine.client.scene.SceneAnimationPlayback
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.EditableAnimation
@@ -23,6 +24,7 @@ internal sealed interface AnimationPick {
     data class Playback(val pick: PlaybackPick) : AnimationPick
     data class Component(val key: AnimationComponentKey) : AnimationPick
     data class Clip(val id: String) : AnimationPick
+    data class Audio(val id: String) : AnimationPick
 }
 
 private val animationClipboard = TimelineClipboard()
@@ -30,6 +32,7 @@ private val animationClipboard = TimelineClipboard()
 internal class AnimationTimelineSession(
     internal val document: EditableAnimation,
     selfIdProvider: () -> String? = { null },
+    private val previewView: (() -> Matrix4f)? = null,
     sceneRoot: () -> SceneObject?,
 ) {
     val timeline = TimelineController(document.history)
@@ -57,14 +60,19 @@ internal class AnimationTimelineSession(
 
     private val preview = AnimationPreviewEdits(timeline)
     val attachments = AnimationAttachments(document, { onPick?.invoke(it) }, preview::releaseComponent)
-    private val tracks = AnimationTimelineTracks(timeline, document, clips, attachments)
-    val listing: AnimationTrackListing = AnimationTrackListing(timeline, clips, tracks)
+    val audio = AnimationAudioLanes(this)
+    internal val actorLabels get() = attachments.actorLabels
+    internal val actorRoots get() = attachments.actors
+    private val tracks = AnimationTimelineTracks(timeline, document, clips, attachments, audio)
+    val listing: AnimationTrackListing = AnimationTrackListing(timeline, clips, tracks, audio)
     private val recorder = AnimationKeyRecorder(listing, timeline, tracks, preview, attachments)
     private var builtFor = -1
     private var builtScene: Any? = null
     private var loaded: AnimationAsset? = null
     private val animation: AnimationAsset get() = document.animation
 
+    private var lastSeek = 0
+    private var lastLoop = 0
     val time: Float get() = timeline.currentTime
 
     val isRecording: Boolean get() = timeline.isRecording
@@ -86,6 +94,7 @@ internal class AnimationTimelineSession(
         timeline.segmentActions = AnimationSegmentActions(this)
         timeline.lanes += clips.rootLane
         timeline.lanes += playback.lanes
+        audio.install()
     }
 
     fun setParticipants(actors: Map<UUID, ParticipantPreview>) {
@@ -109,6 +118,7 @@ internal class AnimationTimelineSession(
                 val after = asset.attachments[i]
                 before.id != after.id || before.target != after.target || before.component != after.component
             } ||
+            previous.audio != asset.audio ||
             previous.clips.map { it.target }.distinct() != asset.clips.map { it.target }.distinct() ||
             previous.clips.filter { it.weightCurve.isNotEmpty() } != asset.clips.filter { it.weightCurve.isNotEmpty() }
         timeline.workAreaEnd = asset.duration.takeIf { it > AnimationClipPlacement.DURATION_EPSILON } ?: MIN_DURATION
@@ -135,9 +145,10 @@ internal class AnimationTimelineSession(
         val picks = timeline.selectedSegments.map { it.lane.id to it.segment.id }
         playback.refresh()
         clips.refreshSegments()
+        audio.refresh()
         attachments.refresh(tracks::specOf)
         if (picks.isEmpty()) return
-        val lanes = (clips.allLanes + playback.lanes + attachments.lanes).associateBy { it.id }
+        val lanes = (clips.allLanes + playback.lanes + attachments.lanes + audio.lanes).associateBy { it.id }
         val again = picks.mapNotNull { (laneId, id) ->
             val lane = lanes[laneId] ?: return@mapNotNull null
             val segment = lane.segments.firstOrNull { it.id == id } ?: return@mapNotNull null
@@ -507,6 +518,15 @@ internal class AnimationTimelineSession(
     fun evaluate(playback: SceneAnimationPlayback, root: SceneObject, data: Map<String, Float>) {
         val asset = animation
         playback.seek(root, asset, time, data, withHeldAnimation(asset))
+        evaluateAudio(playback, root)
+    }
+
+    fun evaluateAudio(playback: SceneAnimationPlayback, root: SceneObject) {
+        playback.audio.update(root, animation, time, timeline.isPlaying, timeline.playbackSpeed.value,
+            seek = timeline.seekGeneration != lastSeek, loops = (timeline.loopCount - lastLoop).coerceAtLeast(0),
+            previewView = previewView, audible = audio::audible)
+        lastSeek = timeline.seekGeneration
+        lastLoop = timeline.loopCount
     }
 
     fun keyBone(address: SceneAddress, property: NodeTrackProperty, value: Vec3f) {

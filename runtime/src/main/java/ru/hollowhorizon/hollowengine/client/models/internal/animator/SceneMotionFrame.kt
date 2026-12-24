@@ -35,6 +35,13 @@ internal fun AnimatorEvaluationContext.playedMotion(asset: AnimationAsset?, targ
 internal class AnchoredClock {
     private var previousTick: Long? = null
     private var previousPartial = 0f
+    private var audioOrigin: Long? = null
+    private var audioStart = 0f
+    private var cycle = 0
+    var loops = 0
+        private set
+    var seeking = false
+        private set
 
     fun advance(
         layer: ClipAnimationLayerSpec, asset: AnimationAsset, context: AnimatorEvaluationContext,
@@ -57,6 +64,16 @@ internal class AnchoredClock {
 
         if (elapsed > before) motion?.span(start + before, start + elapsed, layer.playMode)
         val time = start + elapsed
+        if (context.isClientSide) {
+            val current = if (layer.playMode == AnimationPlayMode.Loop && asset.duration > 0f)
+                (time / asset.duration).toInt() else 0
+            seeking = if (audioOrigin == null) now > origin + 1 || start > 0f
+                else audioOrigin != origin || audioStart != start || current < cycle
+            loops = if (seeking) 0 else current - cycle
+            cycle = current
+            audioOrigin = origin
+            audioStart = start
+        }
         return if (layer.playMode == AnimationPlayMode.Once || asset.duration <= 0f) time
         else wrapTime(time, asset.duration, layer.playMode, false).sampleTime
     }

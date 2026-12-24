@@ -457,8 +457,9 @@ class ClipLayer(clip: ClipAnimationLayerSpec) : SpecLayer(clip) {
         val authored = animation.asset
 
         val motion = context.playedMotion(authored, target)
+        val anchoredTime = clip.startGameTime != null || clip.anchorGameTime != null
         val over = when {
-            authored != null && (clip.startGameTime != null || clip.anchorGameTime != null) -> {
+            authored != null && anchoredTime -> {
                 val pace = speed.coerceAtLeast(MIN_SPEED)
                 val stepped = anchored.advance(clip, authored, context, pace, motion)
                 currentTime = stepped.coerceIn(0f, authored.duration)
@@ -486,7 +487,8 @@ class ClipLayer(clip: ClipAnimationLayerSpec) : SpecLayer(clip) {
         val sampleTime = currentTime
         val allowed = mask(target)
         return LayerPose(
-            pose = animation.sampleAt(target, context, sampleTime, allowed, currentWeight * fadeOut).also {
+            pose = animation.sampleAt(target, context, sampleTime, allowed, currentWeight * fadeOut,
+                this, speed, if (anchoredTime) anchored.loops else playback.loops, anchoredTime && anchored.seeking).also {
                 if (motion != null) it.motion = motion.delta
             },
             weightScale = fadeOut,
@@ -546,6 +548,8 @@ class ProceduralLayer(procedural: ProceduralLayerSpec) : SpecLayer(procedural) {
 
 /** Where playback of one clip currently is, and which way it is going. */
 class ClipPlayback {
+    internal var loops = 0
+        private set
     private var spanStart = 0f
     private var spanEnd = 0f
     private var mode = AnimationPlayMode.Once
@@ -579,6 +583,7 @@ class ClipPlayback {
 
     fun advance(duration: Float, playMode: AnimationPlayMode, speed: Float, deltaTime: Float): Float {
         mode = playMode
+        loops = 0
         spanStart = if (reversed && mode == AnimationPlayMode.PingPong) 2f * duration - time else time
         spanEnd = spanStart
         if (duration <= 0f) {
@@ -592,6 +597,7 @@ class ClipPlayback {
         }
 
         spanEnd += speed * deltaTime
+        if (playMode == AnimationPlayMode.Loop) loops = (spanEnd / duration).toInt().coerceAtLeast(0)
         val rawTime = time + speed * deltaTime * if (reversed) -1f else 1f
         val result = wrapTime(rawTime, duration, playMode, reversed)
         time = result.time

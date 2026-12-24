@@ -12,6 +12,7 @@ internal class AnimationTrackListing(
     private val timeline: TimelineController,
     private val clips: AnimationClipLanes,
     private val tracks: AnimationTimelineTracks,
+    private val audio: AnimationAudioLanes,
 ) : TrackListing {
     private val groupKeys get() = tracks.groupKeys
     private val hidden = mutableSetOf<String>()
@@ -28,6 +29,7 @@ internal class AnimationTrackListing(
 
     override val scopes: List<TrackScopeOption> = listOf(
         TrackScopeOption(TrackListing.ALL_SCOPE, TimelineLang.TRACKS_SCOPE_ALL),
+        TrackScopeOption(AUDIO, animationKey("audio")),
         TrackScopeOption(SCOPE_CLIPS, TimelineLang.TRACKS_SCOPE_CLIPS),
         TrackScopeOption(SCOPE_PLAYBACK, TimelineLang.TRACKS_SCOPE_PLAYBACK),
         TrackScopeOption(SCOPE_BONES, TimelineLang.TRACKS_SCOPE_BONES),
@@ -102,9 +104,12 @@ internal class AnimationTrackListing(
         val nodeAddress = external ?: if (sceneMotion) SceneAddress.scene() else path.takeIf { it.isNotEmpty() }?.let { tracks.addressFor(it) }
         pickedGroup = selectedComponent?.let(::componentKey) ?: nodeAddress?.let(::boneKey)
         selection = if (selectedComponent != null) setOf(componentKey(selectedComponent)) else buildSet {
-            nodeAddress?.let { add(boneKey(it)) }
+            add(boneKey(nodeAddress ?: SceneAddress.self()))
+            if (external == null) add(boneKey(SceneAddress.self(path)))
             components.forEach { add(componentKey(it)) }
         }
+        audio.lanes.filter(::selected).forEach { it.isListed = true }
+        tracks.volumeOwners.forEach { (id, owner) -> if (selected(owner)) hidden -= id }
         nodeAddress?.let { rememberBone(it) }
         components.forEach { remember(componentKey(it)) }
         applyListing()
@@ -178,12 +183,16 @@ internal class AnimationTrackListing(
         showAllActive = false
         fun closeUnselected(group: TrackGroup) {
             group.children.forEach(::closeUnselected)
-            if (groupKeys[group]?.let { it !in selection } == true) {
+            if (groupKeys[group] == AUDIO) {
+                for (property in group.properties) {
+                    if (tracks.volumeOwners[property.id]?.let(::selected) != true) hidden += property.id
+                }
+            } else if (groupKeys[group]?.let { it !in selection } == true) {
                 close(group)
             }
         }
         timeline.groups.forEach(::closeUnselected)
-        timeline.lanes.filter { laneKey(it) !in selection }.forEach { it.isListed = false }
+        timeline.lanes.filterNot(::selected).forEach { it.isListed = false }
         applyListing()
     }
 
@@ -228,12 +237,23 @@ internal class AnimationTrackListing(
         return changed
     }
 
+    private fun selected(owner: SceneAddress) =
+        boneKey(owner) in selection || audio.laneFor(owner)?.let { laneKey(it) in selection } == true
+
+    private fun selected(lane: SegmentLane) =
+        laneKey(lane) in selection || audio.target(lane)?.let { boneKey(it) in selection } == true
+
     fun applyListing() {
         timeline.groups.forEach(::applyListing)
         timeline.lanes.forEach { lane ->
-            val scope = if (clips.isClipLane(lane)) SCOPE_CLIPS else SCOPE_PLAYBACK
+            val owner = audio.target(lane)
+            val scope = when {
+                owner != null -> AUDIO
+                clips.isClipLane(lane) -> SCOPE_CLIPS
+                else -> SCOPE_PLAYBACK
+            }
             lane.isFiltered = (activeScopeState != TrackListing.ALL_SCOPE && activeScopeState != scope) ||
-                (onlySelectedState && laneKey(lane) !in selection)
+                (onlySelectedState && !selected(lane))
         }
     }
 
@@ -242,6 +262,7 @@ internal class AnimationTrackListing(
         group.children.forEach(::applyListing)
         val key = groupKeys[group]
         val propertiesMatchScope = when (activeScopeState) {
+            AUDIO -> key == AUDIO
             SCOPE_CLIPS -> key == CLIP_WEIGHTS_GROUP_KEY
             SCOPE_PLAYBACK -> false
             SCOPE_BONES -> key != null && key.startsWith(BONE)
@@ -253,7 +274,8 @@ internal class AnimationTrackListing(
         val isTouched = key != null && (key in touched || key == CLIP_WEIGHTS_GROUP_KEY)
         val showGroup = showAllActive || group.isSelected || (isTouched && selectionAllows)
         for (property in group.properties) {
-            property.isListed = propertiesMatchScope && selectionAllows && property.id !in hidden &&
+            val matches = selectionAllows || key == AUDIO && tracks.volumeOwners[property.id]?.let(::selected) == true
+            property.isListed = propertiesMatchScope && matches && property.id !in hidden &&
                 (showGroup || property.id in pinned || property.isKeyed())
         }
         group.isListed = false
