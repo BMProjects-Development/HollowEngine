@@ -101,7 +101,7 @@ internal class SceneUiWorkspace(private val state: SceneEditorState) {
     var zoom: Float
         get() = zoomSpring.value
         set(value) = zoomSpring.snapTo(value)
-    val hoverRadius = SpringFloat(3f)
+    val hoverRadius = SpringFloat(SurfaceKnob.RADIUS)
     var bounds = UiRect.Zero
     var pointer = UiVec3(Float.NaN, Float.NaN)
     private var revision = -1
@@ -328,7 +328,7 @@ internal class SceneUiWorkspace(private val state: SceneEditorState) {
         return handles.minByOrNull {
             hypot(it.point.x - point.x, it.point.y - point.y)
         }?.takeIf {
-            hypot(it.point.x - point.x, it.point.y - point.y) * image.view.scale < 5f
+            hypot(it.point.x - point.x, it.point.y - point.y) * image.view.scale < SurfaceKnob.HIT_RADIUS
         }?.kind
     }
 

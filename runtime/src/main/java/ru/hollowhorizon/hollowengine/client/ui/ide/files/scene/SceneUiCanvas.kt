@@ -143,7 +143,7 @@ internal fun SceneUiCanvas(state: SceneEditorState, world: SceneWorldPreview? = 
     val hover = if (image != null && point != null && point.x.isFinite() && point.y.isFinite()) ui.handleAt(image, point, handles) else null
     val active = ui.gesture?.kind ?: hover
     val hovered = image?.layouts?.get(hit)?.takeUnless { it === image.parent }
-    SideEffect { ui.hoverRadius.target = if (active == null) 3f else 5.5f }
+    SideEffect { ui.hoverRadius.target = if (active == null) SurfaceKnob.RADIUS else 5.5f }
     val radius = ui.hoverRadius.value
     val shape = when (active) {
         SurfaceHandle.RESIZE, SurfaceHandle.TOP_LEFT, SurfaceHandle.SCALE -> UiCursorShape.RESIZE_NWSE
@@ -261,7 +261,7 @@ private fun UiCanvasDrawScope.snapGuide(view: SurfaceView, snap: AxisSnap, horiz
 
 private fun UiCanvasDrawScope.outline(
     item: UiLayoutNode, view: SurfaceView, handles: List<SurfaceKnob>, cursor: UiVec3?, active: SurfaceHandle?, color: UiPaint,
-    radius: Float = 3f,
+    radius: Float = SurfaceKnob.RADIUS,
 ) {
     fun line(a: UiVec3, b: UiVec3, paint: UiPaint) {
         drawShape(GenericShape { moveTo(a.x, a.y); lineTo(b.x, b.y) }, bounds, paint, UiDrawStyle.Stroke(1.5f))
@@ -275,7 +275,7 @@ private fun UiCanvasDrawScope.outline(
     val self = handles.find { it.kind == SurfaceHandle.SELF }
     val target = cursor ?: handles.find { it.kind == SurfaceHandle.TARGET }?.point?.let(view::canvas)
     if (self != null && target != null) line(view.canvas(self.point), target, anchorPaint)
-    for ((kind, point, guide) in handles) {
+    for ((kind, point, guide, sizeScale) in handles) {
         guide?.let { (a, b) -> line(view.canvas(a), view.canvas(b), anchorPaint) }
         val p = view.canvas(point)
         val paint = when (kind) {
@@ -283,7 +283,7 @@ private fun UiCanvasDrawScope.outline(
             SurfaceHandle.PIVOT -> pivotPaint
             else -> if (kind.slice) anchorPaint else selectedPaint
         }
-        val r = if (kind == active) radius else 3f
+        val r = (if (kind == active) radius else SurfaceKnob.RADIUS) * sizeScale
         val square = kind.resize
         drawRect(UiRect(p.x - r, p.y - r, 2 * r, 2 * r), paint, if (square) 0f else r)
     }

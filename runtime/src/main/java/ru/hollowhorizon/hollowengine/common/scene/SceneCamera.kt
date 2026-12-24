@@ -17,7 +17,6 @@ import kotlin.math.roundToInt
 @SerialName("hollowengine:camera")
 @EditorCategory("hollowengine.gui.component_categories.environment")
 @EditorIcon("hollowengine:textures/gui/icons/camera.svg")
-@ExcludesComponent(SceneCamera::class)
 class SceneCamera(
     var fov: Float = 50f,
     var near: Float = 0.05f,
@@ -58,7 +57,6 @@ enum class SceneWeather { INHERIT, CLEAR, RAIN, THUNDER }
 @EditorCategory("hollowengine.gui.component_categories.environment")
 @EditorIcon("hollowengine:textures/gui/icons/view/preview.svg")
 @RequiresComponent(SceneCamera::class)
-@ExcludesComponent(SceneEnvironment::class)
 class SceneEnvironment(
     var overrideTime: Boolean = false,
     var timeOfDay: Float = 6000f,
@@ -72,7 +70,6 @@ class SceneEnvironment(
 @EditorCategory("hollowengine.gui.component_categories.environment")
 @EditorIcon("hollowengine:textures/gui/icons/view/preview.svg")
 @RequiresComponent(SceneCamera::class)
-@ExcludesComponent(SceneCameraVisibility::class)
 class SceneCameraVisibility(
     var viewer: Boolean = true,
     var otherPlayers: Boolean = true,
@@ -96,7 +93,6 @@ val SceneCamera.needsWorldChunks: Boolean
 @EditorCategory("hollowengine.gui.component_categories.environment")
 @EditorIcon("hollowengine:textures/gui/icons/vfx/node_sound.svg")
 @RequiresComponent(SceneCamera::class)
-@ExcludesComponent(AudioListener::class)
 class AudioListener(var volume: Float = 1f) : Component()
 
 fun SceneObject.listenerVolume(): Float? {

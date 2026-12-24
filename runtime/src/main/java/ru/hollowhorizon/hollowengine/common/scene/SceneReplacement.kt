@@ -13,7 +13,6 @@ import java.util.UUID
 @SerialName(SceneReplacement.ID)
 @EditorCategory("hollowengine.gui.component_categories.environment")
 @EditorIcon("hollowengine:textures/gui/icons/view/preview.svg")
-@ExcludesComponent(SceneReplacement::class)
 class SceneReplacement(@EditorNotAnimated var original: UUID = Util.NIL_UUID) : Component() {
     companion object {
         const val ID = "hollowengine:scene_replacement"

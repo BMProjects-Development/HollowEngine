@@ -24,7 +24,18 @@ internal enum class SurfaceHandle(val horizontal: Int = 0, val vertical: Int = 0
     val resize get() = horizontal != 0 || vertical != 0
     val corner get() = horizontal != 0 && vertical != 0
 }
-internal data class SurfaceKnob(val kind: SurfaceHandle, val point: UiVec3, val guide: Pair<UiVec3, UiVec3>? = null)
+
+internal data class SurfaceKnob(
+    val kind: SurfaceHandle,
+    val point: UiVec3,
+    val guide: Pair<UiVec3, UiVec3>? = null,
+    val sizeScale: Float = 1f,
+) {
+    companion object {
+        const val HIT_RADIUS = 5f
+        const val RADIUS = 3f
+    }
+}
 
 internal fun UiLayoutNode.marginIn(parent: UiRect) =
     node.resolvedSnapshot.margin.resolve(parent.width, parent.height)
@@ -154,12 +165,7 @@ internal class WidgetGeometry(
         fun knob(kind: SurfaceHandle, x: Float, y: Float, transform: UiMatrix4 = item.inputTransform) {
             transform.project(x, y)?.let { add(SurfaceKnob(kind, it)) }
         }
-        if (scaling) knob(SurfaceHandle.SCALE, w, h)
-        else if (resize) {
-            for (kind in SurfaceHandle.entries) {
-                if (kind.resize) knob(kind, w * (kind.horizontal + 1) / 2f, h * (kind.vertical + 1) / 2f)
-            }
-        }
+        if (resize || scaling) addSizeHandles(scale, scaling)
         if (style.image != null && style.imageFit.isSliced && !style.image.orEmpty().endsWith(".svg", true)) {
             val slice = style.imageSlice.resolve(w, h)
             fun guide(kind: SurfaceHandle, x: Float, y: Float, dx: Float, dy: Float) {
@@ -191,6 +197,40 @@ internal class WidgetGeometry(
             if (targetRect != null && target != null) knob(SurfaceHandle.TARGET,
                 targetRect.x + targetRect.width * anchor.targetPoint.x,
                 targetRect.y + targetRect.height * anchor.targetPoint.y, target.inputTransform)
+        }
+    }
+
+    /** Keep a draggable center even when the widget is smaller than the hit targets. */
+    private fun MutableList<SurfaceKnob>.addSizeHandles(scale: Float, scaling: Boolean) {
+        val w = item.rect.width
+        val h = item.rect.height
+        val transform = item.inputTransform
+        val origin = transform.project(0f, 0f) ?: return
+        fun pixelsPerUnit(x: Float, y: Float): Float {
+            val end = transform.project(x, y) ?: return 0f
+            return hypot(end.x - origin.x, end.y - origin.y) * scale / hypot(x, y)
+        }
+        val sx = pixelsPerUnit(max(w, 1f), 0f)
+        val sy = pixelsPerUnit(0f, max(h, 1f))
+        if (!sx.isFinite() || !sy.isFinite() || sx <= 0f || sy <= 0f) return
+        val width = w * sx
+        val height = h * sy
+        val spacing = 2f * SurfaceKnob.HIT_RADIUS
+        val minSpan = spacing + 2f * SurfaceKnob.RADIUS
+        val halfWidth = max(width, minSpan) / (2f * sx)
+        val halfHeight = max(height, minSpan) / (2f * sy)
+        val size = (min(width, height) / (2f * spacing)).coerceIn(2f / SurfaceKnob.RADIUS, 1f)
+
+        fun addHandle(kind: SurfaceHandle, x: Int, y: Int) {
+            val point = transform.project(w / 2f + x * halfWidth, h / 2f + y * halfHeight) ?: return
+            add(SurfaceKnob(kind, point, sizeScale = size))
+        }
+        if (scaling) return addHandle(SurfaceHandle.SCALE, 1, 1)
+        for (kind in SurfaceHandle.entries) {
+            if (!kind.resize) continue
+            if (kind.horizontal == 0 && width < 2f * spacing) continue
+            if (kind.vertical == 0 && height < 2f * spacing) continue
+            addHandle(kind, kind.horizontal, kind.vertical)
         }
     }
 
