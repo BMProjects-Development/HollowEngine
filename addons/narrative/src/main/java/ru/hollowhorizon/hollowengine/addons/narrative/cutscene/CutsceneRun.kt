@@ -4,6 +4,7 @@ import net.minecraft.client.Minecraft
 import kotlinx.serialization.Serializable
 import ru.hollowhorizon.hollowengine.client.scene.ClientSceneContext
 import ru.hollowhorizon.hollowengine.client.scene.SceneAnimationPlayback
+import ru.hollowhorizon.hollowengine.client.sounds.AnimationAudioPlayer
 import ru.hollowhorizon.hollowengine.common.animation.ClipCursor
 import ru.hollowhorizon.hollowengine.common.animation.SceneAnimationBinding
 import ru.hollowhorizon.hollowengine.common.events.LogicalSide
@@ -47,7 +48,8 @@ class CutsceneRun(
         }
     }.also { if (it is ClientSceneContext) it.externalRoots = cast })
     val root = scene.create("cutscene")
-    private val playback = SceneAnimationPlayback()
+    private val playback = SceneAnimationPlayback(AnimationAudioPlayer())
+    private var audioLoops = 0
     private val views = mutableSetOf<CutsceneView>()
     private var prepared: SceneAnimationBinding.Prepared
     private var binding: SceneAnimationBinding? = null
@@ -134,6 +136,13 @@ class CutsceneRun(
         cursor.seek(time.coerceIn(0f, asset.duration))
         cursor.entering = false
         sample(cursor.time)
+        playback.audio.seek(seconds)
+        audioLoops = 0
+    }
+
+    internal fun presentAudio(playing: Boolean) {
+        playback.audio.update(root, asset.animation, seconds, playing, speed, loops = audioLoops)
+        audioLoops = 0
     }
 
     fun advance(deltaSeconds: Float) {
@@ -149,6 +158,7 @@ class CutsceneRun(
         if (delta == 0f) return
         val mode = if (loop) AnimationPlayMode.Loop else AnimationPlayMode.Once
         val markers = if (onMarker == null) null else mutableListOf<TimelineEvent>()
+        if (loop) audioLoops += ((seconds + delta) / duration).toInt()
         val end = cursor.advanceWithEvents(asset.animation, delta, mode) { markers?.add(it) }
         sample(end.coerceIn(0f, duration))
         val revision = seekRevision

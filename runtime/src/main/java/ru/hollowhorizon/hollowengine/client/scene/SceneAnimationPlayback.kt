@@ -34,7 +34,9 @@ internal inline fun Scene.forEachSceneEffect(action: (SceneVfxEffects) -> Unit) 
 internal val Scene.presentationTime get() = extensionOrNull<ClipClock>()?.seconds
 
 /** One owner advances an isolated scene. Any number of views may draw its last frame. */
-class SceneAnimationPlayback : AutoCloseable {
+class SceneAnimationPlayback(
+    val audio: AnimationAudioPlayer = AnimationAudioPlayer(preview = true),
+) : AutoCloseable {
     /** Stage and actor playbacks share a final constraint pass, including the last IK solution. */
     class Batch {
         private val frames = linkedMapOf<Scene, SceneAnimationSample>()
@@ -58,7 +60,6 @@ class SceneAnimationPlayback : AutoCloseable {
     private var root: SceneObject? = null
     private var source: AnimationClip? = null
     private var inputs: Map<String, Float>? = null
-    internal val audio = AnimationAudioPlayer(preview = true)
     private var simulatedStep = 0
     private val controlled = mutableSetOf<SceneVfxEffects>()
 

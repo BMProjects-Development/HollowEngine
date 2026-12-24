@@ -20,6 +20,26 @@ class AnimationAudioTest {
         AnimationAudioFrame { true }.apply { sample(null, asset, time, 1f, 1f, spans.toList()) }.samples
 
     @Test
+    fun `seeking drops skipped hits but keeps the first interval played after the jump`() {
+        val cursor = AnimationAudioCursor()
+        val hits = listOf(0f, 1.6f, 3.1f, 5f)
+        fun advance(at: Float, loops: Int = 0) =
+            cursor.advance(at, 8f, loops).flatMap { span -> hits.filter(span::crosses) }
+        assertEquals(listOf(0f), advance(0.6f))
+        cursor.seek(4.5f)
+        assertTrue(advance(4.55f).isEmpty())
+        assertEquals(listOf(5f), advance(5.2f))
+        cursor.seek(1f)
+        assertEquals(listOf(1.6f), advance(1.65f))
+        cursor.seek(3.1f)
+        assertTrue(advance(3.1f).isEmpty())
+        assertEquals(listOf(5f, 0f), advance(0.1f, 1))
+        cursor.reset()
+        assertEquals(listOf(0f), advance(0f))
+        assertTrue(advance(0f).isEmpty())
+    }
+
+    @Test
     fun `sound events and media keep separate identities across binary saves`() {
         val track = AnimationAudioTrack(SceneAddress.external(UUID.randomUUID(), "Head"), listOf(step, voice),
             followWeight = false, origin = AudioOrigin(SceneAddress.self("Head"), Vec3f(1f, 2f, 3f)))

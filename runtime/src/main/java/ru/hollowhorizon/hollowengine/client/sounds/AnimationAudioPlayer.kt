@@ -11,8 +11,7 @@ import kotlin.math.abs
 
 /** Transport belongs to the pose owner. Only immutable samples cross to the Minecraft audio client. */
 class AnimationAudioPlayer(private val preview: Boolean = false) : AutoCloseable {
-    private var previous: Float? = null
-    private var advancing = false
+    private val cursor = AnimationAudioCursor()
     private var dirty = false
     private val voices = AudioVoices(preview)
 
@@ -21,43 +20,31 @@ class AnimationAudioPlayer(private val preview: Boolean = false) : AutoCloseable
         weight: Float = 1f, seek: Boolean = false, loops: Int = 0,
         previewView: (() -> Matrix4f)? = null, audible: (SceneAddress) -> Boolean = { true },
     ) {
-        val last = previous
-        previous = time
-        val moved = last != null && time != last
-        val discontinuity = seek || !playing && moved
-        val enter = !advancing && time == 0f && playing && !dirty
-        advancing = playing
         if (asset.audio.isEmpty() && asset.clips.isEmpty()) {
-            if (dirty) close()
+            close()
             return
         }
-        if (!playing && discontinuity) {
-            close()
-            previous = time
-            return
+        if (seek || !playing && cursor.time != time) {
+            if (!playing && time == 0f) close() else seek(time)
         }
         if (!playing && !dirty) return
-        val spans = buildList {
-            if (discontinuity || !playing) return@buildList
-            if (loops > 0 && last != null) {
-                add(AudioSpan(last, asset.duration))
-                repeat(loops - 1) { add(AudioSpan(0f, asset.duration, true)) }
-                add(AudioSpan(0f, time, true))
-            } else if (moved || enter || last == null) {
-                add(AudioSpan(last ?: 0f, time, enter || last == null || !dirty && last == 0f))
-            }
-        }
+        val spans = if (playing) cursor.advance(time, asset.duration, loops) else emptyList()
         val frame = AnimationAudioFrame(audible)
         frame.sample(root, asset, time, weight, speed, spans)
         if (!dirty && frame.samples.isEmpty()) return
         dirty = true
         val listeners = if (preview) CameraAudio.preview(root.scene, previewView) else null
-        dispatch { voices.apply(frame.samples, listeners, playing, discontinuity, loops > 0) }
+        dispatch { voices.apply(frame.samples, listeners, playing, loops > 0) }
+    }
+
+    /** Release the old mix and start counting crossings from the destination, even between frames. */
+    fun seek(time: Float) {
+        close()
+        cursor.seek(time)
     }
 
     override fun close() {
-        previous = null
-        advancing = false
+        cursor.reset()
         if (!dirty) return
         dirty = false
         dispatch { voices.close() }
@@ -66,6 +53,36 @@ class AnimationAudioPlayer(private val preview: Boolean = false) : AutoCloseable
     private fun dispatch(task: () -> Unit) {
         val client = Minecraft.getInstance() ?: return
         if (client.isSameThread) task() else client.execute(task)
+    }
+}
+
+internal class AnimationAudioCursor {
+    var time = 0f
+        private set
+    private var entering = true
+
+    fun reset() {
+        time = 0f
+        entering = true
+    }
+
+    fun seek(seconds: Float) {
+        time = seconds
+        entering = false
+    }
+
+    fun advance(seconds: Float, duration: Float, loops: Int): List<AudioSpan> {
+        val spans = buildList {
+            if (loops > 0) {
+                add(AudioSpan(time, duration, entering))
+                repeat(loops - 1) { add(AudioSpan(0f, duration, true)) }
+                add(AudioSpan(0f, seconds, true))
+            } else if (entering || time != seconds) {
+                add(AudioSpan(time, seconds, entering))
+            }
+        }
+        seek(seconds)
+        return spans
     }
 }
 
@@ -98,8 +115,7 @@ private class AudioVoices(private val preview: Boolean) {
         return SoundEmitter { state }
     }
 
-    fun apply(samples: List<AudioSample>, listeners: List<ListeningPoint>?, playing: Boolean, seek: Boolean, wrapped: Boolean) {
-        if (seek) close()
+    fun apply(samples: List<AudioSample>, listeners: List<ListeningPoint>?, playing: Boolean, wrapped: Boolean) {
         val byKey = samples.associateBy { it.key }
         media.entries.removeIf { (key, voice) ->
             val next = byKey[key]
