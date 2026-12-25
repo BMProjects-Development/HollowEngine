@@ -9,7 +9,7 @@ import ru.hollowhorizon.hollowengine.client.models.internal.Model
 import ru.hollowhorizon.hollowengine.client.models.internal.ModelSpace
 import ru.hollowhorizon.hollowengine.client.models.internal.NodeDefinition
 import ru.hollowhorizon.hollowengine.client.models.internal.Scene
-import ru.hollowhorizon.hollowengine.client.models.internal.manager.ModelSide
+import ru.hollowhorizon.hollowengine.common.events.LogicalSide
 import ru.hollowhorizon.hollowengine.client.scene.mountModelFlow
 import ru.hollowhorizon.hollowengine.common.models.source
 import ru.hollowhorizon.hollowengine.common.utils.math.TrsTransformF
@@ -24,7 +24,7 @@ class ModelNodePathsTest {
             {"name":"hand"},{"name":"hand"}]}"""
         val first = listOf("body", "hand")
         val second = listOf("body", "hand#2")
-        for (side in ModelSide.entries) {
+        for (side in LogicalSide.entries) {
             val model = GltfModelLoader.load(GltfFile.fromJson(source), "test:model.gltf".rl, side)
             assertEquals(1, model.nodePaths.node(first)?.index)
             assertEquals(2, model.nodePaths.node(second)?.index)
@@ -40,13 +40,13 @@ class ModelNodePathsTest {
             {"uuid":"literal","name":"hand (2)"}],
             "outliner":[{"uuid":"body","children":[{"uuid":"first"},{"uuid":"second"},{"uuid":"literal"}]}]}"""
         val model =
-            BlockBenchModelLoader.convert(BlockBenchModel.parse(source), "test:model.bbmodel".rl, ModelSide.SERVER)
+            BlockBenchModelLoader.convert(BlockBenchModel.parse(source), "test:model.bbmodel".rl, LogicalSide.SERVER)
         val body = "body"
         val firstPath = listOf(body, "hand")
         val secondPath = listOf(body, "hand#2")
         val literalPath = listOf(body, "hand (2)")
         val clientModel =
-            BlockBenchModelLoader.convert(BlockBenchModel.parse(source), "test:model.bbmodel".rl, ModelSide.CLIENT)
+            BlockBenchModelLoader.convert(BlockBenchModel.parse(source), "test:model.bbmodel".rl, LogicalSide.CLIENT)
         val first = mountModelFlow(MutableStateFlow(model))
         val second = mountModelFlow(MutableStateFlow(model))
         try {

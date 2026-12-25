@@ -7,7 +7,7 @@ import ru.hollowhorizon.hollowengine.client.models.bedrock.BedrockExpressions
 import ru.hollowhorizon.hollowengine.client.models.bedrock.Query
 import ru.hollowhorizon.hollowengine.client.models.internal.animations.AnimationClip
 import ru.hollowhorizon.hollowengine.client.models.internal.animator.*
-import ru.hollowhorizon.hollowengine.client.models.internal.manager.ModelSide
+import ru.hollowhorizon.hollowengine.common.events.LogicalSide
 import ru.hollowhorizon.hollowengine.client.models.internal.v2.definition
 import ru.hollowhorizon.hollowengine.client.models.renderModelNode
 import ru.hollowhorizon.hollowengine.common.models.*
@@ -43,7 +43,7 @@ class BlockBenchMolangTests {
                 )
             )
         )
-        val model = BlockBenchModelLoader.convert(file, "test:models/molang.bbmodel".rl, ModelSide.SERVER)
+        val model = BlockBenchModelLoader.convert(file, "test:models/molang.bbmodel".rl, LogicalSide.SERVER)
         return Fixture(model.animations.single(), renderModelNode(model.findNodeByName("bone")!!, null))
     }
 

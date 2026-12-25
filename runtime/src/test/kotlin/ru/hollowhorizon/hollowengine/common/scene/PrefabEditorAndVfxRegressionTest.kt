@@ -39,14 +39,14 @@ class PrefabEditorAndVfxRegressionTest {
         types.register(ItemSlot::class)
         types.register("test:vfx_reg_mesh".rl, Mesh::class, synced = true)
         types.register(ModelArmature.TYPE_ID, ModelArmature::class, synced = true)
-        ScenePrefabs.register(prefabs)
+        prefabs.register()
     }
 
     @AfterTest
     fun tearDown() {
         testModelFlowResolver = null
         ModelPrefabImporter.invalidate()
-        ScenePrefabs.unregister(namespace)
+        prefabs.unregister()
         types.close()
     }
 

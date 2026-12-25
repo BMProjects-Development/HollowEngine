@@ -5,17 +5,28 @@ import ru.hollowhorizon.hollowengine.client.ui.ide.files.*
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.scene.SceneEditorPanel
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.sounds.AudioFileExtensions
 import ru.hollowhorizon.hollowengine.client.ui.inspector.EditorAssetRegistry
+import ru.hollowhorizon.hollowengine.client.utils.IconHelper
 import ru.hollowhorizon.hollowengine.client.utils.lang
+import ru.hollowhorizon.hollowengine.common.animation.AnimationAsset
+import ru.hollowhorizon.hollowengine.common.animation.AnimationAssets
+import ru.hollowhorizon.hollowengine.common.animation.AnimationFormat
+import ru.hollowhorizon.hollowengine.common.files.CompanionMeta
+import ru.hollowhorizon.hollowengine.common.files.EngineAssets
+import ru.hollowhorizon.hollowengine.common.models.Animator
+import ru.hollowhorizon.hollowengine.common.models.AnimatorNbt
 import ru.hollowhorizon.hollowengine.common.scene.ScenePrefab
-import ru.hollowhorizon.hollowengine.common.scene.ScenePrefabs
 import ru.hollowhorizon.hollowengine.common.utils.rl
 
+internal fun isInsideAssetNamespace(path: String): Boolean {
+    val clean = path.replace('\\', '/').trim('/')
+    return clean.startsWith("assets/") && clean.length > "assets/".length
+}
+
 internal fun registerBuiltinProjectActions() {
-    ScenePrefabs.sandbox
     HollowIdeExtensionPoints.PROJECT_ACTIONS.register(
         "hollowengine:prefab".rl,
         HollowIdeProjectActionProvider { context ->
-            if (!context.isDirectory || !ScenePrefabs.isPrefabDirectory(context.path)) {
+            if (!context.isDirectory || !isInsideAssetNamespace(context.path)) {
                 return@HollowIdeProjectActionProvider emptyList()
             }
             PrefabTemplate.entries.map { template ->
@@ -31,6 +42,62 @@ internal fun registerBuiltinProjectActions() {
                     }
                 }
             }
+        },
+    )
+    HollowIdeExtensionPoints.PROJECT_ACTIONS.register(
+        "hollowengine:companion_assets".rl,
+        HollowIdeProjectActionProvider { context ->
+            if (context.isDirectory || !isInsideAssetNamespace(context.path) || !EditorAssetRegistry.supportsCompanionDir(context.path)) {
+                return@HollowIdeProjectActionProvider emptyList()
+            }
+            val companionDir = CompanionMeta.companionFolderPath(context.path)
+            val ownerRef = EngineAssets.locationOfProjectPath(context.path)?.toString().orEmpty()
+            listOf(
+                HollowIdeProjectAction(
+                    id = "new_companion_animation",
+                    label = "hollowengine.gui.ide.project.new_companion_animation",
+                    icon = IconHelper.forFile("animation.anim").toString(),
+                ) { action ->
+                    action.ide.createFile(
+                        directory = companionDir,
+                        title = "hollowengine.gui.ide.project.new_companion_animation".lang,
+                        suggestedName = "animation",
+                        extension = AnimationAssets.SUFFIX,
+                    ) {
+                        AnimationFormat.write(
+                            AnimationAsset(previewTarget = ownerRef, companionOwner = ownerRef, duration = 5f)
+                        )
+                    }
+                },
+                HollowIdeProjectAction(
+                    id = "new_companion_animator",
+                    label = "hollowengine.gui.ide.project.new_companion_animator",
+                    icon = IconHelper.forFile("animator.animator").toString(),
+                ) { action ->
+                    action.ide.createFile(
+                        directory = companionDir,
+                        title = "hollowengine.gui.ide.project.new_companion_animator".lang,
+                        suggestedName = "animator",
+                        extension = ".animator",
+                    ) {
+                        AnimatorNbt.write(Animator())
+                    }
+                },
+                HollowIdeProjectAction(
+                    id = "new_companion_file",
+                    label = "hollowengine.gui.ide.project.new_companion_file",
+                    icon = ProjectMenuIcons.NEW_FILE,
+                ) { action ->
+                    action.ide.createFile(
+                        directory = companionDir,
+                        title = "hollowengine.gui.ide.project.new_companion_file".lang,
+                        suggestedName = "file.txt",
+                        extension = "",
+                    ) {
+                        ByteArray(0)
+                    }
+                },
+            )
         },
     )
 }

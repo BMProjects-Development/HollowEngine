@@ -53,7 +53,7 @@ class SceneCanvasToolsTest : SceneEditorFixture() {
         val assets = TestPrefabSource("test_gizmo")
         val id = "${assets.namespace}:actor".rl
         assets.files[id] = ScenePrefab.of(ops = listOf(PrefabOp.AddNode(name = "hand")))
-        ScenePrefabs.register(assets)
+        assets.register()
         try {
             HollowIdePrefabDocument(ScenePrefab.empty().bytes()).use { document ->
                 val state = SceneEditorState(document, HollowIdeVfxDocument(document), false)
@@ -86,7 +86,7 @@ class SceneCanvasToolsTest : SceneEditorFixture() {
                 }
             }
         } finally {
-            ScenePrefabs.unregister(assets.namespace)
+            assets.unregister()
         }
     }
 

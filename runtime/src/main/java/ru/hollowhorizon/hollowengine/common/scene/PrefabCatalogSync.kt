@@ -20,7 +20,7 @@ import ru.hollowhorizon.hollowengine.common.utils.currentServerOrNull
 object ServerPrefabsReloadListener : ResourceManagerReloadListener {
     override fun onResourceManagerReload(manager: ResourceManager) {
         ScenePrefabs.reloadSandbox()
-        ScenePrefabs.reloadResourcePrefabs(LogicalSide.SERVER, manager)
+        ScenePrefabs.invalidate(LogicalSide.SERVER)
         Scene.reloadAll(LogicalSide.SERVER)
         SceneBindingsLifecycle.markResourcesLoaded(LogicalSide.SERVER)
         SceneBindingCleanup.cleanupAll(LogicalSide.SERVER)
@@ -37,14 +37,14 @@ class SyncPrefabCatalogPacket(val ids: List<String>) : HollowPacket {
 }
 
 internal fun syncPrefabCatalogTo(player: ServerPlayer) {
-    val ids = ScenePrefabs.list().map(ResourceLocation::toString)
+    val ids = ScenePrefabs.list(side = LogicalSide.SERVER).map(ResourceLocation::toString)
     SyncPrefabCatalogPacket(ids).send(player)
 }
 
 internal fun syncPrefabCatalogToAll(server: MinecraftServer) {
     val players = server.playerList?.players ?: return
     if (players.isEmpty()) return
-    val ids = ScenePrefabs.list().map(ResourceLocation::toString)
+    val ids = ScenePrefabs.list(side = LogicalSide.SERVER).map(ResourceLocation::toString)
     SyncPrefabCatalogPacket(ids).send(players)
 }
 

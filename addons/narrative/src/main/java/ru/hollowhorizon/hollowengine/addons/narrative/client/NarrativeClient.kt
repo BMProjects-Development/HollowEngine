@@ -1,8 +1,10 @@
 package ru.hollowhorizon.hollowengine.addons.narrative.client
 
 import net.minecraft.client.Minecraft
+import net.minecraft.resources.ResourceLocation
 import ru.hollowhorizon.hollowengine.addons.narrative.cutscene.CutscenePlayer
 import ru.hollowhorizon.hollowengine.addons.narrative.cutscene.CutsceneStorage
+import ru.hollowhorizon.hollowengine.addons.narrative.cutscene.CutsceneTemplates
 import ru.hollowhorizon.hollowengine.addons.narrative.cutscene.editor.CutsceneFileType
 import ru.hollowhorizon.hollowengine.addons.narrative.cutscene.editor.CutsceneIcon
 import ru.hollowhorizon.hollowengine.addons.narrative.cutscene.editor.CutsceneTemplate
@@ -13,15 +15,34 @@ import ru.hollowhorizon.hollowengine.addons.narrative.ide.graph.StoryGraphFilePr
 import ru.hollowhorizon.hollowengine.client.camera.CameraDirector
 import ru.hollowhorizon.hollowengine.client.ui.ide.*
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.HollowIdeLanguageService
+import ru.hollowhorizon.hollowengine.client.ui.inspector.AssetCreateContext
+import ru.hollowhorizon.hollowengine.client.ui.inspector.AssetCreationLocation
+import ru.hollowhorizon.hollowengine.client.ui.inspector.EditorAssetRegistry
+import ru.hollowhorizon.hollowengine.client.ui.inspector.EditorAssetType
 import ru.hollowhorizon.hollowengine.common.addons.HollowAddonExtensions
 import ru.hollowhorizon.hollowengine.common.events.ClientOnly
+import ru.hollowhorizon.hollowengine.common.events.LogicalSide
 import ru.hollowhorizon.hollowengine.common.scripting.ide.JsonScriptingAnalyzer
 import ru.hollowhorizon.hollowengine.common.ui.UiDefinitionRegistry
+
+private object CutsceneAssetType : EditorAssetType {
+    override val id: String = "cutscene"
+    override val extensions: List<String> = listOf(CutsceneStorage.EXTENSION)
+    override val supportsCompanionDir: Boolean = true
+    override val defaultFileName: String = "cutscene"
+    override val creationLocation: AssetCreationLocation = AssetCreationLocation.SandboxAssets(CutsceneStorage.DEFAULT_FOLDER)
+
+    override fun listCandidates(): Collection<String> = CutsceneStorage.names(LogicalSide.CLIENT)
+
+    override fun createBytes(context: AssetCreateContext): ByteArray = CutsceneStorage.encode(CutsceneTemplates.blank())
+}
 
 @ClientOnly
 internal object NarrativeClient {
     fun register(extensions: HollowAddonExtensions) {
+        EditorAssetRegistry.register(CutsceneAssetType)
         extensions.onUnload {
+            EditorAssetRegistry.unregister(CutsceneAssetType.id)
             Minecraft.getInstance().execute {
                 WorldSelection.cancel()
                 CutscenePlayer.unload()
@@ -31,8 +52,8 @@ internal object NarrativeClient {
         extensions.registerIdeFileType(CutsceneFileType)
         extensions.register(HollowIdeExtensionPoints.WORLD_SCENE_ACTIONS, "cutscene", WorldSceneAction(::createCutsceneItem))
         extensions.registerIdeProjectActions("cutscene", { context ->
-            val root = CutsceneStorage.ROOT_READABLE_PATH
-            if (context.isDirectory && (context.path == root || context.path.startsWith("$root/"))) {
+            val clean = context.path.replace('\\', '/').trim('/')
+            if (context.isDirectory && clean.startsWith("assets/") && clean.length > "assets/".length) {
                 CutsceneTemplate.entries.map { template ->
                     HollowIdeProjectAction("cutscene_${template.name.lowercase()}", template.label, CutsceneIcon) {
                         createCutscene(it.ide, template, it.path)

@@ -41,6 +41,13 @@ object HollowAddonManager : AutoCloseable {
     val resourcePacks: List<HollowAddonResourcePack>
         get() = runtime?.resourcePackSnapshot.orEmpty()
 
+    /**
+     * Every loaded addon jar carrying `assets/`, highest priority first (including addons in `mods` and
+     * embedded mod addons, which the server cannot read through Minecraft's data pack manager).
+     */
+    val assetPacks: List<HollowAddonResourcePack>
+        get() = runtime?.assetPackSnapshot.orEmpty()
+
     fun initializeAll(sources: List<File> = defaultSources()) {
         val created = synchronized(this) {
             if (runtime != null) return

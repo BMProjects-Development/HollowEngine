@@ -4,6 +4,7 @@ import net.minecraft.resources.ResourceLocation
 import ru.hollowhorizon.hollowengine.client.models.internal.Model
 import ru.hollowhorizon.hollowengine.client.models.internal.NodeDefinition
 import ru.hollowhorizon.hollowengine.common.events.LogicalSide
+import ru.hollowhorizon.hollowengine.common.files.EngineAssets
 import ru.hollowhorizon.hollowengine.common.scene.*
 import java.nio.charset.StandardCharsets
 import java.util.EnumMap
@@ -16,7 +17,7 @@ fun interface ModelAssetProvider {
     fun resolve(location: ResourceLocation): Model?
     fun isPending(location: ResourceLocation): Boolean = false
     fun isAsyncAvailable(location: ResourceLocation): Boolean = false
-    fun lastModifiedMillis(location: ResourceLocation): Long = ModelResourceIO.lastModifiedMillis(location)
+    fun lastModifiedMillis(location: ResourceLocation): Long = EngineAssets.lastModifiedMillis(location)
 }
 
 /**

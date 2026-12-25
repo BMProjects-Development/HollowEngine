@@ -1,8 +1,9 @@
 package ru.hollowhorizon.hollowengine.client.ui
 
 import net.minecraft.resources.ResourceLocation
+import ru.hollowhorizon.hollowengine.common.events.LogicalSide
 import ru.hollowhorizon.hollowengine.common.files.DirectoryManager
-import ru.hollowhorizon.hollowengine.common.utils.HollowJavaUtils
+import ru.hollowhorizon.hollowengine.common.files.EngineAssets
 import java.io.InputStreamReader
 import java.nio.file.Files
 import java.nio.file.NoSuchFileException
@@ -52,15 +53,10 @@ object HollowUiResourceAccess {
         versionCache.clear()
     }
 
-    private fun readTextUncached(location: ResourceLocation): String {
-        val local = localPath(location)
-        if (Files.isRegularFile(local)) {
-            return Files.newBufferedReader(local, Charsets.UTF_8).use { it.readText() }
-        }
-        return HollowJavaUtils.getResource(location).use { stream ->
+    private fun readTextUncached(location: ResourceLocation): String =
+        EngineAssets.openOrThrow(location, LogicalSide.CLIENT).use { stream ->
             InputStreamReader(stream, Charsets.UTF_8).use { it.readText() }
         }
-    }
 
     private fun localPath(location: ResourceLocation) =
         DirectoryManager.HOLLOW_ENGINE.resolve("assets").resolve(location.namespace).resolve(location.path)

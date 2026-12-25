@@ -15,6 +15,7 @@ import ru.hollowhorizon.hollowengine.common.decals.Decal
 import ru.hollowhorizon.hollowengine.common.events.LogicalSide
 import ru.hollowhorizon.hollowengine.common.files.CompanionMeta
 import ru.hollowhorizon.hollowengine.common.files.DirectoryManager.fromReadablePath
+import ru.hollowhorizon.hollowengine.common.files.EngineAssets
 import ru.hollowhorizon.hollowengine.common.models.Animator
 import ru.hollowhorizon.hollowengine.common.models.AnimatorNbt
 import ru.hollowhorizon.hollowengine.common.models.ModelPrefabImporter
@@ -69,11 +70,27 @@ private object PrefabAssetType : EditorAssetType {
     override val extensions: List<String> = listOf(normalizeAssetExtension(ScenePrefab.EXTENSION))
     override val supportsCompanionDir: Boolean = true
     override val defaultFileName: String = "prefab"
-    override val creationLocation: AssetCreationLocation = AssetCreationLocation.ProjectFolder(ScenePrefabs.PREFIX)
+    override val creationLocation: AssetCreationLocation = AssetCreationLocation.SandboxAssets(ScenePrefabs.DEFAULT_FOLDER)
 
     override fun listCandidates(): Collection<String> = ScenePrefabs.list().map(ResourceLocation::toString)
 
     override fun createBytes(context: AssetCreateContext): ByteArray = ScenePrefab.empty().bytes()
+
+    override fun onLocalSaved(projectPath: String, reference: String?) {
+        val id = reference?.let(ResourceLocation::tryParse) ?: return
+        val client = runCatching { Minecraft.getInstance() }.getOrNull() ?: return
+        client.execute { ScenePrefabs.reloadPrefab(id, LogicalSide.CLIENT) }
+        client.singleplayerServer?.let { server ->
+            server.execute { ScenePrefabs.reloadPrefab(id, LogicalSide.SERVER) }
+        }
+    }
+
+    override fun onLocalRemoved(projectPath: String, reference: String?) {
+        val id = reference?.let(ResourceLocation::tryParse) ?: return
+        ScenePrefabs.invalidate(LogicalSide.CLIENT, id)
+        ScenePrefabs.invalidate(LogicalSide.SERVER, id)
+        ScenePrefabs.notifyCatalogChanged()
+    }
 }
 
 private object VfxAssetType : EditorAssetType {
@@ -90,9 +107,9 @@ private object VfxAssetType : EditorAssetType {
     override fun onLocalSaved(projectPath: String, reference: String?) {
         val id = reference?.takeIf { projectPath.startsWith("assets/") }?.let(ResourceLocation::tryParse) ?: return
         val client = runCatching { Minecraft.getInstance() }.getOrNull() ?: return
-        client.execute { ScenePrefabs.reloadEffect(id, LogicalSide.CLIENT, client.resourceManager) }
+        client.execute { ScenePrefabs.reloadEffect(id, LogicalSide.CLIENT) }
         client.singleplayerServer?.let { server ->
-            server.execute { ScenePrefabs.reloadEffect(id, LogicalSide.SERVER, server.resourceManager) }
+            server.execute { ScenePrefabs.reloadEffect(id, LogicalSide.SERVER) }
         }
     }
 }
@@ -117,28 +134,13 @@ private object AnimationAssetType : EditorAssetType {
     }
 
     override fun toReference(projectPath: String): String? {
-        val raw = when {
-            projectPath.startsWith("assets/") -> {
-                val withoutAssets = projectPath.removePrefix("assets/")
-                val namespace = withoutAssets.substringBefore('/', "")
-                val path = withoutAssets.substringAfter('/', "")
-                if (namespace.isNotEmpty() && path.isNotEmpty()) "$namespace:$path" else null
-            }
-
-            projectPath.startsWith(ScenePrefabs.PREFIX) || CompanionMeta.isInsideCompanionFolder(projectPath) ->
-                ResourceLocation.tryBuild(ScenePrefabs.sandboxNamespace, projectPath)?.toString()
-            else -> null
-        } ?: return null
+        val raw = EngineAssets.locationOfProjectPath(projectPath)?.toString() ?: return null
         return CompanionMeta.toHashReference(raw)
     }
 
-    override fun toLocalPaths(location: ResourceLocation): List<String> = buildList {
+    override fun toLocalPaths(location: ResourceLocation): List<String> {
         val base = location.path.removeSuffix(".anim")
-        if (location.path.startsWith(ScenePrefabs.PREFIX) ||
-            location.namespace == ScenePrefabs.sandboxNamespace && CompanionMeta.isInsideCompanionFolder(location.path)) {
-            add("$base.anim")
-        }
-        add("assets/${location.namespace}/$base.anim")
+        return listOf("assets/${location.namespace}/$base.anim")
     }
 
     override fun onLocalSaved(projectPath: String, reference: String?) {
@@ -169,14 +171,14 @@ private object AnimatorAssetType : EditorAssetType {
     override fun createBytes(context: AssetCreateContext): ByteArray = AnimatorNbt.write(Animator())
 
     override fun onCreated(context: AssetCreateContext, bytes: ByteArray) {
-        ResourceLocation.tryParse(context.reference)?.let { AnimatorAssets.register(it, Animator()) }
+        ResourceLocation.tryParse(context.reference)?.let { AnimatorAssets.put(it, Animator()) }
     }
 
     override fun onLocalSaved(projectPath: String, reference: String?) {
         val animatorId = reference?.let(ResourceLocation::tryParse) ?: return
         runCatching { AnimatorNbt.read(projectPath.fromReadablePath().readBytes()) }.onSuccess { animator ->
-            AnimatorAssets.register(animatorId, animator)
-            ServerColliderAssets.invalidateAnimator(animatorId.toString())
+            AnimatorAssets.put(animatorId, animator)
+            ServerColliderAssets.clearCache()
         }
     }
 

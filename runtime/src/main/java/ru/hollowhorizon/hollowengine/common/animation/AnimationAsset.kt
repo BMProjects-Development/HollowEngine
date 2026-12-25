@@ -7,9 +7,6 @@ import net.minecraft.nbt.CompoundTag
 import net.minecraft.nbt.NbtIo
 import net.minecraft.resources.ResourceLocation
 import ru.hollowhorizon.hollowengine.common.files.CompanionMeta
-import ru.hollowhorizon.hollowengine.common.files.DirectoryManager
-import java.nio.file.Files
-import java.nio.file.Path
 import ru.hollowhorizon.hollowengine.common.models.SharedAssets
 import ru.hollowhorizon.hollowengine.common.playback.TimelineEvent
 import ru.hollowhorizon.hollowengine.common.scene.*
@@ -231,31 +228,13 @@ object AnimationFormat {
 /** Authored `.anim` assets by id. */
 object AnimationAssets {
     private val animAssets = SharedAssets<AnimationAsset>("anim", resolve = { location, asset ->
-        asset?.relativeTo(location.toString()) ?: readCompanion(location, DirectoryManager.HOLLOW_ENGINE)
+        asset?.relativeTo(location.toString())
     }) { AnimationFormat.read(it.readBytes()) }
 
     fun of(id: String, client: Boolean): AnimationAsset? = locationOf(id)?.let { animAssets.of(it, client) }
 
     internal val revision get() = animAssets.revision
     internal fun loaded(client: Boolean) = animAssets.loaded(client)
-
-    internal fun readCompanion(location: ResourceLocation, root: Path): AnimationAsset? {
-        val path = location.path
-        if (!path.endsWith(SUFFIX)) return null
-        return runCatching {
-            val bytes = when {
-                path.startsWith(ScenePrefabs.PREFIX) || !CompanionMeta.isInsideCompanionFolder(path) ||
-                    location.namespace != ScenePrefabs.sandboxNamespace ->
-                    ScenePrefabs.readCompanion(location)
-                else -> {
-                    val file = root.resolve(path).normalize()
-                    if (!file.startsWith(root) || !Files.isRegularFile(file) || !file.toRealPath().startsWith(root.toRealPath())) return null
-                    Files.readAllBytes(file)
-                }
-            } ?: return null
-            AnimationFormat.read(bytes).relativeTo(location.toString())
-        }.getOrNull()
-    }
 
     internal fun invalidate(id: String) {
         locationOf(id)?.let(animAssets::invalidate)

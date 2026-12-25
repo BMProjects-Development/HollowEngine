@@ -1430,17 +1430,25 @@ object HollowIdeOverlay {
                 },
                 onDrop = { item, dragged ->
                     when (val file = dragged.payload) {
-                        is HollowIdeFileDrag -> project.moveInto(file.path, item.payload.path)
-                        is HollowIdeExternalFileDrag -> project.importFiles(file.files, item.payload.dropDirectoryPath)
+                        is HollowIdeFileDrag -> project.moveInto(
+                            file.path,
+                            if (item.payload.canAcceptCompanionDrop) item.payload.companionDropDirectoryPath else item.payload.path,
+                        )
+                        is HollowIdeExternalFileDrag -> project.importFiles(file.files, item.payload.companionDropDirectoryPath)
                         else -> false
                     }
                 },
                 canDrop = { item, dragged ->
                     when (val payload = dragged.payload) {
-                        is HollowIdeExternalFileDrag -> payload.canImportInto(item.payload.dropDirectoryPath.fromReadablePath())
-                        is HollowIdeFileDrag -> item.payload.isDirectory && payload.path != item.payload.path && !item.payload.path.startsWith(
-                            payload.path + "/"
-                        )
+                        is HollowIdeExternalFileDrag -> payload.canImportInto(item.payload.companionDropDirectoryPath.fromReadablePath())
+                        is HollowIdeFileDrag -> {
+                            val target = item.payload
+                            val validDir = target.isDirectory && payload.path != target.path && !target.path.startsWith(payload.path + "/")
+                            val validCompanion = target.canAcceptCompanionDrop && !payload.isDirectory &&
+                                payload.path != target.path &&
+                                payload.path.substringBeforeLast('/', "") != target.companionDropDirectoryPath
+                            validDir || validCompanion
+                        }
 
                         else -> false
                     }

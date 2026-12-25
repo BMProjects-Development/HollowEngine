@@ -66,13 +66,16 @@ private fun resourceRoots(type: PackType): List<String> = when (type) {
 }
 
 private val CLIENT_RESOURCE_ROOTS = listOf(
+    "animations",
     "atlases",
     "audio",
     "blockstates",
+    "cutscenes",
     "equipment",
     "font",
     "fonts",
     "lang",
+    "materials",
     "models",
     "particles",
     "post_effect",

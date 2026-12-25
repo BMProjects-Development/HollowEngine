@@ -8,7 +8,6 @@ import ru.hollowhorizon.hollowengine.client.models.internal.ModelSceneInstance
 import ru.hollowhorizon.hollowengine.client.models.internal.NodeDefinition
 import ru.hollowhorizon.hollowengine.client.models.internal.animator.PoseTarget
 import ru.hollowhorizon.hollowengine.client.models.internal.animator.applyAnimationPose
-import ru.hollowhorizon.hollowengine.client.models.internal.manager.ModelSide
 import ru.hollowhorizon.hollowengine.common.events.LogicalSide
 import ru.hollowhorizon.hollowengine.common.models.*
 import ru.hollowhorizon.hollowengine.common.scene.Scene
@@ -29,7 +28,7 @@ class BlockBenchRigTests {
     }
 
     private fun convert(file: BlockBenchModel): Model =
-        BlockBenchModelLoader.convert(file, "test:models/rig.bbmodel".rl, ModelSide.SERVER)
+        BlockBenchModelLoader.convert(file, "test:models/rig.bbmodel".rl, LogicalSide.SERVER)
 
     private fun skeleton(model: Model): Map<Int, SceneObject> {
         val scene = Scene(object : SceneContext {

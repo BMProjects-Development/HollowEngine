@@ -29,7 +29,7 @@ object VfxAssets {
 
     internal fun prefab(id: ResourceLocation): ScenePrefab? = ScenePrefabs.get(id, LogicalSide.CLIENT)
 
-    /** Accepts full resource paths, `.prefab` ids, and names relative to the effect folder. */
+    /** Accepts full resource locations (`ns:vfx/soul.vfx`, `ns:prefabs/hit.prefab`) and short effect paths (`ns:soul`). */
     internal fun resolveId(id: String): ResourceLocation? {
         val trimmed = id.trim()
         if (trimmed.isEmpty()) return null

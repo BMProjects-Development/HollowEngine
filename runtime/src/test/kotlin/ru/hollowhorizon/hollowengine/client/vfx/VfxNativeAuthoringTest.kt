@@ -27,6 +27,8 @@ import ru.hollowhorizon.hollowengine.common.animation.*
 import ru.hollowhorizon.hollowengine.common.events.LogicalSide
 import ru.hollowhorizon.hollowengine.common.files.DirectoryManager
 import ru.hollowhorizon.hollowengine.common.files.DirectoryManager.toReadablePath
+import ru.hollowhorizon.hollowengine.common.files.EngineAssets
+import ru.hollowhorizon.hollowengine.common.files.JarAssetSource
 import ru.hollowhorizon.hollowengine.common.models.*
 import ru.hollowhorizon.hollowengine.common.scene.*
 import ru.hollowhorizon.hollowengine.common.utils.Color
@@ -65,14 +67,10 @@ class VfxNativeAuthoringTest {
 
     @Test
     fun `derived effect fields and undo preserve base and unresolved operations`() {
-        val prefabId = "native_edit:base".rl
-        var base = effect()
-        ScenePrefabs.register(object : PrefabSource {
-            override val namespace = prefabId.namespace
-            override fun list() = listOf(prefabId)
-            override fun read(id: ResourceLocation): ScenePrefab? = base.takeIf { id == prefabId }
-        })
-        try {
+        val prefabId = "native_edit:prefabs/base.prefab".rl
+        val source = TestPrefabSource(prefabId.namespace)
+        source.files[prefabId] = effect()
+        source.register().use {
             val missing = PrefabOp.SetEnabled(listOf("missing_bone"), false)
             val prefab = ScenePrefab.of(base = prefabId.toString(), ops = listOf(missing))
             val bytes = ByteArrayOutputStream().also(prefab::write).toByteArray()
@@ -101,7 +99,7 @@ class VfxNativeAuthoringTest {
             }
 
             // A source edit remains visible alongside the local enable and pose overrides.
-            base = captureVfxPrefab { root ->
+            source.files[prefabId] = captureVfxPrefab { root ->
                 val emitter = root.create("emitter")
                 emitter.attach(
                     VfxEmitterSpec(emission = VfxEmission(rate = VfxValue.Const(50f))),
@@ -123,8 +121,6 @@ class VfxNativeAuthoringTest {
                 assertEquals(VfxValue.Const(50f), emitterSpec[VfxEmitterSpec::emission].rate)
                 assertTrue(reopened.diagnostics.any { it.op == missing })
             }
-        } finally {
-            ScenePrefabs.unregister(prefabId.namespace)
         }
     }
 
@@ -182,7 +178,7 @@ class VfxNativeAuthoringTest {
                     VfxBranch.mesh(spec)?.let { node.attach(it, id = VfxBranch.meshId) }
                 }
                 Files.newOutputStream(path).use(updated::write)
-                ScenePrefabs.reloadEffect(location, LogicalSide.CLIENT, ResourceManager.Empty.INSTANCE)
+                ScenePrefabs.reloadEffect(location, LogicalSide.CLIENT)
                 assertTrue(linked.children.any { it.name == "updated" })
                 assertTrue(local in linked.children)
                 assertFalse(independent.children.any { it.name == "updated" })
@@ -191,10 +187,10 @@ class VfxNativeAuthoringTest {
             }
         } finally {
             Files.deleteIfExists(nestedPath)
-            ScenePrefabs.reloadEffect(nestedId, LogicalSide.CLIENT, ResourceManager.Empty.INSTANCE)
+            ScenePrefabs.reloadEffect(nestedId, LogicalSide.CLIENT)
             Files.deleteIfExists(variant)
             Files.deleteIfExists(path)
-            ScenePrefabs.reloadEffect(location, LogicalSide.CLIENT, ResourceManager.Empty.INSTANCE)
+            ScenePrefabs.reloadEffect(location, LogicalSide.CLIENT)
         }
     }
 
@@ -458,38 +454,40 @@ class VfxNativeAuthoringTest {
             packDir.resolve("assets/$packNamespace/vfx").createDirectories().resolve("spark.vfx").writeBytes(effectBytes())
 
             ZipOutputStream(Files.newOutputStream(jarPath)).use { zip ->
-                zip.putNextEntry(ZipEntry("prefabs/hero.prefab"))
+                zip.putNextEntry(ZipEntry("assets/$addonNamespace/prefabs/hero.prefab"))
                 zip.closeEntry()
                 zip.putNextEntry(ZipEntry("assets/$addonNamespace/vfx/flare.vfx"))
                 zip.write(effectBytes())
                 zip.closeEntry()
             }
 
-            ScenePrefabs.register(AddonPrefabSource(addonNamespace, jarPath.toFile()))
-            val pack = PathPackResources(
-                PackLocationInfo("vfx-catalog-test", Component.literal("Test"), PackSource.DEFAULT, Optional.empty()),
-                packDir,
-            )
-            MultiPackResourceManager(PackType.CLIENT_RESOURCES, listOf(pack)).use { manager ->
-                ScenePrefabs.reloadResourcePrefabs(LogicalSide.CLIENT, manager)
-                val catalog = ScenePrefabs.list()
-                assertTrue("$packNamespace:prop".rl in catalog)
-                assertTrue("$addonNamespace:hero".rl in catalog)
-                assertFalse("$packNamespace:vfx/spark.vfx".rl in catalog)
-                assertFalse("$addonNamespace:vfx/flare.vfx".rl in catalog)
+            EngineAssets.registerSource(JarAssetSource(addonNamespace, jarPath.toFile())).use {
+                val pack = PathPackResources(
+                    PackLocationInfo("vfx-catalog-test", Component.literal("Test"), PackSource.DEFAULT, Optional.empty()),
+                    packDir,
+                )
+                MultiPackResourceManager(PackType.CLIENT_RESOURCES, listOf(pack)).use { manager ->
+                    EngineAssets.onClientReload(manager)
+                    ScenePrefabs.invalidateAll()
+                    val catalog = ScenePrefabs.list()
+                    assertTrue("$packNamespace:prefabs/prop.prefab".rl in catalog)
+                    assertTrue("$addonNamespace:prefabs/hero.prefab".rl in catalog)
+                    assertFalse("$packNamespace:vfx/spark.vfx".rl in catalog)
+                    assertFalse("$addonNamespace:vfx/flare.vfx".rl in catalog)
 
-                val sparkId = "$packNamespace:vfx/spark.vfx".rl
-                val flareId = "$addonNamespace:vfx/flare.vfx".rl
-                assertTrue(sparkId in ScenePrefabs.clientEffects())
-                assertNotNull(ScenePrefabs.get(sparkId, LogicalSide.CLIENT))
-                assertNotNull(ScenePrefabs.get(flareId, LogicalSide.CLIENT))
+                    val sparkId = "$packNamespace:vfx/spark.vfx".rl
+                    val flareId = "$addonNamespace:vfx/flare.vfx".rl
+                    assertTrue(sparkId in ScenePrefabs.clientEffects())
+                    assertNotNull(ScenePrefabs.get(sparkId, LogicalSide.CLIENT))
+                    assertNotNull(ScenePrefabs.get(flareId, LogicalSide.CLIENT))
 
-                ScenePrefabs.reloadEffect(sparkId, LogicalSide.CLIENT, manager)
-                assertFalse(sparkId in ScenePrefabs.list())
+                    ScenePrefabs.reloadEffect(sparkId, LogicalSide.CLIENT)
+                    assertFalse(sparkId in ScenePrefabs.list())
+                }
             }
         } finally {
-            ScenePrefabs.unregister(addonNamespace)
-            ScenePrefabs.clearResourcePrefabs()
+            EngineAssets.clearClientResources()
+            ScenePrefabs.invalidateAll()
             VfxAssets.onAssetsReloaded()
             jarPath.toFile().delete()
             packDir.toFile().deleteRecursively()
@@ -537,7 +535,8 @@ class VfxNativeAuthoringTest {
                 packDir,
             )
             MultiPackResourceManager(PackType.CLIENT_RESOURCES, listOf(pack)).use { manager ->
-                ScenePrefabs.reloadResourcePrefabs(LogicalSide.CLIENT, manager)
+                EngineAssets.onClientReload(manager)
+                ScenePrefabs.invalidateAll()
 
                 val hotPlayback = assertNotNull(vfxScene.play(1, hotId.toString(), Vec3.ZERO, null, CompoundTag()))
                 val derivedPlayback =
@@ -567,7 +566,7 @@ class VfxNativeAuthoringTest {
                 // Modify only the local sandbox file while ResourceManager still serves rate = 12f.
                 Files.createDirectories(sandboxHot.parent)
                 Files.write(sandboxHot, bytesFor(77f))
-                ScenePrefabs.reloadEffect(hotId, LogicalSide.CLIENT, manager)
+                ScenePrefabs.reloadEffect(hotId, LogicalSide.CLIENT)
                 vfxScene.reloadEffect(hotId)
 
                 Scene(ClientSceneContext()).use { tempScene ->
@@ -608,7 +607,8 @@ class VfxNativeAuthoringTest {
             Files.deleteIfExists(sandboxHot)
             Files.deleteIfExists(sandboxDerived)
             DirectoryManager.HOLLOW_ENGINE.resolve("assets/$ns").toFile().deleteRecursively()
-            ScenePrefabs.clearResourcePrefabs()
+            EngineAssets.clearClientResources()
+            ScenePrefabs.invalidateAll()
             VfxAssets.onAssetsReloaded()
             packDir.toFile().deleteRecursively()
         }

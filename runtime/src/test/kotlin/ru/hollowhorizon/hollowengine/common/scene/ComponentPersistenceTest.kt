@@ -106,7 +106,7 @@ class ComponentPersistenceTest {
         prefabs.files[asset] = ScenePrefab.of(ops = listOf(
             PrefabOp.SetComponent(emptyList(), id, assertNotNull(SceneComponentData.encode(Decal(width = 2f), true))),
         ))
-        ScenePrefabs.register(prefabs)
+        prefabs.register()
         try {
             Scene(SceneContext.SERVER).use { scene ->
                 val root = scene.create("door")
@@ -121,7 +121,7 @@ class ComponentPersistenceTest {
                 assertNull(without.component(id))
             }
         } finally {
-            ScenePrefabs.unregister(prefabs.namespace)
+            prefabs.unregister()
         }
     }
 

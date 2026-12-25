@@ -6,7 +6,7 @@ import net.minecraft.client.Minecraft
 import net.minecraft.client.renderer.texture.DynamicTexture
 import net.minecraft.resources.ResourceLocation
 import ru.hollowhorizon.hollowengine.HollowEngine
-import ru.hollowhorizon.hollowengine.client.models.internal.manager.ModelSide
+import ru.hollowhorizon.hollowengine.common.events.LogicalSide
 import ru.hollowhorizon.hollowengine.common.utils.Color
 import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
 import java.io.IOException
@@ -14,7 +14,7 @@ import java.util.Locale
 import ru.hollowhorizon.hollowengine.client.models.internal.ModelTexture
 import ru.hollowhorizon.hollowengine.client.models.internal.PbrMaterial
 
-internal fun Material.convert(model: ResourceLocation, side: ModelSide): PbrMaterial {
+internal fun Material.convert(model: ResourceLocation, side: LogicalSide): PbrMaterial {
     var diffuse = PbrMaterial.MISSING_TEXTURE
     var normal = PbrMaterial.MISSING_NORMAL
     var specular = PbrMaterial.MISSING_SPECULAR
@@ -32,7 +32,7 @@ internal fun Material.convert(model: ResourceLocation, side: ModelSide): PbrMate
             .ifEmpty { texture.props("Path", "") }.ifEmpty { media?.props?.invoke("Path", "").orEmpty() }
         val resource = if (embedded != null) {
             model.withPath("${model.path}/embedded/${media.id}").also { target ->
-                if (side == ModelSide.CLIENT) RenderSystem.recordRenderCall {
+                if (side == LogicalSide.CLIENT) RenderSystem.recordRenderCall {
                     try {
                         Minecraft.getInstance().textureManager.register(target, DynamicTexture(NativeImage.read(embedded)))
                     } catch (ex: IOException) {

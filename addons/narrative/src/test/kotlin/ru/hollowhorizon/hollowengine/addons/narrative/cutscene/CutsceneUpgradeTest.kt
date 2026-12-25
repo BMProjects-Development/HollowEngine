@@ -27,7 +27,7 @@ import kotlin.math.abs
 import kotlin.test.*
 
 class CutsceneUpgradeTest {
-    private val path = "cutscenes/intro.dat"
+    private val path = "assets/test/cutscenes/intro.cut"
 
     companion object {
         private val registrations = mutableListOf<ExtensionHandle>()
@@ -114,7 +114,7 @@ class CutsceneUpgradeTest {
     @Test
     fun `an unedited legacy tab is clean and its first write preserves the original`(@TempDir dir: Path) {
         val bytes = source("quaternion")
-        val target = Files.write(dir.resolve("intro.dat"), bytes)
+        val target = Files.write(dir.resolve("intro.cut"), bytes)
         val file = CutsceneFileType.open(path, bytes)
         assertIs<CutsceneSceneDocument>(file.document).use { doc ->
             assertNull(doc.error)
@@ -129,7 +129,7 @@ class CutsceneUpgradeTest {
             CutsceneStorage.preserveOriginal(target, bytes)
             Files.write(target, saved)
             CutsceneStorage.preserveOriginal(target, saved)
-            assertContentEquals(bytes, Files.readAllBytes(dir.resolve("intro.dat.v4.bak")))
+            assertContentEquals(bytes, Files.readAllBytes(dir.resolve("intro.cut.v4.bak")))
             assertEquals(2, dir.toFile().listFiles()!!.size)
         }
     }

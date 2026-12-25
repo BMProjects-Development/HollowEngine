@@ -1,9 +1,13 @@
 package ru.hollowhorizon.hollowengine.client.ui.ide
 
 import ru.hollowhorizon.hollowengine.HollowEngine
+import ru.hollowhorizon.hollowengine.common.animation.AnimationAssets
+import ru.hollowhorizon.hollowengine.common.animation.AnimationFormat
+import ru.hollowhorizon.hollowengine.common.files.CompanionMeta
 import ru.hollowhorizon.hollowengine.common.files.DirectoryManager
 import ru.hollowhorizon.hollowengine.common.files.DirectoryManager.fromReadablePath
 import ru.hollowhorizon.hollowengine.common.files.DirectoryManager.toReadablePath
+import ru.hollowhorizon.hollowengine.common.files.EngineAssets
 import java.io.File
 import java.io.IOException
 import java.nio.file.*
@@ -11,7 +15,35 @@ import java.nio.file.attribute.BasicFileAttributes
 
 internal fun targetDirectory(path: String): File {
     val file = path.fromReadablePath()
-    return if (file.isDirectory || path.isBlank()) file else file.parentFile
+    return if (file.isDirectory || path.isBlank() || CompanionMeta.isCompanionFolderName(file.name)) file else file.parentFile
+}
+
+/**
+ * When an `.anim` file lives inside `<owner>.hemeta/`, ensures its `previewTarget` and `companionOwner`
+ * point to the owning asset's `ResourceLocation`.
+ */
+internal fun bindCompanionAnimationOwner(
+    file: Path,
+    root: Path = DirectoryManager.HOLLOW_ENGINE,
+): Boolean {
+    if (!Files.isRegularFile(file) || !file.fileName.toString().endsWith(AnimationAssets.SUFFIX, ignoreCase = true)) {
+        return false
+    }
+    val normalizedRoot = root.toAbsolutePath().normalize()
+    val normalizedFile = file.toAbsolutePath().normalize()
+    if (!normalizedFile.startsWith(normalizedRoot)) return false
+    val rel = normalizedRoot.relativize(normalizedFile).toString().replace('\\', '/')
+    val ownerPath = CompanionMeta.ownerAssetPathOf(rel) ?: return false
+    val ownerRef = EngineAssets.locationOfProjectPath(ownerPath)?.toString() ?: return false
+    val asset = runCatching { AnimationFormat.read(Files.readAllBytes(normalizedFile)) }.getOrNull() ?: return false
+    if (asset.previewTarget == ownerRef && asset.companionOwner == ownerRef) return false
+    val updated = asset.copy(previewTarget = ownerRef, companionOwner = ownerRef)
+    val bytes = AnimationFormat.write(updated)
+    writeIdeFile(normalizedFile, bytes)
+    EngineAssets.locationOfProjectPath(rel)?.let { loc ->
+        AnimationAssets.put(CompanionMeta.toHashReference(loc.toString()), updated)
+    }
+    return true
 }
 
 /** Whether a file is a copy the engine unpacked out of an addon rather than something authored here. */

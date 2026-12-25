@@ -4,6 +4,7 @@ import net.minecraft.nbt.CompoundTag
 import ru.hollowhorizon.hollowengine.common.scripting.nodes.ClientNodeBinding
 import ru.hollowhorizon.hollowengine.HollowEngine
 import ru.hollowhorizon.hollowengine.api.schema.schema
+import ru.hollowhorizon.hollowengine.common.files.EngineAssets
 import java.io.ByteArrayOutputStream
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
@@ -73,7 +74,7 @@ internal class SceneWorldVariant private constructor(val id: String, val documen
     }
 
     companion object {
-        private val directory get() = ScenePrefabs.sandbox.directory.toPath().resolveSibling("scene_variants")
+        private val directory get() = EngineAssets.projectRoot.resolve("scene_variants")
         private val digestPattern = Regex("[0-9a-f]{64}")
 
         fun valid(id: String) = digestPattern.matches(id)

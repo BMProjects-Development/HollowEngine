@@ -6,10 +6,8 @@ import ru.hollowhorizon.hollowengine.client.models.internal.*
 import ru.hollowhorizon.hollowengine.client.models.internal.animations.AnimationClip
 import ru.hollowhorizon.hollowengine.client.models.internal.animations.AnimationData
 import ru.hollowhorizon.hollowengine.client.models.internal.manager.ModelLoader
-import ru.hollowhorizon.hollowengine.client.models.internal.manager.ModelSide
-import ru.hollowhorizon.hollowengine.client.utils.exists
-import ru.hollowhorizon.hollowengine.client.utils.stream
-import ru.hollowhorizon.hollowengine.common.models.ModelResourceIO
+import ru.hollowhorizon.hollowengine.common.events.LogicalSide
+import ru.hollowhorizon.hollowengine.common.files.EngineAssets
 import ru.hollowhorizon.hollowengine.common.utils.json.JsonFormat
 import ru.hollowhorizon.hollowengine.common.utils.math.*
 import ru.hollowhorizon.hollowengine.common.utils.rl
@@ -17,15 +15,15 @@ import ru.hollowhorizon.hollowengine.common.utils.rl
 object BedrockModelLoader : ModelLoader {
     override val supportedFormats = setOf("geo.json")
 
-    override suspend fun load(location: ResourceLocation, side: ModelSide): Model {
-        val modelData = location.open(side).use { JsonFormat.decodeFromStream<BedrockFile>(it) }
+    override suspend fun load(location: ResourceLocation, side: LogicalSide): Model {
+        val modelData = EngineAssets.openOrThrow(location, side).use { JsonFormat.decodeFromStream<BedrockFile>(it) }
         val parsedModel = convertGeometry(modelData, location, side)
 
         val animLocation = location.withPath(location.path.substringBefore('.') + ".animation.json")
         val animations = try {
-            if (animLocation.exists(side)) {
+            if (EngineAssets.exists(animLocation, side)) {
                 val animFile = BedrockExpressions.batch {
-                    animLocation.open(side).use { JsonFormat.decodeFromStream<BedrockAnimationFile>(it) }
+                    EngineAssets.openOrThrow(animLocation, side).use { JsonFormat.decodeFromStream<BedrockAnimationFile>(it) }
                 }
                 convertAnimations(animFile, parsedModel)
             } else emptyList()
@@ -37,7 +35,7 @@ object BedrockModelLoader : ModelLoader {
         return parsedModel.copy(animations = animations)
     }
 
-    private fun convertGeometry(file: BedrockFile, location: ResourceLocation, side: ModelSide): Model {
+    private fun convertGeometry(file: BedrockFile, location: ResourceLocation, side: LogicalSide): Model {
         var index = 0
         val scenes = file.geometries.map { geometry ->
             Scene(
@@ -53,13 +51,13 @@ object BedrockModelLoader : ModelLoader {
         return Model(0, scenes, emptySet(), emptyList())
     }
 
-    private fun BedrockFile.Geometry.convertNodes(location: ResourceLocation, side: ModelSide, nextIndex: () -> Int): List<NodeDefinition> {
+    private fun BedrockFile.Geometry.convertNodes(location: ResourceLocation, side: LogicalSide, nextIndex: () -> Int): List<NodeDefinition> {
         val material = PbrMaterial(
             name = "texture",
             color = description.color,
             texture = ModelTexture.of(
                 location.withPath(location.path.removeSuffix("geo.json") + "png")
-                    ?.takeIf { it.exists(side) } ?: description.texture.rl,
+                    ?.takeIf { EngineAssets.exists(it, side) } ?: description.texture.rl,
             ),
             blend = if (description.textureTranslucent) PbrMaterial.Blend.BLEND else PbrMaterial.Blend.OPAQUE,
             doubleSided = true
@@ -277,16 +275,4 @@ object BedrockModelLoader : ModelLoader {
             )
         }
     }
-
-    private fun ResourceLocation.open(side: ModelSide) =
-        when (side) {
-            ModelSide.CLIENT -> stream
-            ModelSide.SERVER -> ModelResourceIO.open(this)
-        }
-
-    private fun ResourceLocation.exists(side: ModelSide): Boolean =
-        when (side) {
-            ModelSide.CLIENT -> exists()
-            ModelSide.SERVER -> ModelResourceIO.exists(this)
-        }
 }

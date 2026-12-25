@@ -290,14 +290,17 @@ internal class HollowIdeModel(
         val outcome = runCatching {
             Files.createDirectories(target.parent)
             writeIdeFile(target, content(target.fileName.toString()))
+            bindCompanionAnimationOwner(target)
             HollowIdeFileOperationResult.Success
         }.getOrElse { error ->
             if (error is FileAlreadyExistsException) return HollowIdeFileOperationResult.AlreadyExists
             HollowEngine.LOGGER.error("Could not create {}", target, error)
             return HollowIdeFileOperationResult.NotFound
         }
+        val createdPath = target.toReadablePathInsideRoot()
         tree.refresh()
-        selectPath(target.toReadablePathInsideRoot())
+        if (CompanionMeta.isInsideCompanionFolder(createdPath)) tree.expandTo(createdPath)
+        selectPath(createdPath)
         return outcome
     }
 
@@ -502,6 +505,7 @@ internal class HollowIdeModel(
         Files.createDirectories(targetDir)
 
         var moved = 0
+        var lastDestination: String? = null
         sources.forEach { source ->
             if (source.parent == targetDir || targetDir.swallowedBy(source)) return@forEach
             val destination = uniqueDestination(targetDir, source.fileName.toString())
@@ -522,14 +526,23 @@ internal class HollowIdeModel(
                 }
             }.onSuccess {
                 moved++
+                bindCompanionAnimationOwner(destination)
+                val destPath = destination.toReadablePathInsideRoot()
+                lastDestination = destPath
                 EditorAssetRegistry.onLocalFileRemoved(source.toReadablePathInsideRoot())
-                EditorAssetRegistry.onLocalFileSaved(destination.toReadablePathInsideRoot())
+                EditorAssetRegistry.onLocalFileSaved(destPath)
                 affected.forEach { closeFile(it.path) }
             }
         }
         if (moved == 0) return HollowIdeFileOperationResult.InvalidName
         tree.refresh()
-        selectPath(targetDir.toReadablePathInsideRoot())
+        val revealTarget = lastDestination?.takeIf(CompanionMeta::isInsideCompanionFolder)
+        if (revealTarget != null) {
+            tree.expandTo(revealTarget)
+            selectPath(revealTarget)
+        } else {
+            selectPath(targetDir.toReadablePathInsideRoot())
+        }
         return HollowIdeFileOperationResult.Success
     }
 
@@ -559,6 +572,13 @@ internal class HollowIdeModel(
                 runCatching {
                     Files.createDirectories(targetDir)
                     if (transfer(targetDir)) {
+                        if (CompanionMeta.isCompanionFolderName(targetDir.fileName?.toString().orEmpty())) {
+                            runCatching {
+                                Files.list(targetDir).use { stream ->
+                                    stream.forEach { bindCompanionAnimationOwner(it) }
+                                }
+                            }
+                        }
                         HollowIdeFileOperationResult.Success
                     } else {
                         HollowIdeFileOperationResult.NotFound

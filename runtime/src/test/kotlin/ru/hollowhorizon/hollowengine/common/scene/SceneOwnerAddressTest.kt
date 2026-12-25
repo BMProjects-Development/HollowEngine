@@ -12,6 +12,7 @@ import ru.hollowhorizon.hollowengine.common.attachments.components.NoAi
 import ru.hollowhorizon.hollowengine.common.attachments.sync.SceneFieldSync
 import ru.hollowhorizon.hollowengine.common.utils.nbt.NBTFormat
 import ru.hollowhorizon.hollowengine.common.utils.rl
+import ru.hollowhorizon.hollowengine.common.files.EngineAssets
 import java.io.File
 import java.util.UUID
 import kotlin.test.*
@@ -206,9 +207,7 @@ class SceneOwnerAddressTest {
 
     @Test
     fun worldVariantStoresIndependentEditsAndRestoresTheSceneFirst(@TempDir project: File) {
-        val previous = ScenePrefabs.sandbox
-        ScenePrefabs.reloadSandbox(SandboxPrefabSource(project, "owners"))
-        try {
+        EngineAssets.overrideProjectRoot(project.toPath()).use {
             val id = UUID.randomUUID()
             val saved = Scene(SceneContext.SERVER).use { scene ->
                 val root = scene.create("actor")
@@ -229,8 +228,6 @@ class SceneOwnerAddressTest {
                 assertTrue(node.serviceActive)
                 assertEquals(8f, assertIs<Link>(scene.component(id)).amount)
             }
-        } finally {
-            ScenePrefabs.reloadSandbox(previous)
         }
     }
 
@@ -241,8 +238,7 @@ class SceneOwnerAddressTest {
         val id = UUID.randomUUID()
         val tag = assertNotNull(SceneComponentData.encode(Link(), true))
         provider.files[key] = ScenePrefab.of(ops = listOf(PrefabOp.SetComponent(emptyList(), id, tag, isScene = true)))
-        ScenePrefabs.register(provider)
-        try {
+        provider.register().use {
             Scene(SceneContext.SERVER).use { scene ->
                 val branch = scene.create("actor")
                 val other = scene.create("other")
@@ -261,8 +257,6 @@ class SceneOwnerAddressTest {
                 next.remove()
                 assertNotNull(scene.component(id))
             }
-        } finally {
-            ScenePrefabs.unregister(provider.namespace)
         }
     }
 

@@ -81,14 +81,14 @@ class PrefabInheritanceTest {
         types.register("test:inherit_sound".rl, Sound::class, synced = true)
         types.register("test:inherit_collider".rl, Collider::class, synced = true)
         types.register(ModelArmature.TYPE_ID, ModelArmature::class, synced = true)
-        ScenePrefabs.register(prefabs)
+        prefabs.register()
     }
 
     @AfterTest
     fun tearDown() {
         testModelFlowResolver = null
         ModelPrefabImporter.invalidate()
-        ScenePrefabs.unregister(namespace)
+        prefabs.unregister()
         types.close()
     }
 

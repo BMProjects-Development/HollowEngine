@@ -42,6 +42,8 @@ import ru.hollowhorizon.hollowengine.common.utils.Color
 import ru.hollowhorizon.hollowengine.common.utils.ColorGradient
 import ru.hollowhorizon.hollowengine.common.utils.ColorGradientStop
 import ru.hollowhorizon.hollowengine.common.playback.TimelineEvent
+import ru.hollowhorizon.hollowengine.common.files.EngineAssets
+import ru.hollowhorizon.hollowengine.common.files.JarAssetSource
 import ru.hollowhorizon.hollowengine.common.scene.*
 import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
 import ru.hollowhorizon.hollowengine.common.vfx.*
@@ -110,8 +112,8 @@ class VfxFormatTests {
         val legacyPath = "assets/$namespace/effects/legacy.vfx"
         val legacyFolder = project.resolve("assets/$namespace/effects").createDirectories()
         legacyFolder.resolve("legacy.vfx").writeText("{base:\"$oldReference\"}")
-        val prefabFolder = project.resolve("prefabs").createDirectories()
-        val prefabPath = "prefabs/sample.prefab"
+        val prefabFolder = project.resolve("assets/$namespace/prefabs").createDirectories()
+        val prefabPath = "assets/$namespace/prefabs/sample.prefab"
         val prefabText = "{base:\"$namespace:effects/legacy.vfx\"}"
         prefabFolder.resolve("sample.prefab").writeText(prefabText)
         val unrelatedPath = "assets/$namespace/vfx/unrelated.nbt"
@@ -147,16 +149,16 @@ class VfxFormatTests {
         }
         assertTrue(project.toFile().deleteRecursively())
 
-        ScenePrefabs.register(AddonPrefabSource(namespace, archive))
-        try {
-            assertNotNull(ScenePrefabs.get(oldReference, LogicalSide.CLIENT))
-            val legacyId = ResourceLocation.parse("$namespace:effects/legacy.vfx")
-            assertEquals(legacyId, VfxAssets.resolveId(legacyId.toString()))
-            val scenePrefab = assertNotNull(ScenePrefabs.get("$namespace:sample", LogicalSide.CLIENT))
-            assertSampleEffect(scenePrefab)
-        } finally {
-            ScenePrefabs.unregister(namespace)
-            ScenePrefabs.clearResourcePrefabs()
+        EngineAssets.registerSource(JarAssetSource(namespace, archive)).use {
+            try {
+                assertNotNull(ScenePrefabs.get(oldReference, LogicalSide.CLIENT))
+                val legacyId = ResourceLocation.parse("$namespace:effects/legacy.vfx")
+                assertEquals(legacyId, VfxAssets.resolveId(legacyId.toString()))
+                val scenePrefab = assertNotNull(ScenePrefabs.get("$namespace:prefabs/sample.prefab", LogicalSide.CLIENT))
+                assertSampleEffect(scenePrefab)
+            } finally {
+                ScenePrefabs.invalidateAll()
+            }
         }
     }
 
@@ -183,7 +185,8 @@ class VfxFormatTests {
                     resourcePack(if (it == binaryPack) HOLLOW_ENGINE_FOLDER_PACK_ID else "text", it)
                 }
                 MultiPackResourceManager(PackType.CLIENT_RESOURCES, packs).use { manager ->
-                    ScenePrefabs.reloadResourcePrefabs(LogicalSide.CLIENT, manager)
+                    EngineAssets.onClientReload(manager)
+        ScenePrefabs.invalidateAll()
                     assertEquals(setOf(id), VfxAssets.ids)
                     assertEquals(id, VfxAssets.resolveId("$namespace:nested/spark.vfx"))
                     assertEquals(expectedBase, VfxAssets.prefab(id)?.base)
@@ -197,12 +200,13 @@ class VfxFormatTests {
                     assertFalse(ScenePrefab.isBinaryNbt(editable))
                     assertEquals(expectedBase, ScenePrefab.read(editable).base)
 
-                    ScenePrefabs.reloadEffect(id, LogicalSide.CLIENT, manager)
+                    ScenePrefabs.reloadEffect(id, LogicalSide.CLIENT)
                     assertEquals(expectedBase, VfxAssets.prefab(id)?.base)
                 }
             }
         } finally {
-            ScenePrefabs.clearResourcePrefabs()
+            EngineAssets.clearClientResources()
+            ScenePrefabs.invalidateAll()
         }
     }
 
@@ -257,7 +261,8 @@ class VfxFormatTests {
         val pack = resourcePack("hollowengine-vfx-test", folder.parentFile.parentFile.parentFile.toPath())
         try {
             MultiPackResourceManager(PackType.CLIENT_RESOURCES, listOf(pack)).use { manager ->
-                ScenePrefabs.reloadResourcePrefabs(LogicalSide.CLIENT, manager)
+                EngineAssets.onClientReload(manager)
+        ScenePrefabs.invalidateAll()
                 assertEquals(files.map { ResourceLocation.parse("hollowengine:vfx/${it.name}") }.toSet(), VfxAssets.ids)
                 val previous = SharedAssetsReload.clientResources
                 try {
@@ -266,11 +271,13 @@ class VfxFormatTests {
                     files.forEach(::checkShippedEffect)
                 } finally {
                     for (file in files) AnimatorAssets.unregister(ResourceLocation.parse("hollowengine:vfx/${file.name}.hemeta/main.animator"))
-                    SharedAssetsReload.clientReloaded(previous ?: ResourceManager.Empty.INSTANCE)
+                    if (previous != null) SharedAssetsReload.clientReloaded(previous)
+            else EngineAssets.clearClientResources()
                 }
             }
         } finally {
-            ScenePrefabs.clearResourcePrefabs()
+            EngineAssets.clearClientResources()
+        ScenePrefabs.invalidateAll()
         }
     }
 

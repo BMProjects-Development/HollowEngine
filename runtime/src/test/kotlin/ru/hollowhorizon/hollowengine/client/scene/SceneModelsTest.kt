@@ -496,14 +496,11 @@ class SceneModelsTest {
                 ops = listOf(PrefabOp.AddNode(name = "Badge")),
             ),
         )
-        val source = object : PrefabSource {
-            override val namespace = ns
-            override fun list() = stored.keys.toList()
-            override fun read(id: ResourceLocation) = stored[id]
-        }
+        val source = TestPrefabSource(ns)
+        source.files.putAll(stored)
         val flow = MutableStateFlow(AssetModel.EMPTY)
         testModelFlowResolver = { loc -> if (loc == modelLoc.toString()) flow else null }
-        ScenePrefabs.register(source)
+        source.register()
         ModelPrefabImporter.invalidate()
         try {
             Scene(ClientSceneContext()).use { scene ->
@@ -567,7 +564,7 @@ class SceneModelsTest {
                 assertNotNull(ClientModelMount.ofRoot(variant)?.findNode("head"))
             }
         } finally {
-            ScenePrefabs.unregister(ns)
+            source.unregister()
         }
     }
 }

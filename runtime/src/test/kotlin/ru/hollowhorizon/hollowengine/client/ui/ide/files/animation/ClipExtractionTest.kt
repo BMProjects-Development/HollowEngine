@@ -10,7 +10,9 @@ import ru.hollowhorizon.hollowengine.client.ui.ide.files.HollowIdeVfxDocument
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.scene.SceneAnimationHost
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.scene.SceneEditorFixture
 import ru.hollowhorizon.hollowengine.client.ui.inspector.EditorAssetRegistry
+import ru.hollowhorizon.hollowengine.common.events.LogicalSide
 import ru.hollowhorizon.hollowengine.common.files.DirectoryManager
+import ru.hollowhorizon.hollowengine.common.files.EngineAssets
 import java.util.UUID
 import ru.hollowhorizon.hollowengine.common.animation.*
 import ru.hollowhorizon.hollowengine.common.models.AnimationPlayMode
@@ -68,7 +70,7 @@ class ClipExtractionTest : SceneEditorFixture() {
     fun `primary timeline shares scene undo and survives switching to a companion without autosaving over the owner`(
         @TempDir dir: Path,
     ) = editor {
-        val path = "cutscenes/intro.dat"
+        val path = "assets/test/cutscenes/intro.cut"
         val file = dir.resolve(path)
         Files.createDirectories(file.parent)
         val bytes = prefabDocument.encode()
@@ -128,7 +130,7 @@ class ClipExtractionTest : SceneEditorFixture() {
 
     @Test
     fun `an embedded clip extracts to its owner folder without writing raw animation over the document`(@TempDir root: Path) {
-        val path = "cutscenes/intro.dat"
+        val path = "assets/test/cutscenes/intro.cut"
         val doc = HollowIdeAnimationDocument(AnimationFormat.write(source))
         val file = root.resolve(path)
         Files.createDirectories(file.parent)
@@ -137,7 +139,7 @@ class ClipExtractionTest : SceneEditorFixture() {
         val project = ClipProject(root, path, owner = path)
         val extracted = project.extract(doc, range, "take") {}
         val reference = extracted.placement.clip
-        assertEquals("${ScenePrefabs.sandboxNamespace}:$path#take.anim", reference)
+        assertEquals("test:cutscenes/intro.cut#take.anim", reference)
         assertEquals(reference.substringBefore('#'), doc.animation.companionOwner)
         assertTrue(doc.history.undo())
         assertFalse(Files.exists(root.resolve("$path.hemeta/take.anim")))
@@ -247,7 +249,7 @@ class ClipExtractionTest : SceneEditorFixture() {
 
     @Test
     fun `timeline selection extraction undo and redo are a single file operation`(@TempDir root: Path) {
-        val owner = "prefabs/stage.prefab"
+        val owner = "assets/test/prefabs/stage.prefab"
         val path = "$owner.hemeta/take.anim"
         Files.createDirectories(root.resolve(path).parent)
         val doc = HollowIdeAnimationDocument(AnimationFormat.write(source))
@@ -301,7 +303,7 @@ class ClipExtractionTest : SceneEditorFixture() {
     @Test
     fun `cutscene companions are visible in the tree and load through both resource paths`() {
         val root = DirectoryManager.HOLLOW_ENGINE
-        val owner = "cutscenes/clip_test_${UUID.randomUUID()}.dat"
+        val owner = "assets/test/cutscenes/clip_test_${UUID.randomUUID()}.cut"
         val path = "$owner.hemeta/take.anim"
         val file = root.resolve(path)
         val id = animationId(path)
@@ -376,7 +378,7 @@ class ClipExtractionTest : SceneEditorFixture() {
 
     @Test
     fun `prefab preview plays the extracted text without creating an animator layer`(@TempDir dir: Path) = editor {
-        val owner = "prefabs/actor.prefab"
+        val owner = "assets/test/prefabs/actor.prefab"
         val path = "$owner.hemeta/take.anim"
         val label = root.child("label")!!
         val id = label.configEntry<UiButton>()!!.key
@@ -426,17 +428,19 @@ class ClipExtractionTest : SceneEditorFixture() {
 
     @Test
     fun `companion survives owner move and reuse protects it on undo`(@TempDir root: Path) {
-        val path = "cutscenes/market.dat.hemeta/main.anim"
+        val path = "assets/test/cutscenes/market.cut.hemeta/main.anim"
         val doc = HollowIdeAnimationDocument(AnimationFormat.write(source))
         val project = ClipProject(root, path)
         val result = project.extract(doc, range, "approach") {}
         val loc = assertNotNull(AnimationAssets.locationOf(result.placement.clip))
-        assertEquals("cutscenes/market.dat.hemeta/approach.anim", loc.path)
-        assertEquals(result.clip, AnimationAssets.readCompanion(loc, root))
-        val moved = saved(doc.animation).relativeTo("test:cutscenes/shop.dat#main.anim")
-        assertEquals("test:cutscenes/shop.dat#approach.anim", moved.clips.single().clip)
+        assertEquals("cutscenes/market.cut.hemeta/approach.anim", loc.path)
+        EngineAssets.overrideProjectRoot(root).use {
+            assertEquals(result.clip, AnimationAssets.of(result.placement.clip, client = false))
+        }
+        val moved = saved(doc.animation).relativeTo("test:cutscenes/shop.cut#main.anim")
+        assertEquals("test:cutscenes/shop.cut#approach.anim", moved.clips.single().clip)
         Files.write(root.resolve("reused.anim"), doc.encode())
         assertTrue(doc.history.undo())
-        assertTrue(Files.exists(root.resolve(loc.path)))
+        assertTrue(Files.exists(root.resolve("assets/test/${loc.path}")))
     }
 }

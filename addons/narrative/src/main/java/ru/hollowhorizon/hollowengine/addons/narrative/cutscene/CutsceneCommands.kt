@@ -1,16 +1,18 @@
 package ru.hollowhorizon.hollowengine.addons.narrative.cutscene
 
-import com.mojang.brigadier.arguments.StringArgumentType
 import com.mojang.brigadier.context.CommandContext
 import net.minecraft.commands.CommandSourceStack
 import net.minecraft.commands.SharedSuggestionProvider
 import net.minecraft.commands.arguments.EntityArgument
+import net.minecraft.commands.arguments.ResourceLocationArgument
 import net.minecraft.commands.arguments.UuidArgument
+import net.minecraft.resources.ResourceLocation
 import net.minecraft.server.level.ServerPlayer
 import ru.hollowhorizon.hollowengine.common.commands.CommandExtension
 import ru.hollowhorizon.hollowengine.common.commands.arg
 import ru.hollowhorizon.hollowengine.common.commands.sendFailure
 import ru.hollowhorizon.hollowengine.common.commands.sendSuccess
+import ru.hollowhorizon.hollowengine.common.events.LogicalSide
 import ru.hollowhorizon.hollowengine.common.utils.PlayerPermissions
 import ru.hollowhorizon.hollowengine.common.utils.mcTranslate
 import java.util.UUID
@@ -64,12 +66,8 @@ private fun CommandExtension.viewerCommand(name: String, skip: Boolean) {
     }
 }
 
-private fun nameArgument() = arg<String, CommandSourceStack>("name", StringArgumentType.string()).suggests { _, builder ->
-    val typed = builder.remaining.removePrefix("\"")
-    for (file in CutsceneStorage.names()) {
-        if (file.startsWith(typed, ignoreCase = true)) builder.suggest(StringArgumentType.escapeIfRequired(file))
-    }
-    builder.buildFuture()
+private fun nameArgument() = arg<ResourceLocation, CommandSourceStack>("name", ResourceLocationArgument.id()).suggests { _, builder ->
+    SharedSuggestionProvider.suggest(CutsceneStorage.names(LogicalSide.SERVER), builder)
 }
 
 private fun runArgument() = arg<UUID, CommandSourceStack>("id", UuidArgument.uuid()).suggests { context, builder ->
@@ -86,7 +84,7 @@ private fun Context.handle(): CutsceneHandle? {
 private fun CutsceneHandle.entry() = "hollowengine.commands.cutscene.entry".mcTranslate(id.toString(), path, viewers.size)
 
 private fun Context.play(viewers: Collection<ServerPlayer>, shared: Boolean = false): Int = try {
-    val path = StringArgumentType.getString(this, "name")
+    val path = ResourceLocationArgument.getId(this, "name").toString()
     val run = CutsceneStreams.start(source.level, path, viewers, false, CutsceneAnchor.WHERE_RECORDED, shared)
     sendSuccess { run.entry() }
     viewers.size

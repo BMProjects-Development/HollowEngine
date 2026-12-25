@@ -4,9 +4,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import ru.hollowhorizon.hollowengine.client.ui.inspector.EditorAssetRegistry
 import ru.hollowhorizon.hollowengine.common.files.CompanionMeta
 import ru.hollowhorizon.hollowengine.common.files.DirectoryManager.fromReadablePath
-import ru.hollowhorizon.hollowengine.common.models.ModelPrefabImporter
 import java.io.File
 import java.nio.file.Files
 
@@ -110,6 +110,10 @@ internal class HollowIdeFileNode(
     private val supportsVirtualChildren: (String) -> Boolean = HollowIdeVirtualSubfiles::supportsVirtualChildren,
 ) {
     val dropDirectoryPath: String = if (isDirectory) path else path.substringBeforeLast('/', "")
+    val canAcceptCompanionDrop: Boolean =
+        !isDirectory && !isVirtual && path.startsWith("assets/") && EditorAssetRegistry.supportsCompanionDir(path)
+    val companionDropDirectoryPath: String =
+        if (canAcceptCompanionDrop) CompanionMeta.companionFolderPath(path) else dropDirectoryPath
     val hasChildren: Boolean get() = isDirectory || hasCompanionDirectory || hasVirtualSubfiles
     val children = mutableStateListOf<HollowIdeFileNode>()
     var expanded by mutableStateOf(false)
@@ -131,22 +135,15 @@ internal class HollowIdeFileNode(
 
         val file = resolveFile(path)
         val companionDir = CompanionMeta.companionFolder(file).takeIf { it.isDirectory }
-        hasCompanionDirectory = companionDir != null
+        val visibleCompanion = companionDir?.let(::visibleCompanionEntries).orEmpty()
+        hasCompanionDirectory = visibleCompanion.isNotEmpty()
         hasVirtualSubfiles = supportsVirtualChildren(path)
         children.clear()
-        val isModelOwner = ModelPrefabImporter.isModelPath(path)
         val companionPhysicalNames = HashSet<String>()
-        if (companionDir != null) {
+        if (companionDir != null && visibleCompanion.isNotEmpty()) {
             val companionPath = CompanionMeta.companionFolderPath(path)
-            val companionFiles = companionDir.listFiles().orEmpty()
-            val companionFileNames =
-                companionFiles.asSequence().filter { it.isFile }.mapTo(HashSet()) { it.name.lowercase() }
-            companionPhysicalNames.addAll(companionFileNames)
-            children += companionFiles.filterNot { entry ->
-                (isModelOwner && entry.isFile && entry.name.equals(
-                    CompanionMeta.INDEX_FILE, ignoreCase = true
-                )) || isHiddenCompanionFolder(entry, companionFileNames)
-            }.map { entry ->
+            visibleCompanion.asSequence().filter { it.isFile }.mapTo(companionPhysicalNames) { it.name.lowercase() }
+            children += visibleCompanion.map { entry ->
                 createChildNode(entry, "$companionPath/${entry.name}", expandedPaths)
             }
         }
@@ -253,6 +250,16 @@ internal class HollowIdeFileNode(
         return path.contains(filter, ignoreCase = true) || children.any { it.matches(filter) }
     }
 
+    private fun visibleCompanionEntries(companionDir: File): List<File> {
+        val entries = companionDir.listFiles().orEmpty()
+        if (entries.isEmpty()) return emptyList()
+        val fileNames = entries.asSequence().filter { it.isFile }.mapTo(HashSet()) { it.name.lowercase() }
+        return entries.filterNot { entry ->
+            (entry.isFile && entry.name.equals(CompanionMeta.INDEX_FILE, ignoreCase = true)) ||
+                isHiddenCompanionFolder(entry, fileNames)
+        }
+    }
+
     private fun isHiddenCompanionFolder(file: File, siblingFileNames: Set<String>): Boolean {
         return file.isDirectory && CompanionMeta.isCompanionFolderName(file.name) &&
             CompanionMeta.parentFileName(file.name).lowercase() in siblingFileNames
@@ -263,7 +270,9 @@ internal class HollowIdeFileNode(
         childPath: String,
         expandedPaths: Set<String>,
     ): HollowIdeFileNode {
-        val companionDir = file.isFile && CompanionMeta.companionFolder(file).isDirectory
+        val companionDir = if (file.isFile) {
+            CompanionMeta.companionFolder(file).takeIf { it.isDirectory }?.let { visibleCompanionEntries(it).isNotEmpty() } == true
+        } else false
         val virtualChildren = file.isFile && supportsVirtualChildren(childPath)
         return HollowIdeFileNode(
             name = file.name,

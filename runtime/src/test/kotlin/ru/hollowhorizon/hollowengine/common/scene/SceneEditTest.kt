@@ -45,12 +45,12 @@ class SceneEditTest {
     fun setUp() {
         types.register("test:edit_visible".rl, Visible::class)
         types.register("test:edit_private".rl, ServerOnly::class)
-        ScenePrefabs.register(prefabs)
+        prefabs.register()
     }
 
     @AfterTest
     fun tearDown() {
-        ScenePrefabs.unregister(namespace)
+        prefabs.unregister()
         types.close()
     }
 

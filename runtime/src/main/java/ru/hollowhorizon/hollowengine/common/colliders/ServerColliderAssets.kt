@@ -5,15 +5,15 @@ import net.minecraft.server.packs.resources.ResourceManager
 import net.minecraft.server.packs.resources.ResourceManagerReloadListener
 import ru.hollowhorizon.hollowengine.HollowEngine
 import ru.hollowhorizon.hollowengine.api.ReloadListener
+import ru.hollowhorizon.hollowengine.client.models.internal.manager.AnimatorAssets
 import ru.hollowhorizon.hollowengine.common.events.LogicalSide
 import ru.hollowhorizon.hollowengine.common.files.CompanionMeta
+import ru.hollowhorizon.hollowengine.common.files.EngineAssets
 import ru.hollowhorizon.hollowengine.common.models.*
 import ru.hollowhorizon.hollowengine.common.scene.Scene
-import ru.hollowhorizon.hollowengine.common.scene.ScenePrefabs
-import java.io.InputStream
 
 /**
- * Server-side animator metadata read alongside a model; collider geometry lives on `SceneObject` components.
+ * Server-side model metadata and animator lookup; collider geometry lives on `SceneObject` components.
  */
 @ReloadListener
 object ServerColliderAssets : ResourceManagerReloadListener {
@@ -25,22 +25,14 @@ object ServerColliderAssets : ResourceManagerReloadListener {
     }
 
     private val cache = HashMap<String, Assets>()
-    private val animators = HashMap<ResourceLocation, Animator?>()
 
     fun of(model: String): Assets = cache.getOrPut(model) { load(model) }
 
     fun animatorOf(model: String): Animator? = of(model).animator
 
-    fun animatorById(location: ResourceLocation): Animator? {
-        if (location.toString() == StandardPlayerAnimatorPreset.ID) {
-            return StandardPlayerAnimatorPreset.create()
-        }
-        return animators.getOrPut(location) { readAnimatorBytes(location) }
-    }
-
     fun runsOnServer(model: String): Boolean = of(model).runsOnServer
 
-    /** Forgets [model] so an edited model/animator or legacy `.rig` is imported again on the server. */
+    /** Forgets [model] so an edited model/animator is imported again on the server. */
     fun invalidate(model: String) {
         cache.remove(model)
         ResourceLocation.tryParse(model)?.let { location ->
@@ -49,15 +41,12 @@ object ServerColliderAssets : ResourceManagerReloadListener {
         }
     }
 
-    /** Forgets a cached `.animator` asset (for example after saving it in the IDE). */
-    fun invalidateAnimator(id: String) {
-        ResourceLocation.tryParse(id)?.let(animators::remove)
+    fun clearCache() {
         cache.clear()
     }
 
     override fun onResourceManagerReload(resourceManager: ResourceManager) {
         cache.clear()
-        animators.clear()
         ServerModelAnimationMetadata.clearCache()
         ModelPrefabImporter.invalidate(LogicalSide.SERVER)
         Scene.reloadAll(LogicalSide.SERVER)
@@ -70,27 +59,16 @@ object ServerColliderAssets : ResourceManagerReloadListener {
     }
 
     private fun animatorOf(location: ResourceLocation, model: String): Animator? {
-        val metadata = read(CompanionMeta.indexLocation(location)) {
-            ModelMetadata.parse(it.readBytes().decodeToString(), model)
-        } ?: read(CompanionMeta.legacyMetadataLocation(location)) {
-            ModelMetadata.parse(it.readBytes().decodeToString(), model)
-        }
+        val metadata = readMetadata(CompanionMeta.indexLocation(location), model)
+            ?: readMetadata(CompanionMeta.legacyMetadataLocation(location), model)
         val controller = metadata?.animationController ?: return null
-        return animatorById(controller)
+        return AnimatorAssets.get(controller, LogicalSide.SERVER)
     }
 
-    private fun readAnimatorBytes(location: ResourceLocation): Animator? {
-        read(location) { AnimatorNbt.read(it.readBytes()) }?.let { return it }
-        val bytes = ScenePrefabs.readCompanion(location) ?: return null
-        return runCatching { AnimatorNbt.read(bytes) }
-            .onFailure { HollowEngine.LOGGER.warn("Could not read '{}' for colliders: {}", location, it.message) }
-            .getOrNull()
-    }
-
-    private fun <T> read(location: ResourceLocation, decode: (InputStream) -> T): T? {
-        if (!ModelResourceIO.exists(location)) return null
+    private fun readMetadata(location: ResourceLocation, model: String): ModelMetadata? {
+        val stream = EngineAssets.open(location, LogicalSide.SERVER) ?: return null
         return runCatching {
-            ModelResourceIO.open(location).use(decode)
+            stream.use { ModelMetadata.parse(it.readBytes().decodeToString(), model) }
         }.onFailure { HollowEngine.LOGGER.warn("Could not read '{}' for colliders: {}", location, it.message) }
             .getOrNull()
     }

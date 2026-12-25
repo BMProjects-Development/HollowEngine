@@ -37,6 +37,7 @@ import ru.hollowhorizon.hollowengine.common.events.registry.RegisterKeyBindingsE
 import ru.hollowhorizon.hollowengine.common.events.registry.RegisterReloadListenersEvent
 import ru.hollowhorizon.hollowengine.common.events.registry.RegisterResourcePacksEvent
 import ru.hollowhorizon.hollowengine.common.events.tick.TickEvent
+import ru.hollowhorizon.hollowengine.common.files.EngineAssets
 import ru.hollowhorizon.hollowengine.common.items.PrefabSpawnEggItem
 import ru.hollowhorizon.hollowengine.common.registry.ModEntities
 import ru.hollowhorizon.hollowengine.common.registry.ModItems
@@ -75,6 +76,7 @@ object HollowCoreClient {
 
     @SubscribeEvent
     fun onRegisterReloadListener(event: RegisterReloadListenersEvent.Client) {
+        EngineAssets.setClientManagerFallback { Minecraft.getInstance()?.resourceManager }
         event.register(HollowModelManager)
         event.register(BedrockParticles)
         event.register(ShaderNodeReloadListener)
@@ -83,10 +85,11 @@ object HollowCoreClient {
         event.register(UiFontResources)
         event.register(ResourceManagerReloadListener { manager: ResourceManager ->
             PipelinedUiFrameBuilder.awaitPendingBuilds()
+            EngineAssets.onClientReload(manager)
             ShaderMaterials.reload(manager)
             SceneUiImages.reload()
             ScenePrefabs.reloadSandbox()
-            ScenePrefabs.reloadResourcePrefabs(LogicalSide.CLIENT, manager)
+            ScenePrefabs.invalidate(LogicalSide.CLIENT)
             VfxAssets.onAssetsReloaded()
             Scene.reloadAll(LogicalSide.CLIENT)
             SceneBindingsLifecycle.markResourcesLoaded(LogicalSide.CLIENT)

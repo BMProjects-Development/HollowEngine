@@ -12,13 +12,11 @@ import ru.hollowhorizon.hollowengine.common.utils.math.QuatF
 import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
 
 internal const val CutsceneIcon = "hollowengine-narrative:textures/gui/icons/cutscene.svg"
-private const val CutsceneExtension = ".${CutsceneStorage.EXTENSION}"
+private const val CutsceneExtension = CutsceneStorage.DOT_EXTENSION
 
 internal fun isCutscenePath(path: String): Boolean =
-    path.startsWith("${CutsceneStorage.ROOT_READABLE_PATH}/", ignoreCase = true) && path.endsWith(
-        CutsceneExtension,
-        ignoreCase = true
-    )
+    path.endsWith(CutsceneExtension, ignoreCase = true) &&
+        (path.startsWith("assets/", ignoreCase = true) || path.startsWith("resource://", ignoreCase = true))
 
 internal val CutsceneFileType = HollowIdeFileType(
     id = "cutscene",
@@ -71,7 +69,11 @@ internal enum class CutsceneTemplate(private val key: String) {
     }
 }
 
-internal fun createCutscene(ide: HollowIdeContext, template: CutsceneTemplate = CutsceneTemplate.OVERLAY, directory: String = CutsceneStorage.ROOT_READABLE_PATH) {
+internal fun createCutscene(
+    ide: HollowIdeContext,
+    template: CutsceneTemplate = CutsceneTemplate.OVERLAY,
+    directory: String = CutsceneStorage.defaultDirectory(),
+) {
     val placement = currentMapPlacement() ?: CutscenePlacement()
     ide.createFile(
         directory = directory,

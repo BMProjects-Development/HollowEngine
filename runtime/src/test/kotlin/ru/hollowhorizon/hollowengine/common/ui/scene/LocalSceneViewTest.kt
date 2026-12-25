@@ -86,7 +86,7 @@ class LocalSceneViewTest : UiSceneFixture() {
         val assets = TestPrefabSource("test_ui_view")
         val character = SceneSource("test_ui_view:character.prefab")
         val replacement = SceneSource("test_ui_view:replacement.prefab")
-        ScenePrefabs.register(assets)
+        assets.register()
         try {
             Scene(SceneContext.SERVER_DATA).use { author ->
                 val group = author.create("assembly")
@@ -172,7 +172,7 @@ class LocalSceneViewTest : UiSceneFixture() {
                 assertTrue(backEffects.isClosed)
             }
         } finally {
-            ScenePrefabs.unregister(assets.namespace)
+            assets.unregister()
             registrations.asReversed().forEach { it.close() }
         }
     }

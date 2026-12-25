@@ -6,7 +6,6 @@ import org.junit.jupiter.api.Test
 import ru.hollowhorizon.hollowengine.client.models.internal.ModelSceneInstance
 import ru.hollowhorizon.hollowengine.client.models.internal.animator.AnimationPose
 import ru.hollowhorizon.hollowengine.client.models.internal.animator.applyAnimationPose
-import ru.hollowhorizon.hollowengine.client.models.internal.manager.ModelSide
 import ru.hollowhorizon.hollowengine.client.scene.mountModelFlow
 import ru.hollowhorizon.hollowengine.common.events.LogicalSide
 import ru.hollowhorizon.hollowengine.common.models.LayerBlendMode
@@ -34,7 +33,7 @@ class FbxGeometryTest {
             C: "OO",3,1
         """
         )
-        val model = doc.convert(ResourceLocation.fromNamespaceAndPath("test", "model.fbx"), ModelSide.SERVER)
+        val model = doc.convert(ResourceLocation.fromNamespaceAndPath("test", "model.fbx"), LogicalSide.SERVER)
         val first = listOf("Body", "Hand")
         val second = listOf("Body", "Hand#2")
         assertEquals(1, assertNotNull(model.nodePaths.node(first)).index)
@@ -136,7 +135,7 @@ class FbxGeometryTest {
             C: "OO",1,0
         """
         )
-        val model = doc.convert(ResourceLocation.fromNamespaceAndPath("test", "model.fbx"), ModelSide.SERVER)
+        val model = doc.convert(ResourceLocation.fromNamespaceAndPath("test", "model.fbx"), LogicalSide.SERVER)
         val primitive = model.nodes.flatMap { it.mesh?.primitives.orEmpty() }.single()
         assertNull(model.nodePaths.node(listOf("Root", "Mesh")))
         assertNull(primitive.normals)
@@ -175,7 +174,7 @@ class FbxGeometryTest {
             C: "OO",1,0
         """
         )
-        val model = doc.convert(ResourceLocation.fromNamespaceAndPath("test", "model.fbx"), ModelSide.SERVER)
+        val model = doc.convert(ResourceLocation.fromNamespaceAndPath("test", "model.fbx"), LogicalSide.SERVER)
         val node = model.nodes.single { it.skin != null }
         val joints = node.mesh!!.primitives.single().joints!!
         val weights = node.mesh.primitives.single().jointWeights!!

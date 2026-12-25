@@ -42,7 +42,7 @@ class SceneViewRotationTest : SceneEditorFixture() {
                 effect.create("Smoke").localTransform.translate(0f, 0.45f, 0f)
                 ScenePrefab.capture(effect)
             }
-            ScenePrefabs.register(assets)
+            assets.register()
             testModelFlowResolver = { if (it == "test:models/actor.gltf") flow else saved?.invoke(it) }
             try {
                 assertTrue(dropUiAsset(this, root, HollowIdeFileDrag("assets/test/models/actor.gltf")))
@@ -74,7 +74,7 @@ class SceneViewRotationTest : SceneEditorFixture() {
                 checkPose(0.1f)
             } finally {
                 testModelFlowResolver = saved
-                ScenePrefabs.unregister(assets.namespace)
+                assets.unregister()
             }
         }
     }

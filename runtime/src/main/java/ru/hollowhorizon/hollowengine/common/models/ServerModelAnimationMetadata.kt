@@ -9,7 +9,7 @@ import ru.hollowhorizon.hollowengine.client.models.fbx.FbxModelLoader
 import ru.hollowhorizon.hollowengine.client.models.gltf.GltfModelLoader
 import ru.hollowhorizon.hollowengine.client.models.internal.Model
 import ru.hollowhorizon.hollowengine.client.models.internal.manager.ModelLoader
-import ru.hollowhorizon.hollowengine.client.models.internal.manager.ModelSide
+import ru.hollowhorizon.hollowengine.common.events.LogicalSide
 import ru.hollowhorizon.hollowengine.client.models.obj.ObjModelLoader
 import ru.hollowhorizon.hollowengine.common.animation.ModelAnimations
 import ru.hollowhorizon.hollowengine.common.utils.rl
@@ -43,7 +43,7 @@ object ServerModelAnimationMetadata {
             val loader = loaderFor(location)
                 ?: error("No suitable model loader found for $location")
             runBlocking(Dispatchers.IO) {
-                loader.load(location, ModelSide.SERVER)
+                loader.load(location, LogicalSide.SERVER)
             }
         }
 

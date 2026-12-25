@@ -40,12 +40,12 @@ class SceneObjectMountTest {
     @BeforeTest
     fun setUp() {
         types.register("$namespace:synced".rl, SyncedTag::class)
-        ScenePrefabs.register(prefabs)
+        prefabs.register()
     }
 
     @AfterTest
     fun tearDown() {
-        ScenePrefabs.unregister(namespace)
+        prefabs.unregister()
         types.close()
     }
 

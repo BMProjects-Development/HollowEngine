@@ -1,6 +1,9 @@
 {
   "copy_path": "Copy Path",
   "override_animation": "Override Animation",
+  "new_companion_animation": "New Nested Animation",
+  "new_companion_animator": "New Nested Animator",
+  "new_companion_file": "New Nested File",
   "settings": "Project settings",
   "settings.title": "Project settings",
   "settings.saved": "Project settings saved",

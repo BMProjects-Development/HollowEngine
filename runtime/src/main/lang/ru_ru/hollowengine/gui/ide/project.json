@@ -1,6 +1,9 @@
 {
   "copy_path": "Скопировать путь",
   "override_animation": "Переопределить анимацию",
+  "new_companion_animation": "Новая вложенная анимация",
+  "new_companion_animator": "Новый вложенный аниматор",
+  "new_companion_file": "Новый вложенный файл",
   "settings": "Настройки проекта",
   "settings.title": "Настройки проекта",
   "settings.saved": "Настройки проекта сохранены",

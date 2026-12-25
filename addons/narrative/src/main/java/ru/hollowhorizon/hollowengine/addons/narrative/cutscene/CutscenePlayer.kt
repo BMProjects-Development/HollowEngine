@@ -15,6 +15,7 @@ import ru.hollowhorizon.hollowengine.common.events.entity.EntityLoadedEvent
 import ru.hollowhorizon.hollowengine.common.events.entity.player.PlayerEvent
 import ru.hollowhorizon.hollowengine.common.events.entity.EntityEvent
 import ru.hollowhorizon.hollowengine.HollowEngine
+import ru.hollowhorizon.hollowengine.common.events.LogicalSide
 import ru.hollowhorizon.hollowengine.client.render.WorldSceneBinding
 import ru.hollowhorizon.hollowengine.client.render.WorldViews
 import ru.hollowhorizon.hollowengine.client.ui.HollowUiFrame
@@ -87,7 +88,8 @@ object CutscenePlayer {
         val job = mc.coroutineScope.launch(mc.asCoroutineDispatcher(), start = CoroutineStart.LAZY) {
             try {
                 require(stream == null || stream.dimension == level.dimension().location().toString())
-                val asset = if (stream == null) CutsceneStorage.load(path) else CutsceneStorage.resource(path, stream.revision).asset
+                val asset = if (stream == null) CutsceneStorage.load(path, LogicalSide.CLIENT)
+                else CutsceneStorage.resource(path, LogicalSide.CLIENT, stream.revision).asset
                 asset.scene.awaitCutsceneModels()
                 if (mc.level === level && pending?.job === coroutineContext[Job]) {
                     activate(level, asset, path, loop, anchor, stream)

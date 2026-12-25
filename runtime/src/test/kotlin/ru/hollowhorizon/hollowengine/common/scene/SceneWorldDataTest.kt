@@ -12,6 +12,7 @@ import ru.hollowhorizon.hollowengine.api.Syncable
 import ru.hollowhorizon.hollowengine.common.animation.*
 import ru.hollowhorizon.hollowengine.common.attachments.sync.SceneFieldSync
 import ru.hollowhorizon.hollowengine.common.events.LogicalSide
+import ru.hollowhorizon.hollowengine.common.files.EngineAssets
 import ru.hollowhorizon.hollowengine.common.utils.math.TrsTransformF
 import ru.hollowhorizon.hollowengine.common.utils.rl
 import java.io.File
@@ -49,8 +50,8 @@ class SceneWorldDataTest {
     }
 
     private val source = TestPrefabSource("placement")
-    private val room = "placement:room".rl
-    private val door = "placement:door".rl
+    private val room = "placement:prefabs/room.prefab".rl
+    private val door = "placement:prefabs/door.prefab".rl
     private val placement = UUID.randomUUID()
     private val component = UUID.randomUUID()
     private val leaf = UUID.randomUUID()
@@ -59,12 +60,12 @@ class SceneWorldDataTest {
     fun setup() {
         ComponentRegistry.registerAnnotated(Counter::class.java)
         ComponentRegistry.registerAnnotated(Marker::class.java)
-        ScenePrefabs.register(source)
+        source.register()
     }
 
     @AfterTest
     fun teardown() {
-        ScenePrefabs.unregister(source.namespace)
+        source.unregister()
         ComponentRegistry.unregister("placement:marker".rl)
         ComponentRegistry.unregister("placement:counter".rl)
     }
@@ -142,9 +143,7 @@ class SceneWorldDataTest {
 
     @Test
     fun variantOverridesOnlyEditedFieldsAndUndoRestoresTheBase(@TempDir project: File) {
-        val sandbox = ScenePrefabs.sandbox
-        ScenePrefabs.reloadSandbox(SandboxPrefabSource(project, "worldtest"))
-        try {
+        EngineAssets.overrideProjectRoot(project.toPath()).use {
             source.files[door] = door("leaf", "old")
             val saved = Scene(SceneContext.SERVER).use { scene ->
                 val root = scene.create("door")
@@ -195,16 +194,12 @@ class SceneWorldDataTest {
                 other.setSceneSource(SceneSource(door.toString()))
                 assertEquals(0, other.counter().color)
             }
-        } finally {
-            ScenePrefabs.reloadSandbox(sandbox)
         }
     }
 
     @Test
     fun transferMovesTheAuthoredBranchAndKeepsRuntimeDataOutOfItsResource(@TempDir project: File) {
-        val sandbox = ScenePrefabs.sandbox
-        ScenePrefabs.reloadSandbox(SandboxPrefabSource(project, "worldtest"))
-        try {
+        EngineAssets.overrideProjectRoot(project.toPath()).use {
             source.files[door] = door("leaf", "original")
             val saved = Scene(SceneContext.SERVER).use { from ->
                 Scene(SceneContext.SERVER).use { to ->
@@ -232,8 +227,6 @@ class SceneWorldDataTest {
                 assertEquals(11, restored.observed)
                 assertEquals("original", restored.label)
             }
-        } finally {
-            ScenePrefabs.reloadSandbox(sandbox)
         }
     }
 
@@ -471,12 +464,12 @@ class SceneWorldDataTest {
         assertEquals(0, source.readsOf(room))
         val first = ScenePrefabs.get(room)
         assertSame(first, ScenePrefabs.get(room))
-        ScenePrefabs.get(room, LogicalSide.CLIENT)
+        val clientFirst = ScenePrefabs.get(room, LogicalSide.CLIENT)
         assertEquals(2, source.readsOf(room))
         source.files[room] = ScenePrefab.empty()
         ScenePrefabs.invalidate(LogicalSide.SERVER, room)
         assertNotSame(first, ScenePrefabs.get(room))
-        assertSame(first, ScenePrefabs.get(room, LogicalSide.CLIENT))
+        assertSame(clientFirst, ScenePrefabs.get(room, LogicalSide.CLIENT))
         val cache = PrefabCache(0)
         val held = cache.get(LogicalSide.SERVER, room) { ScenePrefab.empty() }
         assertSame(held, cache.get(LogicalSide.SERVER, room) { error("Live definition lost") })

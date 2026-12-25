@@ -300,15 +300,11 @@ object HollowModelManager : SimplePreparableReloadListener<Map<ResourceLocation,
 interface ModelLoader {
     val supportedFormats: Set<String>
 
-    suspend fun load(location: ResourceLocation, side: ModelSide = ModelSide.CLIENT): Model
+    suspend fun load(location: ResourceLocation, side: LogicalSide = LogicalSide.CLIENT): Model
 
     companion object {
         val FALLBACK_MODEL = "$MODID:models/error.gltf".rl
     }
-}
-
-enum class ModelSide {
-    CLIENT, SERVER
 }
 
 class RegisterModelLoaderEvent(private val loaders: MutableList<ModelLoader>) : ClientEvent {

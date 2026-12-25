@@ -5,24 +5,20 @@ import net.minecraft.resources.ResourceLocation
 import ru.hollowhorizon.hollowengine.client.models.bedrock.BedrockExpressions
 import ru.hollowhorizon.hollowengine.client.models.internal.*
 import ru.hollowhorizon.hollowengine.client.models.internal.manager.ModelLoader
-import ru.hollowhorizon.hollowengine.client.models.internal.manager.ModelSide
-import ru.hollowhorizon.hollowengine.client.utils.stream
-import ru.hollowhorizon.hollowengine.common.models.ModelResourceIO
+import ru.hollowhorizon.hollowengine.common.events.LogicalSide
+import ru.hollowhorizon.hollowengine.common.files.EngineAssets
 import ru.hollowhorizon.hollowengine.common.utils.math.*
 
 object BlockBenchModelLoader : ModelLoader {
     override val supportedFormats = setOf("bbmodel")
 
-    override suspend fun load(location: ResourceLocation, side: ModelSide): Model {
-        val source = when (side) {
-            ModelSide.CLIENT -> location.stream
-            ModelSide.SERVER -> ModelResourceIO.open(location)
-        }.bufferedReader().use { it.readText() }
+    override suspend fun load(location: ResourceLocation, side: LogicalSide): Model {
+        val source = EngineAssets.openOrThrow(location, side).bufferedReader().use { it.readText() }
         return convert(BlockBenchModel.parse(source), location, side)
     }
 
     /** No render state is touched during conversion; embedded textures upload on their first bind. */
-    fun convert(file: BlockBenchModel, location: ResourceLocation, side: ModelSide): Model =
+    fun convert(file: BlockBenchModel, location: ResourceLocation, side: LogicalSide): Model =
         BlockBenchConversion(file, location, side).convert()
 }
 
@@ -52,13 +48,13 @@ internal class BBNode(val element: BBElement, val index: Int, val parent: BBNode
 private class BlockBenchConversion(
     private val file: BlockBenchModel,
     private val location: ResourceLocation,
-    private val side: ModelSide,
+    private val side: LogicalSide,
 ) {
     private val definitions = (file.groups + file.elements).associateBy { it.uuid }
     private val claimed = HashSet<String>()
     private val nodes = linkedMapOf<String, BBNode>()
     private val textureMaterials = file.textures.mapIndexed { index, texture ->
-        val content = if (side == ModelSide.CLIENT) BBTextureContent(texture, file, location) else null
+        val content = if (side == LogicalSide.CLIENT) BBTextureContent(texture, file, location) else null
         PbrMaterial(
             name = texture.name.ifBlank { "texture_$index" },
             doubleSided = texture.renderSides != "front",

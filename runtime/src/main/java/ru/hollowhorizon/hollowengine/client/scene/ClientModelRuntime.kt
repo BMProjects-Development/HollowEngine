@@ -19,6 +19,7 @@ import ru.hollowhorizon.hollowengine.client.models.internal.v2.meshSurfaces
 import ru.hollowhorizon.hollowengine.client.models.internal.v2.walkPoseNodes
 import ru.hollowhorizon.hollowengine.api.schema.SchemaPath
 import ru.hollowhorizon.hollowengine.common.events.LogicalSide
+import ru.hollowhorizon.hollowengine.common.files.EngineAssets
 import ru.hollowhorizon.hollowengine.common.models.*
 import ru.hollowhorizon.hollowengine.common.scene.*
 import ru.hollowhorizon.hollowengine.common.scene.pose.*
@@ -372,7 +373,7 @@ class ClientModelMount : AutoCloseable {
                 testModelFlowResolver?.invoke(location.toString())?.value === AssetModel.EMPTY
 
             override fun isAsyncAvailable(location: ResourceLocation): Boolean =
-                testModelFlowResolver?.invoke(location.toString()) != null || ModelResourceIO.exists(location) || runCatching {
+                testModelFlowResolver?.invoke(location.toString()) != null || EngineAssets.exists(location, LogicalSide.CLIENT) || runCatching {
                     HollowModelManager.hasResource(location)
                 }.getOrDefault(false)
         }

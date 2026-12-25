@@ -193,6 +193,6 @@ internal class ClipProject(
     }
 
     private companion object {
-        val referenceExtensions = setOf("anim", "animator", "prefab", "vfx", "dat", "kts", "json", "story")
+        val referenceExtensions = setOf("anim", "animator", "prefab", "vfx", "cut", "kts", "json", "story")
     }
 }

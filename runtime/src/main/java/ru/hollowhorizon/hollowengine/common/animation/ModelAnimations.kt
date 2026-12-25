@@ -5,10 +5,9 @@ import ru.hollowhorizon.hollowengine.client.models.internal.animations.Animation
 import ru.hollowhorizon.hollowengine.client.models.internal.animations.AuthoredAnimationClip
 import ru.hollowhorizon.hollowengine.common.events.LogicalSide
 import ru.hollowhorizon.hollowengine.common.files.CompanionMeta
-import ru.hollowhorizon.hollowengine.common.files.DirectoryManager
+import ru.hollowhorizon.hollowengine.common.files.EngineAssets
 import ru.hollowhorizon.hollowengine.common.models.ModelArmature
 import ru.hollowhorizon.hollowengine.common.models.ModelPrefabImporter
-import ru.hollowhorizon.hollowengine.common.models.SharedAssetsReload
 import ru.hollowhorizon.hollowengine.common.scene.SceneObject
 
 /** Short names and model#clip share the same model-local overrides on both sides. */
@@ -84,12 +83,9 @@ internal object ModelAnimations {
         fun collect(id: ResourceLocation) {
             if (id.namespace == owner.namespace && id.path.startsWith("$folder/")) add(id.path.substring(folder.length + 1))
         }
-        if (client) SharedAssetsReload.clientResources?.listResources(folder) { it.namespace == owner.namespace }
-            ?.keys?.forEach(::collect)
+        val side = if (client) LogicalSide.CLIENT else LogicalSide.SERVER
+        EngineAssets.companionLocations(owner, side) { it.path.endsWith(AnimationAssets.SUFFIX) }.forEach(::collect)
         AnimationAssets.loaded(client).forEach(::collect)
-        val assets = DirectoryManager.HOLLOW_ENGINE.resolve("assets")
-        val dir = assets.resolve(owner.namespace).resolve(folder).normalize()
-        if (dir.startsWith(assets)) dir.toFile().listFiles()?.forEach { if (it.isFile) add(it.name) }
         return names
     }
 }

@@ -330,12 +330,14 @@ class WorldObjectSceneTreeTest {
             }).map { it.id }
 
         val templates = listOf("new_prefab", "new_scene", "new_widget", "new_particle")
-        assertEquals(templates, actionsFor("prefabs", directory = true))
-        assertEquals(templates, actionsFor("prefabs/npcs", directory = true))
+        assertEquals(templates, actionsFor("assets/test", directory = true))
+        assertEquals(templates, actionsFor("assets/test/prefabs", directory = true))
+        assertEquals(templates, actionsFor("assets/test/ui", directory = true))
+        assertTrue(actionsFor("assets", directory = true).isEmpty())
         assertTrue(actionsFor("", directory = true).isEmpty())
         assertTrue(actionsFor("data/test", directory = true).isEmpty())
         assertTrue(actionsFor("scripts", directory = true).isEmpty())
-        assertTrue(actionsFor("prefabs/sample.prefab", directory = false).isEmpty())
+        assertTrue(actionsFor("assets/test/prefabs/sample.prefab", directory = false).isEmpty())
     }
 
     @Test

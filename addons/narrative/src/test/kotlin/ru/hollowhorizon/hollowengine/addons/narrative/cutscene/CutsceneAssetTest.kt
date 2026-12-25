@@ -22,6 +22,8 @@ import ru.hollowhorizon.hollowengine.client.ui.UiCommandRenderer
 import ru.hollowhorizon.hollowengine.client.ui.style.UiPaint
 import ru.hollowhorizon.hollowengine.client.ui.style.UiProps
 import ru.hollowhorizon.hollowengine.common.animation.*
+import ru.hollowhorizon.hollowengine.common.events.LogicalSide
+import ru.hollowhorizon.hollowengine.common.files.EngineAssets
 import ru.hollowhorizon.hollowengine.common.models.ComponentFields
 import ru.hollowhorizon.hollowengine.common.playback.*
 import java.util.UUID
@@ -34,7 +36,8 @@ import java.io.DataOutputStream
 import kotlin.test.*
 
 class CutsceneAssetTest {
-    private val path = "cutscenes/intro.dat"
+    private val path = "assets/test/cutscenes/intro.cut"
+    private val location = "test:cutscenes/intro.cut"
 
     @Test
     fun `obsolete sections are ignored without synthesizing events`() {
@@ -56,19 +59,22 @@ class CutsceneAssetTest {
 
     @Test
     fun `a different file or companion cannot replace the expected revision`(@TempDir directory: File) {
-        val file = directory.resolve("intro.dat")
+        val assetDir = directory.resolve("assets/test/cutscenes").apply { mkdirs() }
+        val file = assetDir.resolve("intro.cut")
         val bytes = CutsceneStorage.encode(CutsceneAsset())
         file.writeBytes(bytes)
-        val folder = directory.resolve("intro.dat.hemeta").apply { mkdir() }
+        val folder = assetDir.resolve("intro.cut.hemeta").apply { mkdir() }
         val clip = folder.resolve("one.anim")
         clip.writeText("a")
-        val revision = CutsceneStorage.resource(file, path).revision
-        assertEquals(revision, CutsceneStorage.resource(file, path, revision).revision)
-        clip.writeText("b")
-        assertFailsWith<IllegalArgumentException> { CutsceneStorage.resource(file, path, revision) }
-        clip.writeText("a")
-        file.writeText("bad")
-        assertFailsWith<IllegalArgumentException> { CutsceneStorage.resource(file, path, revision) }
+        EngineAssets.overrideProjectRoot(directory.toPath()).use {
+            val revision = CutsceneStorage.resource(location, LogicalSide.SERVER).revision
+            assertEquals(revision, CutsceneStorage.resource(location, LogicalSide.SERVER, revision).revision)
+            clip.writeText("b")
+            assertFailsWith<IllegalArgumentException> { CutsceneStorage.resource(location, LogicalSide.SERVER, revision) }
+            clip.writeText("a")
+            file.writeText("bad")
+            assertFailsWith<IllegalArgumentException> { CutsceneStorage.resource(location, LogicalSide.SERVER, revision) }
+        }
     }
 
     companion object {
@@ -481,11 +487,11 @@ class CutsceneAssetTest {
 
     @Test
     fun `moving the document only rebases its own companions`() {
-        val owner = "${ScenePrefabs.sandboxNamespace}:cutscenes/old.dat"
+        val owner = "test:cutscenes/old.cut"
         val other = "test:walk.anim"
         val clips = listOf(AnimationClipPlacement(clip = "$owner#intro.anim"), AnimationClipPlacement(clip = other))
         val moved = saved(CutsceneAsset(animation = AnimationAsset(clips = clips, companionOwner = owner)))
-        assertEquals(listOf("${ScenePrefabs.sandboxNamespace}:cutscenes/intro.dat#intro.anim", other),
+        assertEquals(listOf("$location#intro.anim", other),
             moved.animation.clips.map { it.clip })
     }
 

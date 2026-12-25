@@ -4,6 +4,7 @@ import net.minecraft.client.Minecraft
 import net.minecraft.resources.ResourceLocation
 import ru.hollowhorizon.hollowengine.common.files.CompanionMeta
 import ru.hollowhorizon.hollowengine.common.files.DirectoryManager
+import ru.hollowhorizon.hollowengine.common.files.EngineAssets
 import ru.hollowhorizon.hollowengine.common.scene.ScenePrefabs
 import java.nio.file.Files
 import java.nio.file.Path
@@ -164,21 +165,7 @@ object EditorAssetRegistry {
         val normalized = projectPath.replace('\\', '/').trimStart('/')
         if (normalized.isEmpty()) return null
         findByPath(normalized)?.toReference(normalized)?.let { return it }
-        return when {
-            normalized.startsWith("assets/") -> {
-                val withoutAssets = normalized.removePrefix("assets/")
-                val namespace = withoutAssets.substringBefore('/', "")
-                val path = withoutAssets.substringAfter('/', "")
-                if (namespace.isNotEmpty() && path.isNotEmpty()) "$namespace:$path" else null
-            }
-
-            normalized.startsWith(ScenePrefabs.PREFIX) -> ResourceLocation.tryBuild(
-                ScenePrefabs.sandboxNamespace,
-                normalized,
-            )?.toString()
-
-            else -> null
-        }
+        return EngineAssets.locationOfProjectPath(normalized)?.toString()
     }
 
     fun nextAvailablePath(
@@ -229,9 +216,6 @@ object EditorAssetRegistry {
             candidates.addAll(type.toLocalPaths(location))
         }
         val suffixes = if ('.' in location.path) listOf("") else listOf("") + implicitSuffixes()
-        if (location.path.startsWith(ScenePrefabs.PREFIX)) {
-            suffixes.forEach { candidates += "${location.path}$it" }
-        }
         suffixes.forEach { candidates += "assets/${location.namespace}/${location.path}$it" }
         return candidates.firstOrNull { candidate ->
             runCatching { Files.isRegularFile(rootDir.resolve(candidate)) }.getOrDefault(false)
@@ -300,7 +284,6 @@ object EditorAssetRegistry {
 
         if (type?.scanLocalProject == true) {
             collectLocalFiles(rootDir, rootDir.resolve("assets"), clean, out)
-            collectLocalFiles(rootDir, rootDir.resolve("prefabs"), clean, out)
         }
 
         return out.sorted()

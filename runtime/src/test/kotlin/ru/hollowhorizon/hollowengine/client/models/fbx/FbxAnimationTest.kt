@@ -2,7 +2,7 @@ package ru.hollowhorizon.hollowengine.client.models.fbx
 
 import net.minecraft.resources.ResourceLocation
 import org.junit.jupiter.api.Test
-import ru.hollowhorizon.hollowengine.client.models.internal.manager.ModelSide
+import ru.hollowhorizon.hollowengine.common.events.LogicalSide
 import ru.hollowhorizon.hollowengine.common.utils.math.MutableMat4f
 import ru.hollowhorizon.hollowengine.common.utils.math.MutableVec3f
 import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
@@ -74,7 +74,7 @@ class FbxAnimationTest {
             C: "OP",12,4294967297,"Lcl Translation"
             C: "OP",13,12,"d|X"
         """)
-        val model = doc.convert(ResourceLocation.fromNamespaceAndPath("test", "model.fbx"), ModelSide.SERVER)
+        val model = doc.convert(ResourceLocation.fromNamespaceAndPath("test", "model.fbx"), LogicalSide.SERVER)
         val animation = model.animations.single()
         assertEquals("Move", animation.name)
         assertEquals(1f, animation.duration)
@@ -97,7 +97,7 @@ class FbxAnimationTest {
             C: "OO",1,0
             C: "OO",2,1
         """)
-        val model = doc.convert(ResourceLocation.fromNamespaceAndPath("test", "model.fbx"), ModelSide.SERVER)
+        val model = doc.convert(ResourceLocation.fromNamespaceAndPath("test", "model.fbx"), LogicalSide.SERVER)
         fun global(index: Int): MutableMat4f {
             val node = model.nodes.single { it.index == index }
             return (node.parent?.let { global(it.index) } ?: MutableMat4f()).mul(node.localMatrix)
@@ -143,7 +143,7 @@ class FbxAnimationTest {
             C: "OP",32,21,"DeformPercent"
             C: "OP",33,32,"d|DeformPercent"
         """)
-        val model = doc.convert(ResourceLocation.fromNamespaceAndPath("test", "model.fbx"), ModelSide.SERVER)
+        val model = doc.convert(ResourceLocation.fromNamespaceAndPath("test", "model.fbx"), LogicalSide.SERVER)
         val node = model.nodes.single { it.mesh != null }
         assertEquals(listOf(0.5f, 0f), node.mesh!!.weights.toList())
         val weights = model.animations.single().nodes.getValue(node.index).weights!!
@@ -162,7 +162,7 @@ class FbxAnimationTest {
             C: "OO",2,1
         """)
         val error = assertFailsWith<FbxImportException> {
-            doc.convert(ResourceLocation.fromNamespaceAndPath("test", "model.fbx"), ModelSide.SERVER)
+            doc.convert(ResourceLocation.fromNamespaceAndPath("test", "model.fbx"), LogicalSide.SERVER)
         }
         assertTrue(error.message!!.contains("inheritance"))
     }

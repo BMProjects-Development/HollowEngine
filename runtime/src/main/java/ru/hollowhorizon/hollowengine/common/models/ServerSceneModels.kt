@@ -9,6 +9,7 @@ import ru.hollowhorizon.hollowengine.client.models.internal.animator.AnimatorEva
 import ru.hollowhorizon.hollowengine.client.models.internal.v2.RigGroundingState
 import ru.hollowhorizon.hollowengine.client.models.internal.animator.ModelAnimator
 import ru.hollowhorizon.hollowengine.client.models.internal.animator.PosePriorities
+import ru.hollowhorizon.hollowengine.client.models.internal.manager.AnimatorAssets
 import ru.hollowhorizon.hollowengine.common.colliders.ServerColliderAssets
 import ru.hollowhorizon.hollowengine.common.events.LogicalSide
 import ru.hollowhorizon.hollowengine.common.scene.Scene
@@ -222,7 +223,7 @@ internal class ServerSceneAnimator : AnimatorComponent(), ScenePoseAnimator {
             )
         }
         val explicit = animator.takeIf(String::isNotBlank)?.let(ResourceLocation::tryParse)
-            ?.let(ServerColliderAssets::animatorById)
+            ?.let { AnimatorAssets.get(it, LogicalSide.SERVER) }
         val fallback = ServerModelArmature.ofRoot(target)?.let { ServerColliderAssets.animatorOf(it.modelLocation) }
         baseAnimator.configure(explicit ?: fallback)
         extraLayersAnimator.configureLayers(layers)

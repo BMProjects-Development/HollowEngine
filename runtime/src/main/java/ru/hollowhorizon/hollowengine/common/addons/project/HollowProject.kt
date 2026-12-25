@@ -24,9 +24,9 @@ object HollowProject {
     val root: File get() = DirectoryManager.HOLLOW_ENGINE.toFile()
 
     /** Folders that make up the project, relative to [root]. */
-    val contentDirectories = listOf("scripts", ScenePrefabs.DIRECTORY, "assets", "data", "META-INF")
+    val contentDirectories = listOf("scripts", "assets", "data", "META-INF")
 
-    internal val sceneAssetDirectories = listOf(ScenePrefabs.DIRECTORY, "assets", "data")
+    internal val sceneAssetDirectories = listOf("assets", "data")
 
     internal fun isSceneAsset(path: String): Boolean =
         path.substringBefore('/') in sceneAssetDirectories &&

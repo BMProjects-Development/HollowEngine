@@ -287,7 +287,7 @@ internal class SceneAnimationHost(
 
         val animator = base.withLayer(ClipAnimationLayerSpec(id = first.label, animation = first.animId))
         writeProjectFile(file, AnimatorNbt.write(animator))
-        ResourceLocation.tryParse(id)?.let { AnimatorAssets.register(it, animator) }
+        ResourceLocation.tryParse(id)?.let { AnimatorAssets.put(it, animator) }
         if (runCatching { Minecraft.getInstance() }.getOrNull() != null) HollowIdeOverlay.reloadOpenFile(path)
 
         if (linked == null) {

@@ -4,9 +4,10 @@ import net.minecraft.nbt.CompoundTag
 import net.minecraft.nbt.NbtIo
 import net.minecraft.resources.ResourceLocation
 import ru.hollowhorizon.hollowengine.addons.narrative.cutscene.migration.CutsceneMigrations
+import ru.hollowhorizon.hollowengine.common.events.LogicalSide
 import ru.hollowhorizon.hollowengine.common.events.SubscribeEvent
-import ru.hollowhorizon.hollowengine.common.files.DirectoryManager
 import ru.hollowhorizon.hollowengine.common.files.CompanionMeta
+import ru.hollowhorizon.hollowengine.common.files.EngineAssets
 import ru.hollowhorizon.hollowengine.common.files.ProjectFileReplacement
 import ru.hollowhorizon.hollowengine.common.files.writeProjectFile
 import ru.hollowhorizon.hollowengine.common.scene.ScenePrefabs
@@ -16,44 +17,60 @@ import ru.hollowhorizon.hollowengine.common.utils.serialization.serialize
 import java.io.ByteArrayOutputStream
 import java.io.DataInputStream
 import java.io.File
-import java.io.DataOutputStream
-import java.io.OutputStream
-import java.security.DigestOutputStream
-import java.security.MessageDigest
-import java.util.HexFormat
-import java.nio.file.LinkOption.NOFOLLOW_LINKS
 import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.StandardOpenOption.CREATE_NEW
 
-internal data class CutsceneResource(val asset: CutsceneAsset, val revision: String)
+internal data class CutsceneResource(
+    val location: ResourceLocation,
+    val asset: CutsceneAsset,
+    val revision: String,
+)
 
 object CutsceneStorage {
-    const val ROOT_READABLE_PATH = "cutscenes"
-    const val EXTENSION = "dat"
+    const val DEFAULT_FOLDER = "cutscenes"
+    const val EXTENSION = "cut"
+    const val DOT_EXTENSION = ".$EXTENSION"
     const val VERSION = 5
 
-    private val root: File
-        get() = DirectoryManager.HOLLOW_ENGINE.resolve(ROOT_READABLE_PATH).toFile().apply {
-            if (!exists()) mkdirs()
-        }
+    fun defaultDirectory(): String = "assets/${ScenePrefabs.sandboxNamespace}/$DEFAULT_FOLDER"
 
-    fun save(path: String, name: String, data: CutsceneAsset): File {
-        val file = resolve(path, name)
+    fun isCutsceneLocation(location: ResourceLocation): Boolean =
+        location.path.endsWith(DOT_EXTENSION, ignoreCase = true) &&
+            !CompanionMeta.isInsideCompanionFolder(location.path)
+
+    /** Parses a canonical cutscene [ResourceLocation] such as `mymod:cutscenes/intro.cut`. */
+    fun parse(raw: String): ResourceLocation? {
+        val trimmed = raw.trim().replace('\\', '/').trimStart('/')
+        if (trimmed.isEmpty() || ':' !in trimmed) return null
+        val location = ResourceLocation.tryParse(trimmed) ?: return null
+        return location.takeIf(::isCutsceneLocation)
+    }
+
+    /** Converts a project path such as `assets/mymod/cutscenes/intro.cut` into its [ResourceLocation]. */
+    fun locationOfProjectPath(projectPath: String): ResourceLocation? =
+        EngineAssets.locationOfProjectPath(projectPath)?.takeIf(::isCutsceneLocation)
+
+    fun save(id: String, data: CutsceneAsset): File =
+        save(requireNotNull(parse(id)) { "Invalid cutscene location: $id" }, data)
+
+    fun save(location: ResourceLocation, data: CutsceneAsset): File {
+        require(isCutsceneLocation(location)) { "Invalid cutscene location: $location" }
+        val target = requireNotNull(EngineAssets.localFile(location)) { "Cutscene path escapes assets/: $location" }
+        val file = target.toFile()
         file.parentFile?.mkdirs()
 
         val bytes = encode(data)
-        if (file.exists()) preserveOriginal(file.toPath(), file.readBytes())
-        writeProjectFile(file.toPath(), bytes)
+        if (file.exists()) preserveOriginal(target, file.readBytes())
+        writeProjectFile(target, bytes)
         return file
     }
 
     @SubscribeEvent
     fun beforeSave(event: ProjectFileReplacement) {
         val target = event.target
-        if (!target.fileName.toString().endsWith(".$EXTENSION", ignoreCase = true)) return
-        val directory = DirectoryManager.HOLLOW_ENGINE.resolve(ROOT_READABLE_PATH).toAbsolutePath().normalize()
-        if (target.startsWith(directory)) preserveOriginal(target, event.previous)
+        if (!target.fileName.toString().endsWith(DOT_EXTENSION, ignoreCase = true)) return
+        if (target.startsWith(EngineAssets.projectAssetsRoot)) preserveOriginal(target, event.previous)
     }
 
     internal fun preserveOriginal(target: Path, previous: ByteArray) {
@@ -78,58 +95,55 @@ object CutsceneStorage {
         return ByteArrayOutputStream().also { tag.save(it) }.toByteArray()
     }
 
-    fun load(readablePath: String): CutsceneAsset {
-        val file = resolveReadablePath(withExtension(readablePath))
-        return file.inputStream().buffered().let(::DataInputStream).use { read(NbtIo.read(it), readablePath) }
+    fun load(id: String, side: LogicalSide = LogicalSide.SERVER): CutsceneAsset {
+        val location = requireNotNull(parse(id)) { "Invalid cutscene location: $id" }
+        return load(location, side)
     }
 
-    internal fun names(): List<String> = root.walkTopDown()
-        .onEnter { !Files.isSymbolicLink(it.toPath()) && !CompanionMeta.isCompanionFolderName(it.name) }
-        .filter { it.extension == EXTENSION && Files.isRegularFile(it.toPath(), NOFOLLOW_LINKS) }
-        .map { it.relativeTo(root).invariantSeparatorsPath.removeSuffix(".$EXTENSION") }.sorted().toList()
-
-    internal fun resource(path: String, expected: String? = null): CutsceneResource {
-        val file = resolveReadablePath(withExtension(path))
-        require(file.toPath().toRealPath().startsWith(root.toPath().toRealPath())) { "Invalid cutscene path: $path" }
-        return resource(file, path, expected)
+    fun load(location: ResourceLocation, side: LogicalSide = LogicalSide.SERVER): CutsceneAsset {
+        require(isCutsceneLocation(location)) { "Invalid cutscene location: $location" }
+        val bytes = requireNotNull(EngineAssets.readBytes(location, side)) { "Cutscene not found: $location" }
+        return read(bytes, location)
     }
 
-    /** Hash the bytes being decoded and the owner's companion files in a stable order. */
-    internal fun resource(file: File, path: String, expected: String? = null): CutsceneResource {
-        val bytes = file.readBytes()
-        val digest = MessageDigest.getInstance("SHA-256")
-        DataOutputStream(DigestOutputStream(OutputStream.nullOutputStream(), digest)).use { output ->
-            output.writeLong(bytes.size.toLong())
-            output.write(bytes)
-            val folder = file.resolveSibling(CompanionMeta.companionFolderName(file.name))
-            val files = folder.walkTopDown().onEnter { !Files.isSymbolicLink(it.toPath()) }
-                .filter { Files.isRegularFile(it.toPath(), NOFOLLOW_LINKS) }
-                .sortedBy { it.relativeTo(folder).invariantSeparatorsPath }
-            for (child in files) {
-                output.writeUTF(child.relativeTo(folder).invariantSeparatorsPath)
-                output.writeLong(child.length())
-                child.inputStream().use { it.copyTo(output) }
-            }
+    fun list(side: LogicalSide = LogicalSide.SERVER, namespace: String? = null): List<ResourceLocation> =
+        EngineAssets.list(side, namespace = namespace, filter = ::isCutsceneLocation)
+            .sortedWith(compareBy<ResourceLocation>({ it.namespace }, { it.path }))
+
+    fun names(side: LogicalSide = LogicalSide.SERVER): List<String> =
+        list(side).map(ResourceLocation::toString)
+
+    /** Reads the cutscene and hashes its bytes plus all companion files under `<cutscene>.hemeta/`. */
+    internal fun resource(
+        id: String,
+        side: LogicalSide = LogicalSide.SERVER,
+        expected: String? = null,
+    ): CutsceneResource {
+        val location = requireNotNull(parse(id)) { "Invalid cutscene location: $id" }
+        val (bytes, revision) = requireNotNull(EngineAssets.revisionOf(location, side)) {
+            "Cutscene not found: $location"
         }
-        val revision = HexFormat.of().formatHex(digest.digest())
-        require(expected == null || revision == expected) { "Cutscene revision mismatch: $path" }
-        return CutsceneResource(read(bytes, path), revision)
+        require(expected == null || revision == expected) { "Cutscene revision mismatch: $location" }
+        return CutsceneResource(location, read(bytes, location), revision)
     }
 
-    fun read(bytes: ByteArray, readablePath: String): CutsceneAsset =
-        DataInputStream(bytes.inputStream()).use { read(NbtIo.read(it), readablePath) }
+    fun read(bytes: ByteArray, location: ResourceLocation): CutsceneAsset =
+        DataInputStream(bytes.inputStream()).use { read(NbtIo.read(it), location.toString(), location) }
 
-    private fun read(tag: CompoundTag, readablePath: String): CutsceneAsset {
+    fun read(bytes: ByteArray, path: String): CutsceneAsset {
+        val location = parse(path) ?: locationOfProjectPath(path)
+        return DataInputStream(bytes.inputStream()).use { read(NbtIo.read(it), path, location) }
+    }
+
+    private fun read(tag: CompoundTag, label: String, owner: ResourceLocation?): CutsceneAsset {
         val version = tag.getInt("version")
-        check(version in 1..VERSION) { "Unsupported cutscene version $version: $readablePath" }
-        val payload = tag.get("data") ?: error("Missing cutscene data: $readablePath")
+        check(version in 1..VERSION) { "Unsupported cutscene version $version: $label" }
+        val payload = tag.get("data") ?: error("Missing cutscene data: $label")
         if (version != VERSION) {
-            return CutsceneMigrations.read(payload, version, normalizeName(readablePath))
+            return CutsceneMigrations.read(payload, version, normalizeName(label))
         }
         val asset = NBTFormat.deserialize(CutsceneAsset.serializer(), payload)
-        if (asset.animation.companionOwner.isEmpty()) return asset
-        val path = withExtension(readablePath).removePrefix("$ROOT_READABLE_PATH/")
-        val owner = ResourceLocation.tryBuild(ScenePrefabs.sandboxNamespace, "$ROOT_READABLE_PATH/$path") ?: return asset
+        if (asset.animation.companionOwner.isEmpty() || owner == null) return asset
         return asset.copy(animation = asset.animation.relativeToOwner(owner.toString()))
     }
 
@@ -138,46 +152,11 @@ object CutsceneStorage {
         require(trimmed.isNotBlank()) { "Cutscene name must not be empty" }
         require(trimmed.none { it == '/' || it == '\\' }) { "Cutscene name must not contain path separators" }
         require(trimmed != "." && trimmed != "..") { "Cutscene name must not be a relative path marker" }
-        return "$trimmed.$EXTENSION"
+        return "$trimmed$DOT_EXTENSION"
     }
 
     private fun normalizeName(name: String): String {
-        val base = name.trim().replace('\\', '/').substringAfterLast('/')
-        return if (base.endsWith(".$EXTENSION", ignoreCase = true)) base.dropLast(EXTENSION.length + 1) else base
-    }
-
-    private fun resolve(path: String, name: String): File {
-        val folder = normalizeFolder(path)
-        val fileName = normalizeFileName(name)
-        val relative = if (folder.isBlank()) fileName else "$folder/$fileName"
-        return resolveReadablePath(relative)
-    }
-
-    private fun resolveReadablePath(readablePath: String): File {
-        val normalized = readablePath.trim().replace('\\', '/').removePrefix("$ROOT_READABLE_PATH/")
-        require(normalized.isNotBlank()) { "Cutscene path must not be empty" }
-        require(!File(normalized).isAbsolute) { "Cutscene path must be relative to hollowengine/$ROOT_READABLE_PATH" }
-
-        val base = root.toPath().toAbsolutePath().normalize()
-        val resolved = base.resolve(normalized).normalize()
-        require(resolved.startsWith(base)) { "Cutscene path escapes hollowengine/$ROOT_READABLE_PATH: $readablePath" }
-        return resolved.toFile()
-    }
-
-    private fun normalizeFolder(path: String): String {
-        val normalized = path.trim().replace('\\', '/').removePrefix("$ROOT_READABLE_PATH/").trim('/')
-        if (normalized.isBlank()) return ""
-        require(!File(normalized).isAbsolute) { "Cutscene folder must be relative" }
-        normalized.split('/').forEach { segment ->
-            require(segment.isNotBlank() && segment != "." && segment != "..") {
-                "Cutscene folder contains an invalid segment: $path"
-            }
-        }
-        return normalized
-    }
-
-    private fun withExtension(path: String): String {
-        val normalized = path.trim().replace('\\', '/')
-        return if (normalized.endsWith(".$EXTENSION", ignoreCase = true)) normalized else "$normalized.$EXTENSION"
+        val base = name.trim().replace('\\', '/').substringAfterLast('/').substringAfterLast(':')
+        return if (base.endsWith(DOT_EXTENSION, ignoreCase = true)) base.dropLast(DOT_EXTENSION.length) else base
     }
 }

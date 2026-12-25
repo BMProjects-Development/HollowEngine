@@ -56,9 +56,8 @@ internal object GameViewportDrop {
 
     private fun placeableFile(item: UiDragItem): HollowIdeFileDrag? {
         val file = item.payload as? HollowIdeFileDrag ?: return null
-        if (file.isDirectory) return null
+        if (file.isDirectory || !file.path.startsWith("assets/")) return null
         if (file.path.endsWith(ScenePrefab.EXTENSION, ignoreCase = true)) return file
-        if (!file.path.startsWith("assets/")) return null
         val reference = projectPathReference(file.path)
         return file.takeIf {
             reference.endsWith(VfxFormat.EXTENSION, ignoreCase = true) || HollowModelManager.supports(reference) ||

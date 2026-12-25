@@ -280,7 +280,7 @@ class ServerCutsceneRunTest {
         Scene(SceneContext.CLIENT_DATA).use { client ->
             val actor = client.create("Smith")
             val hand = actor.create("Hand")
-            CutsceneRun("cutscenes/test.dat", scene, context = SceneContext.CLIENT_DATA, serverDriven = true).use { run ->
+            CutsceneRun("test:cutscenes/test.cut", scene, context = SceneContext.CLIENT_DATA, serverDriven = true).use { run ->
                 run.advance(0.5f)
                 run.rebind(mapOf(id to actor))
                 assertEquals(1f, hand.localTransform.translation.x, 0.0001f)

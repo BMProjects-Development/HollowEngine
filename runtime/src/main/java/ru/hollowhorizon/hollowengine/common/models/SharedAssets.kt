@@ -6,6 +6,8 @@ import net.minecraft.server.packs.resources.ResourceManager
 import net.minecraft.server.packs.resources.ResourceManagerReloadListener
 import ru.hollowhorizon.hollowengine.HollowEngine
 import ru.hollowhorizon.hollowengine.api.ReloadListener
+import ru.hollowhorizon.hollowengine.common.events.LogicalSide
+import ru.hollowhorizon.hollowengine.common.files.EngineAssets
 import ru.hollowhorizon.hollowengine.common.utils.Side
 import java.io.InputStream
 
@@ -58,9 +60,8 @@ class SharedAssets<T : Any>(
     }
 
     private fun read(location: ResourceLocation, client: Boolean): T? = runCatching {
-        if (client) SharedAssetsReload.clientResources?.getResource(location)?.orElse(null)?.open()?.use(decode)
-        else if (ModelResourceIO.exists(location)) ModelResourceIO.open(location).use(decode)
-        else null
+        val side = if (client) LogicalSide.CLIENT else LogicalSide.SERVER
+        EngineAssets.open(location, side)?.use(decode)
     }.onFailure { HollowEngine.LOGGER.warn("Could not read {} '{}': {}", kind, location, it.message) }.getOrNull()
 
     private class Entry<T>(val value: T?)
@@ -85,6 +86,7 @@ internal object SharedAssetsReload : ResourceManagerReloadListener {
 
     internal fun clientReloaded(resourceManager: ResourceManager) {
         clientResources = resourceManager
+        EngineAssets.onClientReload(resourceManager)
         all.forEach { it.clear(client = true) }
     }
 

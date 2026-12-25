@@ -6,9 +6,8 @@ import ru.hollowhorizon.hollowengine.client.models.internal.*
 import ru.hollowhorizon.hollowengine.client.models.internal.animations.AnimationClip
 import ru.hollowhorizon.hollowengine.client.models.internal.animations.AnimationLoader
 import ru.hollowhorizon.hollowengine.client.models.internal.manager.ModelLoader
-import ru.hollowhorizon.hollowengine.client.models.internal.manager.ModelSide
-import ru.hollowhorizon.hollowengine.client.utils.exists
-import ru.hollowhorizon.hollowengine.common.models.ModelResourceIO
+import ru.hollowhorizon.hollowengine.common.events.LogicalSide
+import ru.hollowhorizon.hollowengine.common.files.EngineAssets
 import ru.hollowhorizon.hollowengine.common.utils.math.*
 
 
@@ -17,17 +16,17 @@ object GltfModelLoader : ModelLoader {
 
     private val supportedExtensions = setOf("KHR_texture_transform")
 
-    override suspend fun load(location: ResourceLocation, side: ModelSide): Model {
+    override suspend fun load(location: ResourceLocation, side: LogicalSide): Model {
         val resolvedLocation = if (!location.exists(side)) ModelLoader.FALLBACK_MODEL else location
 
         val gltf = loadGltf(resolvedLocation, side)
         return load(gltf.getOrThrow(), resolvedLocation, side)
     }
 
-    fun load(file: GltfFile, location: ResourceLocation, side: ModelSide): Model {
+    fun load(file: GltfFile, location: ResourceLocation, side: LogicalSide): Model {
         warnUnsupportedExtensions(file, location)
         val skins = parseSkins(file)
-        val materials = if (side == ModelSide.SERVER) emptyList() else {
+        val materials = if (side == LogicalSide.SERVER) emptyList() else {
             file.materials.mapIndexed { index, material -> material.toMaterial(file, location, index) }
         }
 
@@ -90,7 +89,7 @@ object GltfModelLoader : ModelLoader {
         file: GltfFile,
         skins: List<Skin>,
         materials: List<PbrMaterial>,
-        side: ModelSide,
+        side: LogicalSide,
     ): List<Scene> {
         return file.scenes.map { scene ->
             val nodes = scene.nodes
@@ -106,7 +105,7 @@ object GltfModelLoader : ModelLoader {
         node: GltfNode,
         skins: List<Skin>,
         materials: List<PbrMaterial>,
-        side: ModelSide,
+        side: LogicalSide,
     ): NodeDefinition {
 
         val children = node.children.map { parseNode(file, it, file.nodes[it], skins, materials, side) }
@@ -139,7 +138,7 @@ object GltfModelLoader : ModelLoader {
                     joints,
                     weights,
                     if (prim.indices != -1) IntAccessor(file.accessors[prim.indices]).list.toIntArray() else null,
-                    if (side == ModelSide.CLIENT && prim.material != -1) materials[prim.material] else PbrMaterial(),
+                    if (side == LogicalSide.CLIENT && prim.material != -1) materials[prim.material] else PbrMaterial(),
                     prim.targets.map { map ->
                         map.map { entry ->
                             entry.key to file.accessors[entry.value].let { accessor ->
@@ -229,9 +228,6 @@ object GltfModelLoader : ModelLoader {
         }
     }
 
-    private fun ResourceLocation.exists(side: ModelSide): Boolean = when (side) {
-        ModelSide.CLIENT -> exists()
-        ModelSide.SERVER -> ModelResourceIO.exists(this)
-    }
+    private fun ResourceLocation.exists(side: LogicalSide): Boolean = EngineAssets.exists(this, side)
 
 }

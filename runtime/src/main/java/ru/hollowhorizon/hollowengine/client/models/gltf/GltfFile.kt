@@ -4,9 +4,8 @@ import kotlinx.coroutines.*
 import kotlinx.serialization.Serializable
 import net.minecraft.resources.ResourceLocation
 import ru.hollowhorizon.hollowengine.HollowEngine
-import ru.hollowhorizon.hollowengine.client.models.internal.manager.ModelSide
-import ru.hollowhorizon.hollowengine.client.utils.stream
-import ru.hollowhorizon.hollowengine.common.models.ModelResourceIO
+import ru.hollowhorizon.hollowengine.common.events.LogicalSide
+import ru.hollowhorizon.hollowengine.common.files.EngineAssets
 import ru.hollowhorizon.hollowengine.common.utils.Uint8Buffer
 import ru.hollowhorizon.hollowengine.common.utils.decodeToString
 import ru.hollowhorizon.hollowengine.common.utils.inflate
@@ -15,7 +14,7 @@ import ru.hollowhorizon.hollowengine.common.utils.nbt.ListOrSingle
 import java.nio.file.Path
 import java.util.*
 
-suspend fun loadGltf(location: ResourceLocation, side: ModelSide = ModelSide.CLIENT): Result<GltfFile> {
+suspend fun loadGltf(location: ResourceLocation, side: LogicalSide = LogicalSide.CLIENT): Result<GltfFile> {
     val data = Uint8Buffer(location.readModelBytes(side))
 
     return try {
@@ -73,11 +72,8 @@ private fun resolveGltfResource(model: ResourceLocation, uri: String): ResourceL
     return ResourceLocation.fromNamespaceAndPath(model.namespace, path.toString().replace('\\', '/').lowercase(Locale.ROOT))
 }
 
-private fun ResourceLocation.readModelBytes(side: ModelSide): ByteArray =
-    when (side) {
-        ModelSide.CLIENT -> stream.readBytes()
-        ModelSide.SERVER -> ModelResourceIO.open(this).use { it.readBytes() }
-    }
+private fun ResourceLocation.readModelBytes(side: LogicalSide): ByteArray =
+    EngineAssets.readBytesOrThrow(this, side)
 
 private fun loadGlb(data: Uint8Buffer): GltfFile {
     val str = DataStream(data)

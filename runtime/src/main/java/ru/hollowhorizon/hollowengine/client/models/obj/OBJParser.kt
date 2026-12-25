@@ -6,9 +6,8 @@ import ru.hollowhorizon.hollowengine.client.models.internal.ModelSpace
 import ru.hollowhorizon.hollowengine.client.models.internal.ModelTexture
 import ru.hollowhorizon.hollowengine.client.models.internal.PbrMaterial
 import ru.hollowhorizon.hollowengine.client.models.internal.Scene
-import ru.hollowhorizon.hollowengine.client.models.internal.manager.ModelSide
-import ru.hollowhorizon.hollowengine.client.utils.stream
-import ru.hollowhorizon.hollowengine.common.models.ModelResourceIO
+import ru.hollowhorizon.hollowengine.common.events.LogicalSide
+import ru.hollowhorizon.hollowengine.common.files.EngineAssets
 import ru.hollowhorizon.hollowengine.common.utils.Color
 import ru.hollowhorizon.hollowengine.common.utils.math.MutableVec3f
 import ru.hollowhorizon.hollowengine.common.utils.math.Vec2f
@@ -18,7 +17,7 @@ import ru.hollowhorizon.hollowengine.common.utils.rl
 class OBJModel(
     private var location: ResourceLocation,
     private var mtlLocation: ResourceLocation? = null,
-    private val side: ModelSide = ModelSide.CLIENT,
+    private val side: LogicalSide = LogicalSide.CLIENT,
 ) {
     private val vertices = mutableListOf<Vec3f>()
     private val textures = mutableListOf<Vec2f>()
@@ -219,16 +218,9 @@ class OBJModel(
     private fun Array<String>.dropFirst(amount: Int = 1) = drop(amount).toTypedArray()
     private fun processMaterialName(name: String): String = name.replace("[/|\\\\]+".toRegex(), "-")
 
-    private fun ResourceLocation.open() =
-        when (side) {
-            ModelSide.CLIENT -> stream
-            ModelSide.SERVER -> ModelResourceIO.open(this)
-        }
+    private fun ResourceLocation.open() = EngineAssets.openOrThrow(this, side)
 
     private fun ResourceLocation.exists(): Boolean =
-        when (side) {
-            ModelSide.CLIENT -> true
-            ModelSide.SERVER -> ModelResourceIO.exists(this)
-        }
+        side == LogicalSide.CLIENT || EngineAssets.exists(this, side)
 
 }

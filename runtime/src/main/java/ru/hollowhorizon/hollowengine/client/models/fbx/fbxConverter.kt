@@ -6,7 +6,7 @@ import ru.hollowhorizon.hollowengine.client.models.internal.ModelSpace
 import ru.hollowhorizon.hollowengine.client.models.internal.NodeDefinition
 import ru.hollowhorizon.hollowengine.client.models.internal.Scene
 import ru.hollowhorizon.hollowengine.client.models.internal.animations.AnimationLoader
-import ru.hollowhorizon.hollowengine.client.models.internal.manager.ModelSide
+import ru.hollowhorizon.hollowengine.common.events.LogicalSide
 import ru.hollowhorizon.hollowengine.common.utils.math.Mat4f
 import ru.hollowhorizon.hollowengine.common.utils.math.TrsTransformF
 import ru.hollowhorizon.hollowengine.client.models.internal.PbrMaterial
@@ -14,14 +14,14 @@ import ru.hollowhorizon.hollowengine.client.models.internal.Model as InternalMod
 
 fun Document.convert(
     location: ResourceLocation,
-    side: ModelSide = ModelSide.CLIENT,
+    side: LogicalSide = LogicalSide.CLIENT,
     options: FbxImportOptions = FbxImportOptions(),
 ): InternalModel = FbxConverter(this, location, side, options).convert()
 
 internal class FbxConverter(
     val document: Document,
     val location: ResourceLocation,
-    val side: ModelSide,
+    val side: LogicalSide,
     private val options: FbxImportOptions,
 ) {
     val models = document.objects.values.filter { it.element.keyToken.stringContents == "Model" && it.id != 0L }

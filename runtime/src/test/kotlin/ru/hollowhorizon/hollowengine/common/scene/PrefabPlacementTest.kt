@@ -12,6 +12,7 @@ import ru.hollowhorizon.hollowengine.client.ui.ide.files.bytes
 import ru.hollowhorizon.hollowengine.common.animation.*
 import ru.hollowhorizon.hollowengine.common.attachments.components.NoAi
 import ru.hollowhorizon.hollowengine.common.attachments.sync.SceneFieldSync
+import ru.hollowhorizon.hollowengine.common.files.EngineAssets
 import ru.hollowhorizon.hollowengine.common.models.Mesh
 import ru.hollowhorizon.hollowengine.common.ui.scene.*
 import ru.hollowhorizon.hollowengine.common.utils.math.TrsTransformF
@@ -41,12 +42,12 @@ class PrefabPlacementTest {
     fun setup() {
         for (type in listOf(Value::class, UiSurface::class, UiButton::class, UiPadding::class, UiText::class,
                 NoAi::class, ChildOf::class, VfxEmitterSpec::class, VfxPlaneSpec::class, Mesh::class)) types.register(type)
-        ScenePrefabs.register(source)
+        source.register()
     }
 
     @AfterTest
     fun cleanup() {
-        ScenePrefabs.unregister(source.namespace)
+        source.unregister()
         types.close()
     }
 
@@ -259,9 +260,7 @@ class PrefabPlacementTest {
 
     @Test
     fun ownerEditsDoNotNeedAModelOrPermitCrossSceneWrites(@TempDir project: File) {
-        val old = ScenePrefabs.sandbox
-        ScenePrefabs.reloadSandbox(SandboxPrefabSource(project, "place_world"))
-        try {
+        EngineAssets.overrideProjectRoot(project.toPath()).use {
             val saved = Scene(SceneContext.SERVER).use { scene ->
                 val edit = SceneEdit.Component(SceneAddress.scene(), id, null, op(Value().apply { amount = 8f }).component)
                 assertFalse(SceneWorldVariant.edit(scene, edit.copy(target = SceneAddress.scene(UUID.randomUUID())), true))
@@ -279,8 +278,6 @@ class PrefabPlacementTest {
                 assertTrue(SceneWorldVariant.edit(scene, edit, false))
                 assertNull(SceneWorldData.write(scene))
             }
-        } finally {
-            ScenePrefabs.reloadSandbox(old)
         }
     }
 
@@ -409,9 +406,7 @@ class PrefabPlacementTest {
 
     @Test
     fun sceneSpawningKeepsBothBranchesAndCanRecoverAnUnavailableSource(@TempDir project: File) {
-        val old = ScenePrefabs.sandbox
-        ScenePrefabs.reloadSandbox(SandboxPrefabSource(project, "world_placement"))
-        try {
+        EngineAssets.overrideProjectRoot(project.toPath()).use {
             val prefab = ScenePrefab.of(ownerType = PrefabOwner.SCENE, ops = listOf(
                 PrefabOp.AddNode(name = "Left"), PrefabOp.AddNode(name = "Right"),
                 op(Value().apply { amount = 5f }), op(Value().apply { amount = 7f }, path = listOf("Left")),
@@ -446,8 +441,6 @@ class PrefabPlacementTest {
                 assertEquals(2, scene.children.size)
                 assertEquals(13f, scene.resolve(SceneAddress(listOf("Left")))?.componentOfType<Value>()?.amount)
             }
-        } finally {
-            ScenePrefabs.reloadSandbox(old)
         }
     }
 

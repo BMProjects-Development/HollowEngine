@@ -34,6 +34,7 @@ import ru.hollowhorizon.hollowengine.common.events.server.ServerEvent
 import ru.hollowhorizon.hollowengine.common.registry.ModDataComponents
 import ru.hollowhorizon.hollowengine.common.registry.ModItems
 import ru.hollowhorizon.hollowengine.common.registry.ModTabs
+import ru.hollowhorizon.hollowengine.common.scene.ScenePrefab
 import ru.hollowhorizon.hollowengine.common.scene.ScenePrefabs
 import ru.hollowhorizon.hollowengine.common.scene.SceneSource
 import kotlin.math.roundToInt
@@ -153,7 +154,7 @@ class PrefabSpawnEggItem : Item(Properties()) {
         }
 
         fun formatPrefabName(prefabId: ResourceLocation): String {
-            val raw = prefabId.path.substringAfterLast('/')
+            val raw = prefabId.path.substringAfterLast('/').removeSuffix(ScenePrefab.EXTENSION)
             val formatted = raw.split('_', '-', ' ').filter(String::isNotEmpty).joinToString(" ") { part ->
                     part.replaceFirstChar { ch -> if (ch.isLowerCase()) ch.titlecase() else ch.toString() }
                 }
@@ -161,7 +162,8 @@ class PrefabSpawnEggItem : Item(Properties()) {
         }
 
         fun displayNameOf(prefabId: ResourceLocation): Component {
-            val key = "prefab.${prefabId.namespace}.${prefabId.path.replace('/', '.')}"
+            val cleanPath = prefabId.path.removeSuffix(ScenePrefab.EXTENSION)
+            val key = "prefab.${prefabId.namespace}.${cleanPath.replace('/', '.')}"
             return if (Language.getInstance().has(key)) Component.translatable(key)
             else Component.literal(formatPrefabName(prefabId))
         }

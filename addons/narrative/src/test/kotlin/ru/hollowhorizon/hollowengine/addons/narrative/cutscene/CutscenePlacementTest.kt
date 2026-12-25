@@ -13,7 +13,7 @@ import kotlin.test.*
 
 class CutscenePlacementTest {
     private val map = "test:level"
-    private val path = "cutscenes/room.dat"
+    private val path = "assets/test/cutscenes/room.cut"
     private val first = LoadedLandmark(CutsceneLandmark(UUID.randomUUID(), LandmarkKind.OBJECT), "Gate",
         CutsceneBasis(32.0, 60.0, -48.0))
     private val second = LoadedLandmark(CutsceneLandmark(UUID.randomUUID(), LandmarkKind.NPC), "Gate",

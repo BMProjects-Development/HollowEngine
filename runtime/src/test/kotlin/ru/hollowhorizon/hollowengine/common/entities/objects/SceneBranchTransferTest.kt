@@ -47,12 +47,8 @@ class SceneBranchTransferTest {
     }
 
     private val namespace = "test_branch_transfer"
-    private val stored = LinkedHashMap<ResourceLocation, ScenePrefab>()
-    private val prefabSource = object : PrefabSource {
-        override val namespace = this@SceneBranchTransferTest.namespace
-        override fun list() = stored.keys.toList()
-        override fun read(id: ResourceLocation): ScenePrefab? = stored[id]
-    }
+    private val prefabSource = TestPrefabSource(namespace)
+    private val stored get() = prefabSource.files
     private val syncedId = "test:transfer_synced".rl
     private val privateId = "test:transfer_private".rl
     private val linkId = "test:transfer_link".rl
@@ -71,7 +67,7 @@ class SceneBranchTransferTest {
         ComponentRegistry.register(privateId, PrivateData::class)
         ComponentRegistry.register(linkId, TargetLink::class)
         program.publish()
-        ScenePrefabs.register(prefabSource)
+        prefabSource.register()
 
         dispatcher = SingleThreadDispatcher("transfer-test", Thread.currentThread())
         scope = CoroutineScope(SupervisorJob() + dispatcher)
@@ -81,7 +77,7 @@ class SceneBranchTransferTest {
     fun tearDown() {
         scope.cancel()
         dispatcher.shutdown()
-        ScenePrefabs.unregister(namespace)
+        prefabSource.unregister()
         stored.clear()
         program.close()
         ComponentRegistry.unregister(linkId)

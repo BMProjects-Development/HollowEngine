@@ -11,7 +11,9 @@ import ru.hollowhorizon.hollowengine.api.ReloadListener
 import ru.hollowhorizon.hollowengine.client.models.internal.ModelTexture
 import ru.hollowhorizon.hollowengine.client.models.internal.PbrMaterial
 import ru.hollowhorizon.hollowengine.common.events.ClientOnly
+import ru.hollowhorizon.hollowengine.common.events.LogicalSide
 import ru.hollowhorizon.hollowengine.common.files.CompanionMeta
+import ru.hollowhorizon.hollowengine.common.files.EngineAssets
 import ru.hollowhorizon.hollowengine.common.models.TexturePresets
 import ru.hollowhorizon.hollowengine.common.utils.Color
 import ru.hollowhorizon.hollowengine.common.utils.Side
@@ -86,18 +88,16 @@ object PbrMaterials : ResourceManagerReloadListener {
 
     override fun onResourceManagerReload(resourceManager: ResourceManager) {
         loaded.clear()
-        val folders = listOf(RESOURCE_FOLDER, "models", "prefabs")
-        for (folder in folders) {
-            resourceManager.listResources(folder) { location ->
-                location.path.endsWith(EXTENSION, ignoreCase = true) &&
-                    (folder == RESOURCE_FOLDER || CompanionMeta.isInsideCompanionFolder(location.path))
-            }.forEach { (location, resource) ->
-                try {
-                    val text = resource.open().use { it.readBytes().decodeToString() }
-                    loaded[location] = parse(text, name = location.toString())
-                } catch (e: Exception) {
-                    HollowEngine.LOGGER.warn("Could not read PBR material {}: {}", location, e.message)
-                }
+        EngineAssets.onClientReload(resourceManager)
+        EngineAssets.list(LogicalSide.CLIENT) { location ->
+            location.path.endsWith(EXTENSION, ignoreCase = true) &&
+                (location.path.startsWith("$RESOURCE_FOLDER/") || CompanionMeta.isInsideCompanionFolder(location.path))
+        }.forEach { location ->
+            try {
+                val text = EngineAssets.readBytes(location, LogicalSide.CLIENT)?.decodeToString() ?: return@forEach
+                loaded[location] = parse(text, name = location.toString())
+            } catch (e: Exception) {
+                HollowEngine.LOGGER.warn("Could not read PBR material {}: {}", location, e.message)
             }
         }
         revision++

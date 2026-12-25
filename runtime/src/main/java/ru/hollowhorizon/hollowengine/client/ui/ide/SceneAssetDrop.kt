@@ -19,9 +19,10 @@ import java.util.*
 
 internal object SceneAssetDrop {
     fun accepts(file: HollowIdeFileDrag): Boolean =
-        !file.isDirectory && (file.path.endsWith(ScenePrefab.EXTENSION, ignoreCase = true) || file.path.endsWith(
-            VfxFormat.EXTENSION, ignoreCase = true
-        ) || isModelFile(file.path))
+        !file.isDirectory && file.path.startsWith("assets/") &&
+            (file.path.endsWith(ScenePrefab.EXTENSION, ignoreCase = true) ||
+                file.path.endsWith(VfxFormat.EXTENSION, ignoreCase = true) ||
+                isModelFile(file.path))
 
     private fun isModelFile(path: String): Boolean = path.startsWith("assets/") && ModelPrefabImporter.isModelPath(path)
 

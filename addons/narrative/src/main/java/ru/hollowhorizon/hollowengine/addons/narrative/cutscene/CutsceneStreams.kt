@@ -9,6 +9,7 @@ import net.minecraft.server.level.ServerPlayer
 import net.minecraft.server.level.ServerLevel
 import net.minecraft.world.entity.player.Player
 import ru.hollowhorizon.hollowengine.HollowEngine
+import ru.hollowhorizon.hollowengine.common.events.LogicalSide
 import ru.hollowhorizon.hollowengine.common.events.SubscribeEvent
 import ru.hollowhorizon.hollowengine.common.events.entity.player.PlayerEvent
 import ru.hollowhorizon.hollowengine.common.events.level.LevelEvent
@@ -144,7 +145,7 @@ internal object CutsceneStreams {
         check(level.server.isSameThread)
         val audience = players.distinct()
         require(audience.all { it.level() === level && it.isAlive && !it.hasDisconnected() }) { "Invalid audience" }
-        val resource = CutsceneStorage.resource(path)
+        val resource = CutsceneStorage.resource(path, LogicalSide.SERVER)
         val asset = resource.asset
         val location = CutsceneLandmarks.capture(level, asset.placement.reference)
         val authored = asset.placement.resolve(location)
@@ -161,7 +162,7 @@ internal object CutsceneStreams {
         val placement = CutsceneAnchors.place(basis, binding, CutsceneAnchors.target(binding, level))
         val run = ServerCutsceneRun(asset, placement, loop, { asset.serverCast(level) },
             { it.isEmbodied(level) }, { scene, save -> scene.publishPlacement(level, save) })
-        val handle = CutsceneHandle(run.id, path, shared || run.plan.needsServerStage || run.controlledIds.isNotEmpty() || audience.size != 1)
+        val handle = CutsceneHandle(run.id, resource.location.toString(), shared || run.plan.needsServerStage || run.controlledIds.isNotEmpty() || audience.size != 1)
         val show = Show(level, resource, handle, run, loop, binding, placement,
             stopWhenEmpty || !shared && run.plan.needsServerStage)
         try {

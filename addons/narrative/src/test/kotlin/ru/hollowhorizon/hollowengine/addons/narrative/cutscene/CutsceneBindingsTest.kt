@@ -33,7 +33,7 @@ class CutsceneBindingsTest {
         val pose = CutsceneBasis.atYaw(1f, 2f, 3f, 38f)
         val scene = CutsceneAsset(placement = CutscenePlacement("test:map", first))
         val point = Vec3(-0.125, 64.5, 1234567.875)
-        CutsceneSceneDocument("cutscenes/room.dat", scene, CutsceneStorage.encode(scene)).use { doc ->
+        CutsceneSceneDocument("assets/test/cutscenes/room.cut", scene, CutsceneStorage.encode(scene)).use { doc ->
             doc.refresh(CutsceneLocation("test:map", mapOf(first.uuid to LoadedLandmark(first, "Smith", pose))))
             doc.bindings.show(Pick.ADD, inWorld = true)
             doc.pickSurface(point)
@@ -62,7 +62,7 @@ class CutsceneBindingsTest {
             PrefabOp.SetComponent(id = UUID.randomUUID(), component = CompoundTag().apply { putString("type", "hollowengine:node/test_003aactor.node.kts") }),
         ))
         val row = entry(first).copy(source = source, rootName = "Model", basis = CutsceneBasis(92.0, 3.0, 0.0))
-        val file = "cutscenes/room.dat"
+        val file = "assets/test/cutscenes/room.cut"
         CutsceneSceneDocument(file, original, CutsceneStorage.encode(original)).use { doc ->
             doc.refresh(CutsceneLocation("test:map", emptyMap()))
             assertTrue(doc.requestCopy(row))
@@ -157,7 +157,7 @@ class CutsceneBindingsTest {
 
     @Test
     fun `participant and tracks round trip and undo as a single operation`() {
-        val file = "cutscenes/room.dat"
+        val file = "assets/test/cutscenes/room.cut"
         val bytes = CutsceneStorage.encode(asset)
         val saved = CutsceneStorage.read(bytes, file)
         assertEquals(asset.participants, saved.participants)

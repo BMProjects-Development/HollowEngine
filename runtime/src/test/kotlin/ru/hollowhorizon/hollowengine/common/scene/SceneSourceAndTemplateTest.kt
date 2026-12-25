@@ -38,12 +38,12 @@ class SceneSourceAndTemplateTest {
         types.register("test:src_mesh".rl, Mesh::class, synced = true)
         types.register("test:src_sound".rl, Sound::class, synced = true)
         types.register("test:src_emitter".rl, VfxEmitterSpec::class, synced = true)
-        ScenePrefabs.register(prefabs)
+        prefabs.register()
     }
 
     @AfterTest
     fun tearDown() {
-        ScenePrefabs.unregister(namespace)
+        prefabs.unregister()
         types.close()
     }
 
