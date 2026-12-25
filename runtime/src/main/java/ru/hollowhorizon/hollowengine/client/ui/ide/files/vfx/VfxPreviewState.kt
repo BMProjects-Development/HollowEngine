@@ -199,7 +199,7 @@ class VfxPreviewState(
             if (sourceRevision < 0 || !poses.applyChanges(document.prefabDocument, current)) {
                 current.scene.poseEngineOrNull?.resetDrivers()
                 val branch = ScenePrefab.branch(root, includeScene = !widget && !particle)
-                poses.bind(document.prefabDocument, current, branch)
+                poses.bind(document.prefabDocument)
                 PrefabOverrides.replace(current, branch, includeScene = !widget && !particle)
             }
             current
@@ -214,7 +214,7 @@ class VfxPreviewState(
                     scene.create("preview").apply { addComponent<VfxEmitterSpec>() }.create(root.name)
                 } else scene.create(root.name)
                 display.also {
-                    poses.bind(document.prefabDocument, it, document.prefab)
+                    poses.bind(document.prefabDocument)
                     PrefabOpApplier.mountForEditing(it, document.prefab)
                 }
             } catch (failure: Throwable) {

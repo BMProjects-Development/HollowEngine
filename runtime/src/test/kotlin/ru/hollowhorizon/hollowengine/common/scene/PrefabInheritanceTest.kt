@@ -408,6 +408,7 @@ class PrefabInheritanceTest {
 
             assertTrue(doc.edit(SceneEdit.Source(socket.address, sourceA, sourceB)))
             assertNotNull(socket.child("Replacement"))
+            assertFalse(assertNotNull(socket.child("Part")).enabled)
             assertTrue(doc.edit(SceneEdit.Rename(socket.address, "Socket", "renamed")))
             assertTrue(doc.edit(SceneEdit.Move(socket.address, doc.root.address, destination.address)))
             doc.encode()

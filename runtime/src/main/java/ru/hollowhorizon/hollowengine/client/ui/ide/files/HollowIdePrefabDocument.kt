@@ -72,7 +72,9 @@ internal class HollowIdePrefabDocument(
 
     fun edit(edit: SceneEdit, mergeKey: String? = null, recorded: Boolean = true): Boolean {
         if (readOnly || edit == edit.inverse()) return false
-        root.resolveEditOwner(edit.target) ?: return false
+        val target = root.resolveEditOwner(edit.target) ?: return false
+        val removedIndex = if (recorded && edit is SceneEdit.Branch && edit.after == null && target is SceneObject)
+            target.physicalChildren.indexOf(target.child(edit.name)) else -1
         if (edit is SceneEdit.Move) {
             root.resolveEditTarget(edit.after) ?: return false
         }
@@ -87,7 +89,7 @@ internal class HollowIdePrefabDocument(
         commitPrefab(nextPrefab, canonical is SceneEdit.Pose)
         if (recorded) history.record(
             PrefabEditStep(
-                SceneEditStep(this, UndoLabel.EDIT, canonical, ::apply),
+                SceneEditStep(this, UndoLabel.EDIT, canonical) { apply(it, removedIndex) },
                 previousPrefab,
                 nextPrefab,
             ),
@@ -269,8 +271,15 @@ internal class HollowIdePrefabDocument(
         return true
     }
 
-    private fun apply(edit: SceneEdit): Boolean {
+    private fun apply(edit: SceneEdit, removedIndex: Int = -1): Boolean {
         if (readOnly || !runCatching { edit.applyTo(root) }.getOrDefault(false)) return false
+        if (edit is SceneEdit.Branch && edit.after != null && removedIndex >= 0) {
+            root.resolveEditTarget(edit.target)?.child(edit.name)?.restoreSiblingIndex(removedIndex)
+        }
+        if (edit is SceneEdit.Source && edit.after != null) {
+            val mount = checkNotNull(root.resolveEditTarget(edit.target))
+            PrefabOpApplier.restoreSourceOverrides(root, mount, prefab)
+        }
         changes.mark(*edit.channels())
         return true
     }

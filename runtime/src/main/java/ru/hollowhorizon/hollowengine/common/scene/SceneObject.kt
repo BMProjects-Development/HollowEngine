@@ -419,6 +419,20 @@ class SceneObject internal constructor(
         scene.createObject(this, name, imported = true, synthetic = true).also(::addChild)
     }
 
+    /** Restore the original draw order without remounting siblings. */
+    internal fun restoreSiblingIndex(index: Int) = scene.mutate {
+        checkAttached()
+        val owner = checkNotNull(physicalParent)
+        val siblings = checkNotNull(owner.ownChildren)
+        val from = siblings.indexOf(this)
+        val to = index.coerceIn(siblings.indices)
+        if (from != to) {
+            siblings.add(to, siblings.removeAt(from))
+            owner.invalidateVisibleChildren()
+            owner.hierarchyChanged(true)
+        }
+    }
+
     internal fun forgetChild(child: SceneObject) {
         val children = ownChildren ?: return
         if (children.remove(child)) {

@@ -20,6 +20,7 @@ import ru.hollowhorizon.hollowengine.common.colliders.EntityColliders
 import ru.hollowhorizon.hollowengine.common.entities.EntityBodies
 import ru.hollowhorizon.hollowengine.common.coroutines.ServerRuntimeState
 import ru.hollowhorizon.hollowengine.common.events.LogicalSide
+import ru.hollowhorizon.hollowengine.common.models.SceneModelIndex
 import ru.hollowhorizon.hollowengine.common.events.factory.EventHandler
 import ru.hollowhorizon.hollowengine.common.utils.math.Mat4f
 import ru.hollowhorizon.hollowengine.common.utils.nbt.ForUuid
@@ -448,6 +449,7 @@ class Scene(val context: SceneContext, internal val transformParent: SceneTransf
 
     internal fun forget(node: SceneObject) {
         extensionOrNull<SceneWorldState>()?.forget(node)
+        extensionOrNull<SceneModelIndex>()?.forget(node)
         val parent = node.physicalParent
         if (parent == null) {
             if (roots.remove(node)) {

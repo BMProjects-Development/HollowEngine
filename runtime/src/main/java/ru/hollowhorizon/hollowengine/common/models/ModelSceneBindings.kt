@@ -7,23 +7,31 @@ import java.util.*
 internal class ModelNodeBinding(
     val source: ModelNodeSource,
     var hasSyntheticGeometry: Boolean = false,
-    var placement: TrsTransformF? = null,
 )
 
 internal class SceneModelIndex : AutoCloseable {
     private val byNode = IdentityHashMap<SceneObject, ModelNodeBinding>()
-    private var placementOf: ((SceneObject) -> TrsTransformF?)? = null
+    private val placements = IdentityHashMap<SceneObject, TrsTransformF>()
 
     fun get(node: SceneObject): ModelNodeBinding? = byNode[node]
 
     fun bind(node: SceneObject, source: ModelNodeSource) {
-        byNode[node] = ModelNodeBinding(source, placement = placementOf?.invoke(node))
+        byNode[node] = ModelNodeBinding(source)
     }
 
-    /** Apply the same rest placements to existing bones and to models that finish loading later. */
-    fun setPlacements(resolve: (SceneObject) -> TrsTransformF?) {
-        placementOf = resolve
-        for ((node, binding) in byNode) binding.placement = resolve(node)
+    fun placement(node: SceneObject): TrsTransformF? = placements[node]
+
+    fun place(node: SceneObject, pose: TrsTransformF) {
+        placements.getOrPut(node, ::TrsTransformF).set(pose)
+    }
+
+    fun resetPlacement(node: SceneObject) {
+        placements.remove(node)
+    }
+
+    fun forget(node: SceneObject) {
+        resetPlacement(node)
+        unbind(node)
     }
 
     fun unbind(node: SceneObject) {
@@ -31,7 +39,7 @@ internal class SceneModelIndex : AutoCloseable {
     }
 
     override fun close() {
-        placementOf = null
+        placements.clear()
         byNode.clear()
     }
 }
@@ -45,10 +53,14 @@ val SceneObject.poseIndex: Int get() = source.index
 val SceneObject.poseName: String get() = source.name ?: "Node_$poseIndex"
 val SceneObject.poseParent: SceneObject? get() = physicalParent?.takeIf { it.modelSource != null }
 val SceneObject.restTransform: TrsTransformF
-    get() = modelBinding()?.placement ?: baseTransformOrNull() ?: localTransform
+    get() = scene.extensionOrNull<SceneModelIndex>()?.placement(this) ?: baseTransformOrNull() ?: localTransform
 
 /** Model animation offsets start at the instance placement. The source pose remains the reset default. */
-internal fun SceneObject.modelRestPose(): TrsTransformF? = modelBinding()?.let { it.placement ?: baseTransform() }
+internal fun SceneObject.modelRestPose(): TrsTransformF? {
+    val index = scene.extensionOrNull<SceneModelIndex>() ?: return null
+    if (index.get(this) == null) return null
+    return index.placement(this) ?: baseTransform()
+}
 
 val SceneObject.acceptsPose: Boolean
     get() {

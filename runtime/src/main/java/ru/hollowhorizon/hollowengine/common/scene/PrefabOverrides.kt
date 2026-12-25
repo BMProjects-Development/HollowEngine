@@ -46,7 +46,9 @@ internal object PrefabOverrides {
                     this += PrefabOp.AddNode(path.dropLast(1), node.name, poseTag, rest?.enabled(node) ?: node.enabled, node.sceneSource?.location)
                 }
             } else if (!isRoot) {
-                (if (transfer) node.restPose().takeUnless { it.hasSamePoseAs(node.baseTransform()) } else node.poseOverride())?.let {
+                val pose = if (transfer || reload) node.restPose().takeUnless { it.hasSamePoseAs(node.baseTransform()) }
+                    else node.poseOverride()
+                pose?.let {
                     this += PrefabOp.SetPose(path, SceneTransformSerializer.writePose(it))
                 }
                 val enabled = rest?.enabled(node) ?: node.enabled

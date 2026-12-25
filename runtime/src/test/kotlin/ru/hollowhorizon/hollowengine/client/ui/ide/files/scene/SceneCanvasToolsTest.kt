@@ -1,18 +1,95 @@
 package ru.hollowhorizon.hollowengine.client.ui.ide.files.scene
 
 import org.lwjgl.glfw.GLFW
+import ru.hollowhorizon.hollowengine.client.editor.CustomGizmoFrame
 import ru.hollowhorizon.hollowengine.client.ui.HollowUiSurface
 import ru.hollowhorizon.hollowengine.client.ui.UiLength
 import ru.hollowhorizon.hollowengine.client.ui.UiVec3
+import ru.hollowhorizon.hollowengine.client.ui.ide.files.HollowIdePrefabDocument
+import ru.hollowhorizon.hollowengine.client.ui.ide.files.HollowIdeVfxDocument
+import ru.hollowhorizon.hollowengine.client.ui.ide.files.bytes
 import ru.hollowhorizon.hollowengine.client.ui.layout.UiRect
 import ru.hollowhorizon.hollowengine.client.ui.layout.shownRect
 import ru.hollowhorizon.hollowengine.client.ui.style.UiProps
 import ru.hollowhorizon.hollowengine.common.ui.scene.*
 import ru.hollowhorizon.hollowengine.common.utils.math.TrsTransformF
+import ru.hollowhorizon.hollowengine.common.utils.rl
 import ru.hollowhorizon.hollowengine.common.scene.*
 import kotlin.test.*
 
 class SceneCanvasToolsTest : SceneEditorFixture() {
+    @Test
+    fun `a pending gizmo frame drops a deleted selection even before the preview syncs`() = editor {
+        val label = root.child("label")!!
+        prefabDocument.addNode(root, "sibling")
+        val order = root.children.map { it.name }
+        val address = label.address
+        selectNode(address)
+        preview.sync(vfxDocument, assetPath)
+        preview.showShape = true
+        val host = assertNotNull(gizmoHost(address))
+        val displayed = assertNotNull(host.selectedNode)
+        val id = label.configEntry<UiButton>()!!.key
+        val original = assertIs<ComponentConfig>(label.component(id))
+        assertTrue(removeNode(this, label))
+        assertFalse(displayed.isRemoved)
+        assertSame(CustomGizmoFrame.EMPTY, gizmo.customFrame(host))
+        assertNull(host.selectedNode)
+        assertTrue(prefabDocument.history.undo())
+        assertEquals(order, root.children.map { it.name })
+        val restored = assertNotNull(vfxDocument.node(address))
+        assertNotSame(label, restored)
+        host.editComponent(displayed, id, original.with(UiButton::label, "stale"))
+        assertEquals(original[UiButton::label], restored.config<UiButton>()!![UiButton::label])
+        preview.sync(vfxDocument, assetPath)
+        val current = assertNotNull(gizmoHost(address))
+        assertNotNull(current.selectedNode)
+        assertTrue(prefabDocument.history.redo())
+        assertNull(current.selectedNode)
+    }
+
+    @Test
+    fun `removing a prefab source or its parent invalidates gizmos on imported descendants`() {
+        val assets = TestPrefabSource("test_gizmo")
+        val id = "${assets.namespace}:actor".rl
+        assets.files[id] = ScenePrefab.of(ops = listOf(PrefabOp.AddNode(name = "hand")))
+        ScenePrefabs.register(assets)
+        try {
+            HollowIdePrefabDocument(ScenePrefab.empty().bytes()).use { document ->
+                val state = SceneEditorState(document, HollowIdeVfxDocument(document), false)
+                try {
+                    val actor = document.addNode(state.root, "actor")
+                    val mount = SceneEdit.Source(actor.address, null, SceneSource(id.toString()))
+                    assertTrue(document.edit(mount))
+                    val hand = assertNotNull(actor.child("hand"))
+                    val address = hand.address
+                    assertTrue(document.setPose(hand, TrsTransformF().apply { translate(2f, 0f, 0f) }))
+                    state.selectNode(address)
+                    state.preview.sync(state.vfxDocument, "")
+                    val first = assertNotNull(state.gizmoHost(address))
+                    assertNotNull(first.selectedNode)
+                    assertTrue(document.edit(mount.inverse()))
+                    assertNull(first.selectedNode)
+                    assertTrue(document.history.undo())
+                    assertEquals(2f, assertNotNull(actor.child("hand")).localTransform.translation.x)
+                    state.preview.sync(state.vfxDocument, "")
+                    val second = assertNotNull(state.gizmoHost(address))
+                    assertNotNull(second.selectedNode)
+                    assertTrue(removeNode(state, actor))
+                    assertNull(second.selectedNode)
+                    state.preview.sync(state.vfxDocument, "")
+                    assertNull(state.gizmoTarget(address))
+                } finally {
+                    state.ui.close()
+                    state.animations.close()
+                    state.preview.close()
+                }
+            }
+        } finally {
+            ScenePrefabs.unregister(assets.namespace)
+        }
+    }
+
     @Test
     fun `editing a widget field copies the authored reference and leaves the bound action untouched`() = editor {
         val target = assertNotNull(root.child("target"))

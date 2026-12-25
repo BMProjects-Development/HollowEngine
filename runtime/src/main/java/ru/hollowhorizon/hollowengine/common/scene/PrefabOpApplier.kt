@@ -42,6 +42,22 @@ internal object PrefabOpApplier {
         applyOverlayToScene(holder, scratch, selfRoot = holder.enclosingSourceRoot())
     }
 
+    /** A source swap recreates imported children but leaves authored siblings in place. */
+    fun restoreSourceOverrides(root: SceneObject, mount: SceneObject, prefab: ScenePrefab) {
+        val path = PrefabOpEditor.relativePath(root, mount)
+        val overrides = prefab.ops.filter { op ->
+            if (!op.affectsSubtree(path)) return@filter false
+            val child = op.targetPath.getOrNull(path.size)
+            if (child == null) op is PrefabOp.SetComponent || op is PrefabOp.RemoveComponent
+            else mount.child(child)?.isImported != false
+        }
+        if (overrides.isEmpty()) return
+        root.scene.loadComponents {
+            val ops = if (prefab.ownerType == PrefabOwner.SCENE) overrides.map { it.forSceneOwner() } else overrides
+            PrefabOverrides.applyForEditor(root, ops, basePending = false, diagnostics = mutableListOf())
+        }
+    }
+
     /** Mounts a [ScenePrefab] for IDE authoring: `base` as inherited defaults, [prefab.ops] as authored edits. */
     fun mountForEditing(owner: SceneObject, prefab: ScenePrefab): List<PrefabDiagnostic> {
         val diagnostics = ArrayList<PrefabDiagnostic>()
@@ -142,7 +158,7 @@ internal object PrefabOpApplier {
             staleNodes.remove(target)
             mount.imported.add(target)
             val pose = node.pose?.let(SceneTransformSerializer::readPose)
-            target.applyAuthoredPose(pose ?: IDENTITY_TRANSFORM, replicate = false)
+            target.applySourcePose(pose ?: IDENTITY_TRANSFORM)
             target.enabled = node.enabled ?: true
 
             target.setDefaultSceneSource(node.source?.let(::SceneSource), node.mountedOps.takeIf { it.isNotEmpty() }?.toList())

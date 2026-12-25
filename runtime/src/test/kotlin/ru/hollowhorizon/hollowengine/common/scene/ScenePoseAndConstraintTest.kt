@@ -3,6 +3,11 @@ package ru.hollowhorizon.hollowengine.common.scene
 import org.junit.jupiter.api.Test
 import ru.hollowhorizon.hollowengine.client.models.internal.Model
 import ru.hollowhorizon.hollowengine.client.models.internal.NodeDefinition
+import ru.hollowhorizon.hollowengine.client.models.internal.animations.AuthoredAnimationClip
+import ru.hollowhorizon.hollowengine.client.scene.ClientSceneContext
+import ru.hollowhorizon.hollowengine.common.animation.*
+import ru.hollowhorizon.hollowengine.common.models.restTransform
+import ru.hollowhorizon.hollowengine.common.scene.pose.SceneAnimationSample
 import ru.hollowhorizon.hollowengine.common.models.IkChain
 import ru.hollowhorizon.hollowengine.common.models.ModelAssetProvider
 import ru.hollowhorizon.hollowengine.common.models.ModelPrefabImporter
@@ -124,6 +129,49 @@ class ScenePoseAndConstraintTest {
             assertTrue(cyclicReport.hasCycles)
             assertEquals(1, cyclicReport.evaluatedCount)
             assertEquals(5f, d.worldTransform.m13, 1e-4f)
+        }
+    }
+
+    @Test
+    fun `moving the model offset to its parent survives mounting animation and reload on both sides`() {
+        val source = "test:models/placement.gltf"
+        val height = 1.0625f
+        val rest = TrsTransformF().translate(0f, height, 0f)
+        val model = buildModel(NodeDefinition(0, "Model", mutableListOf(), rest))
+        val path = listOf("actor", "Model")
+        val prefab = ScenePrefab.of(ops = listOf(
+            PrefabOp.AddNode(name = "actor", source = source),
+            PrefabOp.AddNode(name = "other", source = source),
+            PrefabOp.SetPose(path, SceneTransformSerializer.writePose(TrsTransformF())),
+            PrefabOp.SetPose(listOf("actor"), SceneTransformSerializer.writePose(rest)),
+        ))
+        val clip = AuthoredAnimationClip("", AnimationAsset(nodes = listOf(
+            NodeAnimationTrack(target = SceneAddress.self(path), property = NodeTrackProperty.POSITION,
+                curves = listOf(TrackCurve(1, keys = listOf(CurveKey(0f, .25f))))),
+        )))
+        ModelPrefabImporter.setProvider { model }.use {
+            for (context in listOf(SceneContext.SERVER, ClientSceneContext())) Scene(context).use { scene ->
+                val stage = scene.create("stage")
+                prefab.applyTo(stage)
+                val actor = assertNotNull(stage.child("actor"))
+                fun checkRest() {
+                    val bone = assertNotNull(actor.child("Model"))
+                    assertEquals(0f, bone.restTransform.translation.y)
+                    assertEquals(height, bone.worldTransform.m13)
+                    assertEquals(height, stage.child("other")!!.child("Model")!!.worldTransform.m13)
+                }
+                checkRest()
+                SceneAnimationSample(stage, clip, .5f).evaluate()
+                assertEquals(height + .25f, actor.child("Model")!!.worldTransform.m13)
+                actor.reloadSceneSource()
+                SceneAnimationSample(stage, AuthoredAnimationClip("", AnimationAsset.EMPTY), 0f).evaluate()
+                checkRest()
+                actor.reloadSceneSource()
+                checkRest()
+                actor.enabled = false
+                actor.enabled = true
+                checkRest()
+            }
         }
     }
 

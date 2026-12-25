@@ -26,6 +26,7 @@ import ru.hollowhorizon.hollowengine.client.ui.ide.files.animator.AnimatorStyles
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.vfx.VfxPreviewState
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.vfx.vfxText
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.animation.ClipExtractionDialog
+import ru.hollowhorizon.hollowengine.client.ui.inspector.InspectorButton
 import ru.hollowhorizon.hollowengine.client.ui.ide.timeline.KeyInsertMenu
 import ru.hollowhorizon.hollowengine.client.ui.ide.timeline.TimelineController
 import ru.hollowhorizon.hollowengine.client.ui.ide.timeline.TimelineKeys
@@ -61,7 +62,8 @@ private const val ColliderIcon = "hollowengine:textures/gui/icons/rig/colliders.
 @Composable
 internal fun SceneDiagnosticsBanner(
     error: String?,
-    diagnostics: List<PrefabDiagnostic> = emptyList(),
+    diagnostics: List<PrefabDiagnostic>,
+    showDiagnostics: () -> Unit,
 ) {
     error?.let { message ->
         Text(
@@ -69,10 +71,12 @@ internal fun SceneDiagnosticsBanner(
             modifier = Modifier.size(100.percent).padding(6.px).fontSize(10f).foreground(AnimatorColors.Muted),
         )
     }
-    for (issue in diagnostics) {
-        Text(
-            if (issue.prefabId == "<editor>") issue.message else "${issue.prefabId}: ${issue.message}",
-            modifier = Modifier.size(100.percent).padding(6.px).fontSize(10f).foreground(AnimatorColors.Muted),
+    diagnostics.firstOrNull()?.let { issue ->
+        InspectorButton(
+            id = "scene-show-diagnostics",
+            label = "hollowengine.gui.ide.objects.prefab_diagnostics".lang(diagnostics.size),
+            modifier = Modifier.size(100.percent, 22.px).tooltipOnHover(issue.message),
+            onClick = showDiagnostics,
         )
     }
 }
@@ -277,6 +281,7 @@ internal fun SceneEditorPanel(file: HollowIdeOpenFile) {
         SceneDiagnosticsBanner(
             error = vfxDocument.error ?: prefabDocument.error ?: state.preview.error,
             diagnostics = if (isVfxFile || state.animations.hasPrimary) prefabDocument.diagnostics else emptyList(),
+            showDiagnostics = { state.selectNode(null) },
         )
         val embedded = state.animations.embedded
         LaunchedEffect(embedded?.pickingParticipant) {

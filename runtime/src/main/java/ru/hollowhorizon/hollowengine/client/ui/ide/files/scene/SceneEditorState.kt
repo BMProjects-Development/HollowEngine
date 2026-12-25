@@ -130,7 +130,7 @@ internal class SceneEditorState(
     fun gizmoHost(selected: SceneAddress?): SceneGizmoHost? {
         val address = selected ?: return null
         val node = vfxDocument.node(address) ?: return null
-        return EditorGizmoHost(node)
+        return EditorGizmoHost(address, node)
     }
 
     fun gizmoTarget(address: SceneAddress): GizmoTarget? {
@@ -309,9 +309,19 @@ internal class SceneEditorState(
     }
 
     private inner class EditorGizmoHost(
+        private val address: SceneAddress,
         private val authored: SceneObject,
     ) : SceneGizmoHost, VfxDrivenLookup {
-        override val selectedNode get() = preview.node(authored.address)
+        private val attached get() = !authored.isRemoved && !authored.scene.isClosed && vfxDocument.node(address) === authored
+        override val selectedNode: SceneObject?
+            get() = if (attached) preview.node(address)?.takeUnless { it.isRemoved || it.scene.isClosed } else null
+
+        private fun sourceFor(node: SceneObject): SceneObject? = when {
+            node === authored -> authored.takeIf { attached }
+            node === selectedNode -> authored
+            else -> null
+        }
+
         override val root get() = preview.previewRoot ?: this@SceneEditorState.root
         override val selectedComponentId: UUID? get() = this@SceneEditorState.selectedComponent
         override val showComponentHandles: Boolean get() = preview.showShape
@@ -323,8 +333,7 @@ internal class SceneEditorState(
         override fun restoreEdit(restore: () -> Unit) = prefabDocument.history.rollback()
 
         override fun <T : Any> editComponent(node: SceneObject, componentId: UUID, next: T, mergeKey: String?) {
-            if (node.isRemoved || authored.isRemoved) return
-            val source = if (node.scene === prefabDocument.root.scene) node else authored
+            val source = sourceFor(node) ?: return
             val change = when (next) {
                 is ComponentConfig -> next
                 is Component -> {
@@ -340,7 +349,7 @@ internal class SceneEditorState(
         }
 
         override fun driven(node: SceneObject, componentId: UUID, fieldPath: String): VfxDrivenValue? =
-            animations.drivenValue(authored, componentId, fieldPath)
+            sourceFor(node)?.let { animations.drivenValue(it, componentId, fieldPath) }
     }
 
     private companion object {

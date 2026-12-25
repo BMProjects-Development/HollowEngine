@@ -155,7 +155,16 @@ class ScenePrefabTest {
             assertTrue(first.components.isEmpty())
             assertLabel("held object", second.component(label))
             assertEquals(3f, second.localTransform.translation.x)
-            PoseTarget(mapOf(0 to second), emptyMap()).resetPose()
+            val poses = PoseTarget(mapOf(0 to second), emptyMap())
+            second.localTransform.translate(2f, 0f, 0f)
+            poses.resetPose()
+            assertEquals(3f, second.localTransform.translation.x)
+            assertEquals(0f, asset.restTransform.translation.x)
+
+            val reset = SceneEdit.Pose(second.address, second.editPoseData(), null)
+            assertTrue(reset.applyTo(target))
+            second.localTransform.translate(2f, 0f, 0f)
+            poses.resetPose()
             assertEquals(0f, second.localTransform.translation.x)
             assertEquals(0f, asset.restTransform.translation.x)
 
