@@ -430,8 +430,11 @@ object HollowIdeOverlay {
 
     private enum class PointerOwner { EDITOR, GAME }
 
+    private val hasModalDialog: Boolean
+        get() = surface.hasModalOverlay || packaging.hasOpenDialog
+
     val isGameViewportActive: Boolean
-        get() = expanded && dock.focusedItemId == GameViewportId && HollowIdeGameViewport.isEmbedded()
+        get() = expanded && !hasModalDialog && dock.focusedItemId == GameViewportId && HollowIdeGameViewport.isEmbedded()
 
     val isGameCaptured: Boolean
         get() = isGameViewportActive && gameCaptureRequested && Minecraft.getInstance().screen == null
@@ -463,6 +466,7 @@ object HollowIdeOverlay {
     }
 
     private fun pointerOwnerAt(point: HollowIdeOverlayPoint): PointerOwner = when {
+        hasModalDialog -> PointerOwner.EDITOR
         isGameCaptured -> PointerOwner.GAME
         viewportFraction(point) != null && gamePanelHit(point) -> PointerOwner.GAME
         else -> PointerOwner.EDITOR

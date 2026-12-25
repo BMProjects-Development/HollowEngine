@@ -36,6 +36,10 @@ class HollowUiSurface(
     private var viewport by mutableStateOf(UiRect.Zero)
     private val overlayManager = OverlayManager()
 
+    /** Whether a modal [Popup] is currently displayed above the surface content. */
+    val hasModalOverlay: Boolean
+        get() = overlayManager.hasModal
+
     /** How the host keeps the pointer inside a region; set before [setContent], null for a host that cannot. */
     var pointerWrap: UiPointerWrap? = null
 
