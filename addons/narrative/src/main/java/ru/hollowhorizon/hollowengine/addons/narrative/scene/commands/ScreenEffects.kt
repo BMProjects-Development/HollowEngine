@@ -18,7 +18,6 @@ import ru.hollowhorizon.hollowengine.common.ui.hud.VanillaHudLayers
 import ru.hollowhorizon.hollowengine.common.ui.net.hiddenHudLayers
 import ru.hollowhorizon.hollowengine.common.ui.net.hideHudLayers
 import ru.hollowhorizon.hollowengine.common.ui.net.showAllHudLayers
-import java.util.UUID
 import java.util.WeakHashMap
 import kotlin.time.Duration
 import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorCategory
@@ -76,7 +75,7 @@ suspend fun ServerPlayer.hideHud(
     undo { restoreHud(before) }
     perform {
         val layers = (only?.let(::layersOf) ?: ALL_LAYERS) - except?.let(::layersOf).orEmpty()
-        ScreenEffects.borrow(this@hideHud)?.hudBefore?.putIfAbsent(uuid, hiddenHudLayers())
+        ScreenEffects.borrow(this@hideHud)?.rememberHud(hiddenHudLayers())
         hideHudLayers(*layers.toTypedArray())
     }
 }
@@ -87,7 +86,7 @@ suspend fun ServerPlayer.hideHud(
 suspend fun ServerPlayer.showHud() = action(this) {
     val before = capture { hiddenHudLayers().map(ResourceLocation::toString) }
     undo { restoreHud(before) }
-    perform { ScreenEffects.giveHudBack(this@showHud, ScreenEffects.borrowed(this@showHud)?.hudBefore?.remove(uuid)) }
+    perform { ScreenEffects.giveHudBack(this@showHud, ScreenEffects.borrowed(this@showHud)?.takeHud()) }
 }
 
 /**
@@ -135,16 +134,7 @@ suspend fun ServerPlayer.releaseCamera(time: Duration = DEFAULT_CAMERA) {
 internal data class FadeState(val color: Int, val text: String)
 
 internal object ScreenEffects {
-    class Borrowed {
-        var fade = false
-        var camera = false
-        val players = LinkedHashSet<ServerPlayer>()
-
-        /** What each player had hidden before the scene touched the HUD. */
-        val hudBefore = HashMap<UUID, Set<ResourceLocation>>()
-    }
-
-    private val borrowed = WeakHashMap<StoryAudience, Borrowed>()
+    private val borrowed = WeakHashMap<StoryAudience, BorrowedScreens<ServerPlayer, Set<ResourceLocation>>>()
     private val fades = WeakHashMap<ServerPlayer, FadeState>()
 
     fun fadeOf(player: ServerPlayer): FadeState? = fades[player]
@@ -160,31 +150,30 @@ internal object ScreenEffects {
         }
     }
 
-    /** What the scene the current command runs in borrowed, with [player] noted; null outside a scene. */
-    suspend fun borrow(player: ServerPlayer): Borrowed? {
+    /** What the current scene borrowed from this player; null outside a scene. */
+    suspend fun borrow(player: ServerPlayer): BorrowedScreens.State<Set<ResourceLocation>>? {
         val audience = currentCoroutineContext()[StoryAudience] ?: return null
-        return borrowed.getOrPut(audience) { Borrowed() }.also { it.players += player }
+        return borrowed.getOrPut(audience) {
+            BorrowedScreens(
+                clearFade = { setFade(it, null) },
+                releaseCamera = { StoryReleaseCameraPacket(0L).send(it) },
+                restoreHud = ::giveHudBack,
+            )
+        }.borrow(player)
     }
 
-    suspend fun borrowed(player: ServerPlayer): Borrowed? =
-        currentCoroutineContext()[StoryAudience]?.let(borrowed::get)?.takeIf { player in it.players }
+    suspend fun borrowed(player: ServerPlayer): BorrowedScreens.State<Set<ResourceLocation>>? =
+        currentCoroutineContext()[StoryAudience]?.let(borrowed::get)?.get(player)
 
     /** Gives back what the scene of [audience] borrowed, as it ends. */
     fun giveBack(audience: StoryAudience) {
-        val state = borrowed.remove(audience) ?: return
-        state.players.forEach { giveBack(it, state) }
+        borrowed.remove(audience)?.giveBackAll()
     }
 
     @SubscribeEvent
     fun onPlayerDeath(event: LivingEntityDeathEvent) {
         val player = event.entity as? ServerPlayer ?: return
-        borrowed.values.filter { player in it.players }.forEach { giveBack(player, it) }
-    }
-
-    private fun giveBack(player: ServerPlayer, state: Borrowed) {
-        if (state.fade) setFade(player, null)
-        if (state.camera) StoryReleaseCameraPacket(0L).send(player)
-        if (state.hudBefore.containsKey(player.uuid)) giveHudBack(player, state.hudBefore.remove(player.uuid))
+        borrowed.values.forEach { it.giveBack(player) }
     }
 
     fun giveHudBack(player: ServerPlayer, before: Set<ResourceLocation>?) {
