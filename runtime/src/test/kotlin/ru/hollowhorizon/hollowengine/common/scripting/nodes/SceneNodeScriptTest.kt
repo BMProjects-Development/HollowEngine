@@ -11,6 +11,7 @@ import ru.hollowhorizon.hollowengine.api.schema.SchemaPath
 import ru.hollowhorizon.hollowengine.common.attachments.sync.SceneFieldSync
 import ru.hollowhorizon.hollowengine.common.events.LogicalSide
 import ru.hollowhorizon.hollowengine.common.scene.*
+import ru.hollowhorizon.hollowengine.common.scripting.ScriptContext
 import ru.hollowhorizon.hollowengine.common.scripting.ScriptFailedEvent
 import ru.hollowhorizon.hollowengine.common.scripting.ScriptStartedEvent
 import ru.hollowhorizon.hollowengine.common.scripting.source.ScriptId
@@ -56,6 +57,7 @@ class SceneNodeScriptTest {
     }
 
     private val program = TestNodeProgram(ScriptId("pack", "wallet.node.kts"), Wallet::class, construct = ::Wallet)
+    private val scriptId = program.id
     private val path = program.id.qualified
     private val scope = CoroutineScope(Dispatchers.Unconfined)
     private val client = object : SceneContext { override val side = LogicalSide.CLIENT }
@@ -84,8 +86,8 @@ class SceneNodeScriptTest {
             val wallet = scene().use { scene ->
                 val branch = scene.create("arm")
                 val leaf = branch.create("hand")
-                assertTrue(NodeScriptRuntime.attach(leaf, path, entry = "patrol"))
-                assertFalse(NodeScriptRuntime.attach(leaf, path))
+                assertTrue(NodeScriptRuntime.attach(leaf, scriptId, entry = "patrol"))
+                assertFalse(NodeScriptRuntime.attach(leaf, scriptId))
                 assertEquals(setOf(path), NodeScriptRuntime.paths(leaf))
                 val original = leaf.wallet()
                 val job = original.coroutineContext.job
@@ -128,7 +130,7 @@ class SceneNodeScriptTest {
             observer.publish()
             val script = scene().use { scene ->
                 val branch = scene.create("stage")
-                assertTrue(NodeScriptRuntime.attach(branch, id.qualified))
+                assertTrue(NodeScriptRuntime.attach(branch, id))
                 val script = branch.components.values.filterIsInstance<Observer>().single()
                 assertEquals(1, script.calls)
                 script.listeners.single().invoke()
@@ -157,18 +159,18 @@ class SceneNodeScriptTest {
                 broken.publish()
                 val failed = mutableListOf<ScriptId>()
                 ScriptFailedEvent.register { failed += it.id }.use {
-                    assertFalse(NodeScriptRuntime.attach(root, id.qualified))
+                    assertFalse(NodeScriptRuntime.attach(root, id))
                 }
                 assertEquals(listOf(id), failed)
                 assertTrue(root.components.isEmpty())
                 assertTrue(failedJob.isCancelled)
-                assertTrue(NodeScriptRuntime.attach(root, path))
+                assertTrue(NodeScriptRuntime.attach(root, scriptId))
                 val original = root.wallet()
                 original.money = 3
                 root.setComponentEnabled(original.componentId, false)
                 root.setComponentEnabled(original.componentId, true)
                 assertEquals(listOf(0, 3), original.starts)
-                assertTrue(NodeScriptRuntime.detach(root, path))
+                assertTrue(NodeScriptRuntime.detach(root, scriptId))
                 assertTrue(root.components.isEmpty())
                 assertEquals(2, original.stops)
                 assertFailsWith<IllegalStateException> { original.money++ }
@@ -209,7 +211,7 @@ class SceneNodeScriptTest {
             val owner = server.create("seller")
             val queue = SceneFieldSync()
             server.onChanged.register { queue.record(it) }
-            assertTrue(NodeScriptRuntime.attach(owner, path))
+            assertTrue(NodeScriptRuntime.attach(owner, scriptId))
             val wallet = owner.wallet()
             val id = wallet.componentId
             val info = NodeScriptRuntime.editors(owner).single()
@@ -256,7 +258,7 @@ class SceneNodeScriptTest {
         val saves = scene().use { scene ->
             listOf(3, 8).map { balance ->
                 val owner = scene.create("seller$balance")
-                assertTrue(NodeScriptRuntime.attach(owner, path))
+                assertTrue(NodeScriptRuntime.attach(owner, scriptId))
                 owner.wallet().money = balance
                 owner.wallet().token = "token$balance"
                 val prefab = ScenePrefab.branch(owner)
@@ -286,7 +288,7 @@ class SceneNodeScriptTest {
             val child = scene.create("host")
             val removed = scene.create("removed")
             for (owner in listOf(scene, child, removed)) {
-                assertTrue(NodeScriptRuntime.attach(owner, path))
+                assertTrue(NodeScriptRuntime.attach(owner, scriptId))
                 assertTrue(owner.wallet().starts.isEmpty())
             }
             val discarded = removed.wallet()
@@ -307,9 +309,9 @@ class SceneNodeScriptTest {
     fun namespaceSuspensionStopsBothSidesAndReloadResumesOnlyActiveOwners() {
         scene().use { server ->
             scene(client).use { local ->
-                assertTrue(NodeScriptRuntime.attach(server, path))
+                assertTrue(NodeScriptRuntime.attach(server, scriptId))
                 server.wallet().money = 4
-                NodeScriptRuntime.attachLocal(local, path)
+                NodeScriptRuntime.attachLocal(local, scriptId)
                 NodeScriptRuntime.suspendNamespace("other")
                 assertEquals(0, server.wallet().stops)
                 NodeScriptRuntime.suspendNamespace("pack")
@@ -334,8 +336,8 @@ class SceneNodeScriptTest {
         TestNodeProgram(id, Editable::class, construct = ::Editable).use { editable ->
             editable.publish()
             val saved = scene().use { scene ->
-                assertFalse(NodeScriptRuntime.attach(scene.create("wrongOwner"), id.qualified))
-                assertTrue(NodeScriptRuntime.attach(scene, id.qualified))
+                assertFalse(NodeScriptRuntime.attach(scene.create("wrongOwner"), id))
+                assertTrue(NodeScriptRuntime.attach(scene, id))
                 val original = assertIs<Editable>(scene.components.values.single())
                 val values = buildJsonObject { put("mode", "alert") }
                 assertTrue(NodeScriptRuntime.applyEditorValues(scene, id.qualified, values))
@@ -355,7 +357,7 @@ class SceneNodeScriptTest {
     fun unavailableNodeRetainsItsStateUntilComponentCleanupCanResolveIt() {
         val saved = scene().use { scene ->
             val owner = scene.create("shop")
-            assertTrue(NodeScriptRuntime.attach(owner, path))
+            assertTrue(NodeScriptRuntime.attach(owner, scriptId))
             owner.wallet().money = 17
             owner.wallet().token = "retained"
             assertNotNull(SceneWorldData.write(owner))
@@ -379,7 +381,7 @@ class SceneNodeScriptTest {
         program.close()
         val tag = CompoundTag().apply { putString("token", "custom") }
         scene().use { scene ->
-            assertTrue(NodeScriptRuntime.start(scene, path, tag, compiled = program))
+            assertTrue(NodeScriptRuntime.start(scene, scriptId, tag, compiled = program))
             assertEquals("custom", scene.wallet().token)
             assertEquals(program.key, ComponentRegistry.idFor(scene.wallet()::class))
         }
@@ -390,7 +392,7 @@ class SceneNodeScriptTest {
         scene().use { scene ->
             var notifications = 0
             NodeScriptRuntime.onExecutionChanged(scene) { notifications++ }
-            assertTrue(NodeScriptRuntime.start(scene, path, entry = "boot"))
+            assertTrue(NodeScriptRuntime.start(scene, scriptId, entry = "boot"))
             val original = scene.wallet()
             val hold = CompletableDeferred<Unit>()
             original.launch {
@@ -401,9 +403,9 @@ class SceneNodeScriptTest {
                 }
             }
             assertTrue(notifications > 0)
-            assertTrue(NodeScriptRuntime.start(scene, path))
+            assertTrue(NodeScriptRuntime.start(scene, scriptId))
             val superseded = scene.wallet()
-            assertTrue(NodeScriptRuntime.start(scene, path))
+            assertTrue(NodeScriptRuntime.start(scene, scriptId))
             val replacement = scene.wallet()
             assertTrue(superseded.starts.isEmpty())
             assertEquals(0, superseded.stops)
@@ -418,6 +420,27 @@ class SceneNodeScriptTest {
             assertEquals(listOf(0), replacement.starts)
             assertFalse(NodeScriptRuntime.isStopping(scene, path))
             assertFalse(NodeScriptRuntime.isStarting(scene, path))
+        }
+    }
+
+    @Test
+    fun scriptContextAttachesUnqualifiedPathsInOwnerNamespaceAndPersistsWithFullKey() {
+        val saved = scene().use { scene ->
+            val owner = scene.create("story-npc")
+            with(ScriptContext.forNamespace("pack")) {
+                assertTrue(NodeScriptRuntime.attach(owner, "scripts/wallet.node.kts"))
+            }
+            val wallet = owner.wallet()
+            assertEquals(scriptId, wallet.scriptId)
+            wallet.money = 29
+            assertNotNull(SceneWorldData.write(owner))
+        }
+        scene().use { scene ->
+            val owner = scene.create("story-npc")
+            SceneWorldData.apply(owner, saved)
+            val restored = owner.wallet()
+            assertEquals(scriptId, restored.scriptId)
+            assertEquals(listOf(29), restored.starts)
         }
     }
 }

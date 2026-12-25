@@ -133,7 +133,7 @@ class SceneBranchTransferTest {
                 val sub = branch.create("charm")
                 val syncedCompId = sub.attach(SyncedTag("enchanted"))
                 val privateCompId = sub.attach(PrivateData(99))
-                assertTrue(NodeScriptRuntime.attach(sub, program.id.qualified))
+                assertTrue(NodeScriptRuntime.attach(sub, program.id))
                 val original = sub.components.values.filterIsInstance<Charm>().single()
                 val scriptCompId = original.componentId
                 original.value = 42

@@ -6,17 +6,21 @@ import net.minecraft.server.level.ServerPlayer
 import ru.hollowhorizon.hollowengine.addons.narrative.scene.commands.ScreenEffects
 import ru.hollowhorizon.hollowengine.addons.narrative.speech.StoryAudience
 import ru.hollowhorizon.hollowengine.addons.narrative.story.SceneStage.KEY
+import ru.hollowhorizon.hollowengine.common.scripting.ScriptContext
 
 /**
  * Plays the story file [address] as a stage of the running story and returns when it ends. After a restart it goes on
  * from the step it was at.
  *
- * @param address `path/name.story`, or `path/name.story#stage` for another start than `main`.
+ * @param address `path/name.story`, or `path/name.story#stage` for another start than `main`. Unqualified paths resolve
+ * in [scriptContext]'s namespace.
  * @param with the players who see it and vote in its choices; the player a story of a player belongs to when null.
  * Empty plays it to nobody.
  */
 @State
-suspend fun scene(address: String, with: List<ServerPlayer>? = null) = SceneStage.play(address, with)
+context(scriptContext: ScriptContext)
+suspend fun scene(address: String, with: List<ServerPlayer>? = null) =
+    SceneStage.play(StoryScripts.qualify(address, scriptContext), with)
 
 /** The stage behind [scene]. Stories address it by [KEY], which saves keep. */
 internal object SceneStage {
@@ -69,7 +73,7 @@ internal object SceneStage {
             frame.resumeCall(0)
             return
         }
-        val (key, stage) = StoryScripts.resolve(address)
+        val (key, stage) = StoryScripts.resolve(address, ScriptContext.sandbox())
         frame.beginCall(0)
         frame.completeCall(0, StoryInstances.invoke(key, stage, CompoundTag()))
     }

@@ -41,9 +41,11 @@ internal fun HollowIdeProjectDialogs(packaging: HollowIdeProjectPackaging) {
 
 @Composable
 private fun SettingsDialog(packaging: HollowIdeProjectPackaging, form: ProjectSettingsForm) {
-    ProjectDialog("project-settings", "$LANG.settings.title".lang, packaging::cancelSettings) {
+    val title = if (form.isInitialSetup) "$LANG.create.title".lang else "$LANG.settings.title".lang
+    ProjectDialog("project-settings", title, packaging::cancelSettings) {
         val focus = LocalUiFocusRequester.current
         LaunchedEffect(Unit) { focus.request("project-settings-id") }
+        if (form.isInitialSetup) Paragraph("$LANG.create.hint".lang, "project-dialog-hint")
         val viewport = LocalUiViewport.current
         Column(
             id = "project-settings-fields",
@@ -92,7 +94,8 @@ private fun SettingsDialog(packaging: HollowIdeProjectPackaging, form: ProjectSe
         Errors(form.errors)
         Actions {
             DialogButton("project-settings-cancel", "$LANG.cancel".lang, onClick = packaging::cancelSettings)
-            DialogButton("project-settings-save", "$LANG.save".lang, primary = true, onClick = packaging::saveSettings)
+            val confirmLabel = if (form.isInitialSetup) "$LANG.create.button".lang else "$LANG.save".lang
+            DialogButton("project-settings-save", confirmLabel, primary = true, onClick = packaging::saveSettings)
         }
     }
 }

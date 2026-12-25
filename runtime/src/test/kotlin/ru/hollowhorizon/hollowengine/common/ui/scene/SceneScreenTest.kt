@@ -75,7 +75,7 @@ class SceneScreenTest : UiSceneFixture() {
                 val root = create("cutscene")
                 root.addComponent<UiSurface>()
                 val button = root.control("button")
-                button.attach(NodeScriptRuntime.configuration(script.id.qualified), id)
+                button.attach(NodeScriptRuntime.configuration(script.id), id)
             }
             create(SceneContext.SERVER).use { server ->
                 create(client).use { local ->

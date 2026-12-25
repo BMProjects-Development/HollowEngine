@@ -344,7 +344,7 @@ private fun CommandExtension.registerScriptingCommands() {
 
         "stop"(runningNodeArgument()) {
             executesWithScriptAccess {
-                source.server.removeNode(ScriptRegistry.display(ScriptPathArgument.getScript(this, "path")))
+                source.server.removeNode(ScriptPathArgument.getScript(this, "path"))
                 SUCCESS
             }
         }
@@ -382,8 +382,9 @@ private fun CommandExtension.registerScriptingCommands() {
         ) {
             executesWithScriptAccess {
                 val entity = EntityArgument.getEntity(this, "entity")
-                val path = ScriptRegistry.display(ScriptPathArgument.getScript(this, "path"))
-                if (NodeScriptRuntime.detach(entity, path)) SUCCESS
+                val id = ScriptPathArgument.getScript(this, "path")
+                val path = ScriptRegistry.display(id)
+                if (NodeScriptRuntime.detach(entity, id)) SUCCESS
                 else sendFailure("Node '$path' is not attached to ${entity.name.string}".literal)
             }
         }
@@ -501,7 +502,7 @@ private fun attachedNodeArgument(): RequiredArgumentBuilder<CommandSourceStack, 
 
 private fun CommandContext<CommandSourceStack>.startServerNode(id: ScriptId, entry: String? = null): Int {
     val path = ScriptRegistry.display(id)
-    return if (source.server.addNode(path, entry = entry)) 1
+    return if (source.server.addNode(id, entry = entry)) 1
     else sendFailure("Failed to start node '$path'".literal)
 }
 
@@ -514,7 +515,7 @@ private fun CommandContext<CommandSourceStack>.attachEntityNode(
     if (!isNodeScriptPath(id.path)) {
         return sendFailure("hollowengine.commands.scripting_state_requires_node_script".mcTranslate(path))
     }
-    return if (NodeScriptRuntime.attach(entity, path, entry = state)) {
+    return if (NodeScriptRuntime.attach(entity, id, entry = state)) {
         sendSuccess(true) { "Attached node '$path' to ${entity.name.string}".literal }
     } else {
         sendFailure("Failed to attach node '$path' to ${entity.name.string}".literal)

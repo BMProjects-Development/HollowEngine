@@ -185,7 +185,9 @@ class ScriptingEnvironmentImpl(
                 baseClass.replaceOnlyDefault(KotlinType(provider.baseClass))
                 fileExtension.replaceOnlyDefault(provider.extension)
                 defaultImports(provider.defaultImports)
-                implicitReceivers(provider.implicitReceivers.map { KotlinType(it) })
+                if (provider.implicitReceivers.isNotEmpty()) {
+                    implicitReceivers.append(provider.implicitReceivers.map { KotlinType(it) })
+                }
                 provider.clientSideReceivers?.let { receivers ->
                     clientSideImplicitReceivers(receivers.map { KotlinType(it) })
                 }

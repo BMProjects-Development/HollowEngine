@@ -3,6 +3,7 @@ package ru.hollowhorizon.hollowengine.common.scripting.source
 import ru.hollowhorizon.hollowengine.HollowEngine
 import ru.hollowhorizon.hollowengine.HollowEngineBuild
 import ru.hollowhorizon.hollowengine.common.addons.HollowAddonClassLoader
+import ru.hollowhorizon.hollowengine.common.scripting.ScriptContext
 import ru.hollowhorizon.hollowengine.common.scripting.source.ScriptRegistry.parse
 import java.io.File
 import java.net.URI
@@ -77,14 +78,22 @@ object ScriptRegistry {
     }
 
     /**
-     * Parses a user- or save-supplied path. Unqualified paths belong to the sandbox and are written
-     * relative to the `hollowengine` directory, which is the spelling that existed before namespaces.
+     * Resolves a script path relative to [context]. Unqualified paths land in [context]'s namespace
+     * with any leading `scripts/` prefix stripped; qualified `namespace:path` references always keep
+     * their explicit namespace.
      */
-    fun parse(raw: String): ScriptId {
-        val id = ScriptId.parse(raw, sandboxNamespace)
-        if (id.namespace != sandboxNamespace) return id
+    fun resolve(raw: String, context: ScriptContext): ScriptId {
+        val normalized = raw.replace('\\', '/').trim().removePrefix("/")
+        val id = ScriptId.parse(normalized, context.namespace)
+        if (ScriptId.SEPARATOR in normalized) return id
         return ScriptId(id.namespace, id.path.removePrefix(SandboxScriptSource.SCRIPTS_DIRECTORY + "/"))
     }
+
+    /**
+     * Parses a user- or save-supplied path outside a script context. Unqualified paths belong to the
+     * sandbox and are written relative to the `hollowengine` directory.
+     */
+    fun parse(raw: String): ScriptId = resolve(raw, ScriptContext.sandbox())
 
     /** Inverse of [parse]. Sandbox scripts keep their old, unqualified spelling. */
     fun display(id: ScriptId): String = if (id.namespace == sandboxNamespace) {

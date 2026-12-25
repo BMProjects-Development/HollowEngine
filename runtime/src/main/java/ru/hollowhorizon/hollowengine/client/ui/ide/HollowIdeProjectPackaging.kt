@@ -40,15 +40,25 @@ internal class HollowIdeProjectPackaging(
         private set
     var import by mutableStateOf<ProjectImportForm?>(null)
         private set
+    private var setupPromptDismissed = false
 
     val hasOpenDialog: Boolean get() = settings != null || export != null || import != null
 
     fun closeDialogs(): Boolean {
         if (!hasOpenDialog || export?.running == true || import?.running == true) return false
+        if (settings?.isInitialSetup == true) setupPromptDismissed = true
         settings = null
         export = null
         import = null
         return true
+    }
+
+    fun promptSetupIfMissing() {
+        if (setupPromptDismissed || hasOpenDialog || HollowProject.propertiesFile.isFile) return
+        properties = HollowProject.properties()
+        val installed = HollowAddonManager.statuses.map { it.descriptor.id }.distinct().sorted()
+        val initial = properties.copy(id = properties.id.takeUnless { it == DEFAULT_SANDBOX_NAMESPACE }.orEmpty())
+        settings = ProjectSettingsForm(initial, installed, ModList.mods, isInitialSetup = true)
     }
 
     fun openSettings() {
@@ -61,6 +71,7 @@ internal class HollowIdeProjectPackaging(
         val form = settings ?: return
         val edited = form.toProperties(properties)
         val problems = edited.problems().map { it.lang } + listOfNotNull(
+            if (form.isInitialSetup && edited.id == DEFAULT_SANDBOX_NAMESPACE) EXPORT_DEFAULT_ID.lang(edited.id) else null,
             HollowProject.enabledAddonClaiming(edited.id)?.takeIf { edited.id != properties.id }
                 ?.let { PROJECT_ID_TAKEN.lang(it) },
         )
@@ -71,7 +82,9 @@ internal class HollowIdeProjectPackaging(
         runCatching { HollowProject.saveProperties(edited) }.onSuccess {
             properties = edited
             settings = null
-            HollowNotifications.success(PROJECT_SAVED.lang)
+            setupPromptDismissed = true
+            model.tree.refresh()
+            HollowNotifications.success(if (form.isInitialSetup) PROJECT_CREATED.lang else PROJECT_SAVED.lang)
             if (previous.modDependencies != edited.modDependencies || previous.dependsOn != edited.dependsOn) {
                 rebuildScriptingEnvironment()
             }
@@ -82,6 +95,7 @@ internal class HollowIdeProjectPackaging(
     }
 
     fun cancelSettings() {
+        if (settings?.isInitialSetup == true) setupPromptDismissed = true
         settings = null
     }
 
@@ -224,6 +238,7 @@ internal class HollowIdeProjectPackaging(
     private companion object {
         const val LANG = "hollowengine.gui.ide.project"
         const val PROJECT_SAVED = "$LANG.settings.saved"
+        const val PROJECT_CREATED = "$LANG.create.saved"
         const val PROJECT_ID_TAKEN = "$LANG.problem.id_taken"
         const val MODS_REBUILDING = "$LANG.mods.rebuilding"
         const val MODS_REBUILT = "$LANG.mods.rebuilt"
@@ -245,6 +260,7 @@ internal class ProjectSettingsForm(
     properties: ProjectProperties,
     installedAddons: List<String>,
     installedMods: List<ModInfo>,
+    val isInitialSetup: Boolean = false,
 ) {
     var id by mutableStateOf(properties.id)
     var name by mutableStateOf(properties.name)

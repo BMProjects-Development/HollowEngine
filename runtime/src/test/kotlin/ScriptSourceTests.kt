@@ -2,6 +2,7 @@ import org.junit.jupiter.api.io.TempDir
 import ru.hollowhorizon.hollowengine.bootstrap.runtime.RuntimePlatform
 import ru.hollowhorizon.hollowengine.common.addons.HollowAddonDescriptorReader
 import ru.hollowhorizon.hollowengine.common.files.DirectoryManager
+import ru.hollowhorizon.hollowengine.common.scripting.ScriptContext
 import ru.hollowhorizon.hollowengine.common.scripting.source.*
 import java.io.File
 import java.util.jar.JarEntry
@@ -47,6 +48,14 @@ class ScriptSourceTests {
         assertEquals("my-addon", id.namespace)
         assertEquals("nodes/example.node.kts", id.path)
         assertEquals("my-addon:nodes/example.node.kts", ScriptRegistry.display(id))
+    }
+
+    @Test
+    fun `resolve uses the provided script context for unqualified paths and keeps explicit namespaces`() {
+        val context = ScriptContext.forScript(ScriptId("story", "init.reload.kts"))
+        assertEquals(ScriptId("story", "story.node.kts"), ScriptRegistry.resolve("scripts/story.node.kts", context))
+        assertEquals(ScriptId("story", "story.node.kts"), ScriptRegistry.resolve("story.node.kts", context))
+        assertEquals(ScriptId("other", "boss.node.kts"), ScriptRegistry.resolve("other:boss.node.kts", context))
     }
 
     @Test

@@ -163,7 +163,8 @@ class EntityNodeScriptPacket(val entityId: Int, val path: String, val attach: Bo
             EntityEditorService.sendState(requester, target)
             return
         }
-        if (attach) NodeScriptRuntime.attach(target, path) else NodeScriptRuntime.detach(target, path)
+        val script = ScriptRegistry.parse(path)
+        if (attach) NodeScriptRuntime.attach(target, script) else NodeScriptRuntime.detach(target, script)
         EntityEditorService.sendState(requester, target)
     }
 }

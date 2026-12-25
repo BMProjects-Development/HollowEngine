@@ -66,7 +66,7 @@ internal class NodeFactory(
         val host = receiver?.let { checkNotNull(owner.extensionOrNull(it)) { "Missing host ${it.simpleName} for '$path'" } }
         val parent = checkNotNull(scene.nodeScope()) { "No execution scope for '$path'" }
         val scope = CoroutineScope(parent.coroutineContext + scene.context.side + SupervisorJob(parent.coroutineContext.job))
-        val binding = NodeBinding(owner, id, scope, saved, entry)
+        val binding = NodeBinding(owner, id, scope, saved, entry, script)
         try {
             val result = program.execute<NodeScript> {
                 constructorArgs(path, binding)
@@ -86,9 +86,11 @@ internal class NodeFactory(
 /** Only discovery and local authoring may compile. Network readers only look up a published descriptor. */
 internal object NodeTypes {
     private const val PREFIX = "node/"
+    private data class ClientBindingInfo(val script: ScriptId, val version: String)
+
     // Resource reload publishes a snapshot for both the server tick and client render threads.
     @Volatile
-    private var clientBindings = emptyMap<ResourceLocation, Pair<String, String>>()
+    private var clientBindings = emptyMap<ResourceLocation, ClientBindingInfo>()
 
     fun key(script: ScriptId): ResourceLocation {
         val path = buildString {
@@ -103,7 +105,9 @@ internal object NodeTypes {
 
     fun isNode(id: String) = id.startsWith("hollowengine:$PREFIX")
 
-    fun lookup(path: String) = ComponentRegistry.ofOrNull(key(ScriptRegistry.parse(path)))
+    fun lookup(script: ScriptId) = ComponentRegistry.ofOrNull(key(script))
+
+    fun lookup(path: String) = lookup(ScriptRegistry.parse(path))
 
     fun acceptsEntity(type: ComponentType<*>, entity: Entity, root: SceneObject?): Boolean {
         if (type.factory !is NodeFactory || !type.rules.acceptsType(SceneObject::class)) return false
@@ -111,9 +115,11 @@ internal object NodeTypes {
         return root == null || root.canOfferInEditor(type)
     }
 
-    fun clientVersion(key: ResourceLocation): String? = clientBindings[key]?.second
+    fun clientVersion(key: ResourceLocation): String? = clientBindings[key]?.version
 
-    fun clientPath(key: ResourceLocation): String? = clientBindings[key]?.first
+    fun clientScript(key: ResourceLocation): ScriptId? = clientBindings[key]?.script
+
+    fun clientPath(key: ResourceLocation): String? = clientBindings[key]?.script?.let(ScriptRegistry::display)
 
     fun prepare(script: ScriptId) =
         publish(script, ScriptFingerprint.compute(script)) { ScriptLoader.compile(script).getOrThrow() }
@@ -130,7 +136,7 @@ internal object NodeTypes {
         if (previous != null && previous.program.fingerprint == fingerprint) return previous
         if (!isPhysicalClient && ScriptSides.isClientSide(script)) {
             val stamp = fingerprint ?: compile().fingerprint
-            clientBindings = clientBindings + (id to (ScriptRegistry.display(script) to requireNotNull(stamp).code))
+            clientBindings = clientBindings + (id to ClientBindingInfo(script, requireNotNull(stamp).code))
             if (previous != null) ComponentRegistry.unregister(id)
             return null
         }
@@ -140,7 +146,7 @@ internal object NodeTypes {
         val factory = NodeFactory(script, program, code)
         @Suppress("UNCHECKED_CAST")
         ComponentRegistry.publish(id, factory.type.kotlin as KClass<NodeScript>, factory)
-        clientBindings = if (program.isClientSide) clientBindings + (id to (factory.path to code)) else clientBindings - id
+        clientBindings = if (program.isClientSide) clientBindings + (id to ClientBindingInfo(script, code)) else clientBindings - id
         return factory
     }
 

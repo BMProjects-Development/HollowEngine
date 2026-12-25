@@ -263,7 +263,7 @@ class ScriptingCompilerExecutionTest {
             val id = ScriptId(namespace, "main.importing.kts")
             val compiled = ScriptLoader.compile(id).getOrThrow()
             assertEquals(1, compiled.implicitReceiverCount)
-            assertEquals(3, compiled.type.java.constructors.single().parameterCount)
+            assertEquals(4, compiled.type.java.constructors.single().parameterCount)
 
             val cached = ScriptLoader.compile(id).getOrThrow()
             assertEquals(1, cached.implicitReceiverCount)

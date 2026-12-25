@@ -118,8 +118,8 @@ class ScriptRunService(
                 if (node) {
                     require(!compiled.isClientSide) { "A client node needs a client scene or an entity binding" }
                     require(compiled.implicitReceiverCount == 0) { "An attached node needs its declared host" }
-                    if (NodeScriptRuntime.contains(scene, path) || NodeScriptRuntime.isStopping(scene, path)) return@execute
-                    check(NodeScriptRuntime.start(scene, path, entry = state, compiled = compiled)) {
+                    if (NodeScriptRuntime.contains(scene, id) || NodeScriptRuntime.isStopping(scene, id)) return@execute
+                    check(NodeScriptRuntime.start(scene, id, entry = state, compiled = compiled)) {
                         "Node initialization failed. See the server log."
                     }
                 } else ScriptLoader.executeCompiled<Any?>(id, precompiled = compiled).getOrThrow()
@@ -133,9 +133,10 @@ class ScriptRunService(
     }
 
     fun stop(raw: String) {
-        val path = ScriptRegistry.display(ScriptRegistry.parse(raw))
+        val id = ScriptRegistry.parse(raw)
+        val path = ScriptRegistry.display(id)
         tracker.stop(path)
-        NodeScriptRuntime.detach(scene, path)
+        NodeScriptRuntime.detach(scene, id)
     }
 }
 

@@ -119,7 +119,7 @@ internal class NodeActivation(private val script: NodeScript) {
         HollowEngine.LOGGER.error("Cannot activate node '${script.path}'", failure)
         script.events.deactivate()
         disable()
-        if (script.side == LogicalSide.SERVER) ScriptFailedEvent.post(ScriptFailedEvent(ScriptRegistry.parse(script.path)))
+        if (script.side == LogicalSide.SERVER) ScriptFailedEvent.post(ScriptFailedEvent(script.scriptId))
     }
 
     fun ready() {

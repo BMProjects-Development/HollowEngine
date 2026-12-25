@@ -2,9 +2,12 @@ package ru.hollowhorizon.hollowengine.common.scripting.compiling
 
 import kotlinx.coroutines.runBlocking
 import ru.hollowhorizon.hollowengine.common.scripting.STARTUP_SCRIPT_EXTENSION
+import ru.hollowhorizon.hollowengine.common.scripting.ScriptContext
 import ru.hollowhorizon.hollowengine.common.scripting.cache.ScriptCache
 import ru.hollowhorizon.hollowengine.common.scripting.cache.ScriptFingerprint
 import ru.hollowhorizon.hollowengine.common.scripting.ide.*
+import ru.hollowhorizon.hollowengine.common.scripting.source.ScriptId
+import ru.hollowhorizon.hollowengine.common.scripting.source.ScriptRegistry
 import java.io.File
 import java.io.InputStream
 import java.lang.invoke.MethodHandle
@@ -68,7 +71,7 @@ internal class KotlinCompiledScriptJar(
     override val implicitReceiverCount: Int
         get() {
             scriptClass.value
-            return script.compilationConfiguration[ScriptCompilationConfiguration.implicitReceivers]?.size ?: 0
+            return script.compilationConfiguration.hostImplicitReceiverCount()
         }
 
     override val isClientSide: Boolean
@@ -111,6 +114,21 @@ val ScriptCompilationConfigurationKeys.sharedScriptFingerprint by PropertiesColl
 /** Whether this compiled script declared `@file:ClientSide`. */
 val ScriptCompilationConfigurationKeys.isClientSideScript by PropertiesCollection.key<Boolean>()
 
+/** Optional fallback [ScriptContext] for root scripts evaluated without a registered [sourceLocationId]. */
+internal val ScriptEvaluationConfigurationKeys.defaultScriptContext by PropertiesCollection.key<ScriptContext?>(
+    isTransient = true,
+)
+
+/**
+ * Counts implicit receivers that the caller must supply, excluding the engine-managed [ScriptContext]
+ * receiver that [HollowEngineScriptEvaluator] injects automatically.
+ */
+fun ScriptCompilationConfiguration.hostImplicitReceiverCount(): Int {
+    val receivers = this[ScriptCompilationConfiguration.implicitReceivers].orEmpty()
+    val contextCount = if (receivers.firstOrNull()?.typeName == ScriptContext::class.qualifiedName) 1 else 0
+    return receivers.size - contextCount
+}
+
 open class HollowEngineScriptEvaluator(private val rootClass: KClass<*>? = null) : ScriptEvaluator {
     companion object {
         private val constructorCache = object : ClassValue<MethodHandle>() {
@@ -137,6 +155,8 @@ open class HollowEngineScriptEvaluator(private val rootClass: KClass<*>? = null)
                 sharedConfiguration.with {
                     reset(ScriptEvaluationConfiguration.previousSnippets)
                     reset(ScriptEvaluationConfiguration.constructorArgs)
+                    reset(ScriptEvaluationConfiguration.implicitReceivers)
+                    reset(ScriptEvaluationConfiguration.defaultScriptContext)
                 }
             }
             val canShareInstance =
@@ -161,8 +181,12 @@ open class HollowEngineScriptEvaluator(private val rootClass: KClass<*>? = null)
 
                 val resultValue = try {
                     if (imported) checkCreatableByImporter(compiledScript, scriptClass, canShareInstance)
+                    val scriptContext = resolveScriptContext(
+                        compiledScript,
+                        if (imported) null else refinedEvalConfiguration[ScriptEvaluationConfiguration.defaultScriptContext],
+                    )
                     val instance = scriptClass.evalWithConfigAndOtherScriptsResults(
-                        refinedEvalConfiguration, importedScriptsEvalResults
+                        refinedEvalConfiguration, importedScriptsEvalResults, scriptContext
                     )
 
                     compiledScript.resultField?.let { (resultFieldName, resultType) ->
@@ -215,27 +239,53 @@ open class HollowEngineScriptEvaluator(private val rootClass: KClass<*>? = null)
         throw IllegalStateException("Cannot import '$name': $reason")
     }
 
+    private fun resolveScriptContext(
+        compiledScript: KotlinCompiledScript,
+        fallback: ScriptContext?,
+    ): ScriptContext {
+        val location = compiledScript.sourceLocationId
+        if (location != null) {
+            ScriptRegistry.idOfLocation(location)?.let { return ScriptContext.forScript(it) }
+            val normalized = location.replace('\\', '/').trim()
+            val separator = normalized.indexOf(ScriptId.SEPARATOR)
+            if (separator > 0 && !normalized.startsWith("file:") && !(separator == 1 && normalized[0].isLetter())) {
+                val parsed = runCatching { ScriptId.parse(normalized, ScriptRegistry.sandboxNamespace) }.getOrNull()
+                if (parsed != null) return ScriptContext.forScript(parsed)
+            }
+        }
+        return fallback ?: ScriptContext.sandbox()
+    }
+
     private fun KClass<*>.evalWithConfigAndOtherScriptsResults(
         refinedEvalConfiguration: ScriptEvaluationConfiguration,
         importedScriptsEvalResults: List<EvaluationResult>,
+        scriptContext: ScriptContext,
     ): Any {
         val isCompiledWithK2 = refinedEvalConfiguration[ScriptEvaluationConfiguration.compilationConfiguration]?.get(
                 ScriptCompilationConfiguration._languageVersion
             )?.let { it.substringBefore('.').toIntOrNull()?.let { ver -> ver >= 2 } } == true
 
         val providedProps = refinedEvalConfiguration[ScriptEvaluationConfiguration.providedProperties]
-        val implicitReceivers = refinedEvalConfiguration[ScriptEvaluationConfiguration.implicitReceivers]
-        val expectedImplicitReceiverCount =
-            refinedEvalConfiguration[ScriptEvaluationConfiguration.compilationConfiguration]?.get(
-                    ScriptCompilationConfiguration.implicitReceivers
-                )?.size ?: 0
+        val expectedReceivers = refinedEvalConfiguration[ScriptEvaluationConfiguration.compilationConfiguration]?.get(
+            ScriptCompilationConfiguration.implicitReceivers
+        ).orEmpty()
+        val expectedImplicitReceiverCount = expectedReceivers.size
+        val needsScriptContext =
+            expectedReceivers.firstOrNull()?.typeName == ScriptContext::class.qualifiedName
+        val rawImplicitReceivers = refinedEvalConfiguration[ScriptEvaluationConfiguration.implicitReceivers].orEmpty()
+        val implicitReceivers = if (needsScriptContext) {
+            if (rawImplicitReceivers.firstOrNull() is ScriptContext) rawImplicitReceivers
+            else listOf(scriptContext) + rawImplicitReceivers
+        } else {
+            rawImplicitReceivers
+        }
         val ctorArgs = refinedEvalConfiguration[ScriptEvaluationConfiguration.constructorArgs]
         val prevSnippets = refinedEvalConfiguration[ScriptEvaluationConfiguration.previousSnippets]
 
         var estimatedSize = importedScriptsEvalResults.size
         if (prevSnippets != null) estimatedSize++
         if (ctorArgs != null) estimatedSize += ctorArgs.size
-        if (implicitReceivers != null) estimatedSize += minOf(implicitReceivers.size, expectedImplicitReceiverCount)
+        estimatedSize += minOf(implicitReceivers.size, expectedImplicitReceiverCount)
         if (providedProps != null) estimatedSize += providedProps.size * (if (isCompiledWithK2) 2 else 1)
 
         val args = ArrayList<Any?>(estimatedSize)
@@ -251,7 +301,7 @@ open class HollowEngineScriptEvaluator(private val rootClass: KClass<*>? = null)
             args.add(it.returnValue.scriptInstance)
         }
 
-        implicitReceivers?.take(expectedImplicitReceiverCount)?.let { args.addAll(it) }
+        args.addAll(implicitReceivers.take(expectedImplicitReceiverCount))
 
         if (!isCompiledWithK2) {
             providedProps?.forEach { args.add(it.value) }

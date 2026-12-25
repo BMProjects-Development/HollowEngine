@@ -22,6 +22,8 @@ import ru.hollowhorizon.hollowengine.common.events.factory.EventManager
 import ru.hollowhorizon.hollowengine.common.scene.Component
 import ru.hollowhorizon.hollowengine.common.scene.ComponentOwner
 import ru.hollowhorizon.hollowengine.common.scene.Scene
+import ru.hollowhorizon.hollowengine.common.scripting.source.ScriptId
+import ru.hollowhorizon.hollowengine.common.scripting.source.ScriptRegistry
 import ru.hollowhorizon.hollowengine.common.ui.scene.UiCompatible
 
 class NodeBinding(
@@ -30,6 +32,7 @@ class NodeBinding(
     scope: CoroutineScope,
     internal var initialState: CompoundTag? = null,
     internal val entry: String? = null,
+    val scriptId: ScriptId? = null,
 ) {
     internal val server = owner.scene.extensionOrNull(MinecraftServer::class)
     internal var remoteVersion: String? = null
@@ -73,6 +76,8 @@ abstract class NodeScript(
     val path: String,
     internal val binding: NodeBinding,
 ) : Component(), CoroutineScope, CustomPersistence, UiCompatible {
+    val scriptId: ScriptId get() = binding.scriptId ?: ScriptRegistry.parse(path)
+
     val side: LogicalSide get() = binding.owner.scene.context.side
 
     fun client(block: () -> Unit) {

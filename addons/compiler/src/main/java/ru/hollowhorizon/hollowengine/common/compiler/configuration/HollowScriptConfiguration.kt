@@ -1,5 +1,6 @@
 package ru.hollowhorizon.hollowengine.common.compiler.configuration
 
+import ru.hollowhorizon.hollowengine.common.scripting.ScriptContext
 import ru.hollowhorizon.hollowengine.common.scripting.annotations.Attach
 import ru.hollowhorizon.hollowengine.common.scripting.annotations.ClientSide
 import ru.hollowhorizon.hollowengine.common.scripting.annotations.Import
@@ -13,6 +14,7 @@ import kotlin.script.experimental.jvm.jvm
 import kotlin.script.experimental.jvm.updateClasspath
 
 open class HollowScriptConfiguration(classpath: List<File>, body: Builder.() -> Unit = {}) : ScriptCompilationConfiguration({
+    implicitReceivers(ScriptContext::class)
     body()
 
     jvm {
@@ -24,6 +26,7 @@ open class HollowScriptConfiguration(classpath: List<File>, body: Builder.() -> 
             "-opt-in=org.jetbrains.kotlin.analysis.api.KaIdeApi",
             "-opt-in=org.jetbrains.kotlin.analysis.api.KaContextParameterApi",
             "-Xcollection-literals",
+            "-Xexplicit-context-arguments",
             "-jvm-target=21",
             "-Xadd-modules=ALL-MODULE-PATH" // Loading kotlin from shadowed jar
         )
@@ -32,6 +35,7 @@ open class HollowScriptConfiguration(classpath: List<File>, body: Builder.() -> 
         if (!RuntimeFlags.production) dependenciesFromCurrentContext(wholeClasspath = true)
     }
 
+    defaultImports(ScriptContext::class)
     defaultImports(Import::class)
     defaultImports(Attach::class)
     defaultImports(SharedScript::class)

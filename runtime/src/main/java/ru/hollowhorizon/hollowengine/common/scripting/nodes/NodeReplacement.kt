@@ -16,7 +16,7 @@ internal object NodeReplacement {
             val scripts = scene.extensionOrNull<SceneScriptCoordinator>()?.scripts?.toList().orEmpty()
             for (script in scripts) {
                 if (script.isDestroyed) continue
-                val type = NodeTypes.lookup(script.path)
+                val type = NodeTypes.lookup(script.scriptId)
                 if (type?.factory?.runsOn(side) != true) {
                     script.activation.suspendInstance()
                     continue

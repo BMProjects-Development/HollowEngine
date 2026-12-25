@@ -1105,6 +1105,9 @@ object HollowIdeOverlay {
         IdeInspectorHost.pending?.let { request -> AssetPickerDialog(request) { IdeInspectorHost.pending = null } }
         codeRename.Dialog()
         if (!expanded) return
+        LaunchedEffect(expanded, remoteProject.selected) {
+            if (!remoteProject.selected) packaging.promptSetupIfMissing()
+        }
         if (remoteTokenDialog) {
             RemoteProjectTokenDialog(
                 onUnlocked = {

@@ -4,6 +4,7 @@ import ru.hollowhorizon.hollowengine.common.scripting.compiling.CompiledScript
 import ru.hollowhorizon.hollowengine.common.scripting.compiling.HollowEngineScriptEvaluator
 import ru.hollowhorizon.hollowengine.common.scripting.compiling.ScriptResult
 import ru.hollowhorizon.hollowengine.common.scripting.compiling.convert
+import ru.hollowhorizon.hollowengine.common.scripting.compiling.hostImplicitReceiverCount
 import ru.hollowhorizon.hollowengine.common.scripting.compiling.isClientSideScript
 import ru.hollowhorizon.hollowengine.common.scripting.ide.ScriptEvaluationException
 import kotlin.reflect.KClass
@@ -33,7 +34,7 @@ data class CompiledScriptImpl(
         get() = scriptClassDelegate.value
 
     override val implicitReceiverCount: Int
-        get() = script.compilationConfiguration[ScriptCompilationConfiguration.implicitReceivers]?.size ?: 0
+        get() = script.compilationConfiguration.hostImplicitReceiverCount()
 
     override val isClientSide: Boolean
         get() = script.compilationConfiguration[ScriptCompilationConfiguration.isClientSideScript] == true

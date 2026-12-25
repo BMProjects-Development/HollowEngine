@@ -125,10 +125,12 @@ internal object SceneComponentData {
     }
 
     fun setClientNode(owner: ComponentOwner, id: UUID, key: ResourceLocation, data: CompoundTag, enabled: Boolean): Boolean {
-        val path = NodeTypes.clientPath(key) ?: return false
+        val script = NodeTypes.clientScript(key) ?: return false
+        val path = script.qualified
         val binding = ClientNodeBinding(path).also { it.fields = data.copy() }
         val current = owner.component(id)
-        if (current is ClientNodeBinding && current.path == path) {
+        if (current is ClientNodeBinding && current.scriptId == script) {
+            current.path = path
             current.fields = binding.fields
             owner.setComponentEnabled(id, enabled)
             owner.componentSet.runtimeChanged(id)
@@ -237,8 +239,8 @@ internal object SceneComponentData {
     fun readPrefab(tag: CompoundTag, copyPayload: Boolean = true, scene: Scene? = null, side: LogicalSide? = scene?.context?.side): Value {
         val key = requireNotNull(ResourceLocation.tryParse(tag.getString("type"))) { "Invalid component type" }
         val data = requireNotNull(tag.get("data")) { "Missing data for component '$key'" }
-        if (side == LogicalSide.SERVER) NodeTypes.clientPath(key)?.let { path ->
-            return Value(ClientNodeBinding(path).also { it.fields = (data as CompoundTag).copy() }, tag.getBoolean("enabled"))
+        if (side == LogicalSide.SERVER) NodeTypes.clientScript(key)?.let { script ->
+            return Value(ClientNodeBinding(script.qualified).also { it.fields = (data as CompoundTag).copy() }, tag.getBoolean("enabled"))
         }
         val type = ComponentRegistry.ofOrNull(key)
             ?: return Value(Unresolved(if (copyPayload) tag.copy() else tag), false)
@@ -333,7 +335,7 @@ internal object SceneComponentData {
     fun encode(value: Any, enabled: Boolean, projection: ComponentProjection, source: SchemaValues? = null): CompoundTag? {
         val syncOnly = projection == ComponentProjection.NETWORK
         if (value is ClientNodeBinding) {
-            val key = NodeTypes.key(ScriptRegistry.parse(value.path))
+            val key = NodeTypes.key(value.scriptId)
             return CompoundTag().apply {
                 putString("type", key.toString())
                 putBoolean("enabled", enabled)

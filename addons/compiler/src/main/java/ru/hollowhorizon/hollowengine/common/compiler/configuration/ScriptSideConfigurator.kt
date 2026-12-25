@@ -1,5 +1,6 @@
 package ru.hollowhorizon.hollowengine.common.compiler.configuration
 
+import ru.hollowhorizon.hollowengine.common.scripting.ScriptContext
 import ru.hollowhorizon.hollowengine.common.scripting.annotations.ClientSide
 import ru.hollowhorizon.hollowengine.common.scripting.annotations.ServerSide
 import ru.hollowhorizon.hollowengine.common.scripting.compiling.isClientSideScript
@@ -33,8 +34,12 @@ class ScriptSideConfigurator : RefineScriptCompilationConfigurationHandler {
         }
         if (!clientSide) return context.compilationConfiguration.asSuccess()
 
+        val contextReceiver = context.compilationConfiguration[ScriptCompilationConfiguration.implicitReceivers]
+            ?.firstOrNull()?.takeIf { it.typeName == ScriptContext::class.qualifiedName }
         return ScriptCompilationConfiguration(context.compilationConfiguration) {
-            if (clientReceivers.isNotEmpty()) implicitReceivers.put(clientReceivers)
+            if (clientReceivers.isNotEmpty()) {
+                implicitReceivers.put(listOfNotNull(contextReceiver) + clientReceivers)
+            }
             isClientSideScript(true)
         }.asSuccess()
     }

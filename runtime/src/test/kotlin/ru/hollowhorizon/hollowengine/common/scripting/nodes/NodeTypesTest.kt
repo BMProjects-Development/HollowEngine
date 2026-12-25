@@ -34,7 +34,7 @@ class NodeTypesTest {
 
     private fun scene() = Scene(SceneContext.SERVER).apply {
         setExtension(CoroutineScope::class, scope)
-        assertTrue(NodeScriptRuntime.attach(this, id.qualified))
+        assertTrue(NodeScriptRuntime.attach(this, id))
     }
 
     @Test
