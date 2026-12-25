@@ -22,6 +22,8 @@
   "create.hint": "Choose an id for this project to create META-INF/plugin.properties. Scripts, prefabs, and assets will use this namespace and keep working after export.",
   "create.button": "Create",
   "create.saved": "Project created",
+  "create.restart_title": "Restart recommended",
+  "create.restart_message": "Existing scripts were found in the project folder. Restart the game so all scripts load cleanly under the new project id.",
   "mods.rebuilding": "Rebuilding the script classpath...",
   "mods.rebuilt": "Scripts now see the chosen addons and mods",
   "mods.rebuild_failed": "Could not rebuild the script classpath: %s",
@@ -67,7 +69,6 @@
   "problem.self_dependency": "The project cannot depend on itself.",
   "problem.icon": "The icon has to be a PNG file.",
 
-  "export.default_id": "The project is still called '%s'. Give it an id of its own in the project settings before exporting it.",
   "export.no_compiler": "Exporting scripts needs the Kotlin compiler addon.",
   "export.compile_failed": "%s: %s",
   "export.scene_failed": "Could not export scene file %s: %s",

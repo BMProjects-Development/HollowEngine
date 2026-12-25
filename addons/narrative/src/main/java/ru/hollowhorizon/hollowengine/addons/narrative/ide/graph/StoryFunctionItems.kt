@@ -24,12 +24,13 @@ internal object StoryFunctionItems {
         }
         val project = state.context?.file
         val remote = state.projectFunctions.takeIf { project?.isRemote == true }
-        val here = project?.projectPath?.let { remote?.sourceId(it) ?: ScriptRegistry.parse(it).qualified }
+        val here = project?.projectPath?.let { remote?.sourceId(it) ?: runCatching { ScriptRegistry.parse(it).qualified }.getOrNull() }
         val others = (remote?.sources() ?: StoryLibrary.stories()).filter { it != here }.mapNotNull { file ->
             val functions = (remote?.functions(file) ?: StoryLibrary.functions(file))
                 .sortedBy { it.name }.takeIf { it.isNotEmpty() } ?: return@mapNotNull null
+            val display = runCatching { ScriptRegistry.display(ScriptRegistry.parse(file)) }.getOrDefault(file)
             UiDropdownItem(
-                ScriptRegistry.display(ScriptId.parse(file, ScriptRegistry.sandboxNamespace)),
+                display,
                 mark = UiMenuParts.icon(StoryNodeKind.FUNCTION.icon),
                 children = functions.map { function ->
                     item(function.name) { add(StoryNode.Invoke(StoryGraph.newId(), function.name, file)) }

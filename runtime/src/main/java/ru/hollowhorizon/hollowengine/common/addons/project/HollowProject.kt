@@ -50,8 +50,8 @@ object HollowProject {
         properties.write(propertiesFile)
         val scriptsAffected = previous.id != properties.id || previous.version != properties.version ||
             previous.dependsOn != properties.dependsOn
-        if (scriptsAffected) ScriptRegistry.reloadSandbox()
-        if (previous.id != properties.id) ScenePrefabs.reloadSandbox()
+        if (scriptsAffected) ScriptRegistry.reloadProject()
+        if (previous.id != properties.id) ScenePrefabs.invalidateAll()
     }
 
     /** Every regular file under the project folder [directory], with its path relative to [root]. */
@@ -68,8 +68,8 @@ object HollowProject {
 
     /** Makes the running game see what is now in the folder: its scripts, assets and data. */
     fun reloadGame() {
-        ScriptRegistry.reloadSandbox()
-        ScenePrefabs.reloadSandbox()
+        ScriptRegistry.reloadProject()
+        ScenePrefabs.invalidateAll()
         ServerRuntimeState.servers().forEach { server ->
             server.execute {
                 Scene.reloadAll(LogicalSide.SERVER)

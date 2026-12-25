@@ -13,7 +13,6 @@ class ProjectException(val messages: List<ProjectMessage>) : RuntimeException(me
 internal object ProjectLang {
     private const val ROOT = "hollowengine.gui.ide.project"
 
-    const val EXPORT_DEFAULT_ID = "$ROOT.export.default_id"
     const val EXPORT_NO_COMPILER = "$ROOT.export.no_compiler"
     const val EXPORT_COMPILE_FAILED = "$ROOT.export.compile_failed"
     const val EXPORT_ICON_MISSING = "$ROOT.export.icon_missing"

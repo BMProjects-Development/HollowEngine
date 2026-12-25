@@ -19,8 +19,8 @@ import ru.hollowhorizon.hollowengine.common.utils.currentServerOrNull
 @ReloadListener(Side.SERVER)
 object ServerPrefabsReloadListener : ResourceManagerReloadListener {
     override fun onResourceManagerReload(manager: ResourceManager) {
-        ScenePrefabs.reloadSandbox()
         ScenePrefabs.invalidate(LogicalSide.SERVER)
+        ScenePrefabs.notifyCatalogChanged()
         Scene.reloadAll(LogicalSide.SERVER)
         SceneBindingsLifecycle.markResourcesLoaded(LogicalSide.SERVER)
         SceneBindingCleanup.cleanupAll(LogicalSide.SERVER)

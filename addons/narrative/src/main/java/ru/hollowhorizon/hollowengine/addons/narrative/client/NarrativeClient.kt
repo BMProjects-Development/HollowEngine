@@ -29,7 +29,7 @@ private object CutsceneAssetType : EditorAssetType {
     override val extensions: List<String> = listOf(CutsceneStorage.EXTENSION)
     override val supportsCompanionDir: Boolean = true
     override val defaultFileName: String = "cutscene"
-    override val creationLocation: AssetCreationLocation = AssetCreationLocation.SandboxAssets(CutsceneStorage.DEFAULT_FOLDER)
+    override val creationLocation: AssetCreationLocation = AssetCreationLocation.ProjectAssets(CutsceneStorage.DEFAULT_FOLDER)
 
     override fun listCandidates(): Collection<String> = CutsceneStorage.names(LogicalSide.CLIENT)
 

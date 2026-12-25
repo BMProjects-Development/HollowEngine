@@ -53,7 +53,7 @@ import ru.hollowhorizon.hollowengine.common.files.DirectoryManager
 import ru.hollowhorizon.hollowengine.common.files.DirectoryManager.fromReadablePath
 import ru.hollowhorizon.hollowengine.common.scripting.ide.*
 import ru.hollowhorizon.hollowengine.common.scripting.ide.ui.hssColorLiteralText
-import ru.hollowhorizon.hollowengine.common.scripting.source.SandboxScriptSource
+import ru.hollowhorizon.hollowengine.common.scripting.source.ProjectScriptSource
 import ru.hollowhorizon.hollowengine.common.utils.DesktopUtil
 import ru.hollowhorizon.hollowengine.common.utils.isProduction
 import ru.hollowhorizon.hollowengine.common.utils.nbt.TagModuleRevision
@@ -2136,7 +2136,7 @@ object HollowIdeOverlay {
             return
         }
         val file = if (definition.text != null || definition.readOnly) {
-            if (remote != null && definition.path.startsWith("${SandboxScriptSource.SCRIPTS_DIRECTORY}/")) {
+            if (remote != null && definition.path.startsWith("${ProjectScriptSource.SCRIPTS_DIRECTORY}/")) {
                 model.openReadOnly(
                     "remote-project://${remote.session}/generated/${definition.path}",
                     definition.text.orEmpty(),

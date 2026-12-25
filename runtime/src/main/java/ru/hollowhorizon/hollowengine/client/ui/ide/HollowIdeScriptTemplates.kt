@@ -1,7 +1,7 @@
 package ru.hollowhorizon.hollowengine.client.ui.ide
 
 import ru.hollowhorizon.hollowengine.client.utils.IconHelper
-import ru.hollowhorizon.hollowengine.common.scripting.source.SandboxScriptSource
+import ru.hollowhorizon.hollowengine.common.scripting.source.ProjectScriptSource
 import ru.hollowhorizon.hollowengine.common.scripting.source.ScriptRegistry
 
 /**
@@ -46,7 +46,7 @@ class HollowIdeScriptTemplate(
             .replace("{{name}}", name)
             .replace("{{id}}", id)
             .replace("{{constant}}", constant)
-            .replace("{{namespace}}", ScriptRegistry.sandboxNamespace)
+            .replace("{{namespace}}", ScriptRegistry.projectNamespace ?: ScriptRegistry.ENGINE_NAMESPACE)
             .replace("{{path}}", path)
     }
 
@@ -91,4 +91,4 @@ internal fun scriptTemplates(): List<HollowIdeScriptTemplate> =
 
 /** Scripts are only picked up from the sandbox's `scripts` folder, so that is the only place to offer them. */
 internal fun isInsideScripts(path: String): Boolean =
-    path == SandboxScriptSource.SCRIPTS_DIRECTORY || path.startsWith(SandboxScriptSource.SCRIPTS_DIRECTORY + "/")
+    path == ProjectScriptSource.SCRIPTS_DIRECTORY || path.startsWith(ProjectScriptSource.SCRIPTS_DIRECTORY + "/")

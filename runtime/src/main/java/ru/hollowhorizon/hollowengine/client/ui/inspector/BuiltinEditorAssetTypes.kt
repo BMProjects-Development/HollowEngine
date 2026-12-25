@@ -70,7 +70,7 @@ private object PrefabAssetType : EditorAssetType {
     override val extensions: List<String> = listOf(normalizeAssetExtension(ScenePrefab.EXTENSION))
     override val supportsCompanionDir: Boolean = true
     override val defaultFileName: String = "prefab"
-    override val creationLocation: AssetCreationLocation = AssetCreationLocation.SandboxAssets(ScenePrefabs.DEFAULT_FOLDER)
+    override val creationLocation: AssetCreationLocation = AssetCreationLocation.ProjectAssets(ScenePrefabs.DEFAULT_FOLDER)
 
     override fun listCandidates(): Collection<String> = ScenePrefabs.list().map(ResourceLocation::toString)
 
@@ -98,7 +98,7 @@ private object VfxAssetType : EditorAssetType {
     override val extensions: List<String> = listOf(normalizeAssetExtension(VfxFormat.EXTENSION))
     override val supportsCompanionDir: Boolean = true
     override val defaultFileName: String = "effect"
-    override val creationLocation: AssetCreationLocation = AssetCreationLocation.SandboxAssets("vfx")
+    override val creationLocation: AssetCreationLocation = AssetCreationLocation.ProjectAssets("vfx")
 
     override fun listCandidates(): Collection<String> = VfxAssets.ids.map(ResourceLocation::toString)
 
@@ -122,7 +122,7 @@ private object AnimationAssetType : EditorAssetType {
     override val preferCompanionOfOwner: Boolean = true
     override val supportsVirtualResourceOpen: Boolean = true
     override val defaultFileName: String = "animation"
-    override val creationLocation: AssetCreationLocation = AssetCreationLocation.SandboxAssets("animations")
+    override val creationLocation: AssetCreationLocation = AssetCreationLocation.ProjectAssets("animations")
 
     override fun createBytes(context: AssetCreateContext): ByteArray =
         AnimationFormat.write(AnimationAsset(previewTarget = context.ownerReference.orEmpty(), duration = 5f))
@@ -164,7 +164,7 @@ private object AnimatorAssetType : EditorAssetType {
     override val resourceRoots: List<String> = AnimatorAssets.ROOTS
     override val scanLocalProject: Boolean = true
     override val defaultFileName: String = "animator"
-    override val creationLocation: AssetCreationLocation = AssetCreationLocation.SandboxAssets("animations")
+    override val creationLocation: AssetCreationLocation = AssetCreationLocation.ProjectAssets("animations")
 
     override fun listCandidates(): Collection<String> = AnimatorAssets.ids()
 

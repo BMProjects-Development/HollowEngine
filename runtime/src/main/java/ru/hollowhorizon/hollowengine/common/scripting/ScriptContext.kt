@@ -25,6 +25,6 @@ data class ScriptContext(
 
         fun forNamespace(namespace: String): ScriptContext = ScriptContext(namespace)
 
-        fun sandbox(): ScriptContext = ScriptContext(ScriptRegistry.sandboxNamespace)
+        fun default(): ScriptContext = ScriptContext(ScriptRegistry.projectNamespace ?: ScriptRegistry.ENGINE_NAMESPACE)
     }
 }

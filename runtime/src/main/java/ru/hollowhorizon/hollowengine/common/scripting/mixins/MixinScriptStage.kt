@@ -40,7 +40,7 @@ internal object MixinScriptStage {
                     specs[id.qualified] = it
                 }
 
-                source == null || id.namespace != ScriptRegistry.sandboxNamespace -> specOf(
+                source == null || id.namespace != ScriptRegistry.projectNamespace -> specOf(
                     id,
                     artifacts,
                     runtime

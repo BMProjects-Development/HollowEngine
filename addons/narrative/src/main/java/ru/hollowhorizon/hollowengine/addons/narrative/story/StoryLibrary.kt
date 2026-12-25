@@ -26,7 +26,8 @@ internal object StoryLibrary {
     fun imports(file: String): Set<String> = read(file)?.imports.orEmpty()
 
     private fun read(file: String): Read? {
-        val source = ScriptRegistry.artifacts(ScriptId.parse(file, ScriptRegistry.sandboxNamespace))?.sourceFile
+        val id = runCatching { ScriptRegistry.parse(file) }.getOrNull() ?: return null
+        val source = ScriptRegistry.artifacts(id)?.sourceFile
             ?.takeIf(File::isFile) ?: return null
         val changed = source.lastModified()
         synchronized(read) {

@@ -73,7 +73,7 @@ internal object SceneStage {
             frame.resumeCall(0)
             return
         }
-        val (key, stage) = StoryScripts.resolve(address, ScriptContext.sandbox())
+        val (key, stage) = StoryScripts.resolve(address, ScriptContext.default())
         frame.beginCall(0)
         frame.completeCall(0, StoryInstances.invoke(key, stage, CompoundTag()))
     }

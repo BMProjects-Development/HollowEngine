@@ -18,7 +18,7 @@ import ru.hollowhorizon.hollowengine.common.addons.HollowAddonEnvironment
 import ru.hollowhorizon.hollowengine.common.addons.HollowAddonManager
 import ru.hollowhorizon.hollowengine.common.addons.project.*
 import ru.hollowhorizon.hollowengine.common.scripting.ScriptingEnvironmentInitializer
-import ru.hollowhorizon.hollowengine.common.scripting.source.DEFAULT_SANDBOX_NAMESPACE
+import ru.hollowhorizon.hollowengine.common.scripting.source.ProjectScriptSource
 import ru.hollowhorizon.hollowengine.common.utils.DesktopUtil
 import ru.hollowhorizon.hollowengine.common.utils.ModList
 import java.io.File
@@ -40,25 +40,39 @@ internal class HollowIdeProjectPackaging(
         private set
     var import by mutableStateOf<ProjectImportForm?>(null)
         private set
-    private var setupPromptDismissed = false
+    var restartNotice by mutableStateOf(false)
+        private set
 
-    val hasOpenDialog: Boolean get() = settings != null || export != null || import != null
+    val hasOpenDialog: Boolean get() = settings != null || export != null || import != null || restartNotice
 
     fun closeDialogs(): Boolean {
         if (!hasOpenDialog || export?.running == true || import?.running == true) return false
-        if (settings?.isInitialSetup == true) setupPromptDismissed = true
+        if (restartNotice) {
+            restartNotice = false
+            return true
+        }
+        if (import != null) {
+            import = null
+            return true
+        }
+        if (export != null) {
+            export = null
+            return true
+        }
+        if (settings?.isInitialSetup == true) return false
         settings = null
-        export = null
-        import = null
         return true
     }
 
+    fun dismissRestartNotice() {
+        restartNotice = false
+    }
+
     fun promptSetupIfMissing() {
-        if (setupPromptDismissed || hasOpenDialog || HollowProject.propertiesFile.isFile) return
+        if (hasOpenDialog || HollowProject.propertiesFile.isFile) return
         properties = HollowProject.properties()
         val installed = HollowAddonManager.statuses.map { it.descriptor.id }.distinct().sorted()
-        val initial = properties.copy(id = properties.id.takeUnless { it == DEFAULT_SANDBOX_NAMESPACE }.orEmpty())
-        settings = ProjectSettingsForm(initial, installed, ModList.mods, isInitialSetup = true)
+        settings = ProjectSettingsForm(properties, installed, ModList.mods, isInitialSetup = true)
     }
 
     fun openSettings() {
@@ -71,7 +85,6 @@ internal class HollowIdeProjectPackaging(
         val form = settings ?: return
         val edited = form.toProperties(properties)
         val problems = edited.problems().map { it.lang } + listOfNotNull(
-            if (form.isInitialSetup && edited.id == DEFAULT_SANDBOX_NAMESPACE) EXPORT_DEFAULT_ID.lang(edited.id) else null,
             HollowProject.enabledAddonClaiming(edited.id)?.takeIf { edited.id != properties.id }
                 ?.let { PROJECT_ID_TAKEN.lang(it) },
         )
@@ -79,12 +92,13 @@ internal class HollowIdeProjectPackaging(
         form.errors += problems
         if (problems.isNotEmpty()) return
         val previous = properties
+        val hadExistingScripts = form.isInitialSetup && HollowProject.files(ProjectScriptSource.SCRIPTS_DIRECTORY).any()
         runCatching { HollowProject.saveProperties(edited) }.onSuccess {
             properties = edited
             settings = null
-            setupPromptDismissed = true
             model.tree.refresh()
             HollowNotifications.success(if (form.isInitialSetup) PROJECT_CREATED.lang else PROJECT_SAVED.lang)
+            if (hadExistingScripts) restartNotice = true
             if (previous.modDependencies != edited.modDependencies || previous.dependsOn != edited.dependsOn) {
                 rebuildScriptingEnvironment()
             }
@@ -95,7 +109,7 @@ internal class HollowIdeProjectPackaging(
     }
 
     fun cancelSettings() {
-        if (settings?.isInitialSetup == true) setupPromptDismissed = true
+        if (settings?.isInitialSetup == true) return
         settings = null
     }
 
@@ -116,7 +130,7 @@ internal class HollowIdeProjectPackaging(
     fun openExport() {
         properties = HollowProject.properties()
         val form = ProjectExportForm(properties.id, properties.version)
-        if (properties.id == DEFAULT_SANDBOX_NAMESPACE) form.errors += EXPORT_DEFAULT_ID.lang(properties.id)
+        form.errors += properties.problems().map { it.lang }
         export = form
     }
 
@@ -132,7 +146,7 @@ internal class HollowIdeProjectPackaging(
 
     fun runExport() {
         val form = export ?: return
-        if (form.running || properties.id == DEFAULT_SANDBOX_NAMESPACE) return
+        if (form.running || properties.problems().isNotEmpty()) return
         form.errors.clear()
         val version = form.version.trim()
         val current = HollowProject.properties()
@@ -208,6 +222,7 @@ internal class HollowIdeProjectPackaging(
                 properties = HollowProject.properties()
                 result.onSuccess { backup ->
                     import = null
+                    if (settings?.isInitialSetup == true) settings = null
                     HollowNotifications.success(
                         if (backup == null) IMPORT_DONE.lang(plan.properties.displayName)
                         else IMPORT_DONE_BACKUP.lang(plan.properties.displayName, backup.name)
@@ -244,7 +259,6 @@ internal class HollowIdeProjectPackaging(
         const val MODS_REBUILT = "$LANG.mods.rebuilt"
         const val MODS_REBUILD_FAILED = "$LANG.mods.rebuild_failed"
         const val EXPORT_TITLE = "$LANG.export.title"
-        const val EXPORT_DEFAULT_ID = "$LANG.export.default_id"
         const val EXPORT_DONE = "$LANG.export.done"
         const val IMPORT_TITLE = "$LANG.import.title"
         const val IMPORT_DONE = "$LANG.import.done"

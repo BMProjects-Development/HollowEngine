@@ -10,7 +10,7 @@ import ru.hollowhorizon.hollowengine.common.files.CompanionMeta
 import ru.hollowhorizon.hollowengine.common.files.EngineAssets
 import ru.hollowhorizon.hollowengine.common.files.ProjectFileReplacement
 import ru.hollowhorizon.hollowengine.common.files.writeProjectFile
-import ru.hollowhorizon.hollowengine.common.scene.ScenePrefabs
+import ru.hollowhorizon.hollowengine.common.scripting.source.ScriptRegistry
 import ru.hollowhorizon.hollowengine.common.utils.nbt.NBTFormat
 import ru.hollowhorizon.hollowengine.common.utils.nbt.save
 import ru.hollowhorizon.hollowengine.common.utils.serialization.serialize
@@ -33,7 +33,8 @@ object CutsceneStorage {
     const val DOT_EXTENSION = ".$EXTENSION"
     const val VERSION = 5
 
-    fun defaultDirectory(): String = "assets/${ScenePrefabs.sandboxNamespace}/$DEFAULT_FOLDER"
+    fun defaultDirectory(): String =
+        "assets/${ScriptRegistry.projectNamespace ?: ScriptRegistry.ENGINE_NAMESPACE}/$DEFAULT_FOLDER"
 
     fun isCutsceneLocation(location: ResourceLocation): Boolean =
         location.path.endsWith(DOT_EXTENSION, ignoreCase = true) &&

@@ -11,7 +11,6 @@ import ru.hollowhorizon.hollowengine.common.scripting.cache.ScriptFingerprint
 import ru.hollowhorizon.hollowengine.common.scripting.compiling.ScriptCompilationContext
 import ru.hollowhorizon.hollowengine.common.scripting.deobf.CommonEnvironment
 import ru.hollowhorizon.hollowengine.common.scripting.ide.ScriptCompilationException
-import ru.hollowhorizon.hollowengine.common.scripting.source.DEFAULT_SANDBOX_NAMESPACE
 import ru.hollowhorizon.hollowengine.common.scripting.source.ScriptId
 import ru.hollowhorizon.hollowengine.common.scripting.source.ScriptRegistry
 import ru.hollowhorizon.hollowengine.runtime.remap.*
@@ -31,16 +30,13 @@ object ProjectExporter {
     fun export(options: ProjectExportOptions, progress: (ProjectMessage) -> Unit = {}): File {
         val properties = HollowProject.properties()
         val problems = properties.problems().map(::ProjectMessage).toMutableList()
-        if (properties.id == DEFAULT_SANDBOX_NAMESPACE) problems += ProjectMessage(
-            ProjectLang.EXPORT_DEFAULT_ID, properties.id
-        )
         val icon = properties.icon.takeIf(String::isNotBlank)?.let(::iconFile)
         if (properties.icon.isNotBlank() && icon == null) problems += ProjectMessage(
             ProjectLang.EXPORT_ICON_MISSING, properties.icon
         )
         if (problems.isNotEmpty()) throw ProjectException(problems)
-        if (ScriptRegistry.sandboxNamespace != properties.id || ScriptRegistry.sandbox.fingerprint != properties.version) {
-            ScriptRegistry.reloadSandbox()
+        if (ScriptRegistry.projectNamespace != properties.id || ScriptRegistry.project?.fingerprint != properties.version) {
+            ScriptRegistry.reloadProject()
         }
 
         val work = HollowProject.root.resolve(".cache/export").resolve(System.nanoTime().toString())
@@ -87,7 +83,9 @@ object ProjectExporter {
     }
 
     private fun compileNamed(scripts: List<ScriptId>, environment: ScriptingEnvironment, output: File) {
-        val source = ScriptRegistry.sandbox
+        val source = requireNotNull(ScriptRegistry.project) {
+            "No local project is configured in ${ProjectProperties.PATH}"
+        }
         val failures = scripts.mapNotNull { id ->
             val sourceFile = ScriptRegistry.artifacts(id)?.sourceFile ?: return@mapNotNull null
             val fingerprint = ScriptFingerprint.compute(id)?.copy(runtime = ScriptFingerprint.NAMED_PRODUCTION_RUNTIME)

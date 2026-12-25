@@ -3,7 +3,6 @@ package ru.hollowhorizon.hollowengine.common.addons
 import ru.hollowhorizon.hollowengine.bootstrap.runtime.AddonBootstrapContract
 import ru.hollowhorizon.hollowengine.bootstrap.runtime.AddonTargets
 import ru.hollowhorizon.hollowengine.bootstrap.runtime.RuntimePlatform
-import ru.hollowhorizon.hollowengine.common.scripting.source.DEFAULT_SANDBOX_NAMESPACE
 import java.io.File
 import java.io.InputStream
 import java.util.*
@@ -57,9 +56,6 @@ internal object HollowAddonDescriptorReader {
 
     private fun validate(descriptor: HollowAddonDescriptor) {
         require(descriptor.id.matches(addonIdPattern)) { "Invalid addon id '${descriptor.id}'" }
-        require(descriptor.id != DEFAULT_SANDBOX_NAMESPACE) {
-            "Addon id '$DEFAULT_SANDBOX_NAMESPACE' is reserved for the hollowengine directory"
-        }
         require(descriptor.version.isNotBlank()) { "Addon '${descriptor.id}' has an empty version" }
         require(descriptor.id !in descriptor.dependencies) { "Addon '${descriptor.id}' cannot depend on itself" }
         descriptor.addonRequirements.firstOrNull(HollowAddonDependency::optional)?.let { dependency ->

@@ -32,17 +32,17 @@ object ScriptRegistry {
     private val dependencyLoaders = HashMap<String, ClassLoader>()
 
     @Volatile
-    private var sandboxSource: SandboxScriptSource = SandboxScriptSource()
+    private var projectSource: ProjectScriptSource? = ProjectScriptSource.load()
 
     init {
-        sources[sandboxSource.namespace] = sandboxSource
+        projectSource?.let { sources[it.namespace] = it }
         registerEngineScripts()
     }
 
-    val sandbox: SandboxScriptSource get() = sandboxSource
+    val project: ProjectScriptSource? get() = projectSource
 
-    /** Namespace that unqualified script paths belong to. */
-    val sandboxNamespace: String get() = sandboxSource.namespace
+    /** Namespace of the local project in `hollowengine/`, or `null` when no project is configured yet. */
+    val projectNamespace: String? get() = projectSource?.namespace
 
     fun sources(): List<ScriptSource> = synchronized(lock) { sources.values.toList() }
 
@@ -62,7 +62,7 @@ object ScriptRegistry {
 
     fun unregister(namespace: String) {
         val removed = synchronized(lock) {
-            if (namespace == sandboxSource.namespace) null else sources.remove(namespace)
+            if (namespace == projectSource?.namespace) null else sources.remove(namespace)
         } ?: return
         filesToIds.values.removeIf { it.namespace == namespace }
         HollowEngine.LOGGER.debug("Unregistered script namespace '{}'", removed.namespace)
@@ -86,18 +86,28 @@ object ScriptRegistry {
         val normalized = raw.replace('\\', '/').trim().removePrefix("/")
         val id = ScriptId.parse(normalized, context.namespace)
         if (ScriptId.SEPARATOR in normalized) return id
-        return ScriptId(id.namespace, id.path.removePrefix(SandboxScriptSource.SCRIPTS_DIRECTORY + "/"))
+        return ScriptId(id.namespace, id.path.removePrefix(ProjectScriptSource.SCRIPTS_DIRECTORY + "/"))
     }
 
     /**
-     * Parses a user- or save-supplied path outside a script context. Unqualified paths belong to the
-     * sandbox and are written relative to the `hollowengine` directory.
+     * Parses a user- or save-supplied path outside a script context. Qualified `namespace:path`
+     * paths always resolve directly; unqualified paths resolve in the configured local project.
      */
-    fun parse(raw: String): ScriptId = resolve(raw, ScriptContext.sandbox())
+    fun parse(raw: String): ScriptId {
+        val normalized = raw.replace('\\', '/').trim().removePrefix("/")
+        if (ScriptId.SEPARATOR in normalized) {
+            return ScriptId.parse(normalized, projectNamespace ?: ENGINE_NAMESPACE)
+        }
+        val namespace = checkNotNull(projectNamespace) {
+            "Cannot resolve unqualified script path '$raw': no local project is configured in ${ProjectScriptSource.DESCRIPTOR_PATH}. " +
+                "Use an explicit 'namespace:path' or create a project in the IDE."
+        }
+        return resolve(normalized, ScriptContext.forNamespace(namespace))
+    }
 
-    /** Inverse of [parse]. Sandbox scripts keep their old, unqualified spelling. */
-    fun display(id: ScriptId): String = if (id.namespace == sandboxNamespace) {
-        "${SandboxScriptSource.SCRIPTS_DIRECTORY}/${id.path}"
+    /** Inverse of [parse]. Local project scripts keep their short `scripts/...` display spelling. */
+    fun display(id: ScriptId): String = if (id.namespace == projectNamespace) {
+        "${ProjectScriptSource.SCRIPTS_DIRECTORY}/${id.path}"
     } else {
         id.qualified
     }
@@ -196,19 +206,22 @@ object ScriptRegistry {
         return source(from)?.dependencies?.contains(to) == true
     }
 
-    /** Re-reads `hollowengine/META-INF/plugin.properties`. Only useful for tests and tooling. */
-    fun reloadSandbox(source: SandboxScriptSource = SandboxScriptSource()) {
+    /** Re-reads `hollowengine/META-INF/plugin.properties` and updates the local project source. */
+    fun reloadProject(source: ProjectScriptSource? = ProjectScriptSource.load()) {
         val previous = synchronized(lock) {
-            val previous = sandboxSource
-            sources.remove(previous.namespace)
-            sandboxSource = source
-            sources[source.namespace] = source
+            val previous = projectSource
+            previous?.let { sources.remove(it.namespace) }
+            projectSource = source
+            source?.let { sources[it.namespace] = it }
             previous
         }
-        if (previous.namespace != source.namespace) {
+        if (previous != null && previous.namespace != source?.namespace) {
+            filesToIds.values.removeIf { it.namespace == previous.namespace }
             notifyListeners(previous.namespace, available = false)
         }
-        notifyListeners(source.namespace, available = true)
+        if (source != null) {
+            notifyListeners(source.namespace, available = true)
+        }
     }
 
     /** The engine's own scripts, when this build shipped any. */

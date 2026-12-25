@@ -249,11 +249,13 @@ open class HollowEngineScriptEvaluator(private val rootClass: KClass<*>? = null)
             val normalized = location.replace('\\', '/').trim()
             val separator = normalized.indexOf(ScriptId.SEPARATOR)
             if (separator > 0 && !normalized.startsWith("file:") && !(separator == 1 && normalized[0].isLetter())) {
-                val parsed = runCatching { ScriptId.parse(normalized, ScriptRegistry.sandboxNamespace) }.getOrNull()
+                val parsed = runCatching {
+                    ScriptId(normalized.substring(0, separator), normalized.substring(separator + 1).removePrefix("/"))
+                }.getOrNull()
                 if (parsed != null) return ScriptContext.forScript(parsed)
             }
         }
-        return fallback ?: ScriptContext.sandbox()
+        return fallback ?: ScriptContext.default()
     }
 
     private fun KClass<*>.evalWithConfigAndOtherScriptsResults(

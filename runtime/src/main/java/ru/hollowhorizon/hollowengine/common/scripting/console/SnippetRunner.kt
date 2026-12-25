@@ -4,6 +4,7 @@ import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.withContext
 import org.apache.logging.log4j.Logger
+import ru.hollowhorizon.hollowengine.HollowEngine
 import ru.hollowhorizon.hollowengine.common.scripting.ScriptingEnvironment
 import ru.hollowhorizon.hollowengine.common.scripting.compiling.ScriptResult
 import ru.hollowhorizon.hollowengine.common.scripting.ide.ScriptCompilationException
@@ -52,7 +53,8 @@ class SnippetRunner(private val scriptName: String, private val logger: Logger, 
             capture = output
             val result = try {
                 compiled.mapCatching { script ->
-                    val loader = ScriptRegistry.classLoader(ScriptRegistry.sandboxNamespace)
+                    val loader = ScriptRegistry.projectNamespace?.let(ScriptRegistry::classLoader)
+                        ?: HollowEngine::class.java.classLoader
                     script.evaluate {
                         loader?.let { ScriptEvaluationConfiguration.jvm.baseClassLoader(it) }
                         constructorArgs(*arguments().toTypedArray())

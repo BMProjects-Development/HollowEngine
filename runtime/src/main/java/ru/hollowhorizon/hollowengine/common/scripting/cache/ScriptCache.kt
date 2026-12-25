@@ -5,7 +5,6 @@ import ru.hollowhorizon.hollowengine.common.files.CacheCleanup
 import ru.hollowhorizon.hollowengine.common.files.DirectoryManager
 import ru.hollowhorizon.hollowengine.common.scripting.cache.ScriptCache.SHARED_ATTRIBUTE
 import ru.hollowhorizon.hollowengine.common.scripting.cache.ScriptCache.parseSharedScripts
-import ru.hollowhorizon.hollowengine.common.scripting.source.DEFAULT_SANDBOX_NAMESPACE
 import ru.hollowhorizon.hollowengine.common.scripting.source.ScriptId
 import java.io.File
 import java.util.jar.Attributes
@@ -152,8 +151,11 @@ object ScriptCache {
             val rest = entry.substring(nameEnd + 1)
             val separator = rest.lastIndexOf('=')
             if (separator <= 0) return@mapNotNull null
+            val rawId = rest.substring(0, separator)
+            val idSeparator = rawId.indexOf(ScriptId.SEPARATOR)
+            if (idSeparator <= 0) return@mapNotNull null
             val id = runCatching {
-                ScriptId.parse(rest.substring(0, separator), DEFAULT_SANDBOX_NAMESPACE)
+                ScriptId(rawId.substring(0, idSeparator), rawId.substring(idSeparator + 1))
             }.getOrNull() ?: return@mapNotNull null
             name to SharedScriptRef(name, id, rest.substring(separator + 1))
         }.toMap()

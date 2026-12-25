@@ -10,7 +10,6 @@ import ru.hollowhorizon.hollowengine.client.ui.widgets.UiMenuParts
 import ru.hollowhorizon.hollowengine.client.utils.lang
 import ru.hollowhorizon.hollowengine.common.addons.HollowAddonEnvironment
 import ru.hollowhorizon.hollowengine.bootstrap.runtime.RuntimePlatform
-import ru.hollowhorizon.hollowengine.common.scripting.source.DEFAULT_SANDBOX_NAMESPACE
 
 private const val LANG = "hollowengine.gui.ide.project"
 private const val SettingsIcon = "hollowengine:textures/gui/icons/options.svg"
@@ -37,12 +36,23 @@ internal fun HollowIdeProjectDialogs(packaging: HollowIdeProjectPackaging) {
     packaging.settings?.let { SettingsDialog(packaging, it) }
     packaging.export?.let { ExportDialog(packaging, it) }
     packaging.import?.let { ImportDialog(packaging, it) }
+    if (packaging.restartNotice) RestartNoticeDialog(packaging)
+}
+
+@Composable
+private fun RestartNoticeDialog(packaging: HollowIdeProjectPackaging) {
+    ProjectDialog("project-restart-notice", "$LANG.create.restart_title".lang, packaging::dismissRestartNotice) {
+        Paragraph("$LANG.create.restart_message".lang)
+        Actions {
+            DialogButton("project-restart-notice-ok", "$LANG.close".lang, primary = true, onClick = packaging::dismissRestartNotice)
+        }
+    }
 }
 
 @Composable
 private fun SettingsDialog(packaging: HollowIdeProjectPackaging, form: ProjectSettingsForm) {
     val title = if (form.isInitialSetup) "$LANG.create.title".lang else "$LANG.settings.title".lang
-    ProjectDialog("project-settings", title, packaging::cancelSettings) {
+    ProjectDialog("project-settings", title, packaging::cancelSettings, dismissible = !form.isInitialSetup) {
         val focus = LocalUiFocusRequester.current
         LaunchedEffect(Unit) { focus.request("project-settings-id") }
         if (form.isInitialSetup) Paragraph("$LANG.create.hint".lang, "project-dialog-hint")
@@ -93,7 +103,11 @@ private fun SettingsDialog(packaging: HollowIdeProjectPackaging, form: ProjectSe
         }
         Errors(form.errors)
         Actions {
-            DialogButton("project-settings-cancel", "$LANG.cancel".lang, onClick = packaging::cancelSettings)
+            if (form.isInitialSetup) {
+                DialogButton("project-settings-import", "$LANG.import".lang, onClick = packaging::startImport)
+            } else {
+                DialogButton("project-settings-cancel", "$LANG.cancel".lang, onClick = packaging::cancelSettings)
+            }
             val confirmLabel = if (form.isInitialSetup) "$LANG.create.button".lang else "$LANG.save".lang
             DialogButton("project-settings-save", confirmLabel, primary = true, onClick = packaging::saveSettings)
         }
@@ -208,7 +222,7 @@ private fun ExportDialog(packaging: HollowIdeProjectPackaging, form: ProjectExpo
             }
         } else {
             val properties = packaging.properties
-            val blocked = properties.id == DEFAULT_SANDBOX_NAMESPACE
+            val blocked = properties.problems().isNotEmpty()
             Paragraph("${properties.displayName} (${properties.id})")
             Field("$LANG.field.version".lang, form.version, "project-export-version") { form.version = it }
             val focus = LocalUiFocusRequester.current
@@ -313,7 +327,13 @@ private fun ImportDialog(packaging: HollowIdeProjectPackaging, form: ProjectImpo
 }
 
 @Composable
-internal fun ProjectDialog(id: String, title: String, onDismiss: () -> Unit, content: HollowUiContent) {
+internal fun ProjectDialog(
+    id: String,
+    title: String,
+    onDismiss: () -> Unit,
+    dismissible: Boolean = true,
+    content: HollowUiContent,
+) {
     Popup(
         anchorBounds = LocalUiViewport.current,
         alignment = UiPopupAlignment.Centered,
@@ -321,7 +341,7 @@ internal fun ProjectDialog(id: String, title: String, onDismiss: () -> Unit, con
         tags = listOf("dropdown-popup", "project-dialog"),
         layer = 100,
         modal = true,
-        onDismiss = onDismiss,
+        onDismiss = if (dismissible) onDismiss else ({}),
     ) {
         Column(
             id = id,

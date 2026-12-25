@@ -101,7 +101,8 @@ internal fun StoryNodeLayout.Rows.invoke(node: StoryNode.Invoke) {
     val function = layout.state.functions.definition(layout.state.root() ?: layout.graph, node)
     flow()
     node.file?.let { file ->
-        row(storyLang("invoke.from", ScriptRegistry.display(ScriptId.parse(file, ScriptRegistry.sandboxNamespace))))
+        val display = runCatching { ScriptRegistry.display(ScriptRegistry.parse(file)) }.getOrDefault(file)
+        row(storyLang("invoke.from", display))
     }
     function?.params.orEmpty().forEach { param ->
         val written = node.arguments[param.name].orEmpty()

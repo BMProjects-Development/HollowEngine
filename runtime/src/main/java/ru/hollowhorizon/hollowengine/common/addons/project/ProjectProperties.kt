@@ -5,7 +5,6 @@ import ru.hollowhorizon.hollowengine.common.addons.HollowAddonEnvironment
 import ru.hollowhorizon.hollowengine.common.addons.HollowAddonPlatform
 import ru.hollowhorizon.hollowengine.common.addons.ids
 import ru.hollowhorizon.hollowengine.common.addons.withIds
-import ru.hollowhorizon.hollowengine.common.scripting.source.DEFAULT_SANDBOX_NAMESPACE
 import ru.hollowhorizon.hollowengine.common.scripting.source.NAMESPACE_PATTERN
 import ru.hollowhorizon.hollowengine.common.scripting.source.ScriptRegistry
 import java.io.File
@@ -16,7 +15,7 @@ import java.util.*
  * `META-INF/plugin.properties` of a project.
  */
 data class ProjectProperties(
-    val id: String = DEFAULT_SANDBOX_NAMESPACE,
+    val id: String = "",
     val name: String = "",
     val version: String = DEFAULT_VERSION,
     val environment: HollowAddonEnvironment = HollowAddonEnvironment.COMMON,
@@ -32,7 +31,7 @@ data class ProjectProperties(
     val icon: String = "",
     val extra: Map<String, String> = emptyMap(),
 ) {
-    val displayName: String get() = name.ifBlank { id }
+    val displayName: String get() = name.ifBlank { id.ifBlank { "HollowEngine" } }
 
     /** Ids of the addons in `dependsOn`. */
     val dependsOn: List<String> get() = addonRequirements.ids
@@ -107,7 +106,7 @@ data class ProjectProperties(
             fun dependencies(key: String) =
                 list(key).mapNotNull(HollowAddonDependency::parseOrNull).distinctBy(HollowAddonDependency::id)
             return ProjectProperties(
-                id = value("id").ifEmpty { DEFAULT_SANDBOX_NAMESPACE },
+                id = value("id"),
                 name = value("name"),
                 version = value("version").ifEmpty { DEFAULT_VERSION },
                 environment = HollowAddonEnvironment.entries.firstOrNull { it.name.equals(value("environment"), true) }

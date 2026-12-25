@@ -6,7 +6,6 @@ import ru.hollowhorizon.hollowengine.common.events.LogicalSide
 import ru.hollowhorizon.hollowengine.common.files.CompanionMeta
 import ru.hollowhorizon.hollowengine.common.files.EngineAssets
 import ru.hollowhorizon.hollowengine.common.models.ModelPrefabImporter
-import ru.hollowhorizon.hollowengine.common.scripting.source.SandboxScriptSource
 import ru.hollowhorizon.hollowengine.common.vfx.VfxFormat
 import java.util.concurrent.CopyOnWriteArrayList
 
@@ -25,20 +24,6 @@ object ScenePrefabs {
     private var syncedServerCatalog: Set<ResourceLocation> = emptySet()
     private val catalogListeners = CopyOnWriteArrayList<() -> Unit>()
     private val effectReloadListeners = CopyOnWriteArrayList<(LogicalSide, ResourceLocation) -> Unit>()
-
-    @Volatile
-    private var cachedSandboxNamespace: String = readSandboxNamespace()
-
-    val sandboxNamespace: String get() = cachedSandboxNamespace
-
-    private fun readSandboxNamespace(): String =
-        SandboxScriptSource.readDescriptor(EngineAssets.projectRoot.resolve(SandboxScriptSource.DESCRIPTOR_PATH).toFile()).id
-
-    fun reloadSandbox() {
-        cachedSandboxNamespace = readSandboxNamespace()
-        cache.invalidate()
-        notifyCatalogChanged()
-    }
 
     internal fun invalidate(side: LogicalSide, id: ResourceLocation? = null) = cache.invalidate(side, id)
 

@@ -5,7 +5,7 @@ import net.minecraft.resources.ResourceLocation
 import ru.hollowhorizon.hollowengine.common.files.CompanionMeta
 import ru.hollowhorizon.hollowengine.common.files.DirectoryManager
 import ru.hollowhorizon.hollowengine.common.files.EngineAssets
-import ru.hollowhorizon.hollowengine.common.scene.ScenePrefabs
+import ru.hollowhorizon.hollowengine.common.scripting.source.ScriptRegistry
 import java.nio.file.Files
 import java.nio.file.Path
 
@@ -13,7 +13,7 @@ import java.nio.file.Path
  * Default project folder where new assets of an [EditorAssetType] are created when no owning companion asset is active.
  */
 sealed interface AssetCreationLocation {
-    data class SandboxAssets(val folder: String) : AssetCreationLocation
+    data class ProjectAssets(val folder: String) : AssetCreationLocation
     data class ProjectFolder(val prefix: String) : AssetCreationLocation
 }
 
@@ -183,7 +183,10 @@ object EditorAssetRegistry {
                 type.preferCompanionOfOwner && owner != null -> CompanionMeta.subfilePath(owner, "$stem.$ext")
                 else -> when (val loc = requireNotNull(type.creationLocation)) {
                     is AssetCreationLocation.ProjectFolder -> "${loc.prefix}$stem.$ext"
-                    is AssetCreationLocation.SandboxAssets -> "assets/${ScenePrefabs.sandboxNamespace}/${loc.folder}/$stem.$ext"
+                    is AssetCreationLocation.ProjectAssets -> {
+                        val namespace = ScriptRegistry.projectNamespace ?: ScriptRegistry.ENGINE_NAMESPACE
+                        "assets/$namespace/${loc.folder}/$stem.$ext"
+                    }
                 }
             }
             if (!Files.exists(rootDir.resolve(candidate))) return candidate

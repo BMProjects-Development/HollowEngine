@@ -11,7 +11,7 @@ import ru.hollowhorizon.hollowengine.client.scripting.ConsoleScripts
 import ru.hollowhorizon.hollowengine.client.ui.ide.HollowIdeEditorSession
 import ru.hollowhorizon.hollowengine.client.ui.widgets.UiTextDiagnostic
 import ru.hollowhorizon.hollowengine.common.logging.HollowLogStore
-import ru.hollowhorizon.hollowengine.common.scripting.source.SandboxScriptSource
+import ru.hollowhorizon.hollowengine.common.scripting.source.ProjectScriptSource
 
 /** What the console's input line does with its text. */
 internal enum class ConsoleInputMode(val langKey: String) {
@@ -111,6 +111,6 @@ internal class HollowIdeConsole {
 
     private companion object {
         /** Named like a project script so imports resolve, with the console's own script type. */
-        val KotlinInputPath = "${SandboxScriptSource.SCRIPTS_DIRECTORY}/${ConsoleScripts.SCRIPT_NAME}"
+        val KotlinInputPath = "${ProjectScriptSource.SCRIPTS_DIRECTORY}/${ConsoleScripts.SCRIPT_NAME}"
     }
 }

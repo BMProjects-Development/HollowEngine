@@ -38,7 +38,7 @@ import ru.hollowhorizon.hollowengine.common.ide.session.symbols.searchSymbols
 import ru.hollowhorizon.hollowengine.common.ide.session.symbols.symbolSource
 import ru.hollowhorizon.hollowengine.common.scripting.compiling.sharedScriptImportError
 import ru.hollowhorizon.hollowengine.common.scripting.ide.*
-import ru.hollowhorizon.hollowengine.common.scripting.source.SandboxScriptSource
+import ru.hollowhorizon.hollowengine.common.scripting.source.ProjectScriptSource
 import ru.hollowhorizon.hollowengine.common.scripting.source.ScriptRegistry
 import java.io.File
 import java.io.IOException
@@ -410,11 +410,13 @@ class ScriptingAnalyzerImpl internal constructor(
     }
 
     /** The scripts of the project, by the path the editor opens them with. */
-    private fun projectScripts(): List<Pair<String, File>> =
-        ScriptRegistry.listIn(ScriptRegistry.sandboxNamespace, ".kts").mapNotNull { id ->
+    private fun projectScripts(): List<Pair<String, File>> {
+        val namespace = ScriptRegistry.projectNamespace ?: return emptyList()
+        return ScriptRegistry.listIn(namespace, ".kts").mapNotNull { id ->
             ScriptRegistry.artifacts(id)?.sourceFile?.absoluteFile?.normalize()
                 ?.let { AnalysisScriptSources.editorPathOf(it) to it }
         }
+    }
 
     override fun signatureHelp(name: String, text: String, offset: Int): SignatureHelp? = synchronized(lock) {
         findSignatureHelp(getOrCreateFile(name, text), offset)
@@ -443,8 +445,8 @@ class ScriptingAnalyzerImpl internal constructor(
     }
 
     private companion object {
-        /** An empty sandbox script, so name lookups see the classpath the project's own scripts compile against. */
-        val SymbolLookupScript = "${SandboxScriptSource.SCRIPTS_DIRECTORY}/.symbol-lookup.kts"
+        /** An empty project script, so name lookups see the classpath the project's own scripts compile against. */
+        val SymbolLookupScript = "${ProjectScriptSource.SCRIPTS_DIRECTORY}/.symbol-lookup.kts"
     }
 }
 
