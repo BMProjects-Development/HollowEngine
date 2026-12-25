@@ -28,7 +28,7 @@ internal class NodeActivation(private val script: NodeScript) {
     private var saved = script.binding.initialState
     private var entry = script.binding.entry
     private val coordinator get() = key.owner.scene.scriptCoordinator
-    private val widgets = mutableListOf<AutoCloseable>()
+    private val subscriptions = mutableListOf<AutoCloseable>()
     private var running = false
     private var waitingForHost = false
     private var suspended = false
@@ -96,7 +96,7 @@ internal class NodeActivation(private val script: NodeScript) {
                     script.onLoadHandlers.forEach { load -> load(context) }
                 }
                 script.events.activate(binding.scope)
-                script.widgetHandlers.mapNotNullTo(widgets) { it() }
+                script.subscriptions.mapNotNullTo(subscriptions) { it() }
                 saved = null
                 entry = null
                 for (start in script.onStartHandlers) binding.scope.launch {
@@ -130,8 +130,13 @@ internal class NodeActivation(private val script: NodeScript) {
         waitingForHost = false
         coordinator.lifecycle.cancelStart(key)
         try {
-            widgets.forEach(AutoCloseable::close)
-            widgets.clear()
+            while (subscriptions.isNotEmpty()) {
+                try {
+                    subscriptions.removeLast().close()
+                } catch (failure: Exception) {
+                    HollowEngine.LOGGER.error("Cannot unsubscribe node '${script.path}'", failure)
+                }
+            }
             script.sections.pause()
         } finally {
             val binding = script.binding

@@ -54,7 +54,7 @@ internal class UiHudHost(private val localViewport: Boolean = false) : SceneComp
             val width = client.window.guiScaledWidth.toFloat()
             val height = client.window.guiScaledHeight.toFloat()
             if (width <= 0f || height <= 0f) return
-            host.sceneInput = client.screen == null && !client.mouseHandler.isMouseGrabbed
+            host.sceneInput = client.screen == null
             val pointer = input.currentPointer(width, height)
             val (x, y) = when {
                 !accepts(client.screen, pointer.first, pointer.second) -> -1f to -1f
@@ -137,6 +137,48 @@ internal class UiHudHost(private val localViewport: Boolean = false) : SceneComp
     private var dirty = false
     private var activeScreen: Screen? = null
     private var mouseGrabbed = false
+    private var foreground: UiHudInput? = null
+    private var presented = false
+    private var wantsCursor = false
+    private var restoreGrab = false
+    private var freeCursor = false
+
+    fun present(input: UiHudInput, interactive: Boolean, free: Boolean) {
+        if (free) wantsCursor = true
+        if (!interactive) return
+        if (foreground !== input) foreground?.cancel()
+        foreground = input
+        presented = true
+    }
+
+    fun detach(input: UiHudInput) {
+        if (foreground === input) {
+            input.cancel()
+            foreground = null
+        }
+    }
+
+    fun allowMouseGrab(): Boolean {
+        if (!freeCursor) return true
+        restoreGrab = true
+        return false
+    }
+
+    fun finishFrame(client: Minecraft) {
+        if (!presented) foreground?.let(::detach)
+        freeCursor = wantsCursor && client.screen == null && client.level != null
+        val mouse = client.mouseHandler
+        if (freeCursor && mouse.isMouseGrabbed) {
+            restoreGrab = true
+            mouse.releaseMouse()
+        } else if (!freeCursor && restoreGrab) {
+            if (client.screen == null && client.level != null && !mouse.isMouseGrabbed) {
+                if (!client.isWindowActive) return
+                mouse.grabMouse()
+            }
+            restoreGrab = false
+        }
+    }
     val overlays = UiScriptOverlays { removed ->
         dirty = true
         if (removed != null) outputs.values.filter { removed in it.scripts }.forEach {
@@ -249,6 +291,8 @@ internal class UiHudHost(private val localViewport: Boolean = false) : SceneComp
     }
 
     fun beginFrame(client: Minecraft) {
+        presented = false
+        wantsCursor = false
         val player = client.player?.takeIf { !it.isRemoved && it.level() === client.level }
         if (viewer !== player) {
             viewer = player
@@ -264,6 +308,7 @@ internal class UiHudHost(private val localViewport: Boolean = false) : SceneComp
         if (activeScreen === screen && mouseGrabbed == grabbed) return
         activeScreen = screen
         mouseGrabbed = grabbed
+        foreground?.cancel()
         outputs.values.toList().forEach { it.input.cancel() }
         dirty = true
     }
@@ -293,6 +338,10 @@ internal class UiHudHost(private val localViewport: Boolean = false) : SceneComp
 
     private fun render(output: Output, graphics: GuiGraphics, now: Long) {
         if (output in drawn) return
+        if (localViewport && !wantsCursor) wantsCursor = output.views.any { (binding, view) ->
+            val projection = binding.value as? ScreenProjection
+            projection != null && view.visible && projection.cursor.requestsPointer(projection.interactive)
+        }
         output.draw(graphics, now)
         drawn.add(output)
     }
@@ -300,6 +349,7 @@ internal class UiHudHost(private val localViewport: Boolean = false) : SceneComp
     private inline fun dispatch(x: Float? = null, y: Float? = null, action: (UiHudInput) -> Boolean): Boolean {
         val screen = Minecraft.getInstance().screen
         if (screen !== activeScreen) return false
+        if (screen == null && foreground?.let(action) == true) return true
         for (output in drawn.asReversed()) {
             if (output.accepts(screen, x, y) && action(output.input)) return true
         }
@@ -317,9 +367,9 @@ internal class UiHudHost(private val localViewport: Boolean = false) : SceneComp
     }
 
     fun mousePressed(x: Float, y: Float, button: Int, action: Int) = pointer(x, y) { px, py ->
-        val captured = drawn.lastOrNull { it.input.captured(button) }
+        val captured = foreground?.takeIf { it.captured(button) } ?: drawn.lastOrNull { it.input.captured(button) }?.input
         if (action == GLFW.GLFW_RELEASE && captured != null) {
-            captured.input.mousePressed(px, py, button, action)
+            captured.mousePressed(px, py, button, action)
             true
         } else dispatch(px, py) { it.mousePressed(px, py, button, action) }
     }
@@ -335,6 +385,6 @@ internal class UiHudHost(private val localViewport: Boolean = false) : SceneComp
         private val full = HudPlacementFrame()
         val primary = UiHudHost(localViewport = true)
         fun current() =
-            primary.takeIf { it.bindings.isNotEmpty() || it.overlays.sessions.isNotEmpty() || it.outputs.isNotEmpty() }
+            primary.takeIf { it.foreground != null || it.bindings.isNotEmpty() || it.overlays.sessions.isNotEmpty() || it.outputs.isNotEmpty() }
     }
 }

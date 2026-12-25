@@ -11,6 +11,7 @@ import ru.hollowhorizon.hollowengine.client.ui.widgets.TextFieldState
 import ru.hollowhorizon.hollowengine.common.scene.*
 import ru.hollowhorizon.hollowengine.common.ui.scene.*
 import ru.hollowhorizon.hollowengine.client.ui.scene.SceneUiHost
+import ru.hollowhorizon.hollowengine.client.ui.scene.SceneScreen
 import kotlin.math.*
 
 internal enum class SurfaceMode {
@@ -113,11 +114,12 @@ internal class SceneUiWorkspace(private val state: SceneEditorState) {
     private var widgets = emptyList<Pair<SceneAddress, SceneObject>>()
     private var indexedRoot: SceneObject? = null
     private var host: SceneUiHost? = null
+    private var screen: SceneScreen? = null
     val runtime get() = host?.runtime
     val edits = SurfaceEdits(state)
     private val clicks = DoubleClickTracker()
     private var cameraButton: Int? = null
-    val navigatesStage get() = mode == SurfaceMode.RESULT && showsStage
+    val navigatesStage get() = mode == SurfaceMode.RESULT && showsStage && screen?.interactive != true
     private var clickTarget: SceneAddress? = null
     private var lastClick: UiVec3? = null
     var textEdit by mutableStateOf<TextFieldState?>(null)
@@ -203,8 +205,8 @@ internal class SceneUiWorkspace(private val state: SceneEditorState) {
         viewAddress = target
         if (!mode.spatial) canvases[mode to address] = CanvasView(pan, zoom)
         if (mode == SurfaceMode.RESULT) state.preview.invalidateSource()
-        host?.close()
-        host = null
+        state.preview.runsScripts = next == SurfaceMode.RESULT
+        closeHost()
         current = null
         indexedRoot = null
         widgets = emptyList()
@@ -277,7 +279,8 @@ internal class SceneUiWorkspace(private val state: SceneEditorState) {
         val root = address?.let(state.preview::node)
         val carrier = if (root?.componentOfType<UiWidget>(true) != null) root.parent else root
         val source = carrier?.componentOfType<UiSurface>()
-        if (editor == null || root == null || source == null) {
+        val stagePreview = mode == SurfaceMode.RESULT && state.animations.hasPrimary
+        if (!stagePreview && (editor == null || root == null || source == null)) {
             cancel()
             current = null
             return
@@ -288,7 +291,7 @@ internal class SceneUiWorkspace(private val state: SceneEditorState) {
         val game = if (adaptive) HollowIdeGameViewport.metrics()?.let {
             SurfaceResolution(it.framebufferWidth(), it.framebufferHeight()).takeIf(SurfaceResolution::valid)
         } else null
-        val requested = manual ?: source.resolution?.takeIf { !viewportSize && it.valid() } ?: game ?: window
+        val requested = manual ?: source?.resolution?.takeIf { !viewportSize && it.valid() } ?: game ?: window
         if (!requested.valid()) return
         val aspect = requested.takeIf { adaptive }
         val size = aspect?.fitInside(bounds) ?: requested
@@ -304,9 +307,26 @@ internal class SceneUiWorkspace(private val state: SceneEditorState) {
         val scale = fitScale * zoom
         val view = SurfaceView(size, scale, (bounds.width - size.width * scale) / 2 + pan.x,
             (bounds.height - size.height * scale) / 2 + pan.y, aspect)
+        if (stagePreview) {
+            val stage = state.preview.previewRoot ?: return
+            if (screen?.root !== stage) {
+                closeHost()
+                screen = SceneScreen(stage, gameHud = false)
+                host = screen?.host?.apply { editorPreview = true }
+            }
+            val result = checkNotNull(screen)
+            result.publish()
+            result.host.backdrop = UiColor.Black.takeUnless { worldBackground }
+            val mouse = view.local(pointer.x, pointer.y)
+            val live = result.host.frame(size.width.toFloat(), size.height.toFloat(), mouse.x, mouse.y, time)
+            val frame = state.animations.session?.timeline?.let { live.copy(materialTime = it.currentTime) } ?: live
+            current = EditorSurfaceFrame(frame, view, emptyMap(), null)
+            return
+        }
+        if (editor == null || root == null || source == null) return
         val preview = host ?: SceneUiHost().also { it.editorPreview = true; host = it }
         preview.backdrop = UiColor.Black.takeUnless { worldBackground || mode == SurfaceMode.UI && checker }
-        val interactive = mode == SurfaceMode.RESULT && !state.animations.hasPrimary
+        val interactive = mode == SurfaceMode.RESULT
         val mount = preview.show("editor", source, interactive = interactive)
         val mouse = if (interactive) view.local(pointer.x, pointer.y) else UiVec3(Float.NaN, Float.NaN)
         val live = preview.frame(size.width.toFloat(), size.height.toFloat(), mouse.x, mouse.y, time)
@@ -362,12 +382,12 @@ internal class SceneUiWorkspace(private val state: SceneEditorState) {
         finishText(true)
         val image = current ?: return
         val point = image.view.local(event.localX, event.localY)
-        if (navigatesStage) {
+        if (mode == SurfaceMode.RESULT) {
             if (!image.view.rect.contains(event.localX, event.localY)) return
-            cameraButton = event.button
-            state.beginCameraDrag(event, image.view.rect)
-        } else if (mode == SurfaceMode.RESULT) {
-            runtime?.mouseClicked(point.x, point.y, event.button, event.modifiers)
+            if (runtime?.mouseClicked(point.x, point.y, event.button, event.modifiers) != true && showsStage) {
+                cameraButton = event.button
+                state.beginCameraDrag(event, image.view.rect)
+            }
         } else if (event.button != 0) {
             zoomSpring.snapTo(zoom)
             panning = pan
@@ -420,7 +440,7 @@ internal class SceneUiWorkspace(private val state: SceneEditorState) {
         clicks.reset()
         val view = current?.view ?: return
         val point = view.local(event.localX, event.localY)
-        if (navigatesStage) {
+        if (cameraButton != null) {
             cameraButton?.let { state.dragCamera(it == GLFW.GLFW_MOUSE_BUTTON_RIGHT, event) }
         } else if (mode == SurfaceMode.RESULT) {
             runtime?.mouseDragged(point.x, point.y, event.button, event.deltaX / view.scale,
@@ -430,7 +450,7 @@ internal class SceneUiWorkspace(private val state: SceneEditorState) {
     }
 
     fun release(event: UiEvent) {
-        if (navigatesStage) {
+        if (cameraButton != null) {
             cameraButton = null
             return
         }
@@ -454,10 +474,10 @@ internal class SceneUiWorkspace(private val state: SceneEditorState) {
     fun scroll(event: UiEvent) {
         val view = current?.view ?: return
         val point = view.local(event.localX, event.localY)
-        if (navigatesStage) {
-            if (cameraButton == null && view.rect.contains(event.localX, event.localY)) state.zoomCamera(event, view.rect)
-        } else if (mode == SurfaceMode.RESULT) {
-            runtime?.mouseScrolled(point.x, point.y, event.rawScrollX, event.rawScrollY, event.modifiers)
+        if (mode == SurfaceMode.RESULT) {
+            if (cameraButton != null || !view.rect.contains(event.localX, event.localY)) return
+            val handled = runtime?.mouseScrolled(point.x, point.y, event.rawScrollX, event.rawScrollY, event.modifiers)
+            if (handled != true && showsStage) state.zoomCamera(event, view.rect)
         } else if (orbit && gesture == null) {
             val node = state.selectedAddress?.let(state.vfxDocument::node) ?: return
             val id = node.configEntry<UiSceneView>()?.key ?: return
@@ -486,10 +506,16 @@ internal class SceneUiWorkspace(private val state: SceneEditorState) {
         return active
     }
 
+    private fun closeHost() {
+        screen?.close() ?: host?.close()
+        screen = null
+        host = null
+    }
+
     fun close() {
         cancel()
-        host?.close()
-        host = null
+        state.preview.runsScripts = false
+        closeHost()
         current = null
         widgets = emptyList()
         indexedRoot = null

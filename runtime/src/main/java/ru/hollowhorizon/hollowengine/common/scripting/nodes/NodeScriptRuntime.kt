@@ -84,6 +84,13 @@ object NodeScriptRuntime {
         }.onFailure { HollowEngine.LOGGER.error("Cannot attach node '{}'", canonicalPath, it) }.getOrDefault(false)
     }
 
+    /** Editable prefab data without executing the script constructor. */
+    fun configuration(path: String): ComponentConfig {
+        val type = requireNotNull(NodeTypes.lookup(path)) { "Unregistered local node '$path'" }
+        require(type.factory is NodeFactory)
+        return ComponentConfig(type)
+    }
+
     fun attachLocal(owner: ComponentOwner, path: String, id: UUID = UUID.randomUUID()): UUID {
         val type = requireNotNull(NodeTypes.lookup(path)) { "Unregistered local node '$path'" }
         require(owner.component(id) == null && owner.canOfferInEditor(type) && owner.scene.canRun(type, local = true))
@@ -173,7 +180,8 @@ object NodeScriptRuntime {
         }.onFailure { HollowEngine.LOGGER.error("Cannot update node '{}'", canonicalPath, it) }.getOrDefault(false)
     }
 
-    internal fun activatePending(scene: Scene) {
+    /** Called by a scene host after publishing its live state. */
+    fun activatePending(scene: Scene) {
         val coordinator = scene.extensionOrNull<SceneScriptCoordinator>() ?: return
         coordinator.scripts.toList().forEach { it.activation.ready() }
     }

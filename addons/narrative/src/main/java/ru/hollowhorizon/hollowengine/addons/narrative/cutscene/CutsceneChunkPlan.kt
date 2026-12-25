@@ -7,6 +7,7 @@ import java.util.UUID
 import net.minecraft.world.level.ChunkPos
 import ru.hollowhorizon.hollowengine.client.models.internal.animations.AuthoredAnimationClip
 import ru.hollowhorizon.hollowengine.common.models.ComponentFields
+import ru.hollowhorizon.hollowengine.common.events.LogicalSide
 import ru.hollowhorizon.hollowengine.common.network.MAX_CHUNK_CAMERAS
 import ru.hollowhorizon.hollowengine.common.scene.*
 import ru.hollowhorizon.hollowengine.common.scene.pose.SceneAnimationSample
@@ -30,6 +31,8 @@ internal class CutsceneChunkPlan(
     internal val prepared: SceneAnimationBinding.Prepared
     private val consumers = mutableListOf<SceneObject>()
     private val cameras = mutableListOf<SceneObject>()
+    var needsServerStage = false
+        private set
     val hasCameras get() = cameras.isNotEmpty()
     var listeners = emptyList<Vec3>()
         private set
@@ -42,6 +45,14 @@ internal class CutsceneChunkPlan(
             prepared = asset.prepare(root, actors)
             clip = AuthoredAnimationClip(asset.animation.previewTarget, prepared.stageAnimation)
             fun visit(node: SceneObject) {
+                if (!needsServerStage) needsServerStage = node.components.values.any {
+                    when (it) {
+                        is ComponentConfig -> it.type.factory?.runsOn(LogicalSide.SERVER) == true
+                        is UiAction -> it.server
+                        is UiScriptPanel -> it.server
+                        else -> false
+                    }
+                }
                 if (node.spatialScope == null && node.componentOfType<SceneCamera>(includeDisabled = true) != null)
                     cameras += node
                 if (node.components.values.any { it is UiImage || it is UiFilter || it is UiBackground }) consumers += node

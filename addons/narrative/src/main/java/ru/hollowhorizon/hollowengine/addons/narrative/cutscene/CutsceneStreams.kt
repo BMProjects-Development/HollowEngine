@@ -15,6 +15,8 @@ import ru.hollowhorizon.hollowengine.common.events.tick.TickEvent
 import ru.hollowhorizon.hollowengine.common.network.HollowAddonPacket
 import ru.hollowhorizon.hollowengine.common.network.HollowPacketHandler
 import ru.hollowhorizon.hollowengine.common.network.trackCameraChunks
+import ru.hollowhorizon.hollowengine.common.ui.scene.SceneUiRequest
+import ru.hollowhorizon.hollowengine.common.ui.scene.SceneScriptUpdate
 import ru.hollowhorizon.hollowengine.common.utils.isPhysicalClient
 import ru.hollowhorizon.hollowengine.common.utils.nbt.ForUuid
 import java.util.UUID
@@ -94,11 +96,18 @@ internal object CutsceneStreams {
         var lastUpdate = lastReport - UPDATE_TICKS
         var generation = -1L
         private var clockStarted = false
+        private var scriptsSent = false
         val id get() = stream.id
         val connected get() = show.level === player.level() && !player.hasDisconnected()
 
-        fun update(now: Int) {
+        fun update(now: Int, changes: SceneScriptUpdate?) {
             if (!accepted) return
+            val sync = show.run.stage?.sync
+            if (sync != null && (!scriptsSent || changes != null)) {
+                val update = if (scriptsSent || changes?.subscriptions != null) checkNotNull(changes) else sync.snapshot()
+                CutsceneScriptsPacket(id, update).send(player)
+                scriptsSent = true
+            }
             val changed = generation != show.generation
             val starting = show.handle.shared && show.run.started && !clockStarted
             if (!changed && !starting && now - lastUpdate < UPDATE_TICKS) return
@@ -142,8 +151,9 @@ internal object CutsceneStreams {
         val placement = CutsceneAnchors.place(basis, binding, CutsceneAnchors.target(binding, level))
         val run = ServerCutsceneRun(asset, placement, loop, { asset.serverCast(level) },
             { it.isEmbodied(level) }, { scene, save -> scene.publishPlacement(level, save) })
-        val handle = CutsceneHandle(run.id, path, shared || run.controlledIds.isNotEmpty() || audience.size != 1)
-        val show = Show(level, resource, handle, run, loop, binding, placement, stopWhenEmpty)
+        val handle = CutsceneHandle(run.id, path, shared || run.plan.needsServerStage || run.controlledIds.isNotEmpty() || audience.size != 1)
+        val show = Show(level, resource, handle, run, loop, binding, placement,
+            stopWhenEmpty || !shared && run.plan.needsServerStage)
         try {
             for (other in runs.values) {
                 if (other.level !== level || other.closing || other.run.result != null) continue
@@ -193,6 +203,18 @@ internal object CutsceneStreams {
         val session = runs[id]?.audience?.firstOrNull { it.player === player } ?: return false
         detach(session, CutsceneResult.CANCELLED)
         return true
+    }
+
+    fun action(player: ServerPlayer, id: UUID, generation: Long, request: SceneUiRequest) {
+        val session = sessions[id] ?: return
+        val show = session.show
+        if (session.player !== player || !session.ready || !session.connected || !player.isAlive || player.isSpectator) return
+        if (show.closing || generation != show.generation || generation != session.generation) return
+        try {
+            show.run.stage?.dispatch(player, request)
+        } catch (failure: Exception) {
+            fail(show, failure)
+        }
     }
 
     fun progress(player: ServerPlayer, id: UUID, seconds: Float?, ready: Boolean, result: CutsceneResult?, generation: Long) {
@@ -250,6 +272,9 @@ internal object CutsceneStreams {
                     val ready = show.audience.all { it.ready } ||
                         now - show.created >= PREPARE_TICKS && show.audience.any { it.accepted }
                     if (run.started || ready) {
+                        if (!run.started && run.plan.needsServerStage) {
+                            run.startStage(show.level, show.handle) { show.placement }
+                        }
                         run.tick()
                         if (show.closing) continue
                         if (run.result != null) {
@@ -259,9 +284,10 @@ internal object CutsceneStreams {
                     }
                 }
                 updateAnchor(show)
+                val changes = show.run.stage?.sync?.drain()
                 for (session in show.audience.toList()) {
                     try {
-                        session.update(now)
+                        session.update(now, changes)
                     } catch (failure: Exception) {
                         HollowEngine.LOGGER.error("Failed to update cutscene viewer {}", session.player.uuid, failure)
                         detach(session, CutsceneResult.FAILED)

@@ -355,11 +355,10 @@ class SceneProjectionUiTest : UiSceneFixture() {
             val projection = root.addComponent<UiPanel> { interactive = true }
             val node = root.create("button")
             val widget = node.addComponent<UiButton>()
-            val owner = UUID.randomUUID()
             val first = widget.listenForClick {}
             val inputs = assertNotNull(scene.extensionOrNull<SceneWidgetInput>())
-            fun packet(token: UUID) = SceneUiActionPacket(
-                "test:level", owner, root.address, projection.componentId, owner, source.componentId,
+            fun packet(token: UUID) = SceneUiRequest(
+                root.address, projection.componentId, source.componentId,
                 node.address, widget.componentId, widgetClickAction(token), CompoundTag(),
             )
             val original = packet(assertNotNull(inputs.token(node)))
@@ -390,9 +389,8 @@ class SceneProjectionUiTest : UiSceneFixture() {
                 event = "test:open"
                 server = true
             }
-            val owner = UUID.randomUUID()
             fun resolve(id: UUID = projection.componentId, body: CompoundTag = CompoundTag()) =
-                SceneUiActionPacket("test:level", owner, root.address, id, owner, source.componentId,
+                SceneUiRequest(root.address, id, source.componentId,
                     node.address, action.componentId, "test:open", body).validatedWidget(projection, source)
             assertSame(node, resolve())
             assertNull(resolve(UUID.randomUUID()))

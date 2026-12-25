@@ -13,6 +13,7 @@ import ru.hollowhorizon.hollowengine.common.playback.TimelineEvent
 import ru.hollowhorizon.hollowengine.common.scene.SceneObject
 import ru.hollowhorizon.hollowengine.common.scene.Scene
 import ru.hollowhorizon.hollowengine.common.scene.SceneContext
+import ru.hollowhorizon.hollowengine.common.ui.scene.SceneUiRequest
 import java.util.UUID
 
 @Serializable
@@ -40,7 +41,7 @@ class CutsceneRun(
     private val cast = actors.toMutableMap()
     private val scene = Scene(when (context) {
         null -> ClientSceneContext(placement = { space })
-        is ClientSceneContext -> ClientSceneContext(context.hostEntity, context.preserveUnresolvedBindings) { space }
+        is ClientSceneContext -> ClientSceneContext(context.hostEntity, context.preserveUnresolvedBindings, context.runsScripts) { space }
         else -> object : SceneContext by context {
             override fun worldSpace() = space
             override fun resolveExternalScene(ownerId: UUID) = cast[ownerId]
@@ -124,9 +125,9 @@ class CutsceneRun(
     }
 
     /** Preview windows never suppress the player's HUD. */
-    fun openView(gameHud: Boolean = false): CutsceneView {
+    fun openView(gameHud: Boolean = false, send: (SceneUiRequest) -> Unit = {}): CutsceneView {
         check(result == null)
-        return CutsceneView(this, gameHud, views::remove).also(views::add)
+        return CutsceneView(this, gameHud, views::remove, send).also(views::add)
     }
 
     fun seek(time: Float) {

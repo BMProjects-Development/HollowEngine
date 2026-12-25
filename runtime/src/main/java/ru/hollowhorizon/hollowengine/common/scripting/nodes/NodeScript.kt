@@ -128,7 +128,12 @@ abstract class NodeScript(
     internal val onLoadHandlers = mutableListOf<(SerializationContext) -> Unit>()
     internal val onStartHandlers = mutableListOf<suspend CoroutineScope.() -> Unit>()
     internal val sections = NodeSections()
-    internal val widgetHandlers = mutableListOf<() -> AutoCloseable?>()
+    internal val subscriptions = mutableListOf<() -> AutoCloseable?>()
+
+    /** Declare in the script body. Rebind after each activation and unsubscribe immediately on disable. */
+    fun subscribeWhileActive(subscribe: () -> AutoCloseable?) {
+        subscriptions += subscribe
+    }
 
     val editor: NodeEditor = NodeEditor(this)
 

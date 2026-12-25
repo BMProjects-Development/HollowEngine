@@ -2,6 +2,7 @@ package ru.hollowhorizon.hollowengine.common.ui.scene
 
 import kotlinx.serialization.SerialName
 import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorCategory
+import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorDescription
 import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorIcon
 import net.minecraft.resources.ResourceLocation
 import net.minecraft.world.entity.Entity
@@ -64,6 +65,8 @@ class ScreenProjection(
     var hiddenLayers: Set<ResourceLocation> = emptySet(),
     var interactive: Boolean = false,
     var influence: ViewInfluence = ViewInfluence(),
+    @EditorDescription("hollowengine.gui.scene_ui.cursor_hint")
+    var cursor: CursorMode = CursorMode.AUTO,
 ) : UiProjection() {
     override var source: UiSurface? by componentRef()
 }

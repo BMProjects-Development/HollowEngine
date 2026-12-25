@@ -1,15 +1,23 @@
 package ru.hollowhorizon.hollowengine.client.ui
 
 import org.lwjgl.glfw.GLFW
+import ru.hollowhorizon.hollowengine.client.ui.scene.UiHudHost
 
 /** Pointer capture and keyboard forwarding for a HUD surface in GUI coordinates. */
-internal class UiHudInput(
+class UiHudInput(
     private val runtime: HollowUiRuntime,
     private val enabled: () -> Boolean,
 ) {
     private var pointerX = -1f
     private var pointerY = -1f
     private var activeButton: Int? = null
+
+    /** Register only a frame that was actually drawn, above the regular HUD. */
+    fun present(interactive: Boolean, freeCursor: Boolean) {
+        UiHudHost.primary.present(this, interactive, freeCursor)
+    }
+
+    fun detach() = UiHudHost.primary.detach(this)
 
     fun captured(button: Int) = activeButton == button
 

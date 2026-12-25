@@ -141,6 +141,7 @@
   "other_source": "Other source",
   "theme": "Theme (.hss)",
   "stylesheet": "Stylesheet (.hss)",
+  "cursor_hint": "Auto shows the cursor while Handle input is enabled. The cursor stays visible if another visible projection needs it.",
   "frustum_hint": "Show only when the target is inside the camera’s field of view. Blocks do not affect this test.",
   "los_hint": "Hide when a block obstructs the line from the viewer to the target, regardless of camera direction.",
   "text_color": "Text color",

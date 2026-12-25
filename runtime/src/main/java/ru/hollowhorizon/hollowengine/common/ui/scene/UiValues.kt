@@ -58,3 +58,10 @@ sealed interface SurfaceAudience : SchemaCopyable {
 
 @Serializable
 enum class SurfaceAction { SHOW, HIDE, TOGGLE, EVENT }
+
+@Serializable
+enum class CursorMode {
+    AUTO, FREE, UNCHANGED;
+
+    fun requestsPointer(interactive: Boolean) = this == FREE || this == AUTO && interactive
+}

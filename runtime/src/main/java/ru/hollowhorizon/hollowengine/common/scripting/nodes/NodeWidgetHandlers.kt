@@ -14,7 +14,7 @@ fun onClick(
     target: () -> UiWidget? = { script.sceneObject?.componentOfType<UiWidget>(true) },
     handler: suspend (Player) -> Unit,
 ) {
-    script.widgetHandlers += {
+    script.subscribeWhileActive {
         target()?.listenForClick { player -> script.launch { handler(player) } }
     }
 }
@@ -25,7 +25,7 @@ fun onHover(
     handler: suspend (Boolean) -> Unit,
 ) {
     script.client {
-        script.widgetHandlers += {
+        script.subscribeWhileActive {
             val widget = target()
             widget?.sceneObject?.let { node ->
                 node.scene.extension(::SceneWidgetInput).listen(node, hover = { inside -> script.launch { handler(inside) } })

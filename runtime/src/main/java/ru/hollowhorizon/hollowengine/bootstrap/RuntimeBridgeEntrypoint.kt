@@ -708,6 +708,7 @@ class RuntimeBridgeEntrypoint : RuntimeBridge {
 
     override fun onClientRenderTickPost(client: Minecraft) {
         RenderTickEvent.Post.post { RenderTickEvent.Post(client) }
+        UiHudHost.primary.finishFrame(client)
         SceneUiImages.finishFrame()
     }
 
@@ -1223,7 +1224,7 @@ class RuntimeBridgeEntrypoint : RuntimeBridge {
             TransformGizmoEditor.shouldBlockScreenInput(world.x, world.y)
     }
 
-    override fun allowMouseGrab(): Boolean = HollowIdeOverlay.allowMouseGrab()
+    override fun allowMouseGrab(): Boolean = HollowIdeOverlay.allowMouseGrab() && UiHudHost.primary.allowMouseGrab()
 
     /**
      * A cursor position in the window's own framebuffer pixels. The main target follows the

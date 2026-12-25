@@ -29,6 +29,7 @@ import ru.hollowhorizon.hollowengine.common.events.client.render.PlayerViewEvent
 import ru.hollowhorizon.hollowengine.common.events.client.render.RenderHudEvent
 import ru.hollowhorizon.hollowengine.common.events.client.render.RenderTickEvent
 import ru.hollowhorizon.hollowengine.common.events.level.LevelEvent
+import ru.hollowhorizon.hollowengine.common.ui.scene.SceneScriptUpdate
 import java.util.UUID
 
 /** Local presentation of a scene and its camera outputs. */
@@ -129,7 +130,11 @@ object CutscenePlayer {
             actors = actors, deferred = true, serverDriven = stream?.shared == true, partialCast = physical)
         try {
             run.validateReplacement(current)
-            val view = run.openView(gameHud = true)
+            val view = run.openView(gameHud = true) { action ->
+                val active = showing
+                if (stream != null && active?.run === run && active.frame != null)
+                    CutsceneActionPacket(stream.id, active.generation, action).send()
+            }
             WorldSceneBinding.of(run.root.scene).attach(WorldViews.game(level))
             val old = showing
             val next = Showing(level, run, view, stream?.let { CutsceneChunkWatch(level, it) }, stream)
@@ -149,6 +154,10 @@ object CutscenePlayer {
             run.finish(CutsceneResult.FAILED)
             throw failure
         }
+    }
+
+    internal fun scripts(id: UUID, update: SceneScriptUpdate) = present { active ->
+        if (active.stream?.id == id) update.applyTo(active.run.root.scene)
     }
 
     internal fun anchorUpdate(id: UUID, basis: CutsceneBasis) {
@@ -280,5 +289,6 @@ object CutscenePlayer {
         val frame = active.frame ?: return@present
         event.guiGraphics.flush()
         active.renderer.value.render(frame)
+        active.view.presented()
     }
 }

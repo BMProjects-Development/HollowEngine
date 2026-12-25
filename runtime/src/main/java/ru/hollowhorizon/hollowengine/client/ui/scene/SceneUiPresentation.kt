@@ -127,6 +127,8 @@ class SceneUiPresentation internal constructor(
         this.interactive = interactive
     }
 
+    internal val visible get() = (placement?.opacity ?: 0f) > 0f && available()
+
     private fun available(): Boolean =
         !closed && root.isActive && root.isVisible && root.component(source.componentId) === source && root.componentEnabled(
             source.componentId

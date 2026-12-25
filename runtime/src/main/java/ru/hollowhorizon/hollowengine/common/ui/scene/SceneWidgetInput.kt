@@ -54,6 +54,16 @@ internal class SceneWidgetInput {
         changed(node, target)
     }
 
+    fun subscriptions(): List<WidgetSubscription> = targets.mapNotNull { (node, listeners) ->
+        listeners.token?.let { WidgetSubscription(node.address, it) }
+    }
+
+    fun replaceRemote(scene: Scene, subscriptions: List<WidgetSubscription>) {
+        val next = subscriptions.associate { it.widget to it.token }
+        for (node in targets.keys.toList()) if (node.address !in next) receive(node, null)
+        for ((address, token) in next) scene.resolve(address)?.let { receive(it, token) }
+    }
+
     fun token(node: SceneObject) = targets[node]?.token
     fun remote(node: SceneObject) = targets[node]?.remote
     fun clickable(node: SceneObject) = targets[node]?.let { it.remote != null || it.clicks.isNotEmpty() } == true

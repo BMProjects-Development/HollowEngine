@@ -35,14 +35,8 @@ interface SceneUiAction {
 class SceneUiActionPacket(
     val level: String,
     val owner: @Serializable(ForUuid::class) UUID,
-    val projectionNode: SceneAddress,
-    val projectionId: @Serializable(ForUuid::class) UUID,
     val sourceOwner: @Serializable(ForUuid::class) UUID,
-    val sourceId: @Serializable(ForUuid::class) UUID,
-    val widget: SceneAddress,
-    val binding: @Serializable(ForUuid::class) UUID,
-    val action: String,
-    val payload: @Serializable(ForCompoundNBT::class) CompoundTag,
+    val request: SceneUiRequest,
 ) : HollowPacket {
     override fun handle(player: Player) {
         val sender = player as? ServerPlayer ?: return
@@ -51,12 +45,27 @@ class SceneUiActionPacket(
         val entity = world.getEntity(owner)?.takeUnless { it.isRemoved } ?: return
         val scene = entity.sceneObjectOrNull?.scene ?: return
         if (scene.extensionOrNull<Entity>() !== entity) return
-        val projection = scene.resolve(projectionNode)?.component(projectionId) as? UiProjection ?: return
+        val projection = scene.resolve(request.projectionNode)?.component(request.projectionId) as? UiProjection ?: return
         val surface = projection.resolveSurface() ?: return
-        if (surface.scene.extensionOrNull<Entity>()?.uuid != sourceOwner || surface.componentId != sourceId) return
+        if (surface.scene.extensionOrNull<Entity>()?.uuid != sourceOwner) return
+        if (projection.reachable(sender, entity, surface)) request.dispatch(sender, projection, surface)
+    }
+}
+
+/** The transport establishes the viewer and the projection's owner. Widget authorization is shared. */
+@Serializable
+class SceneUiRequest(
+    val projectionNode: SceneAddress,
+    @Serializable(with = ForUuid::class) val projectionId: UUID,
+    @Serializable(with = ForUuid::class) val sourceId: UUID,
+    val widget: SceneAddress,
+    @Serializable(with = ForUuid::class) val binding: UUID,
+    val action: String,
+    @Serializable(with = ForCompoundNBT::class) val payload: CompoundTag,
+) {
+    fun dispatch(sender: ServerPlayer, projection: UiProjection, surface: UiSurface) {
         val node = validatedWidget(projection, surface) ?: return
         if (node.component(binding) is UiWidget && action.startsWith("hollowengine:click/")) {
-            if (!projection.reachable(sender, entity, surface)) return
             val inputs = node.scene.extensionOrNull<SceneWidgetInput>() ?: return
             val token = inputs.token(node) ?: return
             if (action == widgetClickAction(token)) inputs.click(node, sender)
@@ -64,11 +73,11 @@ class SceneUiActionPacket(
         }
         val name = ResourceLocation.tryParse(action) ?: return
         val handler = SceneUiAction.registry.find(name) ?: return
-        if (!projection.reachable(sender, entity, surface)) return
         if (handler.accepts(sender, projection, node, payload)) handler.invoke(sender, projection, node, payload)
     }
 
     internal fun validatedWidget(projection: UiProjection, surface: UiSurface): SceneObject? {
+        if (widget.isExternal || projectionNode.isExternal) return null
         val host = projection.sceneObject ?: return null
         if (host.address != projectionNode || !host.isActive || !host.isVisible ||
             host.component(projectionId) !== projection || !host.componentEnabled(projectionId) || host.isLocal(projectionId)

@@ -1,5 +1,6 @@
 package ru.hollowhorizon.hollowengine.addons.narrative.cutscene
 
+import net.minecraft.server.level.ServerLevel
 import ru.hollowhorizon.hollowengine.common.animation.SceneAnimationBinding
 import ru.hollowhorizon.hollowengine.common.animation.SceneMotionOrigin
 import ru.hollowhorizon.hollowengine.common.scene.Scene
@@ -41,6 +42,8 @@ internal class ServerCutsceneRun(
 ) : AutoCloseable {
     private val control = CutsceneControl()
     val id get() = control.id
+    var stage: ServerCutsceneStage? = null
+        private set
     var onMarker: (TimelineEvent) -> Unit = {}
     var onPlacementCut: (Scene) -> Unit = {}
     private val markers = asset.animation.events.sortedBy { it.time }
@@ -63,6 +66,11 @@ internal class ServerCutsceneRun(
         private set
 
     val controlledIds = actors.filterValues { it.scene in plan.prepared.animatedParticipants }.keys
+
+    fun startStage(level: ServerLevel, handle: CutsceneHandle, placement: () -> CutsceneBasis) {
+        check(stage == null && !started)
+        stage = ServerCutsceneStage(asset, plan.prepared.stageAnimation, level, handle, placement) { actors[it] }
+    }
 
     fun validate(previous: ServerCutsceneRun?) {
         plan.prepared.validateReplacement(previous?.binding)
@@ -95,6 +103,7 @@ internal class ServerCutsceneRun(
         }
         val active = checkNotNull(binding)
         active.placeAt(time, embodied = embodied)
+        stage?.sample(time)
         for (scene in active.stagedScenes) {
             publish(scene, false)
             if (cut && embodied(scene)) onPlacementCut(scene)
@@ -157,13 +166,14 @@ internal class ServerCutsceneRun(
     fun finish(reason: CutsceneResult) {
         if (result != null) return
         result = reason
-        control.use {
-            plan.use {
-                val active = binding
-                if (active != null) {
+        stage.use {
+            control.use {
+                plan.use {
+                    val active = binding ?: return
                     active.close()
                     for (scene in active.stagedScenes) {
-                        if (!scene.isClosed) publish(scene, true)
+                        if (scene.isClosed) continue
+                        publish(scene, true)
                     }
                 }
             }

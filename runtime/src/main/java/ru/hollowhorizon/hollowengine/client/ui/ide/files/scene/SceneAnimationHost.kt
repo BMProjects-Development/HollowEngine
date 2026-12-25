@@ -84,6 +84,17 @@ internal class SceneAnimationHost(
     val participants = SceneParticipants()
 
     init {
+        preview.configurePreview = { scene ->
+            scene.setExtension(SceneTimelinePreview { marker ->
+                val time = document?.animation?.events?.firstOrNull { it.name == marker }?.time
+                val current = session
+                if (time == null || current == null || scene.isClosed) false
+                else {
+                    current.timeline.applyCurrentTime(time)
+                    true
+                }
+            })
+        }
         preview.onSourceChanged = {
             playback.invalidate()
             participants.invalidate()

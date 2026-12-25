@@ -82,7 +82,9 @@ class HollowNarrativeAddon : HollowAddonEntrypoint {
             "playCutsceneNear",
             "playCutsceneHere",
             "skipCutscene",
-            "stopCutscene"
+            "stopCutscene",
+            "cutscene",
+            "onCutsceneEvent"
         ).map { "ru.hollowhorizon.hollowengine.addons.narrative.cutscene.$it" }
     }
 }

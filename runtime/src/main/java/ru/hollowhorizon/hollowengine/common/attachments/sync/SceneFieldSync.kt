@@ -198,7 +198,7 @@ internal class SceneFieldSync {
         return true
     }
 
-    private fun encode(ref: SceneComponentRef<ComponentOwner>, keys: Set<String>): SceneFieldDelta? {
+    internal fun encode(ref: SceneComponentRef<ComponentOwner>, keys: Set<String>?): SceneFieldDelta? {
         val owner = ref.owner
         if (owner.isRemoved) return null
         val component = owner.component(ref.id) as? Component ?: return null

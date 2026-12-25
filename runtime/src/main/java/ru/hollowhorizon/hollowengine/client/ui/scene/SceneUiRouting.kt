@@ -6,10 +6,10 @@ import ru.hollowhorizon.hollowengine.common.attachments.api.sceneObjectOrNull
 import ru.hollowhorizon.hollowengine.common.scene.extensionOrNull
 import ru.hollowhorizon.hollowengine.common.ui.scene.SceneUiActionPacket
 import ru.hollowhorizon.hollowengine.common.ui.scene.UiProjection
+import ru.hollowhorizon.hollowengine.common.ui.scene.SceneUiRequest
 
 internal fun routeSceneUiEvent(projection: UiProjection, event: SceneUiEvent) {
-    val binding = event.serverBinding
-    if (binding == null) {
+    if (event.serverBinding == null) {
         SceneUiEvent.post(event)
         return
     }
@@ -20,7 +20,12 @@ internal fun routeSceneUiEvent(projection: UiProjection, event: SceneUiEvent) {
     val source = projection.resolveSurface() ?: return
     val sourceOwner = source.scene.extensionOrNull<Entity>() ?: return
     SceneUiActionPacket(
-        level.dimension().location().toString(), owner.uuid, node.address, projection.componentId,
-        sourceOwner.uuid, source.componentId, event.node, binding, event.name, event.payload,
+        level.dimension().location().toString(), owner.uuid, sourceOwner.uuid, event.request(projection) ?: return,
     ).send()
+}
+
+fun SceneUiEvent.request(projection: UiProjection): SceneUiRequest? {
+    val host = projection.sceneObject ?: return null
+    val source = projection.resolveSurface() ?: return null
+    return SceneUiRequest(host.address, projection.componentId, source.componentId, node, serverBinding ?: return null, name, payload)
 }

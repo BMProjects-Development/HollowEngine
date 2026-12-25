@@ -139,6 +139,14 @@ class VfxPreviewState(
     internal fun invalidateSource() {
         sourceRevision = -1
     }
+    internal var configurePreview: (Scene) -> Unit = {}
+    internal var runsScripts = false
+        set(value) {
+            if (field == value) return
+            field = value
+            invalidateSource()
+        }
+
     internal var onSourceChanged: (() -> Unit)? = null
     internal var worldSpace: () -> SceneWorldSpace = { SceneWorldSpace.IDENTITY }
     internal var previewRoot by mutableStateOf<SceneObject?>(null)
@@ -183,7 +191,7 @@ class VfxPreviewState(
         val widget = root.hasType<UiWidget>(true)
         val particle = !widget && document.prefab.previewEmitter()
         val movable = !widget && !particle && document.prefab.ownerType == PrefabOwner.SCENE
-        val current = previewRoot?.takeIf { sourceRoot === root &&
+        val current = previewRoot?.takeIf { sourceRoot === root && it.scene.context.runsScripts == runsScripts &&
             (it.scene.transformParent is SceneMotionPreview) == movable &&
             (it.parent?.hasEnabledComponent<UiSurface>() == true) == widget &&
             (it.parent?.hasEnabledComponent<VfxEmitterSpec>() == true) == particle }
@@ -196,9 +204,10 @@ class VfxPreviewState(
             }
             current
         } else {
-            val scene = Scene(ClientSceneContext(placement = worldSpace, runsScripts = false), if (movable) SceneMotionPreview(worldSpace) else null)
+            val scene = Scene(ClientSceneContext(placement = worldSpace, runsScripts = runsScripts), if (movable) SceneMotionPreview(worldSpace) else null)
             try {
                 scene.setExtension(ComponentDefaults())
+                if (runsScripts) configurePreview(scene)
                 val display = if (widget) {
                     scene.create("preview").apply { addComponent<UiSurface>() }.create(root.name)
                 } else if (particle) {

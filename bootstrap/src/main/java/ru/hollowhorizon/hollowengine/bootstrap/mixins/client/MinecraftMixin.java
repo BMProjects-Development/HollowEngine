@@ -75,8 +75,8 @@ public class MinecraftMixin {
         BootstrapRuntimeManager.bridge().onBlitScreen((Minecraft) (Object) this);
     }
 
-    @Inject(method = "stop", at = @At("HEAD"))
-    private void onStopHead(CallbackInfo ci) {
+    @Inject(method = "close", at = @At("HEAD"))
+    private void onCloseHead(CallbackInfo ci) {
         BootstrapRuntimeManager.bridge().onClientStopping((Minecraft) (Object) this);
     }
 

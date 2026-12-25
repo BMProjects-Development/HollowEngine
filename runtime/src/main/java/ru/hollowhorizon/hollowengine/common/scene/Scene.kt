@@ -46,6 +46,11 @@ internal fun <T : Any> entityExtension(type: KClass<T>, entity: Entity?, scope: 
     return type.java.cast(value)
 }
 
+/** Local timeline controls, available only to scripts in an interactive editor preview. */
+fun interface SceneTimelinePreview {
+    fun jumpTo(marker: String): Boolean
+}
+
 /** Context supplied by the owning server, entity, preview, or another scene host. */
 interface SceneContext {
     val side: LogicalSide

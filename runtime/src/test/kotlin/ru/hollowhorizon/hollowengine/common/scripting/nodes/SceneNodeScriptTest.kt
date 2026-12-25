@@ -106,6 +106,44 @@ class SceneNodeScriptTest {
         }
     }
 
+    @RequiresExtension(SceneObject::class)
+    class Observer(path: String, binding: NodeBinding) : NodeScript(path, binding) {
+        @Local val listeners = mutableListOf<() -> Unit>()
+        @Local var calls = 0
+
+        init {
+            subscribeWhileActive {
+                val listener: () -> Unit = { calls++ }
+                listeners += listener
+                AutoCloseable { listeners.remove(listener) }
+            }
+            onStart { listeners.single().invoke() }
+        }
+    }
+
+    @Test
+    fun subscriptionsSurviveStartCompletionAndFollowEachActivation() {
+        val id = ScriptId("pack", "observer.node.kts")
+        TestNodeProgram(id, Observer::class, construct = ::Observer).use { observer ->
+            observer.publish()
+            val script = scene().use { scene ->
+                val branch = scene.create("stage")
+                assertTrue(NodeScriptRuntime.attach(branch, id.qualified))
+                val script = branch.components.values.filterIsInstance<Observer>().single()
+                assertEquals(1, script.calls)
+                script.listeners.single().invoke()
+                assertEquals(2, script.calls)
+                branch.enabled = false
+                assertTrue(script.listeners.isEmpty())
+                branch.enabled = true
+                script.listeners.single().invoke()
+                assertEquals(4, script.calls)
+                script
+            }
+            assertTrue(script.listeners.isEmpty())
+        }
+    }
+
     @Test
     fun failedConstructionLeavesNoComponentOrLiveJobAndDisableIsReversible() {
         val id = ScriptId("pack", "broken.node.kts")
