@@ -17,7 +17,6 @@ import ru.hollowhorizon.hollowengine.client.ui.ide.*
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.HollowIdeLanguageService
 import ru.hollowhorizon.hollowengine.client.ui.inspector.AssetCreateContext
 import ru.hollowhorizon.hollowengine.client.ui.inspector.AssetCreationLocation
-import ru.hollowhorizon.hollowengine.client.ui.inspector.EditorAssetRegistry
 import ru.hollowhorizon.hollowengine.client.ui.inspector.EditorAssetType
 import ru.hollowhorizon.hollowengine.common.addons.HollowAddonExtensions
 import ru.hollowhorizon.hollowengine.common.events.ClientOnly
@@ -40,9 +39,8 @@ private object CutsceneAssetType : EditorAssetType {
 @ClientOnly
 internal object NarrativeClient {
     fun register(extensions: HollowAddonExtensions) {
-        EditorAssetRegistry.register(CutsceneAssetType)
+        extensions.registerIdeAssetType(CutsceneAssetType)
         extensions.onUnload {
-            EditorAssetRegistry.unregister(CutsceneAssetType.id)
             Minecraft.getInstance().execute {
                 WorldSelection.cancel()
                 CutscenePlayer.unload()
@@ -54,11 +52,19 @@ internal object NarrativeClient {
         extensions.registerIdeProjectActions("cutscene", { context ->
             val clean = context.path.replace('\\', '/').trim('/')
             if (context.isDirectory && clean.startsWith("assets/") && clean.length > "assets/".length) {
-                CutsceneTemplate.entries.map { template ->
-                    HollowIdeProjectAction("cutscene_${template.name.lowercase()}", template.label, CutsceneIcon) {
-                        createCutscene(it.ide, template, it.path)
-                    }
-                }
+                listOf(
+                    HollowIdeProjectAction(
+                        id = "cutscene",
+                        label = "hollowengine.gui.ide.cutscene.category",
+                        icon = CutsceneIcon,
+                        section = HollowIdeProjectActionSection.CREATE,
+                        children = CutsceneTemplate.entries.map { template ->
+                            HollowIdeProjectAction("cutscene_${template.name.lowercase()}", template.label, CutsceneIcon) {
+                                createCutscene(it.ide, template, it.path)
+                            }
+                        },
+                    ),
+                )
             } else emptyList()
         })
         extensions.register(UiDefinitionRegistry.builtInOverlays, "speech", DialogueOverlays.speech)

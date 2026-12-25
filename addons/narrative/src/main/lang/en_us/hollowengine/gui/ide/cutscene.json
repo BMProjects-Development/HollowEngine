@@ -21,6 +21,7 @@
   "bindings.incompatible": "Incompatible binding",
   "bindings.search": "Name, ID or UUID",
   "bindings.pick": "Pick in world",
+  "category": "Cutscene",
   "create": "New cutscene",
   "load_failed": "Could not open the cutscene. %s",
   "player_background": "Player view in background",

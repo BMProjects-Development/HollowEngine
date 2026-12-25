@@ -6,9 +6,14 @@ import ru.hollowhorizon.hollowengine.client.keymap.HollowKeys
 import ru.hollowhorizon.hollowengine.client.ui.*
 import ru.hollowhorizon.hollowengine.client.ui.layout.UiRect
 import ru.hollowhorizon.hollowengine.client.ui.notification.HollowNotifications
+import ru.hollowhorizon.hollowengine.client.ui.widgets.ContextMenu
 import ru.hollowhorizon.hollowengine.client.ui.widgets.TextFieldState
+import ru.hollowhorizon.hollowengine.client.ui.widgets.UiDropdownItem
+import ru.hollowhorizon.hollowengine.client.ui.widgets.UiMenuParts
 import ru.hollowhorizon.hollowengine.client.utils.IconHelper
 import ru.hollowhorizon.hollowengine.client.utils.lang
+
+private const val MENU_LANG = "hollowengine.gui.ide.project.menu"
 
 @Composable
 internal fun HollowIdeProjectContextMenu(
@@ -28,124 +33,145 @@ internal fun HollowIdeProjectContextMenu(
     contributedActions: (ProjectContextMenu) -> List<HollowIdeProjectActionEntry> = { emptyList() },
 ) {
     if (menu == null) return
-    var scriptsOpen by remember(menu) { mutableStateOf(false) }
-    var scriptsAnchor by remember(menu) { mutableStateOf<UiRect?>(null) }
-    val closeScripts = { scriptsOpen = false }
-    Popup(
-        anchorBounds = UiRect(menu.x, menu.y, 0f, 0f),
-        alignment = UiPopupAlignment.Cursor,
-        id = "project-context-menu",
-        tags = listOf("dropdown-popup", "project-context-menu"),
-        onDismiss = onDismiss,
-    ) {
-        if (menu.isVirtual) {
-            contributedActions(menu).forEach { action ->
-                ProjectMenuItem(
-                    action.label,
-                    "",
-                    action.icon,
-                    closeScripts,
-                    id = action.id.takeIf(String::isNotEmpty)?.let { "project-action-$it" },
-                ) {
-                    onDismiss()
-                    action.run()
-                }
-            }
-            ProjectMenuItem(
-                "hollowengine.gui.ide.project.copy_path".lang,
-                "",
-                ProjectMenuIcons.COPY,
-                closeScripts,
-                id = "project-copy-path",
-            ) { onCopyPath(menu.path) }
-            return@Popup
-        }
-        ProjectMenuItem("New File", "Alt+Insert", ProjectMenuIcons.NEW_FILE, closeScripts) { onCreateFile(menu.path) }
-        ProjectMenuItem("New Folder", "Alt+Shift+Insert", ProjectMenuIcons.NEW_FOLDER, closeScripts) {
-            onCreateFolder(
-                menu.path
+    val contributed = contributedActions(menu)
+    val items = if (menu.isVirtual) {
+        buildList {
+            contributed.forEach { add(it.toDropdownItem()) }
+            add(
+                UiDropdownItem(
+                    label = "hollowengine.gui.ide.project.copy_path".lang,
+                    mark = UiMenuParts.icon(ProjectMenuIcons.COPY),
+                    separatorBefore = isNotEmpty(),
+                ) { onCopyPath(menu.path) },
             )
         }
-        if (menu.canCreateScripts) {
-            ProjectMenuItem(
-                label = "New Script",
-                shortcut = "›",
-                icon = IconHelper.forFile("script.kts").toString(),
-                onEnter = { scriptsOpen = true },
-                onPlaced = { scriptsAnchor = it },
-            ) { scriptsOpen = !scriptsOpen }
-        }
-        if (menu.canCreateSoundEvents) {
-            ProjectMenuItem(
-                "New Sound Events", "", IconHelper.forFile("sounds.ogg").toString(), closeScripts
-            ) { onCreateSoundEvents(menu.path) }
-        }
-        ProjectMenuItem(
-            "Rename", HollowKeys.RENAME.shortcut.orEmpty(), ProjectMenuIcons.RENAME, closeScripts
-        ) { onRename(menu.path) }
-        ProjectMenuItem(
-            "Copy", HollowKeys.COPY.shortcut.orEmpty(), ProjectMenuIcons.COPY, closeScripts
-        ) { onCopy(menu.path) }
-        ProjectMenuItem(
-            "hollowengine.gui.ide.project.copy_path".lang,
-            "",
-            ProjectMenuIcons.COPY,
-            closeScripts,
-            id = "project-copy-path"
-        ) { onCopyPath(menu.path) }
-        ProjectMenuItem(
-            "Cut", HollowKeys.CUT.shortcut.orEmpty(), ProjectMenuIcons.CUT, closeScripts
-        ) { onCut(menu.path) }
-        ProjectMenuItem("Paste", HollowKeys.PASTE.shortcut.orEmpty(), ProjectMenuIcons.PASTE, closeScripts) {
-            onPaste(
-                menu.path
+    } else {
+        val createContributions = contributed.filter { it.section == HollowIdeProjectActionSection.CREATE }
+        val generalContributions = contributed.filter { it.section == HollowIdeProjectActionSection.GENERAL }
+        val createItems = buildList {
+            add(
+                UiDropdownItem(
+                    label = "$MENU_LANG.file".lang,
+                    mark = UiMenuParts.icon(ProjectMenuIcons.NEW_FILE),
+                    tail = UiMenuParts.shortcut("Alt+Insert"),
+                ) { onCreateFile(menu.path) },
             )
-        }
-        ProjectMenuItem("Show in Explorer", "", ProjectMenuIcons.REVEAL, closeScripts) { onShowInExplorer(menu.path) }
-        ProjectMenuItem(
-            "Delete", HollowKeys.DELETE.shortcut.orEmpty(), ProjectMenuIcons.DELETE, closeScripts
-        ) { onDelete(menu.path) }
-        contributedActions(menu).forEach { action ->
-            ProjectMenuItem(
-                action.label,
-                "",
-                action.icon,
-                closeScripts,
-                id = action.id.takeIf(String::isNotEmpty)?.let { "project-action-$it" },
-            ) {
-                onDismiss()
-                action.run()
+            add(
+                UiDropdownItem(
+                    label = "$MENU_LANG.folder".lang,
+                    mark = UiMenuParts.icon(ProjectMenuIcons.NEW_FOLDER),
+                    tail = UiMenuParts.shortcut("Alt+Shift+Insert"),
+                ) { onCreateFolder(menu.path) },
+            )
+            if (menu.canCreateScripts) {
+                add(
+                    UiDropdownItem(
+                        label = "$MENU_LANG.script".lang,
+                        mark = UiMenuParts.icon(IconHelper.forFile("script.kts").toString()),
+                        separatorBefore = true,
+                        children = scriptTemplates().map { template ->
+                            UiDropdownItem(
+                                label = template.label,
+                                mark = UiMenuParts.icon(template.icon),
+                                tail = UiMenuParts.shortcut(template.extension),
+                            ) { onCreateScript(menu.path, template) }
+                        },
+                    ),
+                )
             }
-        }
-    }
-
-    val anchor = scriptsAnchor
-    if (scriptsOpen && anchor != null) {
-        Popup(
-            anchorBounds = anchor,
-            alignment = SubmenuAlignment,
-            layer = 1,
-            id = "project-new-script-menu",
-            tags = listOf("dropdown-popup", "project-context-menu"),
-            onDismiss = onDismiss,
-        ) {
-            scriptTemplates().forEach { template ->
-                ProjectMenuItem(template.label, template.extension, template.icon) {
-                    onCreateScript(
-                        menu.path, template
+            val assetItems = buildList {
+                if (menu.canCreateSoundEvents) {
+                    add(
+                        UiDropdownItem(
+                            label = "$MENU_LANG.sound_events".lang,
+                            mark = UiMenuParts.icon(IconHelper.forFile("sounds.ogg").toString()),
+                        ) { onCreateSoundEvents(menu.path) },
                     )
                 }
+                createContributions.forEach { add(it.toDropdownItem()) }
+            }
+            assetItems.forEachIndexed { index, item ->
+                add(if (index == 0) item.copy(separatorBefore = true) else item)
+            }
+        }
+        buildList {
+            add(
+                UiDropdownItem(
+                    label = "$MENU_LANG.create".lang,
+                    mark = UiMenuParts.icon(ProjectMenuIcons.NEW_FILE),
+                    children = createItems,
+                ),
+            )
+            add(
+                UiDropdownItem(
+                    label = "$MENU_LANG.rename".lang,
+                    mark = UiMenuParts.icon(ProjectMenuIcons.RENAME),
+                    tail = UiMenuParts.shortcut(HollowKeys.RENAME.shortcut),
+                    separatorBefore = true,
+                ) { onRename(menu.path) },
+            )
+            add(
+                UiDropdownItem(
+                    label = "$MENU_LANG.copy".lang,
+                    mark = UiMenuParts.icon(ProjectMenuIcons.COPY),
+                    tail = UiMenuParts.shortcut(HollowKeys.COPY.shortcut),
+                ) { onCopy(menu.path) },
+            )
+            add(
+                UiDropdownItem(
+                    label = "hollowengine.gui.ide.project.copy_path".lang,
+                    mark = UiMenuParts.icon(ProjectMenuIcons.COPY),
+                ) { onCopyPath(menu.path) },
+            )
+            add(
+                UiDropdownItem(
+                    label = "$MENU_LANG.cut".lang,
+                    mark = UiMenuParts.icon(ProjectMenuIcons.CUT),
+                    tail = UiMenuParts.shortcut(HollowKeys.CUT.shortcut),
+                ) { onCut(menu.path) },
+            )
+            add(
+                UiDropdownItem(
+                    label = "$MENU_LANG.paste".lang,
+                    mark = UiMenuParts.icon(ProjectMenuIcons.PASTE),
+                    tail = UiMenuParts.shortcut(HollowKeys.PASTE.shortcut),
+                ) { onPaste(menu.path) },
+            )
+            add(
+                UiDropdownItem(
+                    label = "hollowengine.gui.ide.project.show_in_explorer".lang,
+                    mark = UiMenuParts.icon(ProjectMenuIcons.REVEAL),
+                    separatorBefore = true,
+                ) { onShowInExplorer(menu.path) },
+            )
+            add(
+                UiDropdownItem(
+                    label = "$MENU_LANG.delete".lang,
+                    mark = UiMenuParts.icon(ProjectMenuIcons.DELETE),
+                    tail = UiMenuParts.shortcut(HollowKeys.DELETE.shortcut),
+                ) { onDelete(menu.path) },
+            )
+            generalContributions.forEachIndexed { index, entry ->
+                val item = entry.toDropdownItem()
+                add(if (index == 0) item.copy(separatorBefore = true) else item)
             }
         }
     }
+
+    ContextMenu(
+        id = "project-context-menu",
+        anchorBounds = UiRect(menu.x, menu.y, 0f, 0f),
+        items = items,
+        alignment = UiPopupAlignment.Cursor,
+        onExpandedChange = { expanded -> if (!expanded) onDismiss() },
+    )
 }
 
-/** Opens a submenu to the right of the item it belongs to, level with it. */
-private val SubmenuAlignment = UiPopupAlignment(
-    anchorHorizontal = UiAlign.END,
-    anchorVertical = UiAlign.START,
-    offsetX = 6f,
-    offsetY = -4f,
+private fun HollowIdeProjectActionEntry.toDropdownItem(): UiDropdownItem = UiDropdownItem(
+    label = label,
+    mark = UiMenuParts.icon(icon),
+    children = children.takeIf { it.isNotEmpty() }?.map { it.toDropdownItem() },
+    onClick = run,
 )
 
 internal const val ProjectNameDialogInputId = "project-name-dialog-input"
@@ -161,12 +187,17 @@ internal fun HollowIdeProjectNameDialog(
     cancelLabel: String = "Cancel",
 ) {
     if (dialog == null) return
-    val fieldState = remember(dialog.action, dialog.path) {
+    val fieldState = remember(dialog.action, dialog.path, dialog.template, dialog.fileCreation) {
         TextFieldState(initialText = dialog.name).apply {
-            if (dialog.action == ProjectNameAction.Rename) {
-                val extensionStart = dialog.name.lastIndexOf('.').takeIf { !dialog.isDirectory && it > 0 }
-                setSelection(0, extensionStart ?: dialog.name.length)
+            val isFolderName = dialog.action == ProjectNameAction.CreateFolder ||
+                (dialog.action == ProjectNameAction.Rename && dialog.isDirectory)
+            val templateExt = dialog.template?.extension?.takeIf { dialog.name.endsWith(it, ignoreCase = true) }
+            val selectionEnd = when {
+                isFolderName -> dialog.name.length
+                templateExt != null -> (dialog.name.length - templateExt.length).coerceAtLeast(0)
+                else -> dialog.name.lastIndexOf('.').takeIf { it > 0 } ?: dialog.name.length
             }
+            setSelection(0, selectionEnd)
         }
     }
     Popup(
@@ -200,36 +231,23 @@ internal fun HollowIdeProjectNameDialog(
             },
         )
         Row(tags = listOf("project-name-dialog-actions")) {
-            ProjectMenuItem(confirmLabel, "", icon = null, action = onConfirm)
-            ProjectMenuItem(cancelLabel, "", icon = null, action = onCancel)
+            DialogActionItem(confirmLabel, onConfirm)
+            DialogActionItem(cancelLabel, onCancel)
         }
     }
 }
 
 @Composable
-private fun ProjectMenuItem(
-    label: String,
-    shortcut: String,
-    icon: String? = null,
-    onEnter: () -> Unit = {},
-    onPlaced: ((UiRect) -> Unit)? = null,
-    id: String? = null,
-    action: () -> Unit,
-) {
+private fun DialogActionItem(label: String, action: () -> Unit) {
     Row(
-        id = id,
         tags = listOf("dropdown-item", "project-context-menu-item"),
         modifier = Modifier.input(hoverable = true, clickable = true).cursor(UiCursorShape.HAND)
-            .alignItems(vertical = UiAlign.CENTER).onEnter { onEnter() }
-            .let { if (onPlaced != null) it.onPlaced(onPlaced) else it }.onClick { event ->
+            .alignItems(vertical = UiAlign.CENTER).onClick { event ->
                 action()
                 event.consume()
-            }) {
-        if (icon != null) Image(icon, tags = listOf("dropdown-item-icon", "project-context-menu-icon"))
+            },
+    ) {
         Text(label, tags = listOf("dropdown-item-label", "project-context-menu-label"))
-        if (shortcut.isNotBlank()) Text(
-            shortcut, tags = listOf("dropdown-item-shortcut", "project-context-menu-shortcut")
-        )
     }
 }
 
@@ -254,9 +272,9 @@ internal data class ProjectNameDialog(
 ) {
     val title: String
         get() = when (action) {
-            ProjectNameAction.CreateFile -> fileCreation?.title ?: template?.let { "New ${it.label}" } ?: "New File"
-            ProjectNameAction.CreateFolder -> "New Folder"
-            ProjectNameAction.Rename -> "Rename"
+            ProjectNameAction.CreateFile -> fileCreation?.title ?: template?.label ?: "$MENU_LANG.file".lang
+            ProjectNameAction.CreateFolder -> "$MENU_LANG.folder".lang
+            ProjectNameAction.Rename -> "$MENU_LANG.rename".lang
         }
 }
 

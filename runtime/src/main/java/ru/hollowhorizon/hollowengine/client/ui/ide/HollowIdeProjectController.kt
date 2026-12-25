@@ -314,7 +314,7 @@ internal class HollowIdeProjectController(
     ) {
         val defaultName = when (action) {
             ProjectNameAction.Rename -> path.substringAfterLast('/')
-            ProjectNameAction.CreateFile -> creation?.suggestedName ?: template?.suggestedFileName ?: "new_file.kts"
+            ProjectNameAction.CreateFile -> creation?.suggestedName ?: template?.suggestedFileName ?: "new_file.txt"
             ProjectNameAction.CreateFolder -> "new_folder"
         }
         val menu = contextMenu

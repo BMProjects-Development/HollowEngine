@@ -127,12 +127,19 @@ fun interface HollowIdeFileActionProvider {
     fun actions(context: HollowIdeFileActionContext): List<HollowIdeFileAction>
 }
 
+enum class HollowIdeProjectActionSection {
+    CREATE,
+    GENERAL,
+}
+
 /** An entry a contributor adds to the right-click menu of the project tree. */
 class HollowIdeProjectAction(
     val id: String,
     val label: String,
     val icon: String? = null,
-    val run: (HollowIdeProjectActionContext) -> Unit,
+    val section: HollowIdeProjectActionSection = HollowIdeProjectActionSection.GENERAL,
+    val children: List<HollowIdeProjectAction> = emptyList(),
+    val run: (HollowIdeProjectActionContext) -> Unit = {},
 ) {
     init {
         require(id.isNotBlank()) { "IDE project action ID cannot be blank" }

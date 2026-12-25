@@ -29,19 +29,28 @@ internal fun registerBuiltinProjectActions() {
             if (!context.isDirectory || !isInsideAssetNamespace(context.path)) {
                 return@HollowIdeProjectActionProvider emptyList()
             }
-            PrefabTemplate.entries.map { template ->
-                val key = if (template == PrefabTemplate.OBJECT) "hollowengine.gui.ide.objects.new_prefab"
-                    else "hollowengine.gui.prefab.new_${template.name.lowercase()}"
+            val prefabIcon = IconHelper.forFile("prefab.prefab").toString()
+            listOf(
                 HollowIdeProjectAction(
-                    id = "new_${template.fileName}",
-                    label = key,
-                    icon = PartIcons.BONE,
-                ) { action ->
-                    action.ide.createFile(action.path, key.lang, template.fileName, ScenePrefab.EXTENSION) {
-                        template.create().bytes()
-                    }
-                }
-            }
+                    id = "prefab",
+                    label = "hollowengine.gui.ide.project.menu.prefab",
+                    icon = prefabIcon,
+                    section = HollowIdeProjectActionSection.CREATE,
+                    children = PrefabTemplate.entries.map { template ->
+                        val key = if (template == PrefabTemplate.OBJECT) "hollowengine.gui.ide.objects.new_prefab"
+                        else "hollowengine.gui.prefab.new_${template.name.lowercase()}"
+                        HollowIdeProjectAction(
+                            id = "new_${template.fileName}",
+                            label = key,
+                            icon = prefabIcon,
+                        ) { action ->
+                            action.ide.createFile(action.path, key.lang, template.fileName, ScenePrefab.EXTENSION) {
+                                template.create().bytes()
+                            }
+                        }
+                    },
+                ),
+            )
         },
     )
     HollowIdeExtensionPoints.PROJECT_ACTIONS.register(
@@ -57,6 +66,7 @@ internal fun registerBuiltinProjectActions() {
                     id = "new_companion_animation",
                     label = "hollowengine.gui.ide.project.new_companion_animation",
                     icon = IconHelper.forFile("animation.anim").toString(),
+                    section = HollowIdeProjectActionSection.CREATE,
                 ) { action ->
                     action.ide.createFile(
                         directory = companionDir,
@@ -73,6 +83,7 @@ internal fun registerBuiltinProjectActions() {
                     id = "new_companion_animator",
                     label = "hollowengine.gui.ide.project.new_companion_animator",
                     icon = IconHelper.forFile("animator.animator").toString(),
+                    section = HollowIdeProjectActionSection.CREATE,
                 ) { action ->
                     action.ide.createFile(
                         directory = companionDir,
@@ -87,6 +98,7 @@ internal fun registerBuiltinProjectActions() {
                     id = "new_companion_file",
                     label = "hollowengine.gui.ide.project.new_companion_file",
                     icon = ProjectMenuIcons.NEW_FILE,
+                    section = HollowIdeProjectActionSection.CREATE,
                 ) { action ->
                     action.ide.createFile(
                         directory = companionDir,

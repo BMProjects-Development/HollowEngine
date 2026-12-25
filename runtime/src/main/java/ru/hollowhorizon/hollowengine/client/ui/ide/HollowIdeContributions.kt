@@ -111,11 +111,23 @@ internal class HollowIdeContributions(
         }
         return HollowIdeExtensionPoints.PROJECT_ACTIONS.registrations.flatMap { registration ->
             registration.call(emptyList()) { it.actions(actionContext) }.map { action ->
-                HollowIdeProjectActionEntry(action.label.lang, action.icon, id = action.id) {
-                    registration.call(Unit) { action.run(actionContext) }
-                }
+                toEntry(action, registration, actionContext)
             }
         }
+    }
+
+    private fun toEntry(
+        action: HollowIdeProjectAction,
+        registration: HollowAddonExtension<HollowIdeProjectActionProvider>,
+        actionContext: HollowIdeProjectActionContext,
+    ): HollowIdeProjectActionEntry = HollowIdeProjectActionEntry(
+        label = action.label.lang,
+        icon = action.icon,
+        id = action.id,
+        section = action.section,
+        children = action.children.map { child -> toEntry(child, registration, actionContext) },
+    ) {
+        registration.call(Unit) { action.run(actionContext) }
     }
 
     private fun installFileType(extension: HollowAddonExtension<HollowIdeFileType>) {
@@ -159,5 +171,7 @@ internal class HollowIdeProjectActionEntry(
     val label: String,
     val icon: String?,
     val id: String = "",
-    val run: () -> Unit,
+    val section: HollowIdeProjectActionSection = HollowIdeProjectActionSection.GENERAL,
+    val children: List<HollowIdeProjectActionEntry> = emptyList(),
+    val run: () -> Unit = {},
 )

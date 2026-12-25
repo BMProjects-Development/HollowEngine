@@ -327,12 +327,15 @@ class WorldObjectSceneTreeTest {
                 override val ide = fakeIde
                 override val path = targetPath
                 override val isDirectory = directory
-            }).map { it.id }
+            })
 
         val templates = listOf("new_prefab", "new_scene", "new_widget", "new_particle")
-        assertEquals(templates, actionsFor("assets/test", directory = true))
-        assertEquals(templates, actionsFor("assets/test/prefabs", directory = true))
-        assertEquals(templates, actionsFor("assets/test/ui", directory = true))
+        for (dir in listOf("assets/test", "assets/test/prefabs", "assets/test/ui")) {
+            val group = actionsFor(dir, directory = true).single()
+            assertEquals("prefab", group.id)
+            assertEquals(HollowIdeProjectActionSection.CREATE, group.section)
+            assertEquals(templates, group.children.map { it.id })
+        }
         assertTrue(actionsFor("assets", directory = true).isEmpty())
         assertTrue(actionsFor("", directory = true).isEmpty())
         assertTrue(actionsFor("data/test", directory = true).isEmpty())

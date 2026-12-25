@@ -21,6 +21,7 @@
   "bindings.incompatible": "Несовместимая привязка",
   "bindings.search": "Имя, ID или UUID",
   "bindings.pick": "Выбрать в мире",
+  "category": "Катсцена",
   "create": "Создать катсцену",
   "load_failed": "Не удалось открыть катсцену. %s",
   "player_background": "Вид игрока на фоне",
