@@ -19,6 +19,7 @@ internal fun assetFileTypeId(
     forceText && bytes.isProbablyText() -> AssetTextFileTypeId
     forceText -> null
     scope == AssetResourceScope.CLIENT && path.endsWith(".material", true) -> "material"
+    scope == AssetResourceScope.CLIENT && path.endsWith(".shadergraph", true) -> "shadergraph"
     scope == AssetResourceScope.CLIENT && path.isVanillaJsonModel() -> AssetJsonModelFileTypeId
     scope == AssetResourceScope.CLIENT && HollowModelManager.supports(path) -> "model"
     scope == AssetResourceScope.CLIENT && path.isAudio() -> AssetAudioFileTypeId

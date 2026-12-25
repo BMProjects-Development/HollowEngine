@@ -71,6 +71,7 @@ class HollowUiSurface(
         x: Float,
         y: Float,
         nowNanos: Long = 0L,
+        hoverModifiers: Int = 0,
     ): HollowUiFrame {
         check(hasContent) { "UI content has not been set" }
         val profile = profiler.beginFrame()
@@ -78,7 +79,7 @@ class HollowUiSurface(
         if (viewport.width != width || viewport.height != height) viewport = UiRect(0f, 0f, width, height)
         runtime.prepareFrame(nowNanos / NanosPerMillisecond)
         val root = composition.frameRoot(nowNanos, profile)
-        return runtime.frame(root, width, height, x, y, nowNanos, profile)
+        return runtime.frame(root, width, height, x, y, nowNanos, profile, hoverModifiers)
     }
 
     override fun close() {

@@ -5,6 +5,7 @@ import com.sun.jna.Pointer
 import net.minecraft.client.Minecraft
 import org.lwjgl.glfw.GLFWNativeWin32
 import ru.hollowhorizon.hollowengine.HollowEngine
+import ru.hollowhorizon.hollowengine.client.ui.ide.files.shadergraph.ShaderAssetChanges
 import java.awt.Toolkit
 import java.awt.datatransfer.*
 import java.io.ByteArrayInputStream
@@ -104,6 +105,7 @@ internal object HollowIdeFileClipboard : ClipboardOwner {
 
     private fun pasteRealFiles(payload: HollowIdeClipboardPayload, targetDir: Path): Boolean {
         var pasted = false
+        val shaders = ShaderAssetChanges()
         val realTarget = targetDir.toRealPath()
         payload.files.forEach { sourceFile ->
             val source = sourceFile.toPath()
@@ -112,6 +114,7 @@ internal object HollowIdeFileClipboard : ClipboardOwner {
             val copied = runCatching {
                 if (realTarget.swallowedBy(source.toRealPath())) return@forEach
                 if (payload.cut) {
+                    shaders.collect(source)
                     moveClipboardFile(source, destination)
                 } else if (Files.isDirectory(source, LinkOption.NOFOLLOW_LINKS)) {
                     source.copyDirectory(destination)
@@ -124,7 +127,9 @@ internal object HollowIdeFileClipboard : ClipboardOwner {
             if (!copied) return@forEach
 
             pasted = true
+            shaders.collect(destination)
         }
+        shaders.publish()
         if (payload.cut) internal = null
         return pasted
     }

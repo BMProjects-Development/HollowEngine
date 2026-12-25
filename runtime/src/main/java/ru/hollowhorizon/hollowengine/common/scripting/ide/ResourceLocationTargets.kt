@@ -21,7 +21,7 @@ import java.util.concurrent.ConcurrentHashMap
 object ResourceLocationTargets {
     private const val CacheNanos = 1_000_000_000L
     private val LocationPattern = Regex("^[a-z0-9_.-]+:[a-z0-9_./-]+$")
-    private val TextExtensions = listOf(".hss", ".json", ".kts", ".kt", ".txt", ".mcmeta", ".fsh", ".vsh", ".svg")
+    private val TextExtensions = listOf(".hss", ".json", ".kts", ".kt", ".txt", ".mcmeta", ".fsh", ".vsh", ".slang", ".svg")
 
     private val targets = ConcurrentHashMap<String, CachedTarget>()
 

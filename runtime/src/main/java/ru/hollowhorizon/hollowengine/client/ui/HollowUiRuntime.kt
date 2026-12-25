@@ -255,6 +255,7 @@ class HollowUiRuntime(
         mouseY: Float,
         nowNanos: Long,
         profile: UiProfileFrame?,
+        hoverModifiers: Int = 0,
     ): HollowUiFrame {
         val nowMillis = nowNanos / NanosPerMillisecond
         input.prepareRoot(root, isClosing, closingRoots)
@@ -268,7 +269,7 @@ class HollowUiRuntime(
         val frame = buildFrame(root, width, height, nowMillis, seconds, profile)
         val inputStartedAt = if (profile != null) System.nanoTime() else 0L
         input.updateHover(frame, mouseX, mouseY, ::dispatchUiEvent)
-        input.dispatchHover(frame, mouseX, mouseY, ::dispatchUiEvent)
+        input.dispatchHover(frame, mouseX, mouseY, ::dispatchUiEvent, hoverModifiers)
         if (profile != null) profile.inputNanos += System.nanoTime() - inputStartedAt
         lastFrame = frame
         applyPendingFocus(frame)

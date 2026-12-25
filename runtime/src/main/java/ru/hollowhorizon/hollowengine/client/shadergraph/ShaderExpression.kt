@@ -37,7 +37,11 @@ class ShaderExpression private constructor(
     val variables: List<String> = tokens.filter { it.kind == ShaderTokenKind.VARIABLE }.map { it.text }.distinct()
 
     /** The GLSL of the expression with each name read through [codeOf], or null when the text is not valid. */
-    fun glsl(codeOf: (String) -> String): String? {
+    fun glsl(codeOf: (String) -> String): String? = emit(emptyMap(), codeOf)
+
+    fun slang(codeOf: (String) -> String): String? = emit(slangNames, codeOf)
+
+    private fun emit(names: Map<String, String>, codeOf: (String) -> String): String? {
         if (error != null) return null
         return buildString {
             tokens.forEach { token ->
@@ -51,6 +55,7 @@ class ShaderExpression private constructor(
                         else -> append(' ').append(token.text).append(' ')
                     }
 
+                    ShaderTokenKind.FUNCTION -> append(names[token.text] ?: token.text)
                     ShaderTokenKind.END -> Unit
                     else -> append(token.text)
                 }
@@ -70,6 +75,12 @@ class ShaderExpression private constructor(
     }
 
     companion object {
+        internal val slangNames = mapOf(
+            "vec2" to "float2", "vec3" to "float3", "vec4" to "float4",
+            "mix" to "lerp", "fract" to "frac", "mod" to "sg_mod", "atan" to "sg_atan",
+            "inversesqrt" to "rsqrt", "dFdx" to "ddx", "dFdy" to "ddy",
+        )
+
         /** The functions an expression can call, with their parameters, for completion. */
         val Functions: Map<String, String> = linkedMapOf(
             "sin" to "(x)", "cos" to "(x)", "tan" to "(x)", "asin" to "(x)", "acos" to "(x)", "atan" to "(y, x)",
@@ -82,6 +93,9 @@ class ShaderExpression private constructor(
             "cross" to "(a, b)", "normalize" to "(v)", "reflect" to "(i, n)", "refract" to "(i, n, eta)",
             "float" to "(x)", "vec2" to "(x, y)", "vec3" to "(x, y, z)", "vec4" to "(x, y, z, w)",
             "dFdx" to "(x)", "dFdy" to "(x)", "fwidth" to "(x)",
+            "float2" to "(x, y)", "float3" to "(x, y, z)", "float4" to "(x, y, z, w)",
+            "lerp" to "(a, b, t)", "frac" to "(x)", "saturate" to "(x)", "rsqrt" to "(x)",
+            "atan2" to "(y, x)", "ddx" to "(x)", "ddy" to "(x)",
         )
 
         /** Names that read as numbers, and the number each is written as. */
@@ -334,9 +348,9 @@ private class Parser(private val tokens: List<ShaderToken>, private val widthOf:
 
     private fun resultWidth(function: String, arguments: List<Int>): Int = when (function) {
         "length", "distance", "dot", "float" -> 1
-        "vec2" -> 2
-        "vec3", "cross" -> 3
-        "vec4" -> 4
+        "vec2", "float2" -> 2
+        "vec3", "float3", "cross" -> 3
+        "vec4", "float4" -> 4
         else -> arguments.fold(1, ::widest)
     }
 

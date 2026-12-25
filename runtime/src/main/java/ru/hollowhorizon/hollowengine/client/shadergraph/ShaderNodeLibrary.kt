@@ -13,12 +13,16 @@ object ShaderNodeLibrary {
     const val POST_OUTPUT = "hollowengine:output/post"
     const val PROPERTY = "hollowengine:input/property"
     const val EXPRESSION = ShaderMathNodes.EXPRESSION
+    const val SLANG_INLINE = "hollowengine:slang/inline"
+    const val SLANG_FILE = "hollowengine:slang/file"
+    const val SLANG_CONSTANT = "hollowengine:slang/constant"
     const val REROUTE = "hollowengine:reroute"
     const val REROUTE_INPUT = "In"
     const val REROUTE_OUTPUT = "Out"
 
     val all: List<ShaderNodeType> by lazy {
-        inputs() + uv() + texture() + postNodes + output() + ShaderMathNodes.all + ShaderNormalNodes.all + ShaderRayNodes.all + reroute()
+        inputs() + uv() + texture() + postNodes + output() + ShaderMathNodes.all + ShaderNormalNodes.all +
+            ShaderRayNodes.all + slangNodes + reroute() + functionReturnNode
     }
 
     /** What a new graph of [target] starts as. */
@@ -188,8 +192,8 @@ object ShaderNodeLibrary {
             val uv = input("UV", type = VEC2, fallback = ShaderInput.TEXTURE_UV)
             output("RGBA", VEC4) {
                 val at = sampledUv(uv.code, uv.linked, toggle("flip_x"), toggle("flip_y"))
-                if (graph.target == ShaderTarget.POST && texture.code == ShaderInput.MAIN_TEXTURE.glsl) "sg_source($at)"
-                else if (vertex) "textureLod(${texture.code}, $at, 0.0)" else "texture(${texture.code}, $at)"
+                if (effectiveTarget == ShaderTarget.POST && texture.code == ShaderInput.MAIN_TEXTURE.glsl) "sg_source($at)"
+                else if (vertex) "${texture.code}.SampleLevel($at, 0.0)" else "${texture.code}.Sample($at)"
             }
             output("RGB", VEC3) { "${output("RGBA")}.rgb" }
             output("A", FLOAT) { "${output("RGBA")}.a" }
@@ -205,7 +209,7 @@ object ShaderNodeLibrary {
         fun flip(of: String): String {
             val x = if (flipX) "1.0 - $of.x" else "$of.x"
             val y = if (flipY) "1.0 - $of.y" else "$of.y"
-            return "vec2($x, $y)"
+            return "float2($x, $y)"
         }
         return if (linked) flip("($uv)") else "${ShaderInput.FRAME_UV.glsl}(${flip(ShaderInput.UV.glsl)})"
     }

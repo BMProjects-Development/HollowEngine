@@ -68,6 +68,43 @@ Example from `energy_orb.material`:
 local * 1.6 + vec3(0.0, time * 0.35, time * 0.2)
 ```
 
+### Expressions and functions
+
+**fx** accepts a single Slang expression without `return`. For example, `0.5 + 0.5 * sin(time * speed)` oscillates between 0 and 1. The built-in input `time` supplies the clock and the material property `speed` controls the frequency. If the result type is ambiguous, select an explicit type instead of **auto**.
+
+In `hollowengine:materials/examples/pulse_waves.material` the Slang function `waves` supplies the color. The graph `pulse.shadergraph` modulates emission through **Multiply**.
+
+![Moving waves and pulsing emission in the pulse_waves material](/hollowengine/pictures/vfx/pulse-waves.gif)
+
+The **Functions** menu lists functions in `assets/<modid>/shaders/`. A `.shadergraph` defines a graph with parameters and a single result. Each supported overload in a `.slang` file gets its own node. An `out` parameter adds an output, while `inout` adds both an input and an output. A `void` function needs at least one output.
+
+### Slang code
+
+Install the **HollowEngine SDK** addon to edit and compile materials. Project export includes the translated GLSL shaders, so players only need the engine and the exported addon. Export again after changing the graph or its dependencies.
+
+**Slang Code** takes a function body. This example uses `float2 uv` and `float time` as inputs and returns a `float3`.
+
+```hlsl
+float wave = 0.5 + 0.5 * sin(uv.x * 18.0 + uv.y * 6.0 - time * 3.0);
+return lerp(float3(0.03, 0.15, 0.34), float3(0.28, 0.94, 0.88), wave);
+```
+
+**Slang File** reads the signature from the source. At the top of a file, `import project.palette;` includes the declarations from `assets/project/shaders/palette.slang`. Circular dependencies and preprocessor directives are unsupported. Use `tex.SampleLevel(uv, 0)` for vertex texture reads.
+
+### Script constants
+
+Each distinct **Slang Constant** name adds one `float4` to the graph buffer. For example, a node named `tint` exposes `he.tint.rgb` in graph code. Materials that declare the same name share its value on the client. Use **Property** for values specific to each effect instance.
+
+```kotlin
+@file:ClientSide
+
+import ru.hollowhorizon.hollowengine.client.shadergraph.ShaderGraphConstants
+
+ShaderGraphConstants.set("tint", 0.2f, 0.8f, 1f, 1f)
+```
+
+The next draw uses the new value without recompilation. `ShaderGraphConstants.clear("tint")` resets it to zero.
+
 ### Values on nodes
 
 A number typed into an unconnected pin is baked into the shader as a literal. It is not a uniform, so it cannot be changed by an effect at runtime. To make a value adjustable, use a **Property**.

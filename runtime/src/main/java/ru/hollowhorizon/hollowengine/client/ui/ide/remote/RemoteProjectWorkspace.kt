@@ -140,12 +140,29 @@ internal class RemoteProjectWorkspace(
         ), true)
     }
 
-    fun openDefinition(project: RemoteProjectAnalysis, path: String, onOpened: (HollowIdeOpenFile) -> Unit) {
+    fun openDefinition(project: RemoteProjectAnalysis, path: String, accept: () -> Boolean, onOpened: (HollowIdeOpenFile) -> Unit) {
         if (analysis !== project || projectName == null) {
             notifyRemoteProjectError(RemoteProjectError.DISCONNECTED)
             return
         }
-        open(path, onOpened)
+        loadFile(path) { file, error ->
+            if (!accept()) return@loadFile
+            if (file != null) {
+                openTab(file, true)
+                onOpened(file)
+            } else if (error != null && error != RemoteProjectError.DISCONNECTED) notifyRemoteProjectError(error)
+        }
+    }
+
+    fun isCurrent(project: RemoteProjectAnalysis): Boolean = analysis === project && projectName != null
+
+    /** Loads a history destination without changing the focused tab until the jump is accepted. */
+    fun loadNavigationFile(project: RemoteProjectAnalysis, path: String, completed: (HollowIdeOpenFile?) -> Unit) {
+        if (!isCurrent(project)) {
+            completed(null)
+            return
+        }
+        loadFile(path) { file, _ -> completed(file?.takeIf { isCurrent(project) }) }
     }
 
     fun mutate(command: RemoteProjectCommand, completed: () -> Unit = {}) {

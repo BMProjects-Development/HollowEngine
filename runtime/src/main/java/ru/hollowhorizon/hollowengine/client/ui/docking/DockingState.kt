@@ -15,14 +15,22 @@ class DockingState {
     internal var canDetachItem: (DockItem) -> Boolean = { true }
     internal var onDetachItem: ((DockItem) -> Unit)? = null
     internal var onDetachedFocus: ((String) -> Unit)? = null
+    internal var onFocusChanged: (String?, String?) -> Unit = { _, _ -> }
 
     var root: DockNode? by mutableStateOf(null)
         private set
 
     val floatingWindows = mutableStateListOf<FloatingDockWindow>()
 
-    var focusedItemId: String? by mutableStateOf(null)
-        internal set
+    private var focusedItem by mutableStateOf<String?>(null)
+    var focusedItemId: String?
+        get() = focusedItem
+        internal set(value) {
+            val previous = focusedItem
+            if (previous == value) return
+            focusedItem = value
+            onFocusChanged(previous, value)
+        }
 
     var draggedWindowId: String? by mutableStateOf(null)
         private set

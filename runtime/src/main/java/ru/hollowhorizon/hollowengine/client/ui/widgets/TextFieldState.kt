@@ -222,6 +222,12 @@ class TextFieldState(
         if (caretRanges.last() != previous) breakHistoryGroup()
     }
 
+    /** Reveals a search hit around the requested screen height, clamping to the document's end. */
+    internal fun moveCaretNearTop(position: Int, screenY: Float) {
+        moveCaret(position)
+        autoScroll.alignNextCaret(caret, screenY)
+    }
+
     fun moveCarets(transform: (UiTextCaret) -> Int, select: Boolean = false) {
         val next = activeCaretRanges().map { range ->
             val position = folding.visibleOffset(transform(range).coerceIn(0, text.length), range.position)

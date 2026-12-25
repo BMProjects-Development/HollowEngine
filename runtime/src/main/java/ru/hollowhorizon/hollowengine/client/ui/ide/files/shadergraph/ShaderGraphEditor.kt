@@ -45,10 +45,11 @@ internal fun ShaderGraphEditor(file: HollowIdeOpenFile) {
 
     val graph = document.graph
     val kinds = ShaderNodeTypes.revision
-    val code = remember(document.revision, kinds) { ShaderGraphCompiler.compile(graph) }
+    val revision = Triple(document.revision, kinds, ShaderMaterials.slangVersion)
+    val code = remember(revision) { ShaderGraphCompiler.compile(graph) }
     val diagnostics = code.diagnostics + listOfNotNull(previewError)
     val problems = diagnostics.filter { it.node != null }.groupBy { it.node!! }
-    previews.show(graph, document.revision to kinds, code.inputs)
+    previews.show(graph, revision, code.inputs)
 
     // A group taken apart, from the inspector or by undo, leaves its nodes selected on their own.
     val selection = state.editor.selection.let { current ->
@@ -70,34 +71,41 @@ internal fun ShaderGraphEditor(file: HollowIdeOpenFile) {
     val model = ShaderGraphEditorModel(document, code, scene) { controller.select(it) }
     controller.model = model
 
-    val actions = object : ShaderNodeActions {
-        override fun toggleCollapsed(node: String) {
-            val collapsed = document.graph.node(node)?.collapsed ?: return
-            document.edit { it.withCollapsed(node, !collapsed) }
-        }
-
-        override fun setValue(node: String, pin: String, values: List<Float>) =
-            document.edit { it.withValue(node, pin, values) }
-
-        override fun setOption(node: String, option: String, value: String) =
-            document.edit { it.withOption(node, option, value) }
-
-        override fun openMenu(screenX: Float, screenY: Float, items: List<UiDropdownItem>) {
-            controller.menu = GraphMenu(screenX, screenY, items)
-        }
-
-        override fun beginGesture() = document.beginGesture()
-        override fun endGesture() = document.endGesture()
-    }
+    val actions = remember(document, controller) { GraphNodeActions(document, controller) }
 
     Box(
         modifier = Modifier.size(100.percent, 100.percent).style(GraphNodesStylesheet).focusScope()
             .drawBehind(key = previews) { drawGl { previews.render() } },
     ) {
-        GraphEditorCanvas(controller, Modifier.size(100.percent, 100.percent)) {
+        GraphEditorCanvas(controller, Modifier.size(100.percent, 100.percent).slangDrop(document, controller)) {
             ShaderGraphSceneView(graph, model, controller, code.types, problems, previews, actions)
         }
     }
 }
 
 internal fun graphText(name: String): String = "hollowengine.gui.shadergraph.$name".lang
+
+internal class GraphNodeActions(
+    private val document: HollowIdeShaderGraphDocument,
+    private val controller: GraphEditorController,
+) : ShaderNodeActions {
+    override fun editGraph(edit: (ShaderGraph) -> ShaderGraph) = document.edit(change = edit)
+
+    override fun toggleCollapsed(node: String) {
+        val collapsed = document.graph.node(node)?.collapsed ?: return
+        document.edit { it.withCollapsed(node, !collapsed) }
+    }
+
+    override fun setValue(node: String, pin: String, values: List<Float>) =
+        document.edit { it.withValue(node, pin, values) }
+
+    override fun setOption(node: String, option: String, value: String) =
+        document.edit { it.withOption(node, option, value) }
+
+    override fun openMenu(screenX: Float, screenY: Float, items: List<UiDropdownItem>) {
+        controller.menu = GraphMenu(screenX, screenY, items)
+    }
+
+    override fun beginGesture() = document.beginGesture()
+    override fun endGesture() = document.endGesture()
+}

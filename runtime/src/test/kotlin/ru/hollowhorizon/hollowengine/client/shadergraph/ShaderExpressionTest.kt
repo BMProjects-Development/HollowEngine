@@ -62,6 +62,6 @@ class ShaderExpressionTest {
         val code = ShaderGraphCompiler.compile(graph)
 
         assertEquals(ShaderProblem.INVALID_EXPRESSION, code.diagnostics.single().problem)
-        assertTrue(code.fragment.text.contains("vec3 sg_0_Out = vec3(0.0);"), code.fragment.text)
+        assertTrue(code.fragment.text.contains("float3 sg_0_Out = float3(0.0);"), code.fragment.text)
     }
 }

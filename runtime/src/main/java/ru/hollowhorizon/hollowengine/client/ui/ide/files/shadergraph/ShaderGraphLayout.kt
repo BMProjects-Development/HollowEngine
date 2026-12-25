@@ -15,6 +15,26 @@ internal sealed interface ShaderNodeRow {
         override val height get() = ShaderNodeLayout.ROW
     }
 
+    data class Ports(val output: Boolean, override val top: Float) : ShaderNodeRow {
+        override val height get() = ShaderNodeLayout.ROW
+    }
+
+    data class AddPort(val output: Boolean, override val top: Float) : ShaderNodeRow {
+        override val height get() = ShaderNodeLayout.FIELD_ROW
+    }
+
+    data class CodeHeader(override val top: Float) : ShaderNodeRow {
+        override val height get() = ShaderNodeLayout.ROW
+    }
+
+    data class Expression(val name: String, override val top: Float) : ShaderNodeRow {
+        override val height get() = ShaderNodeLayout.FIELD_ROW
+    }
+
+    data class Port(val pin: SlangPin, val output: Boolean, val primary: Boolean, override val top: Float) : ShaderNodeRow {
+        override val height get() = ShaderNodeLayout.FIELD_ROW
+    }
+
     data class Option(
         val name: String,
         val kind: ShaderOptionKind,
@@ -71,14 +91,16 @@ internal class ShaderNodeBox(
             is ShaderNodeRow.Output -> GraphPin(node.id, row.name, true, node.x + width, y)
             is ShaderNodeRow.Input -> GraphPin(node.id, row.pin.name, false, node.x, y)
             is ShaderNodeRow.Value -> GraphPin(node.id, row.pin.name, false, node.x, y)
-            is ShaderNodeRow.Option -> null
+            is ShaderNodeRow.Port -> GraphPin(node.id, row.pin.name, row.output, if (row.output) node.x + width else node.x, y)
+            is ShaderNodeRow.Ports, is ShaderNodeRow.AddPort, is ShaderNodeRow.CodeHeader,
+            is ShaderNodeRow.Expression, is ShaderNodeRow.Option -> null
         }
     }
 
     /** A collapsed node has no rows, so what is linked to it reaches the middle of its title bar. */
     private fun collapsedPins(): List<GraphPin> {
         val y = node.y + ShaderNodeLayout.COLLAPSED / 2f
-        return kind.outputs.map { GraphPin(node.id, it.name, true, node.x + width, y) } +
+        return kind.outputs(node).map { GraphPin(node.id, it.name, true, node.x + width, y) } +
                 kind.inputs(node).map { GraphPin(node.id, it.name, false, node.x, y) }
     }
 }
@@ -89,6 +111,7 @@ internal object ShaderNodeLayout {
     const val HEADER = GraphNodeMetrics.HEADER
     const val ROW = GraphNodeMetrics.ROW
     const val FIELD_ROW = GraphNodeMetrics.FIELD_ROW
+    const val CODE_ROW = 104f
     const val INSET = GraphNodeMetrics.INSET
     const val PADDING = GraphNodeMetrics.PADDING
     const val REROUTE = GraphNodeMetrics.REROUTE
@@ -98,17 +121,44 @@ internal object ShaderNodeLayout {
         if (node.collapsed) return ShaderNodeBox(node, kind, WIDTH, COLLAPSED, emptyList(), 0f, 0f, 0f)
         val rows = ArrayList<ShaderNodeRow>()
         var y = HEADER + PADDING
-        kind.outputs.forEach { output ->
+        val signature = node.slangSignature()
+        val editable = kind.id == ShaderNodeLibrary.SLANG_INLINE
+        fun ports(pins: List<SlangPin>, output: Boolean) {
+            if (!editable && pins.isEmpty()) return
+            rows += ShaderNodeRow.Ports(output, y)
+            y += ROW
+            for (pin in pins) {
+                rows += ShaderNodeRow.Port(pin, output, output && pin == signature?.result, y)
+                y += FIELD_ROW
+                if (!output && pin.type.isVector && node.pinExpression(pin.name) != null && graph.linkInto(node.id, pin.name) == null) {
+                    rows += ShaderNodeRow.Expression(pin.name, y)
+                    y += FIELD_ROW
+                }
+            }
+            if (editable) {
+                rows += ShaderNodeRow.AddPort(output, y)
+                y += FIELD_ROW
+            }
+        }
+        if (signature != null && editable) {
+            ports(signature.inputs, output = false)
+            rows += ShaderNodeRow.CodeHeader(y)
+            y += ROW
+        } else if (signature == null) kind.outputs(node).forEach { output ->
             rows += ShaderNodeRow.Output(output.name, y)
             y += ROW
         }
         kind.options.forEach { option ->
-            rows += ShaderNodeRow.Option(option.name, option.kind, y, FIELD_ROW)
-            y += FIELD_ROW
+            val height = if (option.kind == ShaderOptionKind.SLANG) CODE_ROW else FIELD_ROW
+            rows += ShaderNodeRow.Option(option.name, option.kind, y, height)
+            y += height
         }
-        kind.inputs(node).forEach { pin ->
+        if (signature != null) {
+            if (!editable) ports(signature.inputs, output = false)
+            ports(signature.outputs, output = true)
+        } else kind.inputs(node).forEach { pin ->
             val linked = graph.linkInto(node.id, pin.name) != null
-            val row = if (linked || pin.fallback != null || pin.type.fixed == ShaderType.TEXTURE) {
+            val row = if (linked || pin.fallback != null && node.pinExpression(pin.name) == null || pin.type.fixed == ShaderType.TEXTURE) {
                 ShaderNodeRow.Input(pin, y)
             } else {
                 ShaderNodeRow.Value(pin, components(node, pin, types), y)
@@ -117,11 +167,16 @@ internal object ShaderNodeLayout {
             y += row.height
         }
         y += PADDING
-        val preview = if (kind.showsPreview(node)) WIDTH - INSET * 2 else 0f
+        val width = when {
+            signature != null || kind.id == ShaderNodeLibrary.SLANG_FILE || kind.id == ShaderNodeLibrary.SLANG_INLINE -> WIDTH * 1.65f
+            node.options.keys.any { it.startsWith("expr.") } -> WIDTH * 1.55f
+            else -> WIDTH
+        }
+        val preview = if (kind.showsPreview(node)) width - INSET * 2 else 0f
         val previewHeight = if (graph.target == ShaderTarget.POST) preview * ShaderGraphPreview.SCREEN_ASPECT else preview
         val previewTop = y
         if (preview > 0f) y += previewHeight + PADDING
-        return ShaderNodeBox(node, kind, WIDTH, y, rows, preview, previewHeight, previewTop)
+        return ShaderNodeBox(node, kind, width, y, rows, preview, previewHeight, previewTop)
     }
 
     private fun components(node: ShaderGraphNode, pin: ShaderPinSpec, types: ShaderGraphTypes): Int {

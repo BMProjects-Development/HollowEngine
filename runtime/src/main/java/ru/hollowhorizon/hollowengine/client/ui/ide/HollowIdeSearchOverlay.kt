@@ -7,6 +7,7 @@ import org.lwjgl.glfw.GLFW
 import ru.hollowhorizon.hollowengine.client.ui.*
 import ru.hollowhorizon.hollowengine.client.ui.layout.UiRect
 import ru.hollowhorizon.hollowengine.client.ui.notification.HollowNotifications
+import ru.hollowhorizon.hollowengine.client.ui.widgets.normalizeEditorLineEndings
 import ru.hollowhorizon.hollowengine.client.ui.widgets.tooltipOnHover
 import ru.hollowhorizon.hollowengine.client.utils.IconHelper
 import ru.hollowhorizon.hollowengine.client.utils.lang
@@ -15,8 +16,9 @@ import kotlin.time.Duration.Companion.milliseconds
 
 internal const val SearchOverlayInputId = "ide-search-overlay-input"
 
-/** Which half of the project a query is aimed at. */
+/** Which part of the project a query is aimed at. */
 internal enum class HollowIdeSearchScope(private val labelKey: String, private val tooltipKey: String) {
+    ALL(SearchLang.ALL, SearchLang.ALL_HINT),
     FILES(SearchLang.FILES, SearchLang.FILES_HINT),
     TEXT(SearchLang.TEXT, SearchLang.TEXT_HINT);
 
@@ -27,6 +29,9 @@ internal enum class HollowIdeSearchScope(private val labelKey: String, private v
 internal object SearchLang {
     private const val ROOT = "hollowengine.gui.ide.search."
 
+    const val ALL = ROOT + "all"
+    const val ALL_HINT = ROOT + "all_hint"
+    const val DOUBLE_SHIFT = ROOT + "double_shift"
     const val EMPTY = ROOT + "empty"
     const val FAILED = ROOT + "failed"
     const val FILES = ROOT + "files"
@@ -76,8 +81,9 @@ internal class HollowIdeSearchController {
     private val coroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var job: Job? = null
 
-    fun open(seed: String?) {
+    fun open(seed: String?, initialScope: HollowIdeSearchScope = scope) {
         visible = true
+        scope = initialScope
         if (!seed.isNullOrBlank() && '\n' !in seed) {
             query = seed
         }
@@ -116,9 +122,9 @@ internal class HollowIdeSearchController {
     private fun restart() {
         job?.cancel()
         selectedIndex = 0
+        results.clear()
         val current = query.trim()
         if (current.isEmpty()) {
-            results.clear()
             searching = false
             return
         }
@@ -129,10 +135,15 @@ internal class HollowIdeSearchController {
             ensureActive()
             val found = runCatching {
                 when (activeScope) {
+                    HollowIdeSearchScope.ALL -> {
+                        val files = searchFileNames(current)
+                        files + searchFileContents(current, SearchMaxResults - files.size)
+                    }
                     HollowIdeSearchScope.FILES -> searchFileNames(current)
                     HollowIdeSearchScope.TEXT -> searchFileContents(current)
                 }
             }.getOrElse { failure ->
+                if (failure is CancellationException) throw failure
                 HollowNotifications.error(SearchLang.FAILED.lang(failure.message ?: failure::class.simpleName.orEmpty()))
                 emptyList()
             }
@@ -152,10 +163,14 @@ private const val SearchDebounceMillis = 140L
 private const val SearchMaxResults = 200
 private const val SearchMaxFileBytes = 2 * 1024 * 1024L
 
-private fun searchFileNames(query: String): List<HollowIdeSearchResult> {
+private suspend fun searchFileNames(query: String): List<HollowIdeSearchResult> {
     val needle = query.replace('\\', '/')
+    val context = currentCoroutineContext()
     return projectFiles()
-        .map { it.toReadablePath() }
+        .map {
+            context.ensureActive()
+            it.toReadablePath()
+        }
         .filter { it.contains(needle, ignoreCase = true) }
         .sortedWith(
             compareByDescending<String> { it.substringAfterLast('/').contains(needle, ignoreCase = true) }
@@ -183,16 +198,18 @@ private fun String.matchRangeOf(needle: String): IntRange? {
     return if (start < 0) null else start until start + needle.length
 }
 
-private fun searchFileContents(query: String): List<HollowIdeSearchResult> {
+private suspend fun searchFileContents(query: String, limit: Int = SearchMaxResults): List<HollowIdeSearchResult> {
     val results = ArrayList<HollowIdeSearchResult>()
+    val context = currentCoroutineContext()
     for (file in projectFiles()) {
-        if (results.size >= SearchMaxResults) break
+        context.ensureActive()
+        if (results.size >= limit) break
         if (file.length() > SearchMaxFileBytes) continue
-        val text = runCatching { file.readText() }.getOrNull() ?: continue
+        val text = runCatching { file.readText().normalizeEditorLineEndings() }.getOrNull() ?: continue
         if (text.looksBinary()) continue
         var index = text.indexOf(query, ignoreCase = true)
         val path = file.toReadablePath()
-        while (index >= 0 && results.size < SearchMaxResults) {
+        while (index >= 0 && results.size < limit) {
             val lineStart = text.lastIndexOf('\n', (index - 1).coerceAtLeast(0)).let { if (it < 0) 0 else it + 1 }
             val lineEnd = text.indexOf('\n', index).let { if (it < 0) text.length else it }
             val rawLine = text.substring(lineStart, lineEnd)
@@ -226,8 +243,9 @@ internal fun HollowIdeSearchDialog(
     onOpen: (HollowIdeSearchResult) -> Unit,
 ) {
     if (!controller.visible) return
-    val screenWidth = HollowIdeScale.scaledWidth()
-    val screenHeight = HollowIdeScale.scaledHeight()
+    val viewport = LocalUiViewport.current
+    val screenWidth = viewport.width.takeIf { it > 0f } ?: HollowIdeScale.scaledWidth()
+    val screenHeight = viewport.height.takeIf { it > 0f } ?: HollowIdeScale.scaledHeight()
     val width = SearchDialogWidth.coerceAtMost(screenWidth - 32f).coerceAtLeast(200f)
 
     Popup(

@@ -3,13 +3,9 @@ package ru.hollowhorizon.hollowengine.client.ui.ide
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import com.mojang.blaze3d.systems.RenderSystem
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.withContext
-import ru.hollowhorizon.hollowengine.client.shadergraph.ShaderMaterials
-import ru.hollowhorizon.hollowengine.client.ui.ide.files.HollowIdeShaderGraphDocument
-import ru.hollowhorizon.hollowengine.client.vfx.render.VfxShaders
 import ru.hollowhorizon.hollowengine.client.ui.docking.DockItem
 import ru.hollowhorizon.hollowengine.client.ui.ide.remote.RemoteProjectAnalysis
 import ru.hollowhorizon.hollowengine.client.ui.ide.remote.RemoteProjectDocument
@@ -103,34 +99,38 @@ class HollowIdeOpenFile internal constructor(
         if (readOnly) return
         document.markSaved()
         dirtyState = false
-        if (remote == null) onLocalSave()
+        onLocalSave(document::encode)
     }
 
     internal fun markSaved(snapshot: HollowIdeFileSnapshot, bytes: ByteArray) {
         if (readOnly) return
         document.markSaved(snapshot, bytes)
         dirtyState = false
-        if (remote == null) onLocalSave()
+        onLocalSave { bytes }
     }
 
-    private fun onLocalSave() {
+    private fun notifyLocalChange(content: () -> ByteArray) {
+        if (remote == null && !virtual) type.onLocalChange?.invoke(path, content)
+    }
+
+    private fun onLocalSave(content: () -> ByteArray) {
+        if (remote != null) return
+        notifyLocalChange(content)
         SceneAssetDrop.onLocalFileSaved(path)
-        val saved = (document as? HollowIdeShaderGraphDocument)?.graph ?: return
-        val location = ShaderMaterials.locationOf(path)
-        RenderSystem.recordRenderCall {
-            ShaderMaterials.changed(location, saved)
-            VfxShaders.invalidate(location)
-        }
     }
 
     fun markSavedIfText(savedText: String) {
         if (readOnly) return
-        if (text == savedText) dirtyState = false
+        if (text == savedText) {
+            dirtyState = false
+            notifyLocalChange { savedText.encodeToByteArray() }
+        }
     }
 
     fun refresh(bytes: ByteArray) {
         if (hasUnsavedChanges) return
         document.reload(bytes)
+        notifyLocalChange { bytes }
     }
 
     internal fun replaceRemoteContent(bytes: ByteArray) {
@@ -147,6 +147,7 @@ class HollowIdeOpenFile internal constructor(
 
     internal fun reloadExternal(): Boolean = fileSync?.reloadIfChanged { bytes ->
         document.reload(bytes)
+        notifyLocalChange { bytes }
         dirtyState = false
         if (textOrNull != null) externalTextRevision++
     } == true

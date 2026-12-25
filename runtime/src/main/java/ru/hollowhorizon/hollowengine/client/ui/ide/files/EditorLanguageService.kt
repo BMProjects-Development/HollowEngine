@@ -17,6 +17,7 @@ fun EditorLanguageService(extension: String): EditorLanguageService {
         "java" -> JavaEditorLanguageService
         "json" -> JsonEditorLanguageService
         "hss" -> HssEditorLanguageService
+        "slang" -> SlangEditorLanguageService
         else -> error("Unsupported language: $extension")
     }
 }
@@ -29,6 +30,10 @@ object KotlinEditorLanguageService : EditorLanguageService {
 object JavaEditorLanguageService : EditorLanguageService {
     override val analyzer: ScriptingAnalyzer
         get() = ScriptingEnvironment.currentOrNull()?.javaAnalyzer ?: JavaScriptingAnalyzer
+}
+
+object SlangEditorLanguageService : EditorLanguageService {
+    override val analyzer: ScriptingAnalyzer = SlangFileAnalyzer(ShaderMaterials::moduleSource)
 }
 
 object PlainEditorLanguageService : EditorLanguageService {

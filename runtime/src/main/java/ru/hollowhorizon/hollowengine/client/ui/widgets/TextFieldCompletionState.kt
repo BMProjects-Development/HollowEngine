@@ -69,7 +69,9 @@ class TextFieldCompletionState(
     }
 
     /** Opens (or re-queries) the popup at the current caret. */
-    fun open(): Boolean {
+    fun open(): Boolean = open(explicit = false)
+
+    internal fun open(explicit: Boolean): Boolean {
         if (state.readOnly) return false
         val contributor = contributor ?: return false
         if (intentionMode) close()
@@ -78,7 +80,11 @@ class TextFieldCompletionState(
         lastText = text
         val replacement = completionWordRange(text, caret)
         val prefix = text.substring(replacement.first, caret.coerceIn(0, text.length))
-        val found = rankAgainst(contributor.complete(UiCompletionContext(text, caret)), prefix)
+        val context = UiCompletionContext(text, caret)
+        val candidates = contributor.complete(context)
+        val found = rankAgainst(candidates, prefix).ifEmpty {
+            if (explicit && prefix.isNotEmpty()) rankAgainst(candidates, "") else emptyList()
+        }
         val line = completionLineRange(text, caret)
         val keepSelection = opened && prefix == lastPrefix
         if (!keepSelection) selectionPinned = false
@@ -205,8 +211,12 @@ class TextFieldCompletionState(
     fun onCharTyped(char: Char) {
         if (intentionMode) close()
         val contributorTrigger = contributor?.triggerCharacters?.contains(char) == true
-        if (char.isCompletionTrigger() || contributorTrigger || opened || autoOpenPending) open()
-        else lastText = state.text
+        when {
+            char.isCompletionTrigger() || contributorTrigger -> open()
+            contributor?.closeOnDelimiter == true -> close()
+            opened || autoOpenPending -> open()
+            else -> lastText = state.text
+        }
     }
 
     /**

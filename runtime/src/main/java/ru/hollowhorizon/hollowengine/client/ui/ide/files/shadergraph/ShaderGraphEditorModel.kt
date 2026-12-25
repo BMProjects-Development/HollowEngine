@@ -69,7 +69,7 @@ internal class ShaderGraphEditorModel(
             val target = free.firstOrNull { it.type.fixed == carried } ?: free.firstOrNull { it.type.accepts(carried) } ?: return
             document.edit { it.withLink(pending.node, pending.pin, node, target.name) }
         } else {
-            val output = intoType(pending)?.let(box.kind::outputFor) ?: return
+            val output = intoType(pending)?.let { box.kind.outputFor(it, box.node) } ?: return
             document.edit { it.withLink(node, output.name, pending.node, pending.pin) }
         }
     }
@@ -140,7 +140,7 @@ internal class ShaderGraphEditorModel(
         val kind = ShaderNodeTypes.of(placed.type) ?: return
         val input = kind.inputFor(code.types.output(target.from, target.output) ?: ShaderType.FLOAT, placed) ?: return
         val into = current.node(target.to)?.let { ShaderNodeTypes.of(it.type)?.input(it, target.input)?.type } ?: return
-        val output = kind.outputFor(into) ?: return
+        val output = kind.outputFor(into, placed) ?: return
         document.edit {
             it.withoutLink(target).withLink(target.from, target.output, node, input.name)
                 .withLink(node, output.name, target.to, target.input)

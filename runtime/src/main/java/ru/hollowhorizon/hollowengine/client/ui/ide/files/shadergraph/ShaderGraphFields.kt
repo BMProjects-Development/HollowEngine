@@ -1,15 +1,12 @@
 package ru.hollowhorizon.hollowengine.client.ui.ide.files.shadergraph
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import org.lwjgl.glfw.GLFW
-import ru.hollowhorizon.hollowengine.client.shadergraph.ShaderGraph
-import ru.hollowhorizon.hollowengine.client.shadergraph.ShaderGraphNode
-import ru.hollowhorizon.hollowengine.client.shadergraph.ShaderOptionKind
-import ru.hollowhorizon.hollowengine.client.shadergraph.ShaderOptionSpec
+import ru.hollowhorizon.hollowengine.client.shadergraph.*
 import ru.hollowhorizon.hollowengine.client.ui.*
-import ru.hollowhorizon.hollowengine.client.ui.widgets.UiCodeInsight
-import ru.hollowhorizon.hollowengine.client.ui.widgets.UiDropdownItem
-import ru.hollowhorizon.hollowengine.client.ui.widgets.UiMenuParts
+import ru.hollowhorizon.hollowengine.client.ui.widgets.*
+import ru.hollowhorizon.hollowengine.client.ui.inspector.DisclosureArrow
 
 /** What the fields of a node change, and the menus they open; the editor answers them. */
 internal interface ShaderFieldActions {
@@ -31,6 +28,7 @@ internal fun OptionField(
     val current = node.options[option.name] ?: option.default
     val id = "gn-option-${node.id}-${option.name}"
     when (option.kind) {
+        ShaderOptionKind.SLANG_FILE, ShaderOptionKind.SLANG_FUNCTION -> SlangFileField(node, option, actions)
         ShaderOptionKind.TOGGLE -> Row(
             tags = listOf("gn-toggle"),
             modifier = Modifier.size(0.px, UiLength.Auto).grow(1f).alignItems(vertical = UiAlign.CENTER)
@@ -95,6 +93,8 @@ internal fun OptionField(
             )
         }
 
+        ShaderOptionKind.SLANG -> SlangField(graph, node, current, id) { actions.setOption(node.id, option.name, it) }
+
         ShaderOptionKind.EXPRESSION -> TextField(
             value = current,
             id = id,
@@ -113,20 +113,71 @@ internal fun OptionField(
 
 /** What a choice is set to, which opens its menu where it was pressed. */
 @Composable
-private fun Chip(id: String, text: String, onOpen: (Float, Float) -> Unit) {
-    Text(
-        text,
+internal fun Chip(
+    id: String, text: String, width: Float = FieldsWidth, tag: String? = null, onOpen: (Float, Float) -> Unit,
+) {
+    Row(
         id = id,
-        tags = listOf("gn-chip"),
-        modifier = Modifier.size(FieldsWidth.px, UiLength.Auto).input(hoverable = true, clickable = true)
+        tags = listOfNotNull("gn-chip", tag),
+        modifier = Modifier.size(width.px, FieldHeight.px).alignItems(vertical = UiAlign.CENTER).input(hoverable = true, clickable = true)
             .onPress { event ->
                 if (event.button == GLFW.GLFW_MOUSE_BUTTON_LEFT) onOpen(event.x, event.y)
                 event.consume()
             },
-    )
+    ) {
+        Text(text, modifier = Modifier.size(0.px, UiLength.Auto).grow(1f))
+        if (tag == null) DisclosureArrow(expanded = true)
+    }
 }
 
 /** How wide the fields of a row are together; the name takes what is left. */
 internal const val FieldsWidth = 112f
 internal const val FieldHeight = 20f
+
+@Composable
+internal fun PinMode(node: ShaderGraphNode, pin: ShaderPinSpec, actions: ShaderNodeActions) {
+    val active = node.pinExpression(pin.name) != null
+    Chip("gn-mode-${node.id}-${pin.name}", if (active) "123" else "fx", ModeWidth, "gn-pin-mode") { _, _ ->
+        actions.editGraph { it.withPinExpression(node.id, pin.name, if (active) null else node.initialExpression(pin)) }
+    }
+}
+
+internal const val ModeWidth = 28f
+
+@Composable
+internal fun PinExpressionType(node: ShaderGraphNode, pin: String, actions: ShaderNodeActions) {
+    val key = "exprType.$pin"
+    val current = node.options[key] ?: "auto"
+    Chip("gn-expr-type-${node.id}-$pin", current, 56f) { x, y ->
+        val types = listOf("auto") + ShaderType.entries.filter { it.isVector }.map { it.slang }
+        actions.openMenu(x, y, types.map { type ->
+            UiDropdownItem(if (type == "auto") graphText("option.type.auto") else type,
+                mark = UiMenuParts.radio(type == current)) { actions.setOption(node.id, key, type) }
+        })
+    }
+}
+
+@Composable
+internal fun PinExpressionField(graph: ShaderGraph, node: ShaderGraphNode, pin: String, actions: ShaderNodeActions) {
+    val parameters = graph.expressionPins()
+    TextField(
+        value = node.pinExpression(pin).orEmpty(), id = "gn-expr-${node.id}-$pin",
+        insight = remember(parameters, graph.constantNames) { slangInsight(parameters, graph.constantNames) },
+        fontSize = 10f, tags = listOf("gn-field", "gn-expression"),
+        modifier = Modifier.size(0.px, FieldHeight.px).grow(1f),
+        onChange = { source -> actions.editGraph { it.withPinExpression(node.id, pin, source) } },
+    )
+}
 private const val ExpressionHeight = FieldHeight
+
+@Composable
+internal fun SlangField(graph: ShaderGraph, node: ShaderGraphNode, value: String, id: String, changed: (String) -> Unit) {
+    val arguments = node.inlineSignature()?.arguments.orEmpty()
+    TextField(
+        value = value, id = id, mode = UiTextFieldMode.MULTI_LINE,
+        insight = remember(arguments, graph.constantNames) { slangInsight(arguments, graph.constantNames) },
+        fontSize = 11f, wrap = true, tags = listOf("gn-field", "gn-slang-code"),
+        modifier = Modifier.size(0.px, (ShaderNodeLayout.CODE_ROW - 4f).px).grow(1f),
+        onChange = changed,
+    )
+}

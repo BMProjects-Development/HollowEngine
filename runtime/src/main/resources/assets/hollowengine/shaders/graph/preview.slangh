@@ -1,0 +1,112 @@
+// The generated stage specializes Scene for the material target before Slang lowers it to GLSL.
+__target_intrinsic(glsl, "(texCoord)") float2 meshUV();
+__target_intrinsic(glsl, "(relativePosition)") float3 meshPosition();
+__target_intrinsic(glsl, "(PreviewSize)") float2 previewSize();
+__target_intrinsic(glsl, "(PreviewFlat)") float previewFlat();
+__target_intrinsic(glsl, "(PreviewPremultiplied)") float premultiplied();
+__target_intrinsic(glsl, "(gl_FragCoord.xy)") float2 pixel();
+__target_intrinsic(glsl, "(PreviewDepth)") Sampler2D depthMap();
+__target_intrinsic(glsl, "(PreviewScene)") Sampler2D sceneMap();
+__target_intrinsic(glsl, "(Sampler0)") Sampler2D sourceMap();
+
+float screenDepth(float2 uv) {
+    // The preview depth map stores inverse distance between one and twelve blocks.
+    return 1.0 / lerp(1.0 / 12.0, 1.0, depthMap().Sample(uv).r);
+}
+
+float2 projectionScale() {
+    return float2(0.7 * previewSize().x / previewSize().y, 0.7);
+}
+
+float3 screenPosition(float2 uv) {
+    return float3((uv * 2.0 - 1.0) * projectionScale(), -1.0) * screenDepth(uv);
+}
+
+float3 sg_project(float3 point) {
+    float ahead = -point.z;
+    float2 ndc = point.xy / max(abs(ahead), 0.0001) / projectionScale();
+    return float3(ndc * float2(0.5, -0.5) + 0.5, ahead);
+}
+
+float2 sg_frame_uv(float2 uv) { return uv; }
+float2 flipY(float2 uv) { return float2(uv.x, 1.0 - uv.y); }
+
+// GLSL 150 requires an explicit conversion from the ivec2 returned by textureSize.
+__target_intrinsic(glsl, "vec2(textureSize(Sampler0, 0))") float2 sourceExtent();
+
+float4 sg_source(float2 uv) {
+    float2 edge = 0.5 / sourceExtent();
+    float4 c = sourceMap().Sample(clamp(flipY(uv), edge, 1.0 - edge));
+    if (premultiplied() > 0.5) c.a = max(c.a, max(c.r, max(c.g, c.b)));
+    if (c.a <= 0.0) return float4(0.0);
+    return premultiplied() > 0.5 ? float4(c.rgb / c.a, c.a) : c;
+}
+
+interface IPreviewScene {
+    static float2 uv();
+    static float2 screenUV();
+    static float3 position();
+    static float3 nodePosition();
+    static float3 viewDirection();
+    static float sceneDepth();
+    static float fragmentDepth();
+    static float3 sceneColor(float2 uv);
+}
+
+struct SurfaceScene : IPreviewScene {
+    static float2 uv() { return meshUV(); }
+    static float2 screenUV() { return pixel() / previewSize(); }
+    static float3 position() { return meshPosition(); }
+    static float3 nodePosition() { return float3(0); }
+    static float3 viewDirection() {
+        return previewFlat() > 0.5 ? float3(0, 0, 1) : normalize(-meshPosition());
+    }
+    static float sceneDepth() { return 8.0; }
+    static float fragmentDepth() { return 4.0 + meshUV().y * 4.0; }
+    static float3 sceneColor(float2 uv) {
+        float2 cell = floor(uv * 8.0);
+        return lerp(float3(0.16), float3(0.3), frac((cell.x + cell.y) * 0.5) * 2.0);
+    }
+}
+
+struct PostScene : IPreviewScene {
+    static float2 uv() { return flipY(meshUV()); }
+    static float2 screenUV() { return uv(); }
+    static float3 position() { return screenPosition(meshUV()); }
+    static float3 nodePosition() { return screenPosition(float2(0.75, 0.3)); }
+    static float3 viewDirection() { return normalize(-position()); }
+    static float sceneDepth() { return screenDepth(meshUV()); }
+    static float fragmentDepth() { return 0.0; }
+    static float3 sceneColor(float2 uv) { return sceneMap().Sample(flipY(uv)).rgb; }
+}
+
+float sg_scene_depth() { return Scene::sceneDepth(); }
+float sg_fragment_depth() { return Scene::fragmentDepth(); }
+float3 sg_scene_color(float2 uv) { return Scene::sceneColor(uv); }
+
+float3 checker() {
+    float2 cell = floor(pixel() / 8.0);
+    return lerp(float3(0.17), float3(0.24), fmod(cell.x + cell.y, 2.0));
+}
+
+float4 sg_show(float v) { return float4(v.xxx, 1.0); }
+float4 sg_show(float2 v) { return float4(v, 0.0, 1.0); }
+float4 sg_show(float3 v) { return float4(v, 1.0); }
+float4 sg_show(float4 v) { return float4(lerp(checker(), v.rgb, saturate(v.a)), 1.0); }
+float4 sg_show_signed(float3 v) { return float4(v * 0.5 + 0.5, 1.0); }
+
+float4 sg_show_shape() {
+    float3 pos = meshPosition();
+    float3 normal = normalize(cross(ddx(pos), ddy(pos)));
+    if (dot(normal, pos) > 0.0) normal = -normal;
+    float light = 0.35 + 0.65 * saturate(dot(normal, normalize(float3(0.4, 1.0, 0.3))));
+    return float4(light.xxx, 1.0);
+}
+
+float4 sg_surface(float3 color, float alpha, float3 emission, float cutoff) {
+    if (alpha < cutoff) discard;
+    float coverage = saturate(alpha);
+    return float4(lerp(checker(), color, coverage) + emission * coverage, 1.0);
+}
+
+float4 sg_post(float3 color, float alpha) { return sg_show(float4(color, alpha)); }

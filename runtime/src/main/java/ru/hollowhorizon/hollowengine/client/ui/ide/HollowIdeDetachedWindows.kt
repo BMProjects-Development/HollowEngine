@@ -13,11 +13,8 @@ import ru.hollowhorizon.hollowengine.client.utils.lang
 
 internal class HollowIdeDetachedWindows(
     private val dock: DockingState,
-    private val beforeInput: () -> Unit,
+    private val actions: IdeWindowActions,
     private val beforeClose: (List<DockItem>) -> Boolean,
-    private val onFocus: () -> Unit,
-    private val onUnhandledKey: (Int, Int) -> Unit,
-    private val cancelInteraction: () -> Boolean,
     private val onFailure: (String) -> Unit,
     private val mainRuntime: HollowUiRuntime,
     private val revealMainDock: () -> Boolean,
@@ -104,7 +101,24 @@ internal class HollowIdeDetachedWindows(
     fun requestFocus(itemId: String) {
         val window =
             dock.floatingWindows.firstOrNull { it.detached && it.stack.items.any { item -> item.id == itemId } }
-        if (window != null && window.id != focusedWindowId) focusRequest = window.id
+        if (window != null) {
+            focusMain = false
+            focusRequest = window.id.takeIf { it != focusedWindowId }
+        }
+    }
+
+    /** The surface the opened editor belongs to, which may be different from the one issuing the jump. */
+    fun runtimeForEditor(itemId: String): HollowUiRuntime {
+        val window = dock.floatingWindows.firstOrNull { it.detached && it.stack.items.any { item -> item.id == itemId } }
+        if (window != null) {
+            requestFocus(itemId)
+            return windows[window.id]?.surface?.runtime ?: mainRuntime
+        }
+        if (focusedWindowId != null && revealMainDock()) {
+            focusRequest = null
+            focusMain = true
+        }
+        return mainRuntime
     }
 
     fun returnToIde(windowId: String) {
@@ -198,10 +212,8 @@ internal class HollowIdeDetachedWindows(
             val opened = HollowIdeNativeWindow.create(window.title, window.width, window.height, request.position)
             native = opened
             opened.show(
-                beforeInput = beforeInput,
+                actions = actions,
                 onFocus = { focused -> updateFocus(window.id, focused) },
-                onUnhandledKey = onUnhandledKey,
-                cancelInteraction = cancelInteraction,
                 onDockRelease = { finishNativeDrag(window.id) },
             ) { content(window.id, opened) }
             val attached =
@@ -239,7 +251,7 @@ internal class HollowIdeDetachedWindows(
                 dock.floatingWindows.firstOrNull { it.id == id && it.detached }?.stack?.selectedItem ?: return
             focusedWindowId = id
             dock.focus(selected.id)
-            onFocus()
+            actions.onFocus()
         } else if (focusedWindowId == id) {
             focusedWindowId = null
             dock.finishTabDrag()

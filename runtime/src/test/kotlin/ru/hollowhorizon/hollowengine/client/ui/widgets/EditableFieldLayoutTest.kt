@@ -4,6 +4,7 @@ import org.junit.jupiter.api.Test
 import ru.hollowhorizon.hollowengine.client.ui.TestFontFamily
 import ru.hollowhorizon.hollowengine.client.ui.text.UiInlineWidgetRun
 import kotlin.test.assertEquals
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /**
@@ -51,6 +52,18 @@ class EditableFieldLayoutTest {
         assertEquals(big.lines[4999].start, big.offsetAt(0f, lastTop + 1f), "click on the last row")
     }
 
+    @Test
+    fun `navigation hits the actual glyph even on its right half`() {
+        val l = layout("abc\n  use()")
+        val y = l.lineTop(1) + 1f
+        val first = "abc\n  ".length
+        assertEquals(first, l.characterAt(l.caretAt(first + 1).x - 1f, y))
+        assertEquals(first + 2, l.characterAt(l.caretAt(first + 3).x - 1f, y))
+        assertNull(l.characterAt(1f, y))
+        assertNull(l.characterAt(l.caretAt(l.lines.last().end).x + 1f, y))
+        assertNull(l.characterAt(1f, l.height - 1f))
+    }
+
 
     @Test
     fun `caret x and vertical movement include inlay width at the same offset`() {
@@ -89,6 +102,8 @@ class EditableFieldLayoutTest {
 
         assertEquals(EditableFieldCaretHit(1, UiInlayCaretAffinity.BEFORE), withInlay.caretHitAt(leftQuarter, visual.y))
         assertEquals(EditableFieldCaretHit(1, UiInlayCaretAffinity.AFTER), withInlay.caretHitAt(rightQuarter, visual.y))
+        assertNull(withInlay.characterAt(leftQuarter, visual.y))
+        assertNull(withInlay.characterAt(rightQuarter, visual.y))
         assertTrue(
             withInlay.caretAt(1, UiInlayCaretAffinity.BEFORE).x < withInlay.caretAt(1, UiInlayCaretAffinity.AFTER).x,
         )

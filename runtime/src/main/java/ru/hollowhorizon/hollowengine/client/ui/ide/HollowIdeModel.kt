@@ -8,6 +8,7 @@ import kotlinx.coroutines.sync.withLock
 import net.minecraft.client.Minecraft
 import ru.hollowhorizon.hollowengine.HollowEngine
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.HollowIdeAnimationDocument
+import ru.hollowhorizon.hollowengine.client.ui.ide.files.shadergraph.ShaderAssetChanges
 import ru.hollowhorizon.hollowengine.client.ui.ide.remote.RemoteProjectAnalysis
 import ru.hollowhorizon.hollowengine.client.ui.ide.remote.RemoteProjectDocument
 import ru.hollowhorizon.hollowengine.client.ui.inspector.EditorAssetRegistry
@@ -289,7 +290,9 @@ internal class HollowIdeModel(
         if (Files.exists(target)) return HollowIdeFileOperationResult.AlreadyExists
         val outcome = runCatching {
             Files.createDirectories(target.parent)
-            writeIdeFile(target, content(target.fileName.toString()))
+            val bytes = content(target.fileName.toString())
+            writeIdeFile(target, bytes)
+            fileTypes.localChange(target.toReadablePathInsideRoot()) { bytes }
             HollowIdeFileOperationResult.Success
         }.getOrElse { error ->
             if (error is FileAlreadyExistsException) return HollowIdeFileOperationResult.AlreadyExists
@@ -311,6 +314,7 @@ internal class HollowIdeModel(
             onFileRemoved?.invoke(path)
             Files.createDirectories(target.parent)
             Files.write(target, bytes)
+            fileTypes.localChange(path) { bytes }
             tree.refresh()
             revealPath(path)
             HollowIdeFileOperationResult.Success
@@ -367,14 +371,22 @@ internal class HollowIdeModel(
         if (!saveModifiedFiles(children.filter { it.documentAutosave != null }.map { it.path })) {
             return HollowIdeFileOperationResult.NotFound
         }
+        val shaders = ShaderAssetChanges()
+        shaders.collectDirectory(source, target)
         Files.move(source, target)
         if (companionSource != null && companionTarget != null) {
+            shaders.collectDirectory(companionSource, companionTarget)
             Files.move(companionSource, companionTarget)
         }
         children.forEach { closeFile(it.path) }
         val targetPath = target.toReadablePathInsideRoot()
         EditorAssetRegistry.onLocalFileRemoved(path)
         EditorAssetRegistry.onLocalFileSaved(targetPath)
+        if (Files.isRegularFile(target)) {
+            fileTypes.localChange(path)
+            fileTypes.localChange(targetPath) { Files.readAllBytes(target) }
+        }
+        shaders.publish()
         files.remove(path)
         onFileRemoved?.invoke(path)
         if (opened != null) {
@@ -413,10 +425,15 @@ internal class HollowIdeModel(
             pendingSaves.remove(file.path)?.cancel()
             file.fileSync?.invalidatePendingSaves()
         }
+        val shaders = ShaderAssetChanges()
         targets.forEach { path ->
+            val directory = Files.isDirectory(path)
+            if (directory) shaders.collect(path)
             path.deleteTree()
+            if (!directory) fileTypes.localChange(path.toReadablePathInsideRoot())
             EditorAssetRegistry.onLocalFileRemoved(path.toReadablePathInsideRoot())
         }
+        shaders.publish()
         removed.forEach { closeFile(it.path) }
         tree.refresh()
         selectedTreePaths.clear()
@@ -502,6 +519,7 @@ internal class HollowIdeModel(
         Files.createDirectories(targetDir)
 
         var moved = 0
+        val shaders = ShaderAssetChanges()
         sources.forEach { source ->
             if (source.parent == targetDir || targetDir.swallowedBy(source)) return@forEach
             val destination = uniqueDestination(targetDir, source.fileName.toString())
@@ -516,17 +534,24 @@ internal class HollowIdeModel(
             val affected = openFilesUnder(openPaths)
             if (!saveModifiedFiles(affected.filter { it.documentAutosave != null }.map { it.path })) return@forEach
             runCatching {
+                shaders.collectDirectory(source, destination)
                 Files.move(source, destination)
                 if (companionSource != null && companionDestination != null && !Files.exists(companionDestination)) {
+                    shaders.collectDirectory(companionSource, companionDestination)
                     Files.move(companionSource, companionDestination)
                 }
             }.onSuccess {
                 moved++
                 EditorAssetRegistry.onLocalFileRemoved(source.toReadablePathInsideRoot())
                 EditorAssetRegistry.onLocalFileSaved(destination.toReadablePathInsideRoot())
+                if (Files.isRegularFile(destination)) {
+                    fileTypes.localChange(source.toReadablePathInsideRoot())
+                    fileTypes.localChange(destination.toReadablePathInsideRoot()) { Files.readAllBytes(destination) }
+                }
                 affected.forEach { closeFile(it.path) }
             }
         }
+        shaders.publish()
         if (moved == 0) return HollowIdeFileOperationResult.InvalidName
         tree.refresh()
         selectPath(targetDir.toReadablePathInsideRoot())

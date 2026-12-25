@@ -58,6 +58,8 @@ class HollowIdeFileType(
     val openBesideGame: Boolean = false,
     val onOpened: ((HollowIdeContext) -> Unit)? = null,
     val tracksDocumentChanges: Boolean = false,
+    /** Called after a local write or reload, with null content on removal. */
+    val onLocalChange: ((String, (() -> ByteArray)?) -> Unit)? = null,
 ) {
     init {
         require(id.isNotBlank()) { "File type ID cannot be blank" }
@@ -80,6 +82,7 @@ class HollowIdeFileType(
             requiresContent: Boolean = true,
             actions: List<HollowIdeFileAction> = emptyList(),
             loader: (path: String, bytes: ByteArray) -> HollowIdeFileDocument,
+            onLocalChange: ((String, (() -> ByteArray)?) -> Unit)? = null,
             editor: HollowIdeFileEditor,
         ): HollowIdeFileType {
             val normalized = extensions.map(String::trim).filter(String::isNotEmpty)
@@ -93,6 +96,7 @@ class HollowIdeFileType(
                 editor = editor,
                 pathMatcher = { path -> normalized.any { path.endsWith(it, ignoreCase = true) } },
                 requiresContent = requiresContent,
+                onLocalChange = onLocalChange,
                 actions = actions,
             )
         }
@@ -150,6 +154,11 @@ class HollowIdeFileTypeRegistry {
     @Synchronized
     fun find(path: String, bytes: ByteArray): HollowIdeFileType? =
         entries.firstOrNull { it.type.matches(path, bytes) }?.type
+
+    internal fun localChange(path: String, content: (() -> ByteArray)? = null) {
+        val type = synchronized(this) { entries.firstOrNull { it.type.matchesPath(path) == true }?.type }
+        type?.onLocalChange?.invoke(path, content)
+    }
 
     @Synchronized
     internal fun iconForPath(path: String): String? =

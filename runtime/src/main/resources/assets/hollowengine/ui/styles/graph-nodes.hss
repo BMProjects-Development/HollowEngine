@@ -171,6 +171,20 @@ $category-output: #CF5E54;
     font-size: 9px;
 }
 
+.gn-slang-code {
+    font-family: $font-code;
+    font-size: 11px;
+    background: #191D24;
+    padding: 6px 8px;
+}
+
+.gn-slang-detail {
+    font-size: 10px;
+    foreground: #ADBACE;
+    text-wrap: false;
+    text-overflow: dots;
+}
+
 .gn-chip {
     padding: 3px 6px;
     background: $node-field;
@@ -188,6 +202,25 @@ $category-output: #CF5E54;
 .gn-chip:hover {
     background: $bg-hover;
     border-color: $border;
+}
+
+.gn-chip.gn-pin-mode {
+    padding: 3px 4px;
+    foreground: #9AC9FF;
+    font-family: $font-code;
+    text-align: center;
+}
+
+.gn-chip.gn-slang-add {
+    font-size: 10px;
+    foreground: #9AC9FF;
+    background: #263445;
+    border-color: #385571;
+}
+
+.gn-chip.gn-slang-add:hover {
+    background: #334C68;
+    border-color: $accent;
 }
 
 .gn-toggle {

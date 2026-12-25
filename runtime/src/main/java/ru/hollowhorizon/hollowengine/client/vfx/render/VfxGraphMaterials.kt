@@ -72,7 +72,7 @@ object VfxGraphMaterials {
             uniforms = uniforms(surface) + ShaderGraphPrograms.propertyUniforms(graph.properties),
         )
         return ShaderGraphPrograms.create(
-            name, json, mapOf("vsh" to sources.vertex, "fsh" to sources.fragment), surface.format
+            name, json, mapOf("vsh" to sources.vertex, "fsh" to sources.fragment), surface.format, code.constants
         ).getOrNull()
     }
 

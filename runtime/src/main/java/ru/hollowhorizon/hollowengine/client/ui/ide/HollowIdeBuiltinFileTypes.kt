@@ -1,5 +1,10 @@
 package ru.hollowhorizon.hollowengine.client.ui.ide
 
+import ru.hollowhorizon.hollowengine.client.ui.ide.files.shadergraph.shaderAssetChanged
+import ru.hollowhorizon.hollowengine.client.shadergraph.FUNCTION_EXTENSION
+import ru.hollowhorizon.hollowengine.client.shadergraph.SLANG_ICON
+import ru.hollowhorizon.hollowengine.client.shadergraph.ShaderGraphFormat
+import ru.hollowhorizon.hollowengine.client.shadergraph.defaultFunctionGraph
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.animation.animationId
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.*
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.scene.SceneEditorPanel
@@ -12,6 +17,28 @@ import ru.hollowhorizon.hollowengine.common.utils.rl
 
 internal fun registerBuiltinProjectActions() {
     ScenePrefabs.sandbox
+    HollowIdeExtensionPoints.PROJECT_ACTIONS.register(
+        "hollowengine:shader_function".rl,
+        HollowIdeProjectActionProvider { context ->
+            if (!context.isDirectory || !context.path.matches(Regex("assets/[^/]+/shaders(?:/.*)?"))) {
+                return@HollowIdeProjectActionProvider emptyList()
+            }
+            val graphKey = "hollowengine.gui.shadergraph.new_function"
+            val slangKey = "hollowengine.gui.shadergraph.new_slang"
+            listOf(
+                HollowIdeProjectAction("new_shader_function", graphKey, "hollowengine:textures/gui/icons/files/shader.svg") { action ->
+                    action.ide.createFile(action.path, graphKey.lang, "function", FUNCTION_EXTENSION) {
+                        ShaderGraphFormat.write(defaultFunctionGraph()).encodeToByteArray()
+                    }
+                },
+                HollowIdeProjectAction("new_slang", slangKey, SLANG_ICON) { action ->
+                    action.ide.createFile(action.path, slangKey.lang, "effect", ".slang") {
+                        "float effect(float value)\n{\n    return value;\n}\n".encodeToByteArray()
+                    }
+                }
+            )
+        },
+    )
     HollowIdeExtensionPoints.PROJECT_ACTIONS.register(
         "hollowengine:prefab".rl,
         HollowIdeProjectActionProvider { context ->
@@ -56,11 +83,24 @@ internal fun HollowIdeFileTypeRegistry.registerBuiltinFileTypes(
     )
     register(
         HollowIdeFileType.extensions(
+            id = "shadergraph",
+            extensions = listOf(FUNCTION_EXTENSION),
+            priority = 285,
+            loader = { path, bytes ->
+                HollowIdeShaderGraphDocument(bytes, locked = path.startsWith("resource://"), function = true)
+            },
+            editor = shaderGraphEditor,
+            onLocalChange = ::shaderAssetChanged,
+        ),
+    )
+    register(
+        HollowIdeFileType.extensions(
             id = "material",
             extensions = listOf(".material"),
             priority = 285,
             loader = { path, bytes -> HollowIdeShaderGraphDocument(bytes, locked = path.startsWith("resource://")) },
             editor = shaderGraphEditor,
+            onLocalChange = ::shaderAssetChanged,
         ),
     )
     register(
@@ -127,6 +167,15 @@ internal fun HollowIdeFileTypeRegistry.registerBuiltinFileTypes(
             priority = 100,
             loader = ::HollowIdeImageDocument,
             editor = imageEditor,
+        ),
+    )
+    register(
+        HollowIdeFileType.extensions(
+            id = "slang",
+            extensions = listOf(".slang"),
+            loader = HollowIdeTextDocument::open,
+            editor = textEditor,
+            onLocalChange = ::shaderAssetChanged,
         ),
     )
     register(

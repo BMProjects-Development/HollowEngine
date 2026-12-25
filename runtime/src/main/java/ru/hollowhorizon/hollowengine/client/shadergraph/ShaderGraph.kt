@@ -97,9 +97,8 @@ data class ShaderGraphProperty(
 )
 
 /**
- * A shader as a graph: one file for both the vertex and the fragment stage. The compiler splits it
- * by what each output of the output node needs. It is stored as a `.material`, since that is what an
- * effect names: a surface with its properties.
+ * A material (.material) or a callable graph (.shadergraph). A material selects stages at its output
+ * node. A function inherits the stage of each caller.
  */
 @Serializable
 data class ShaderGraph(
@@ -140,6 +139,10 @@ object ShaderGraphFormat {
 
     fun read(text: String): ShaderGraph =
         if (text.isBlank()) ShaderGraph() else json.decodeFromString(ShaderGraph.serializer(), text)
+
+    internal fun readMaterial(text: String): ShaderGraph = read(text).also { graph ->
+        require(graph.nodes.none { it.type == FUNCTION_RETURN }) { "Save functions as .shadergraph" }
+    }
 
     fun write(graph: ShaderGraph): String = json.encodeToString(ShaderGraph.serializer(), graph)
 }
