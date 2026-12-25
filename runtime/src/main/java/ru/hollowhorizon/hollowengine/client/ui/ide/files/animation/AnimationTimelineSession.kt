@@ -528,7 +528,7 @@ internal class AnimationTimelineSession(
 
     fun evaluateAudio(playback: SceneAnimationPlayback, root: SceneObject) {
         playback.audio.update(root, animation, time, timeline.isPlaying, timeline.playbackSpeed.value,
-            seek = timeline.seekGeneration != lastSeek, loops = (timeline.loopCount - lastLoop).coerceAtLeast(0),
+            seek = timeline.seekGeneration != lastSeek, blend = playback.blend, loops = (timeline.loopCount - lastLoop).coerceAtLeast(0),
             previewView = previewView, audible = audio::audible)
         lastSeek = timeline.seekGeneration
         lastLoop = timeline.loopCount

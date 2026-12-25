@@ -47,6 +47,14 @@ class NumericType<T : Any>(
 
     internal fun channels(value: Any) = decompose(cast(value))
 
+    internal fun interpolate(from: FloatArray, target: Any, weight: Float): T {
+        val value = cast(target)
+        val channels = decompose(value)
+        if (kind == Kind.TOGGLE || from.size != channels.size) return value
+        for (i in channels.indices) channels[i] = blend(from[i], channels[i], weight)
+        return compose(value, channels, (1 shl channels.size) - 1)
+    }
+
     internal fun sample(source: Any, track: PropertyAnimationTrack, time: Float, weight: Float): T? {
         val original = cast(source)
         val values = decompose(original)

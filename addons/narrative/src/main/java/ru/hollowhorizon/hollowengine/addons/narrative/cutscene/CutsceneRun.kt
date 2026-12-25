@@ -1,5 +1,8 @@
 package ru.hollowhorizon.hollowengine.addons.narrative.cutscene
 
+import ru.hollowhorizon.hollowengine.common.animation.AnimationBlend
+import ru.hollowhorizon.hollowengine.common.utils.math.Easing
+import ru.hollowhorizon.hollowengine.common.utils.math.Easing.Easing as Curve
 import net.minecraft.client.Minecraft
 import kotlinx.serialization.Serializable
 import ru.hollowhorizon.hollowengine.client.scene.ClientSceneContext
@@ -55,6 +58,7 @@ class CutsceneRun(
     private var prepared: SceneAnimationBinding.Prepared
     private var binding: SceneAnimationBinding? = null
     private val cursor = ClipCursor()
+    private var transition: AnimationBlend? = null
     private var seekRevision = 0L
     var onMarker: ((TimelineEvent) -> Unit)? = null
     var seconds = 0f
@@ -130,14 +134,26 @@ class CutsceneRun(
         return CutsceneView(this, gameHud, views::remove, send).also(views::add)
     }
 
-    fun seek(time: Float) {
+    fun jumpTo(marker: String, blend: Float = 0f, easing: Curve = Easing.linear): Boolean {
+        val event = asset.animation.events.firstOrNull { it.name == marker } ?: return false
+        seek(event.time, blend, easing)
+        return true
+    }
+
+    fun seek(time: Float, blend: Float = 0f, easing: Curve = Easing.linear) =
+        seek(time, AnimationBlend.forSeek(blend, easing, asset.duration - time.coerceAtLeast(0f), loop))
+
+    internal fun seek(time: Float, clock: AnimationBlend?) {
         check(result == null)
         require(time.isFinite())
         seekRevision++
+        transition = clock
+        binding?.beginTransition(clock)
+        playback.beginTransition(clock)
         cursor.seek(time.coerceIn(0f, asset.duration))
         cursor.entering = false
         sample(cursor.time)
-        playback.audio.seek(seconds)
+        playback.audio.seek(seconds, clock)
         audioLoops = 0
     }
 
@@ -157,6 +173,10 @@ class CutsceneRun(
         val delta = speed * deltaSeconds
         require(delta.isFinite())
         if (delta == 0f) return
+        transition?.let {
+            it.advance(delta)
+            if (it.finished) transition = null
+        }
         val mode = if (loop) AnimationPlayMode.Loop else AnimationPlayMode.Once
         val markers = if (onMarker == null) null else mutableListOf<TimelineEvent>()
         if (loop) audioLoops += ((seconds + delta) / duration).toInt()

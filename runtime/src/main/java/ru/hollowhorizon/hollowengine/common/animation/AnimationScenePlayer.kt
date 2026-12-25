@@ -38,7 +38,7 @@ internal class AnimationScenePlayer {
     fun apply(root: SceneObject, target: PoseTarget?, moments: List<AnimationMoment>) {
         if (activeRoot !== root && isActive) clear()
         if (root.isRemoved || root.scene.isClosed || moments.none {
-                it.animation.attachments.isNotEmpty() || it.animation.properties.isNotEmpty() ||
+                it.transition != null || it.animation.attachments.isNotEmpty() || it.animation.properties.isNotEmpty() ||
                     it.animation.nodes.any { node -> node.property == NodeTrackProperty.ENABLED }
             }) {
             if (isActive) clear()
@@ -125,7 +125,7 @@ internal class AnimationScenePlayer {
             val scopedRoot = root.resolveRelative(moment.scopePath) ?: continue
             for (attachment in moment.animation.attachments) {
                 if (attachment.target.isExternal || !attachment.isActive(moment.time)) continue
-                val node = resolveTarget(scopedRoot, attachment.target) ?: continue
+                val node = resolveAnimationTarget(scopedRoot, attachment.target) ?: continue
                 val entry = node.componentSet.entry(attachment.id)
                 if (entry != null && attached[entry] === attachment) {
                     active += entry
@@ -169,7 +169,7 @@ internal class AnimationScenePlayer {
         root: SceneObject,
         moments: List<AnimationMoment>,
     ) {
-        if (moments.none { it.animation.properties.isNotEmpty() }) {
+        if (moments.none { it.transition != null || it.animation.properties.isNotEmpty() }) {
             samples.clear()
             return
         }
@@ -180,7 +180,7 @@ internal class AnimationScenePlayer {
             for (track in moment.animation.properties) {
                 val componentId = track.componentId ?: continue
                 if (track.valueType.isNotEmpty() && AnimationValueTypes.byId(track.valueType) == null) continue
-                val targetNode = resolveTarget(scopedRoot, track.target) ?: continue
+                val targetNode = resolveAnimationTarget(scopedRoot, track.target) ?: continue
                 if (targetNode.isRemoved) continue
                 val entry = targetNode.componentSet.entry(componentId) ?: continue
                 if (track.discrete.isNotEmpty()) {
@@ -205,7 +205,9 @@ internal class AnimationScenePlayer {
                 val schema = ComponentSchema.of(input)
                 var result = input
                 for (track in tracks) {
-                    result = ComponentFields.applyTrack(result, track.property, moment.time, track, moment.weight) { name ->
+                    result = ComponentFields.applyTrack(
+                        result, track.property, moment.time, track, moment.weight, moment.transition, entry,
+                    ) { name ->
                         val index = schema?.get(name.substringBefore('.'))?.index ?: return@applyTrack null
                         val field = AnimationRestState.Field(entry, index, name.substringAfter('.', ""))
                         if (!fields.visit(field) || moment.weight >= 1f && track.curves.all { it.influence >= 1f }) return@applyTrack null
@@ -215,6 +217,9 @@ internal class AnimationScenePlayer {
                 }
                 if (result !== input) entry.store.set(entry.id, result, replicate = false)
             }
+        }
+        if (moments.any { it.transition != null }) {
+            for (transition in moments.mapNotNull { it.transition }.distinct()) transition.apply { fields += it }
         }
         samples.keys.retainAll(steps.keys)
         for ((key, step) in steps) {
@@ -264,19 +269,12 @@ internal class AnimationScenePlayer {
         }
     }
 
-    private fun resolveTarget(root: SceneObject, address: SceneAddress?): ComponentOwner? = when {
-        address?.isScene == true -> root.resolveOwner(address)
-        address == null -> root
-        address.relative && !address.isExternal -> root.resolveRelative(address.path)
-        else -> root.resolveAddress(address)
-    }
-
     private fun resolveNodeTrack(
         scopedRoot: SceneObject,
         target: PoseTarget?,
         track: NodeAnimationTrack,
     ): SceneObject? {
-        if (track.target != null) return resolveTarget(scopedRoot, track.target) as? SceneObject
+        if (track.target != null) return resolveAnimationTarget(scopedRoot, track.target) as? SceneObject
         if (track.node.isBlank()) return scopedRoot
         target?.node(track.node)?.takeUnless { it.isRemoved }?.let { return it }
         return findDescendantByName(scopedRoot, track.node)
@@ -290,4 +288,11 @@ internal class AnimationScenePlayer {
         return null
     }
 
+}
+
+internal fun resolveAnimationTarget(root: SceneObject, address: SceneAddress?): ComponentOwner? = when {
+    address?.isScene == true -> root.resolveOwner(address)
+    address == null -> root
+    address.relative && !address.isExternal -> root.resolveRelative(address.path)
+    else -> root.resolveAddress(address)
 }

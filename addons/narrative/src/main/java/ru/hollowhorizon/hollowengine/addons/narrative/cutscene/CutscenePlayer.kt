@@ -164,7 +164,7 @@ object CutscenePlayer {
         showing?.takeIf { it.stream?.id == id }?.fallback = basis
     }
 
-    internal fun clock(id: UUID, ticks: Long, seconds: Float, generation: Long) = present { active ->
+    internal fun clock(id: UUID, ticks: Long, seconds: Float, generation: Long, blend: CutsceneBlend?) = present { active ->
         if (active.stream?.id != id || generation < active.generation) return@present
         if (active.generation != generation) {
             val initialStart = active.generation < 0 && active.clock != null && seconds == 0f && active.run.seconds == 0f
@@ -172,7 +172,7 @@ object CutscenePlayer {
             active.chunks?.generation = generation
             active.clock?.align(ticks)
             active.updateCast()
-            if (!initialStart) active.run.seek(seconds)
+            if (!initialStart) active.run.seek(seconds, blend?.clock())
         } else active.clock?.report(ticks)
     }
 

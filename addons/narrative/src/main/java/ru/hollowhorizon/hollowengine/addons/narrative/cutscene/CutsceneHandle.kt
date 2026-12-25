@@ -1,5 +1,7 @@
 package ru.hollowhorizon.hollowengine.addons.narrative.cutscene
 
+import ru.hollowhorizon.hollowengine.common.utils.math.Easing
+import ru.hollowhorizon.hollowengine.common.utils.math.Easing.Easing as Curve
 import kotlinx.coroutines.CompletableDeferred
 import net.minecraft.server.level.ServerLevel
 import net.minecraft.server.level.ServerPlayer
@@ -46,8 +48,13 @@ class CutsceneHandle internal constructor(val id: UUID, val path: String, val sh
 
     fun addViewer(player: ServerPlayer) = CutsceneStreams.join(id, player)
     fun removeViewer(player: ServerPlayer) = CutsceneStreams.leave(id, player)
-    fun seek(seconds: Float) = CutsceneStreams.seek(id, seconds)
-    fun jumpTo(marker: String) = CutsceneStreams.jump(id, marker)
+    /** Jump immediately. Blend the current pose into the moving destination over [blend] seconds. */
+    fun seek(seconds: Float, blend: Float = 0f, easing: Curve = Easing.linear) =
+        CutsceneStreams.seek(id, seconds, blend, easing)
+
+    fun jumpTo(marker: String, blend: Float = 0f, easing: Curve = Easing.linear) =
+        CutsceneStreams.jump(id, marker, blend, easing)
+
     fun skip() = CutsceneStreams.end(id, skip = true)
     fun stop() = CutsceneStreams.end(id, skip = false)
 }

@@ -3,40 +3,59 @@ package ru.hollowhorizon.hollowengine.common.utils.math
 import kotlin.math.*
 
 object Easing {
+    private val presets = mutableMapOf<String, Easing>()
 
-    val linear = Easing { it }
+    private class Named(val id: String, curve: Easing) : Easing by curve
 
-    val easeInSine = Easing { 1f - cos((it * PI.toFloat()) / 2f) }
-    val easeOutSine = Easing { sin((it * PI.toFloat()) / 2f) }
-    val easeInOutSine = Easing { -(cos(PI.toFloat() * it) - 1f) / 2f }
+    private fun preset(id: String, curve: Easing): Easing =
+        Named(id, curve).also { presets[id] = it }
 
-    val easeInQuad = Easing { it * it }
-    val easeOutQuad = Easing { 1f - (1f - it) * (1f - it) }
-    val easeInOutQuad = Easing {
+    /** Stable identifiers for authored curves. Never send an executable lambda to another side. */
+    fun id(curve: Easing): String = requireNotNull((curve as? Named)?.id) { "Expected a built-in easing" }
+
+    fun resolve(id: String): Easing {
+        presets[id]?.let { return it }
+        val args = id.split('/')
+        return when {
+            args.size == 2 && args[0] == "step" -> step(args[1].toInt())
+            args.size == 4 && args[0] == "catmullRom" -> catmullRom(args[1].toFloat(), args[2].toFloat(), args[3].toFloat())
+            else -> throw IllegalArgumentException("Unknown easing: $id")
+        }
+    }
+
+    val linear = preset("linear") { it }
+
+    val easeInSine = preset("easeInSine") { 1f - cos((it * PI.toFloat()) / 2f) }
+    val easeOutSine = preset("easeOutSine") { sin((it * PI.toFloat()) / 2f) }
+    val easeInOutSine = preset("easeInOutSine") { -(cos(PI.toFloat() * it) - 1f) / 2f }
+
+    val easeInQuad = preset("easeInQuad") { it * it }
+    val easeOutQuad = preset("easeOutQuad") { 1f - (1f - it) * (1f - it) }
+    val easeInOutQuad = preset("easeInOutQuad") {
         if (it < 0.5f) 2f * it * it else 1f - (-2f * it + 2f).pow(2) / 2f
     }
 
-    val easeInCubic = Easing { it * it * it }
-    val easeOutCubic = Easing { 1f - (1f - it).pow(3) }
-    val easeInOutCubic = Easing {
+    val easeInCubic = preset("easeInCubic") { it * it * it }
+    val easeOutCubic = preset("easeOutCubic") { 1f - (1f - it).pow(3) }
+    val easeInOutCubic = preset("easeInOutCubic") {
         if (it < 0.5f) 4f * it * it * it else 1f - (-2f * it + 2f).pow(3) / 2f
     }
 
-    val easeInQuart = Easing { it * it * it * it }
-    val easeOutQuart = Easing { 1f - (1f - it).pow(4) }
-    val easeInOutQuart = Easing {
+    val easeInQuart = preset("easeInQuart") { it * it * it * it }
+    val easeOutQuart = preset("easeOutQuart") { 1f - (1f - it).pow(4) }
+    val easeInOutQuart = preset("easeInOutQuart") {
         if (it < 0.5f) 8f * it * it * it * it else 1f - (-2f * it + 2f).pow(4) / 2f
     }
 
-    val easeInQuint = Easing { it * it * it * it * it }
-    val easeOutQuint = Easing { 1f - (1f - it).pow(5) }
-    val easeInOutQuint = Easing {
+    val easeInQuint = preset("easeInQuint") { it * it * it * it * it }
+    val easeOutQuint = preset("easeOutQuint") { 1f - (1f - it).pow(5) }
+    val easeInOutQuint = preset("easeInOutQuint") {
         if (it < 0.5f) 16f * it * it * it * it * it else 1f - (-2f * it + 2f).pow(5) / 2f
     }
 
-    val easeInExpo = Easing { if (it == 0f) 0f else 2f.pow(10f * it - 10f) }
-    val easeOutExpo = Easing { if (it == 1f) 1f else 1f - 2f.pow(-10f * it) }
-    val easeInOutExpo = Easing {
+    val easeInExpo = preset("easeInExpo") { if (it == 0f) 0f else 2f.pow(10f * it - 10f) }
+    val easeOutExpo = preset("easeOutExpo") { if (it == 1f) 1f else 1f - 2f.pow(-10f * it) }
+    val easeInOutExpo = preset("easeInOutExpo") {
         when {
             it == 0f -> 0f
             it == 1f -> 1f
@@ -45,9 +64,9 @@ object Easing {
         }
     }
 
-    val easeInCirc = Easing { 1f - sqrt(1f - it.pow(2)) }
-    val easeOutCirc = Easing { sqrt(1f - (it - 1f).pow(2)) }
-    val easeInOutCirc = Easing {
+    val easeInCirc = preset("easeInCirc") { 1f - sqrt(1f - it.pow(2)) }
+    val easeOutCirc = preset("easeOutCirc") { sqrt(1f - (it - 1f).pow(2)) }
+    val easeInOutCirc = preset("easeInOutCirc") {
         if (it < 0.5f) {
             (1f - sqrt(1f - (2f * it).pow(2))) / 2f
         } else {
@@ -59,12 +78,12 @@ object Easing {
     private const val c2 = c1 * 1.525f
     private const val c3 = c1 + 1f
 
-    val easeInBack = Easing { c3 * it * it * it - c1 * it * it }
-    val easeOutBack = Easing {
+    val easeInBack = preset("easeInBack") { c3 * it * it * it - c1 * it * it }
+    val easeOutBack = preset("easeOutBack") {
         val x = it - 1f
         1f + c3 * x.pow(3) + c1 * x.pow(2)
     }
-    val easeInOutBack = Easing {
+    val easeInOutBack = preset("easeInOutBack") {
         if (it < 0.5f) {
             val x = 2f * it
             (x * x * ((c2 + 1f) * x - c2)) / 2f
@@ -77,21 +96,21 @@ object Easing {
     private const val c4 = (2f * PI.toFloat()) / 3f
     private const val c5 = (2f * PI.toFloat()) / 4.5f
 
-    val easeInElastic = Easing {
+    val easeInElastic = preset("easeInElastic") {
         when (it) {
             0f -> 0f
             1f -> 1f
             else -> -(2f.pow(10f * it - 10f)) * sin((it * 10f - 10.75f) * c4)
         }
     }
-    val easeOutElastic = Easing {
+    val easeOutElastic = preset("easeOutElastic") {
         when (it) {
             0f -> 0f
             1f -> 1f
             else -> 2f.pow(-10f * it) * sin((it * 10f - 0.75f) * c4) + 1f
         }
     }
-    val easeInOutElastic = Easing {
+    val easeInOutElastic = preset("easeInOutElastic") {
         when {
             it == 0f -> 0f
             it == 1f -> 1f
@@ -103,7 +122,7 @@ object Easing {
     private const val n1 = 7.5625f
     private const val d1 = 2.75f
 
-    val easeOutBounce = Easing {
+    val easeOutBounce = preset("easeOutBounce") {
         var x = it
         if (x < 1f / d1) {
             n1 * x * x
@@ -118,8 +137,8 @@ object Easing {
             n1 * x * x + 0.984375f
         }
     }
-    val easeInBounce = Easing { 1f - easeOutBounce.eased(1f - it) }
-    val easeInOutBounce = Easing {
+    val easeInBounce = preset("easeInBounce") { 1f - easeOutBounce.eased(1f - it) }
+    val easeInOutBounce = preset("easeInOutBounce") {
         if (it < 0.5f) {
             (1f - easeOutBounce.eased(1f - 2f * it)) / 2f
         } else {
@@ -130,7 +149,7 @@ object Easing {
     /**
      * Starts slow, ends slow, fast in the middle: `x -> smoothStep(0.0, 1.0, x)`
      */
-    val smooth = Easing { smoothStep(0f, 1f, it) }
+    val smooth = preset("smooth") { smoothStep(0f, 1f, it) }
 
     fun linear(x: Float) = linear.eased(x)
     fun smooth(x: Float) = smooth.eased(x)
@@ -177,8 +196,8 @@ object Easing {
 
     fun step(steps: Int): Easing {
         require(steps > 0) { "Steps count must be greater than 0" }
-        return Easing { input ->
-            if (input >= 1f) return@Easing 1f
+        return Named("step/$steps") { input ->
+            if (input >= 1f) return@Named 1f
             val currentStep = (input * steps).toInt()
             currentStep.toFloat() / steps
         }
@@ -192,9 +211,9 @@ object Easing {
         val p1 = 0f
         val p2 = 1f
 
-        return Easing { t ->
-            if (t <= 0f) return@Easing p1
-            if (t >= 1f) return@Easing p2
+        return Named("catmullRom/$p0/$p3/$alpha") { t ->
+            if (t <= 0f) return@Named p1
+            if (t >= 1f) return@Named p2
 
             val t0 = 0f
             val t1 = t0 + Math.abs(p1 - p0).pow(alpha)

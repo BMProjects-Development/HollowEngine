@@ -1,5 +1,7 @@
 package ru.hollowhorizon.hollowengine.addons.narrative.cutscene
 
+import ru.hollowhorizon.hollowengine.common.animation.AnimationBlend
+import ru.hollowhorizon.hollowengine.common.animation.AnimationTransition
 import net.minecraft.core.BlockPos
 import net.minecraft.world.phys.Vec3
 import ru.hollowhorizon.hollowengine.common.animation.SceneAnimationBinding
@@ -65,8 +67,17 @@ internal class CutsceneChunkPlan(
         }
     }
 
-    private fun sample(seconds: Float, centers: MutableSet<ChunkPos>) {
-        SceneAnimationSample(root, clip, seconds).evaluate()
+    private val transition = AnimationTransition()
+
+    fun beginTransition(seconds: Float, clock: AnimationBlend?) {
+        if (!hasCameras) return
+        if (clock != null) SceneAnimationSample(root, clip, seconds, transition = transition).evaluate()
+        transition.begin(clock)
+        sampledTime = Float.NaN
+    }
+
+    private fun sample(seconds: Float, centers: MutableSet<ChunkPos>, current: Boolean) {
+        SceneAnimationSample(root, clip, seconds, transition = if (current) transition else null).evaluate()
         for (node in consumers) {
             if (!node.isActive || !node.isVisible || !node.visibleOpacity()) continue
             for ((id, component) in node.components) {
@@ -107,7 +118,7 @@ internal class CutsceneChunkPlan(
         }
         if (sampledTime == seconds) return sampledCenters
         val result = linkedSetOf<ChunkPos>()
-        sample(seconds, result)
+        sample(seconds, result, current = true)
         listeners = buildList {
             for (node in cameras) {
                 if ((node.listenerVolume() ?: 0f) > 0f) {
@@ -122,7 +133,7 @@ internal class CutsceneChunkPlan(
         if (result.size < MAX_CHUNK_CAMERAS && clip.duration > 0f) {
             val ahead = seconds + PRELOAD_SECONDS
             val next = if (loop) ahead % clip.duration else ahead.coerceAtMost(clip.duration)
-            if (next != seconds) sample(next, result)
+            if (next != seconds) sample(next, result, current = false)
         }
         sampledTime = seconds
         sampledCenters = result

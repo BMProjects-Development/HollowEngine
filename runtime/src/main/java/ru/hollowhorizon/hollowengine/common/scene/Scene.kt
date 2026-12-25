@@ -23,6 +23,8 @@ import ru.hollowhorizon.hollowengine.common.events.LogicalSide
 import ru.hollowhorizon.hollowengine.common.events.factory.EventHandler
 import ru.hollowhorizon.hollowengine.common.utils.math.Mat4f
 import ru.hollowhorizon.hollowengine.common.utils.nbt.ForUuid
+import ru.hollowhorizon.hollowengine.common.utils.math.Easing
+import ru.hollowhorizon.hollowengine.common.utils.math.Easing.Easing as Curve
 import java.util.UUID
 import java.util.WeakHashMap
 import kotlin.collections.ArrayDeque
@@ -47,8 +49,9 @@ internal fun <T : Any> entityExtension(type: KClass<T>, entity: Entity?, scope: 
 }
 
 /** Local timeline controls, available only to scripts in an interactive editor preview. */
-fun interface SceneTimelinePreview {
-    fun jumpTo(marker: String): Boolean
+interface SceneTimelinePreview {
+    fun jumpTo(marker: String, blend: Float = 0f, easing: Curve = Easing.linear): Boolean
+    fun seek(seconds: Float, blend: Float = 0f, easing: Curve = Easing.linear): Boolean
 }
 
 /** Context supplied by the owning server, entity, preview, or another scene host. */

@@ -1,5 +1,6 @@
 package ru.hollowhorizon.hollowengine.addons.narrative.cutscene
 
+import ru.hollowhorizon.hollowengine.common.utils.math.Easing
 import ru.hollowhorizon.hollowengine.common.scene.worldPosition
 import net.minecraft.locale.Language
 import net.minecraft.nbt.NbtIo
@@ -92,6 +93,55 @@ class CutsceneAssetTest {
     private fun saved(asset: CutsceneAsset) = assertIs<CutsceneAsset>(CutsceneStorage.read(CutsceneStorage.encode(asset), path))
     private fun run(asset: CutsceneAsset, loop: Boolean = false) =
         CutsceneRun(path, asset, loop, context = SceneContext.CLIENT_DATA)
+
+    @Test
+    fun `a jump freezes only continuous channels and skips markers at the destination`() {
+        val id = UUID.randomUUID()
+        val prefab = Scene(SceneContext.SERVER_DATA).use { scene ->
+            val root = scene.create("stage")
+            root.create("lens").attach(SceneCamera(), id)
+            ScenePrefab.capture(root)
+        }
+        val lens = SceneAddress.self("lens")
+        fun curve(a: Float, b: Float) = listOf(TrackCurve(keys = listOf(
+            CurveKey(0f, a, CurveInterpolation.LINEAR), CurveKey(2f, b),
+        )))
+        val asset = CutsceneAsset(prefab, AnimationAsset(
+            duration = 2f,
+            nodes = listOf(NodeAnimationTrack(target = lens, property = NodeTrackProperty.POSITION, curves = curve(0f, 20f))),
+            properties = listOf(PropertyAnimationTrack(lens, id, "fov", curve(40f, 80f))),
+            events = listOf(TimelineEvent(.2f, "skip"), TimelineEvent(1f, "go"), TimelineEvent(1.1f, "arrived")),
+        ))
+        run(asset).use { run ->
+            val node = run.root.child("lens")!!
+            val seen = mutableListOf<String>()
+            run.onMarker = { seen += it.name }
+            fun checkPose(x: Float) {
+                assertEquals(x, node.localTransform.translation.x, 1e-4f)
+                assertEquals(40f + 2f * x, node.componentOfType<SceneCamera>()!!.fov, 1e-4f)
+            }
+            assertFalse(run.jumpTo("missing", .5f))
+            assertFailsWith<IllegalArgumentException> { run.seek(.5f, Float.NaN) }
+            assertTrue(run.jumpTo("go", .5f, Easing.easeInQuad))
+            assertEquals(1f, run.seconds)
+            checkPose(0f)
+            run.advance(.25f)
+            checkPose(3.125f)
+            assertEquals(listOf("arrived"), seen)
+            run.seek(0f, .5f)
+            checkPose(3.125f)
+            run.paused = true
+            run.advance(1f)
+            checkPose(3.125f)
+            run.paused = false
+            run.advance(.25f)
+            checkPose(2.8125f)
+            run.advance(.25f)
+            checkPose(5f)
+            run.seek(1f)
+            checkPose(10f)
+        }
+    }
 
     @Test
     fun `a camera without a texture consumer contributes audio until its volume reaches zero`() {

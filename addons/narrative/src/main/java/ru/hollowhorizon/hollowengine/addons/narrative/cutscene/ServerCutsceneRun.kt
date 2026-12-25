@@ -1,5 +1,8 @@
 package ru.hollowhorizon.hollowengine.addons.narrative.cutscene
 
+import ru.hollowhorizon.hollowengine.common.animation.AnimationBlend
+import ru.hollowhorizon.hollowengine.common.utils.math.Easing
+import ru.hollowhorizon.hollowengine.common.utils.math.Easing.Easing as Curve
 import net.minecraft.server.level.ServerLevel
 import ru.hollowhorizon.hollowengine.common.animation.SceneAnimationBinding
 import ru.hollowhorizon.hollowengine.common.animation.SceneMotionOrigin
@@ -47,6 +50,8 @@ internal class ServerCutsceneRun(
     var onMarker: (TimelineEvent) -> Unit = {}
     var onPlacementCut: (Scene) -> Unit = {}
     private val markers = asset.animation.events.sortedBy { it.time }
+    var transition: AnimationBlend? = null
+        private set
     private var startTick = 0L
     private var startTime = 0f
     var generation = 0L
@@ -127,6 +132,10 @@ internal class ServerCutsceneRun(
             (elapsed / duration).toLong() - (previous / duration).toLong()
         } else 0L
         if (wraps > 0) generation++
+        if (!first) transition?.let {
+            it.advance(if (!cycle && seconds >= duration) it.duration else 1f / TICKS_PER_SECOND)
+            if (it.finished) transition = null
+        }
         place(seconds, cut = first || wraps > 0)
         val version = generation
         fun emit(from: Float, to: Float, entering: Boolean): Boolean {
@@ -146,18 +155,28 @@ internal class ServerCutsceneRun(
     }
 
     /** Seeking never emits skipped events or recursively triggers the destination. */
-    fun seek(time: Float) {
+    fun seek(time: Float, blend: Float = 0f, easing: Curve = Easing.linear) {
         check(result == null)
         require(time in 0f..asset.duration)
+        val clock = AnimationBlend.forSeek(blend, easing, asset.duration - time, loop)?.takeIf { started }
+        beginTransition(clock)
         startTime = time
         startTick = ticks
         seconds = time
         generation++
-        if (started) place(time, cut = true)
+        if (started) place(time, cut = clock == null)
+    }
+
+    private fun beginTransition(clock: AnimationBlend?) {
+        plan.beginTransition(seconds, clock)
+        binding?.beginTransition(clock)
+        stage?.transition?.begin(clock)
+        transition = clock
     }
 
     fun skip() {
         if (result != null) return
+        beginTransition(null)
         seconds = asset.duration
         place(seconds, cut = true)
         finish(CutsceneResult.COMPLETED)

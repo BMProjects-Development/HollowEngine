@@ -1,5 +1,6 @@
 package ru.hollowhorizon.hollowengine.addons.narrative.cutscene
 
+import ru.hollowhorizon.hollowengine.common.animation.AnimationTransition
 import kotlinx.serialization.Serializable
 import net.minecraft.server.level.ServerLevel
 import net.minecraft.server.level.ServerPlayer
@@ -34,6 +35,7 @@ internal class ServerCutsceneStage(
     })
     private val root = scene.create("cutscene")
     private val clip = AuthoredAnimationClip(animation.previewTarget, animation)
+    val transition = AnimationTransition()
     val sync = SceneScriptSync(scene)
 
     init {
@@ -49,7 +51,7 @@ internal class ServerCutsceneStage(
     }
 
     fun sample(seconds: Float) {
-        SceneAnimationSample(root, clip, seconds).evaluate()
+        SceneAnimationSample(root, clip, seconds, transition = transition).evaluate()
         if (!ready) {
             ready = true
             NodeScriptRuntime.activatePending(scene)
@@ -67,6 +69,7 @@ internal class ServerCutsceneStage(
     }
 
     override fun close() {
+        transition.clear()
         sync.close()
         scene.close()
     }

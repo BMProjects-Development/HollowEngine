@@ -1,5 +1,6 @@
 package ru.hollowhorizon.hollowengine.addons.narrative.cutscene
 
+import ru.hollowhorizon.hollowengine.common.utils.math.Easing
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.test.runTest
 import org.joml.Vector3d
@@ -114,6 +115,37 @@ class ServerCutsceneRunTest {
                     assertNull(smith.scene.cutsceneRunId)
                     assertNull(helper.scene.cutsceneRunId)
                 }
+            }
+        }
+    }
+
+    @Test
+    fun `a seek blends staged movement and bones together without a teleport and can be interrupted`() {
+        Body().use { body ->
+            val cuts = mutableListOf<Double>()
+            ServerCutsceneRun(scene, at, false, { mapOf(id to body.root) }, { true }, { _, _ -> }).use { run ->
+                run.onPlacementCut = { cuts += body.pose.position.x }
+                fun checkPose(amount: Float) {
+                    assertEquals(100.0 + 20.0 * amount, body.pose.position.x, 1e-5)
+                    assertEquals(amount * 2f, body.hand.localTransform.translation.x, 1e-5f)
+                }
+                run.tick()
+                run.seek(.5f, .4f, Easing.easeInQuad)
+                checkPose(0f)
+                repeat(4) { run.tick() }
+                checkPose(.7f * .25f)
+                val remote = CutsceneBlend(assertNotNull(run.transition)).clock()
+                assertEquals(.25f, remote.weight, 1e-5f)
+                run.seek(0f, .2f)
+                checkPose(.175f)
+                repeat(2) { run.tick() }
+                checkPose(.1375f)
+                repeat(2) { run.tick() }
+                checkPose(.2f)
+                assertEquals(listOf(100.0), cuts)
+                run.seek(.8f)
+                checkPose(.8f)
+                assertEquals(2, cuts.size)
             }
         }
     }

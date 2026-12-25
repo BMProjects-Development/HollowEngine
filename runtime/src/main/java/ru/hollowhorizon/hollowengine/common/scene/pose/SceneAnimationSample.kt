@@ -5,6 +5,7 @@ import ru.hollowhorizon.hollowengine.client.models.internal.animator.PoseTarget
 import ru.hollowhorizon.hollowengine.client.models.internal.animator.sampleAt
 import ru.hollowhorizon.hollowengine.client.models.internal.animations.AnimationClip
 import ru.hollowhorizon.hollowengine.common.animation.SceneMotion
+import ru.hollowhorizon.hollowengine.common.animation.AnimationTransition
 import ru.hollowhorizon.hollowengine.common.animation.SceneTrajectory
 import ru.hollowhorizon.hollowengine.common.scene.SceneMotionPreview
 import ru.hollowhorizon.hollowengine.common.events.LogicalSide
@@ -17,6 +18,7 @@ class SceneAnimationSample(
     private val animation: AnimationClip,
     seconds: Float,
     private val data: Map<String, Float> = emptyMap(),
+    private val transition: AnimationTransition? = null,
 ) {
     val seconds = seconds.coerceIn(0f, animation.duration)
     val client = root.scene.context.side == LogicalSide.CLIENT
@@ -33,9 +35,10 @@ class SceneAnimationSample(
 
     internal fun apply(target: PoseTarget, context: AnimatorEvaluationContext) {
         (root.scene.transformParent as? SceneMotionPreview)?.let { preview ->
-            preview.show(animation.asset?.let { SceneTrajectory(target, client).sample(it, seconds) } ?: SceneMotion.NONE)
+            val motion = animation.asset?.let { SceneTrajectory(target, client).sample(it, seconds) } ?: SceneMotion.NONE
+            preview.show(transition?.motion(motion) ?: motion)
         }
         val pose = animation.sampleAt(target, context, seconds, target.poseNodesByIndex.keys, 1f)
-        target.apply(pose, LayerBlendMode.Override, 1f)
+        target.apply(transition?.sample(root, pose, context.animations) ?: pose, LayerBlendMode.Override, 1f)
     }
 }

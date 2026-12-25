@@ -27,6 +27,8 @@ import ru.hollowhorizon.hollowengine.client.ui.inspector.InspectorButton
 import ru.hollowhorizon.hollowengine.client.ui.inspector.InspectorDialog
 import ru.hollowhorizon.hollowengine.client.utils.lang
 import ru.hollowhorizon.hollowengine.common.animation.AnimationAsset
+import ru.hollowhorizon.hollowengine.common.animation.AnimationBlend
+import ru.hollowhorizon.hollowengine.common.utils.math.Easing.Easing as Curve
 import ru.hollowhorizon.hollowengine.common.animation.AnimationAssets
 import ru.hollowhorizon.hollowengine.common.animation.AnimationFormat
 import ru.hollowhorizon.hollowengine.common.files.CompanionMeta
@@ -82,20 +84,36 @@ internal class SceneAnimationHost(
 
     private val playback = SceneAnimationPlayback()
     val participants = SceneParticipants()
+    private var transition: AnimationBlend? = null
+    private var transitionSeek = 0
+
+    private fun transitionTo(blend: AnimationBlend?) {
+        transition = blend
+        playback.beginTransition(blend)
+        for (actor in participants.actors.values) actor.player.beginTransition(blend)
+    }
 
     init {
         preview.configurePreview = { scene ->
-            scene.setExtension(SceneTimelinePreview { marker ->
-                val time = document?.animation?.events?.firstOrNull { it.name == marker }?.time
-                val current = session
-                if (time == null || current == null || scene.isClosed) false
-                else {
-                    current.timeline.applyCurrentTime(time)
-                    true
+            scene.setExtension(SceneTimelinePreview::class, object : SceneTimelinePreview {
+                override fun jumpTo(marker: String, blend: Float, easing: Curve): Boolean {
+                    val time = document?.animation?.events?.firstOrNull { it.name == marker }?.time ?: return false
+                    return seek(time, blend, easing)
+                }
+
+                override fun seek(seconds: Float, blend: Float, easing: Curve): Boolean {
+                    val timeline = session?.timeline ?: return false
+                    if (scene.isClosed || seconds !in 0f..timeline.workAreaEnd) return false
+                    val clock = AnimationBlend(blend, easing).takeUnless { it.finished }
+                    transitionTo(clock)
+                    timeline.applyCurrentTime(seconds)
+                    transitionSeek = timeline.seekGeneration
+                    return true
                 }
             })
         }
         preview.onSourceChanged = {
+            transitionTo(null)
             playback.invalidate()
             participants.invalidate()
         }
@@ -176,6 +194,7 @@ internal class SceneAnimationHost(
     }
 
     fun select(option: SceneAnimOption?) {
+        transition = null
         participants.close()
         saveIfModified()
         playbackPick = null
@@ -346,6 +365,14 @@ internal class SceneAnimationHost(
     fun stepPreview(deltaSeconds: Float) {
         val activeSession = session ?: return
         if (document == null) return
+        transition?.let { clock ->
+            val timeline = activeSession.timeline
+            if (timeline.seekGeneration != transitionSeek) transitionTo(null)
+            else {
+                clock.advance(deltaSeconds.coerceAtLeast(0f) * if (timeline.isPlaying) timeline.playbackSpeed.value else 1f)
+                if (clock.finished) transition = null
+            }
+        }
         if (activeSession.timeline.isPlaying && deltaSeconds > 0f) {
             activeSession.timeline.onUpdate(deltaSeconds)
         }
@@ -402,6 +429,7 @@ internal class SceneAnimationHost(
     }
 
     fun close() {
+        transition = null
         participants.close()
         saveIfModified()
         playback.close()

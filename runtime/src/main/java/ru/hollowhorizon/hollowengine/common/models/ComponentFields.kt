@@ -6,6 +6,7 @@ import ru.hollowhorizon.hollowengine.api.schema.SchemaField
 import ru.hollowhorizon.hollowengine.common.animation.*
 import ru.hollowhorizon.hollowengine.common.decals.Decal
 import ru.hollowhorizon.hollowengine.common.scene.Component
+import ru.hollowhorizon.hollowengine.common.scene.ComponentEntry
 import ru.hollowhorizon.hollowengine.common.scene.ComponentConfig
 import ru.hollowhorizon.hollowengine.common.scene.componentClass
 import ru.hollowhorizon.hollowengine.common.scene.SceneObject
@@ -165,8 +166,23 @@ object ComponentFields {
     fun drive(spec: Any, property: String, time: Float, track: PropertyAnimationTrack, weight: Float): Any? =
         applyTrack(preview(spec), property, time, track, weight)
 
+    internal fun transition(
+        spec: Any, name: String, from: FloatArray, target: Any?, weight: Float, retain: (Int) -> Any?,
+    ): Any {
+        val keys = name.split('.')
+        val current = at(spec, keys) ?: return spec
+        val type = AnimationValueTypes.of(current) as? NumericType<*> ?: return spec
+        if (type.kind == Kind.TOGGLE) return spec
+        val index = spec.animationSchema()?.get(keys.first())?.index ?: return spec
+        val initial = retain(index)
+        val to = target ?: if (initial == null || keys.size == 1) initial else at(initial, keys.drop(1))
+        if (to == null || !type.type.isInstance(to)) return spec
+        return replace(spec, keys, 0, type.interpolate(from, to, weight)) ?: spec
+    }
+
     internal fun applyTrack(
         spec: Any, property: String, time: Float, track: PropertyAnimationTrack, weight: Float,
+        transition: TransitionFields? = null, entry: ComponentEntry? = null,
         initial: ((String) -> Any?)? = null,
     ): Any? {
         if (weight <= 0f) return spec
@@ -187,6 +203,12 @@ object ComponentFields {
             else -> at(base, keys.drop(1)) ?: current
         }
         if (!type.type.isInstance(source)) return null
+        if (transition != null && type.kind != Kind.TOGGLE) {
+            transition.accumulate(checkNotNull(entry), name, current, type) { previous ->
+                type.sample(if (base != null) source else previous, track, time, weight)
+            }
+            return spec
+        }
         val next = type.sample(source, track, time, weight) ?: return spec
         return replace(spec, keys, 0, next)
     }

@@ -22,7 +22,8 @@ class SceneAnimationBinding private constructor(
     plan: Map<AnimationRole, AnimationAsset>,
 ) : AutoCloseable {
     private val ownership = AnimationOwnership()
-    private val layers = plan.entries.groupBy({ it.key.root }, { it.value })
+    private class Layer(val asset: AnimationAsset, val transition: AnimationTransition = AnimationTransition())
+    private val layers = plan.entries.groupBy({ it.key.root }, { Layer(it.value) })
     private val registrations = mutableListOf<AutoCloseable>()
     private val listeners = mutableListOf<AutoCloseable>()
     private val roots = layers.keys
@@ -30,7 +31,7 @@ class SceneAnimationBinding private constructor(
     private var time = Float.NaN
     private var basis: SceneMotionOrigin? = null
     private val staged = linkedMapOf<Scene, SceneCollision>()
-    private class Route(val scene: Scene, val start: SceneWorldSpace, val asset: AnimationAsset, val rotates: Boolean)
+    private class Route(val scene: Scene, val start: SceneWorldSpace, val asset: AnimationAsset, val rotates: Boolean, val transition: AnimationTransition)
     private val routes = mutableListOf<Route>()
     val stagedScenes: Set<Scene> get() = staged.keys
     private val trajectory = SceneTrajectory()
@@ -50,11 +51,15 @@ class SceneAnimationBinding private constructor(
             if (channels.isNotEmpty()) {
                 val start = origin.capture(initial[scene] ?: scene.context.worldSpace())
                 val rotates = channels.any { it.property == NodeTrackProperty.ROTATION.name }
-                for (asset in layers.getValue(role.root)) {
-                    routes += Route(scene, start, asset.withSceneDefaults(start, includePosition = false), rotates)
+                for (layer in layers.getValue(role.root)) {
+                    routes += Route(scene, start, layer.asset.withSceneDefaults(start, includePosition = false), rotates, layer.transition)
                 }
             }
         }
+    }
+
+    fun beginTransition(blend: AnimationBlend?) {
+        for (group in layers.values) for (layer in group) layer.transition.begin(blend)
     }
 
     /** Absolute timeline sampling makes seeks, loops and a skipped ending independent of tick history. */
@@ -63,7 +68,7 @@ class SceneAnimationBinding private constructor(
         require(seconds.isFinite())
         val step = SceneSimulationStep(staged = staged)
         for (route in routes) {
-            val motion = trajectory.sample(route.asset, seconds, route.start.position)
+            val motion = route.transition.motion(trajectory.sample(route.asset, seconds, route.start.position))
             val current = step.base(route.scene)
             val pose = origin.place(motion, current)
             step.propose(route.scene, if (route.rotates) pose else SceneWorldSpace(pose.position, current.rotation, current.scale),
@@ -96,7 +101,8 @@ class SceneAnimationBinding private constructor(
                 if (context.movement == null || !isActive) continue
                 val trajectory = SceneTrajectory(client = context.side == LogicalSide.CLIENT)
                 val origin = basis
-                for (asset in assets) {
+                for (layer in assets) {
+                    val asset = layer.asset
                     val delta = trajectory.between(asset, from, to)
                     if (origin == null) simulation.advance(root.scene, delta)
                     else origin.advance(simulation, root.scene, trajectory.sample(asset, from), delta, entering)
@@ -122,16 +128,17 @@ class SceneAnimationBinding private constructor(
             driver.pipeline.register(this, poseContributor(PosePriorities.BOUND_ANIMATION) { target, context ->
                 if (!time.isFinite() || context.sceneSample != null || !isActive) return@poseContributor
                 val sceneTarget = target.includingRoot()
-                for (asset in assets) {
+                for (layer in assets) {
+                    val asset = layer.asset
                     val frame = AnimatorEvaluationContext()
                     frame.sampleAt(time, root.scene.context.side, data)
                     frame.variableDefaults = target.molangDefaults
                     (root.scene.transformParent as? SceneMotionPreview)?.let { display ->
                         val motion = SceneTrajectory(sceneTarget, frame.isClientSide).sample(asset, time)
-                        if (!motion.empty) display.show(motion)
+                        if (!motion.empty) display.show(layer.transition.motion(motion))
                     }
                     val pose = asset.sampleAt(sceneTarget, frame, time, sceneTarget.poseNodesByIndex.keys, 1f)
-                    sceneTarget.apply(pose, LayerBlendMode.Override, 1f)
+                    sceneTarget.apply(layer.transition.sample(root, pose, frame.animations), LayerBlendMode.Override, 1f)
                     context.animations.addAll(frame.animations)
                 }
             })
@@ -176,6 +183,7 @@ class SceneAnimationBinding private constructor(
     override fun close() {
         if (closed) return
         closed = true
+        for (group in layers.values) for (layer in group) layer.transition.clear()
         val failures = SceneFailures()
         for (scene in staged.keys) if (!scene.isClosed) scene.keepPlacement()
         listeners.forEach { failures.capture(it::close) }

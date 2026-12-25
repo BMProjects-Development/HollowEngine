@@ -7,6 +7,8 @@ import ru.hollowhorizon.hollowengine.client.vfx.SceneVfxEffects
 import ru.hollowhorizon.hollowengine.client.vfx.VfxBudget
 import ru.hollowhorizon.hollowengine.client.vfx.vfxEffects
 import ru.hollowhorizon.hollowengine.common.animation.AnimationAsset
+import ru.hollowhorizon.hollowengine.common.animation.AnimationBlend
+import ru.hollowhorizon.hollowengine.common.animation.AnimationTransition
 import ru.hollowhorizon.hollowengine.common.animation.ModelAnimations
 import ru.hollowhorizon.hollowengine.common.animation.AnimationNla
 import ru.hollowhorizon.hollowengine.common.animation.ClipClock
@@ -57,6 +59,16 @@ class SceneAnimationPlayback(
         }
     }
 
+    private val transition = AnimationTransition()
+
+    internal var blend: AnimationBlend? = null
+        private set
+
+    fun beginTransition(clock: AnimationBlend?) {
+        blend = clock
+        transition.begin(clock)
+    }
+
     private var root: SceneObject? = null
     private var source: AnimationClip? = null
     private var inputs: Map<String, Float>? = null
@@ -68,6 +80,8 @@ class SceneAnimationPlayback(
     }
 
     override fun close() {
+        blend = null
+        transition.clear()
         audio.close()
         controlled.forEach { it.releaseTimeline() }
         controlled.clear()
@@ -101,7 +115,8 @@ class SceneAnimationPlayback(
         if (target.isRemoved || target.scene.isClosed) return
         root = target
         val scene = target.scene
-        val frame = SceneAnimationSample(target, displayed, seconds, data)
+        if (blend?.finished == true) blend = null
+        val frame = SceneAnimationSample(target, displayed, seconds, data, transition)
         scene.extension(::ClipClock).sample(this, frame.seconds)
         val targetStep = (frame.seconds / DEFAULT_MAX_STEP + STEP_EPSILON).toInt()
         val reset = source !== animation || inputs !== data || targetStep < simulatedStep

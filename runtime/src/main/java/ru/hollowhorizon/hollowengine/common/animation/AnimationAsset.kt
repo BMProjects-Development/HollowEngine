@@ -43,6 +43,7 @@ class AnimationMoment(
     val weight: Float,
     val scopePath: List<String> = emptyList(),
 ) {
+    internal var transition: TransitionFields? = null
     internal var contributions: List<ClipContribution> = emptyList()
     internal var additive = false
     internal var audioSource: Any? = null

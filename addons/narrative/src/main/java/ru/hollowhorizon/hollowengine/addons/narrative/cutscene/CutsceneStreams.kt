@@ -1,5 +1,8 @@
 package ru.hollowhorizon.hollowengine.addons.narrative.cutscene
 
+import ru.hollowhorizon.hollowengine.common.animation.AnimationBlend
+import ru.hollowhorizon.hollowengine.common.utils.math.Easing
+import ru.hollowhorizon.hollowengine.common.utils.math.Easing.Easing as Curve
 import kotlinx.serialization.Serializable
 import net.minecraft.server.MinecraftServer
 import net.minecraft.server.level.ServerPlayer
@@ -63,6 +66,8 @@ internal object CutsceneStreams {
         private val events = asset.animation.events.sortedBy { it.time }
         var localTime = 0f
         var localGeneration = 0L
+        var localBlend: AnimationBlend? = null
+        val transition get() = if (handle.shared) run.transition else localBlend
         var entered = false
         var closing = false
         val seconds get() = if (handle.shared) run.seconds else localTime
@@ -71,6 +76,10 @@ internal object CutsceneStreams {
         fun localProgress(time: Float) {
             val before = localTime
             val first = !entered
+            localBlend?.let {
+                it.advance(if (loop && before > time) asset.duration - before + time else (time - before).coerceAtLeast(0f))
+                if (it.finished) localBlend = null
+            }
             val version = localGeneration
             entered = true
             localTime = time
@@ -109,6 +118,7 @@ internal object CutsceneStreams {
                 scriptsSent = true
             }
             val changed = generation != show.generation
+            val blend = if (changed && (clockStarted || !show.handle.shared)) show.transition else null
             val starting = show.handle.shared && show.run.started && !clockStarted
             if (!changed && !starting && now - lastUpdate < UPDATE_TICKS) return
             lastUpdate = now
@@ -116,7 +126,7 @@ internal object CutsceneStreams {
             val plan = show.run.plan
             if (plan.hasCameras) player.trackCameraChunks(id, plan.centers(show.seconds, show.placement))
             if ((show.handle.shared && show.run.started) || (!show.handle.shared && changed && generation > 0)) {
-                CutsceneClockPacket(id, show.run.ticks, show.seconds, generation).send(player)
+                CutsceneClockPacket(id, show.run.ticks, show.seconds, generation, blend?.let(::CutsceneBlend)).send(player)
                 clockStarted = true
             }
         }
@@ -308,16 +318,19 @@ internal object CutsceneStreams {
         for (session in show.audience) CutsceneAnchorPacket(session.id, next).send(session.player)
     }
 
-    fun jump(id: UUID, name: String): Boolean {
+    fun jump(id: UUID, name: String, blend: Float, easing: Curve): Boolean {
         val marker = runs[id]?.asset?.animation?.events?.firstOrNull { it.name == name } ?: return false
-        return seek(id, marker.time)
+        return seek(id, marker.time, blend, easing)
     }
 
-    fun seek(id: UUID, seconds: Float): Boolean {
+    fun seek(id: UUID, seconds: Float, blend: Float, easing: Curve): Boolean {
         val show = runs[id] ?: return false
         if (show.closing || seconds !in 0f..show.asset.duration) return false
         check(show.level.server.isSameThread)
-        if (show.handle.shared) show.run.seek(seconds) else {
+        if (blend > 0f) Easing.id(easing)
+        if (show.handle.shared) show.run.seek(seconds, blend, easing) else {
+            show.localBlend = AnimationBlend.forSeek(blend, easing, show.asset.duration - seconds, show.loop)
+            show.run.plan.beginTransition(show.localTime, show.localBlend)
             show.localGeneration++
             show.localTime = seconds
             show.entered = true
@@ -413,12 +426,19 @@ internal class CutsceneProgressPacket(
 }
 
 @Serializable
+internal data class CutsceneBlend(val duration: Float, val easing: String, val elapsed: Float) {
+    constructor(clock: AnimationBlend) : this(clock.duration, Easing.id(clock.easing), clock.elapsed)
+    fun clock() = AnimationBlend(duration, Easing.resolve(easing), elapsed)
+}
+
+@Serializable
 @HollowPacketHandler(HollowPacketHandler.Direction.TO_CLIENT)
 internal class CutsceneClockPacket(
     @Serializable(with = ForUuid::class) val id: UUID,
     val ticks: Long, val seconds: Float, val generation: Long,
+    val blend: CutsceneBlend? = null,
 ) : HollowAddonPacket {
     override fun handle(player: Player) {
-        if (isPhysicalClient && player.level().isClientSide) CutscenePlayer.clock(id, ticks, seconds, generation)
+        if (isPhysicalClient && player.level().isClientSide) CutscenePlayer.clock(id, ticks, seconds, generation, blend)
     }
 }
