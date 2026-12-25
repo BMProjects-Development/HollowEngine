@@ -3,8 +3,8 @@ package ru.hollowhorizon.hollowengine.common.scene
 import ru.hollowhorizon.hollowengine.api.schema.GeneratedAccess
 import ru.hollowhorizon.hollowengine.common.animation.ClipClock
 import ru.hollowhorizon.hollowengine.common.animation.ClipTimed
-import java.util.UUID
 import ru.hollowhorizon.hollowengine.common.scripting.nodes.NodeScript
+import java.util.UUID
 
 /** Owns one attachment and its lifecycle. Editor scenes bind the owner without running callbacks. */
 internal class ComponentEntry(
@@ -25,7 +25,7 @@ internal class ComponentEntry(
         (initial as? Component)?.bindOwner(owner, id)
     }
 
-    val binding = if (initial is Component && initial is GeneratedAccess) ComponentBinding(this, initial, runtimeOwned = initial is NodeScript) else null
+    val binding = if (initial is Component && initial is GeneratedAccess) ComponentBinding(this, initial) else null
     var waitingForLoad = false
 
     fun attach() {
@@ -47,6 +47,11 @@ internal class ComponentEntry(
     override fun snapshot(): Any {
         validate()
         return data
+    }
+
+    /** Stop handlers can still write fields until their binding is released. */
+    fun validateAccess() {
+        if (data !is NodeScript) validate()
     }
 
     var active = false

@@ -25,7 +25,7 @@ import ru.hollowhorizon.hollowengine.client.ui.inspector.InspectorHost
 import ru.hollowhorizon.hollowengine.common.attachments.editor.*
 import ru.hollowhorizon.hollowengine.common.network.HollowPacket
 import ru.hollowhorizon.hollowengine.common.scene.*
-import ru.hollowhorizon.hollowengine.common.scripting.nodes.NodeScriptComponent
+import ru.hollowhorizon.hollowengine.common.scripting.nodes.NodeTypes
 import ru.hollowhorizon.hollowengine.common.ui.net.CloseUiPacket
 import ru.hollowhorizon.hollowengine.common.utils.math.TrsTransformF
 import ru.hollowhorizon.hollowengine.common.vfx.VfxBranch
@@ -114,7 +114,7 @@ internal class EntityEditorSession(
             sceneRevision
             val node = selectedNode ?: mirrorScene
             fun entriesFor(node: ComponentOwner) = node.components.entries.mapNotNull { (instanceId, value) ->
-                if (value.componentClass == NodeScriptComponent::class.java || VfxBranch.requiresOwnNode(value.componentClass.kotlin) || SceneComponentData.isUnknown(value)) {
+                if (VfxBranch.requiresOwnNode(value.componentClass.kotlin) || SceneComponentData.isUnknown(value)) {
                     return@mapNotNull null
                 }
                 val descriptor = ComponentRegistry.typeOf(value) ?: return@mapNotNull null
@@ -140,11 +140,7 @@ internal class EntityEditorSession(
             val node = selectedNode ?: mirrorScene
             val ownerType = entity?.javaClass ?: Entity::class.java
             return ComponentRegistry.map { it.value }.filter { descriptor ->
-                if (descriptor.type == NodeScriptComponent::class ||
-                    VfxBranch.requiresOwnNode(descriptor.type)
-                ) {
-                    return@filter false
-                }
+                if (VfxBranch.requiresOwnNode(descriptor.type)) return@filter false
                 if (ComponentLabels.isHidden(descriptor.codec.descriptor)) return@filter false
                 if (descriptor.rules.extensions.any { !it.java.isAssignableFrom(ownerType) && node.extensionOrNull(it) == null })
                     return@filter false
@@ -157,7 +153,12 @@ internal class EntityEditorSession(
     val availableScripts: List<String>
         get() {
             val attached = snapshot.attachedScripts.mapTo(mutableSetOf(), ScriptEditorInfo::path)
-            return snapshot.availableScripts.filter { it !in attached }
+            val host = entity
+            return snapshot.availableScripts.filter { path ->
+                if (path in attached) return@filter false
+                val type = NodeTypes.lookup(path) ?: return@filter true
+                host == null || NodeTypes.clientVersion(type.id) == null || NodeTypes.acceptsEntity(type, host, sceneRoot)
+            }
         }
 
     fun selectNode(address: SceneAddress) {

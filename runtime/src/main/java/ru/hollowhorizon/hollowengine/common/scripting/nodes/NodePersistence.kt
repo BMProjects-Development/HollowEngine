@@ -29,6 +29,10 @@ internal class PersistedValue<T : Any>(
         stored = true
     }
 
+    fun restore(tag: CompoundTag) {
+        tag.read(key)?.let(::assign)
+    }
+
     fun save(tag: CompoundTag) {
         if (stored) value?.let { tag.write(key, it) }
     }

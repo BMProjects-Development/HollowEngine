@@ -20,7 +20,10 @@ import ru.hollowhorizon.hollowengine.common.animation.TrackCurve
 import ru.hollowhorizon.hollowengine.common.events.LogicalSide
 import ru.hollowhorizon.hollowengine.common.models.ComponentFields
 import ru.hollowhorizon.hollowengine.common.models.AnimatorComponent
-import ru.hollowhorizon.hollowengine.common.scripting.nodes.NodeScriptComponent
+import ru.hollowhorizon.hollowengine.common.scripting.nodes.NodeBinding
+import ru.hollowhorizon.hollowengine.common.scripting.nodes.NodeScript
+import ru.hollowhorizon.hollowengine.common.scripting.nodes.TestNodeProgram
+import ru.hollowhorizon.hollowengine.common.scripting.source.ScriptId
 import ru.hollowhorizon.hollowengine.common.scene.*
 import java.io.ByteArrayOutputStream
 import java.util.*
@@ -29,6 +32,9 @@ import ru.hollowhorizon.hollowengine.client.ui.UiAlign as Alignment
 
 class UiHierarchyTest : UiSceneFixture() {
     private class Ordinary : Component()
+
+    @RequiresExtension(SceneObject::class)
+    class WidgetScript(path: String, binding: NodeBinding) : NodeScript(path, binding)
 
     @Test
     fun `a material follows the local clip cursor through seek and releases it on stop`() {
@@ -64,7 +70,10 @@ class UiHierarchyTest : UiSceneFixture() {
             assertFailsWith<IllegalArgumentException> { node.attachLocal(Ordinary()) }
             node.attach(UiButton())
             node.attachLocal(AnimatorComponent())
-            node.attachLocal(NodeScriptComponent())
+            TestNodeProgram(ScriptId("test", "widget.node.kts"), WidgetScript::class, construct = ::WidgetScript).use {
+                val id = node.attachLocal(ComponentConfig(it.publish()))
+                assertIs<ComponentConfig>(node.component(id))
+            }
             node.attach(UiTextStyle())
             assertFailsWith<IllegalArgumentException> { node.attachLocal(Ordinary()) }
             assertFailsWith<IllegalArgumentException> { node.attachLocal(UiSurface()) }

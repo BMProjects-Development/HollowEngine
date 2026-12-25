@@ -14,7 +14,7 @@ import ru.hollowhorizon.hollowengine.client.ui.widgets.UiDropdownItem
 import ru.hollowhorizon.hollowengine.client.utils.lang
 import ru.hollowhorizon.hollowengine.common.animation.NodeTrackProperty
 import ru.hollowhorizon.hollowengine.common.scene.*
-import ru.hollowhorizon.hollowengine.common.scripting.nodes.NODE_SCRIPT_ID
+import ru.hollowhorizon.hollowengine.common.scripting.nodes.NodeTypes
 import ru.hollowhorizon.hollowengine.common.utils.math.TrsTransformF
 import java.util.UUID
 
@@ -39,7 +39,7 @@ internal fun ScenePrefab.visualCopy(transform: TrsTransformF, original: UUID? = 
                     if (it.isExternal) external = true
                     it
                 }
-                op.isScene || external || op.component.getString("type") == NODE_SCRIPT_ID ||
+                op.isScene || external || NodeTypes.isNode(op.component.getString("type")) ||
                     SceneComponentData.typeOf(op.component)?.factory != null ||
                     op.component.getString("type") == SceneReplacement.ID
             }

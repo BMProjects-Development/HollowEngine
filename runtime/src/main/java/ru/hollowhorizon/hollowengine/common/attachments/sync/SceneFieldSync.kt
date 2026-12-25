@@ -8,9 +8,7 @@ import net.minecraft.nbt.CompoundTag
 import ru.hollowhorizon.hollowengine.api.schema.schema
 import ru.hollowhorizon.hollowengine.common.scene.*
 import ru.hollowhorizon.hollowengine.common.scene.pose.poseEngineOrNull
-import ru.hollowhorizon.hollowengine.common.scripting.nodes.NODE_SCRIPT_ID
 import ru.hollowhorizon.hollowengine.common.scripting.nodes.NodeReplicas
-import ru.hollowhorizon.hollowengine.common.scripting.nodes.ServerNodeScriptRuntime
 import ru.hollowhorizon.hollowengine.common.utils.nbt.ForCompoundNBT
 import ru.hollowhorizon.hollowengine.common.utils.nbt.ForUuid
 import ru.hollowhorizon.hollowengine.common.ui.scene.SceneWidgetInput
@@ -51,7 +49,6 @@ data class SceneSyncUpdate(
         if (nodes != null) {
             val branches = nodes.groupBy { it.path.first() }
             require(primary == null || primary in branches) { "Unknown model binding '$primary'" }
-            scene.extensionOrNull<ScriptFields>()?.values?.clear()
             scene.loadComponents {
                 for (root in scene.children.toList()) if (root.name !in branches) root.remove()
                 for ((name, records) in branches) {
@@ -66,7 +63,6 @@ data class SceneSyncUpdate(
 
     internal fun applyTo(root: SceneObject) {
         if (nodes != null) {
-            root.scene.extensionOrNull<ScriptFields>()?.values?.clear()
             root.scene.loadComponents {
                 reconcile(root, nodes)
                 SceneComponentData.apply(root.scene, sceneComponents, true, removedSceneComponents.toSet())
@@ -147,13 +143,6 @@ data class SceneSyncUpdate(
                 if (branch != null && name != branch.name) continue
                 scene.children.find { it.name == name } ?: continue
             }
-            if (delta.type == NODE_SCRIPT_ID) {
-                if (root == null) continue
-                val values = scene.extension(::ScriptFields).values
-                val target = values.getOrPut(delta.target to delta.id) { CompoundTag() }
-                for (key in delta.fields.allKeys) target.put(key, delta.fields.get(key)!!.copy())
-                continue
-            }
             val node = if (root == null) scene else root.resolveEditTarget(delta.target)
             if (node == null) {
                 if (root != null) mergePending(root, delta)
@@ -171,14 +160,6 @@ data class SceneSyncUpdate(
         }
     }
 }
-
-private class ScriptFields {
-    val values = mutableMapOf<Pair<SceneAddress, UUID>, CompoundTag>()
-}
-
-/** Public fields of a server script. The script and its save sections stay on the server. */
-fun SceneObject.syncedScriptFields(id: UUID): CompoundTag? =
-    scene.extensionOrNull<ScriptFields>()?.values?.get(address to id)?.copy()
 
 /** Confined to the owning server scene. Structural changes supersede pending field writes. */
 internal class SceneFieldSync {
@@ -217,14 +198,12 @@ internal class SceneFieldSync {
         return true
     }
 
-    private fun encode(ref: SceneComponentRef<ComponentOwner>, keys: Set<String>?): SceneFieldDelta? {
+    private fun encode(ref: SceneComponentRef<ComponentOwner>, keys: Set<String>): SceneFieldDelta? {
         val owner = ref.owner
         if (owner.isRemoved) return null
-        val value = owner.component(ref.id) ?: return null
-        val component = if (value is ServerNodeScriptRuntime) value.component ?: return null
-        else value as? Component ?: return null
-        val type = ComponentRegistry.typeOf(value) ?: return null
-        if (!type.synced && value !is ServerNodeScriptRuntime) return null
+        val component = owner.component(ref.id) as? Component ?: return null
+        val type = ComponentRegistry.typeOf(component) ?: return null
+        if (!type.synced) return null
         val codec = component.schema().syncCodec
         if (codec.fields.isEmpty()) return null
         val source = owner.scene.extensionOrNull<SceneProjection>()?.let { projection ->
@@ -241,17 +220,11 @@ internal class SceneFieldSync {
         val input = scene.extensionOrNull<SceneWidgetInput>()
         val poses = scene.poseEngineOrNull?.restPoses().orEmpty()
         val nodes = linkedMapOf<List<String>, SceneNodeSync>()
-        val fields = mutableListOf<SceneFieldDelta>()
         fun visit(node: SceneObject, path: List<String>) {
             val components = CompoundTag()
-            for ((id, value) in node.components) {
-                if (value is ServerNodeScriptRuntime) {
-                    if (node.isLocal(id)) continue
-                    encode(SceneComponentRef(node, id), null)?.let(fields::add)
-                } else {
-                    val tag = SceneComponentData.network(node, id, projection) ?: continue
-                    components.put(id.toString(), tag)
-                }
+            for (id in node.components.keys) {
+                val tag = SceneComponentData.network(node, id, projection) ?: continue
+                components.put(id.toString(), tag)
             }
             val before = nodes.size
             val fromScene = node in scene.prefabMount.imported
@@ -299,7 +272,10 @@ internal class SceneFieldSync {
         val removed = owner.removedDefaults.orEmpty().filter {
             owner.createDefaultComponent(it)?.data?.let(SceneComponentData::synced) != false
         }
-        return SceneSyncUpdate(nodes.values.toList(), fields, sceneComponents, removed, primary?.name)
+        return SceneSyncUpdate(
+            nodes = nodes.values.toList(), sceneComponents = sceneComponents,
+            removedSceneComponents = removed, primary = primary?.name,
+        )
     }
 
     fun drain(root: SceneObject) = drain(root.scene, root, listOf(root))

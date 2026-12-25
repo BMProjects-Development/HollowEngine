@@ -59,7 +59,7 @@ class CutsceneBindingsTest {
             PrefabOp.AddNode(name = "Hand"),
             PrefabOp.SetComponent(id = UUID.randomUUID(), component = CompoundTag(), isScene = true),
             PrefabOp.SetComponent(id = UUID.randomUUID(), component = CompoundTag().apply { put("data", data) }),
-            PrefabOp.SetComponent(id = UUID.randomUUID(), component = CompoundTag().apply { putString("type", "hollowengine:node_script") }),
+            PrefabOp.SetComponent(id = UUID.randomUUID(), component = CompoundTag().apply { putString("type", "hollowengine:node/test_003aactor.node.kts") }),
         ))
         val row = entry(first).copy(source = source, rootName = "Model", basis = CutsceneBasis(92.0, 3.0, 0.0))
         val file = "cutscenes/room.dat"

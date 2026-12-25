@@ -150,7 +150,7 @@ import ru.hollowhorizon.hollowengine.common.runtime.RuntimeAnnotationEnvironment
 import ru.hollowhorizon.hollowengine.common.scene.SceneBindingCleanup
 import ru.hollowhorizon.hollowengine.common.scene.SceneBindingsLifecycle
 import ru.hollowhorizon.hollowengine.common.scene.ScenePrefabs
-import ru.hollowhorizon.hollowengine.common.scripting.nodes.NodeScriptReload
+import ru.hollowhorizon.hollowengine.common.scripting.nodes.NodeReplacement
 import ru.hollowhorizon.hollowengine.common.scripting.reload.ServerReloadScripts
 import ru.hollowhorizon.hollowengine.common.ui.HudPlacement
 import ru.hollowhorizon.hollowengine.common.ui.ScreenLevel
@@ -645,7 +645,7 @@ class RuntimeBridgeEntrypoint : RuntimeBridge {
     }
 
     override fun onServerResourcesReloaded(server: MinecraftServer) {
-        NodeScriptReload.reloadChanged(server)
+        NodeReplacement.refresh(LogicalSide.SERVER, server)
     }
 
     override fun onServerStopping(server: MinecraftServer) {

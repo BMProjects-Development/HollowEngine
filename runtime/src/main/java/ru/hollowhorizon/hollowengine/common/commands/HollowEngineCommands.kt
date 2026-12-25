@@ -14,6 +14,7 @@ import net.minecraft.commands.arguments.EntityArgument
 import net.minecraft.commands.arguments.coordinates.Vec3Argument
 import net.minecraft.core.registries.BuiltInRegistries
 import net.minecraft.server.level.ServerPlayer
+import net.minecraft.world.entity.Entity
 import net.minecraft.world.entity.LivingEntity
 import net.minecraft.world.entity.player.Player
 import net.minecraft.world.phys.Vec3
@@ -318,8 +319,7 @@ private fun CommandExtension.registerScriptingCommands() {
             executesWithScriptAccess {
                 val id = ScriptPathArgument.getScript(this, "path")
                 if (isNodeScriptPath(id.path)) {
-                    source.server.addNode(ScriptRegistry.display(id))
-                    return@executesWithScriptAccess SUCCESS
+                    return@executesWithScriptAccess startServerNode(id)
                 }
                 if (isMixinScriptPath(id.path)) return@executesWithScriptAccess reloadMixinScript(source, id)
                 runPlainScript(source, id)
@@ -338,11 +338,7 @@ private fun CommandExtension.registerScriptingCommands() {
                             .mcTranslate(ScriptRegistry.display(id))
                     )
                 }
-                source.server.addNode(
-                    ScriptRegistry.display(id),
-                    entry = StringArgumentType.getString(this, "state")
-                )
-                SUCCESS
+                startServerNode(id, StringArgumentType.getString(this, "state"))
             }
         }
 
@@ -503,8 +499,14 @@ private fun attachedNodeArgument(): RequiredArgumentBuilder<CommandSourceStack, 
         SharedSuggestionProvider.suggest(attached, builder)
     }
 
-private fun com.mojang.brigadier.context.CommandContext<CommandSourceStack>.attachEntityNode(
-    entity: net.minecraft.world.entity.Entity,
+private fun CommandContext<CommandSourceStack>.startServerNode(id: ScriptId, entry: String? = null): Int {
+    val path = ScriptRegistry.display(id)
+    return if (source.server.addNode(path, entry = entry)) 1
+    else sendFailure("Failed to start node '$path'".literal)
+}
+
+private fun CommandContext<CommandSourceStack>.attachEntityNode(
+    entity: Entity,
     id: ScriptId,
     state: String?,
 ): Int {
@@ -530,7 +532,7 @@ private fun listServerNodes(source: CommandSourceStack): Int {
     return paths.size
 }
 
-private fun listEntityNodes(source: CommandSourceStack, entity: net.minecraft.world.entity.Entity): Int {
+private fun listEntityNodes(source: CommandSourceStack, entity: Entity): Int {
     val paths = NodeScriptRuntime.paths(entity).sorted()
     if (paths.isEmpty()) {
         source.sendFailure("No nodes are attached to ${entity.name.string}".literal)
@@ -641,7 +643,7 @@ private fun applyStandardPlayerAnimationPreset(
 
 private fun playEntityAnimation(
     source: CommandSourceStack,
-    entity: net.minecraft.world.entity.Entity,
+    entity: Entity,
     animation: String,
     playMode: AnimationPlayMode,
     fadeIn: Float = DEFAULT_ANIMATION_FADE_DURATION,
@@ -677,7 +679,7 @@ private fun playEntityAnimation(
 
 private fun stopEntityAnimation(
     source: CommandSourceStack,
-    entity: net.minecraft.world.entity.Entity,
+    entity: Entity,
     animation: String,
     fadeDuration: Float,
 ): Int {
@@ -706,7 +708,7 @@ private fun parseAnimationPlayMode(value: String): AnimationPlayMode =
 private fun animationPlayModeNames(): List<String> =
     AnimationPlayMode.entries.map { it.name.lowercase() }
 
-private fun setHideVanillaEntityModel(entity: net.minecraft.world.entity.Entity, hidden: Boolean): Boolean {
+private fun setHideVanillaEntityModel(entity: Entity, hidden: Boolean): Boolean {
     if (hidden) {
         entity set HideVanillaEntityModelComponent()
     } else {

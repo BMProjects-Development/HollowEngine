@@ -85,7 +85,6 @@ object AttachmentRegistry {
                 state.tickSceneSyncGuard()
                 return@forEach
             }
-            if (entity.isInLevel) NodeScriptRuntime.activatePending(entity)
             AIComponentSystems.tickEntity(entity, state.sceneOrNull)
             if (state.scenePending) EntityStateSync.markDirty(entity)
         }
@@ -147,7 +146,6 @@ object AttachmentRegistry {
         if (owner != null && owner !== entity && owner.isInLevel) return
 
         promote(entity)
-        if (!entity.level().isClientSide) NodeScriptRuntime.activatePending(entity)
     }
 
     internal fun isPromoted(entity: Entity): Boolean =
@@ -335,6 +333,9 @@ object AttachmentRegistry {
                 target[entity.uuid] = if (moved.entity !== entity) rebind(moved, entity) else moved
             }
         }
+        if (!newLevel.isClientSide && entity.level() === newLevel) {
+            target[entity.uuid]?.takeIf { it.entity === entity }?.sceneOrNull?.let(NodeScriptRuntime::activatePending)
+        }
     }
 
     private fun stateOrNull(level: Level, uuid: UUID): HollowAttachments? =
@@ -373,7 +374,7 @@ object AttachmentRegistry {
     private fun promote(entity: Entity): HollowAttachments = synchronized(levelStates) {
         val map = levelState(entity.level()).byUuid
         val previous = map[entity.uuid]
-        if (previous?.entity === entity) return previous
+        if (previous?.entity === entity) return@synchronized previous
 
         val loaded = entity.detachedState?.also { entity.detachedState = null }
         val state = when {
@@ -386,6 +387,8 @@ object AttachmentRegistry {
         }
         map[entity.uuid] = state
         state
+    }.also { state ->
+        if (!entity.level().isClientSide) state.sceneOrNull?.let(NodeScriptRuntime::activatePending)
     }
 
     private val Entity.isInLevel: Boolean get() = level().getEntity(id) === this

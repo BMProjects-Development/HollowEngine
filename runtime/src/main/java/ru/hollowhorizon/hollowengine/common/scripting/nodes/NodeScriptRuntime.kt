@@ -3,9 +3,10 @@ package ru.hollowhorizon.hollowengine.common.scripting.nodes
 import java.util.UUID
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonObject
 import net.minecraft.nbt.CompoundTag
-import net.minecraft.server.MinecraftServer
 import net.minecraft.world.entity.Entity
 import ru.hollowhorizon.hollowengine.HollowEngine
 import ru.hollowhorizon.hollowengine.common.attachments.api.sceneObject
@@ -27,64 +28,60 @@ object NodeScriptRuntime {
     fun attach(entity: Entity, path: String, tag: CompoundTag? = null, entry: String? = null): Boolean =
         attach(entity.sceneObject, path, tag, entry)
 
-    fun attach(owner: ComponentOwner, path: String, tag: CompoundTag? = null, entry: String? = null): Boolean {
-        if (owner.isRemoved || owner.scene.isClosed || !owner.scene.context.runsScripts || owner.scene.context.side != LogicalSide.SERVER) return false
-        val canonicalPath = canonicalNodePath(path)
-        if (hasScript(owner, canonicalPath) && NodeTypes.lookup(canonicalPath)?.rules?.allowMultiple != true) return false
+    fun attach(owner: ComponentOwner, path: String, tag: CompoundTag? = null, entry: String? = null): Boolean =
+        attachComponent(owner, path, tag, entry, restart = false)
 
-        return attachComponent(owner, canonicalPath, nodeSave(tag), entry, compiled = null, discardOnFailure = false)
-    }
-
-    /**
-     * Starts or restarts [path] on [owner] with saved [saved] payload.
-     * Detaches any previous instance for [path] on [owner] so asynchronous `onStop` cleanup completes before launch.
-     */
+    /** Explicit restarts wait for the previous activation's stop handlers before launching the new one. */
     internal fun start(
         owner: ComponentOwner,
         path: String,
-        saved: CompoundTag,
+        tag: CompoundTag? = null,
         entry: String? = null,
         compiled: CompiledScript? = null,
-        discardOnFailure: Boolean = owner is Scene,
-    ): Boolean {
-        if (owner.isRemoved || owner.scene.isClosed || !owner.scene.context.runsScripts || owner.scene.context.side != LogicalSide.SERVER) return false
-        val canonicalPath = canonicalNodePath(path)
-        detach(owner, canonicalPath)
-        return attachComponent(owner, canonicalPath, saved.copy(), entry, compiled, discardOnFailure)
-    }
+    ): Boolean = attachComponent(owner, path, tag, entry, restart = true, compiled = compiled)
 
     private fun attachComponent(
         owner: ComponentOwner,
-        canonicalPath: String,
-        saved: CompoundTag,
+        path: String,
+        tag: CompoundTag?,
         entry: String?,
-        compiled: CompiledScript?,
-        discardOnFailure: Boolean,
+        restart: Boolean,
+        compiled: CompiledScript? = null,
     ): Boolean {
-        if (owner.scene.extensionOrNull<NodeScriptExecutor>() == null) {
-            val script = ScriptRegistry.parse(canonicalPath)
-            return runCatching {
-                val factory = NodeTypes.resolve(script, compiled)
-                val id = UUID.randomUUID()
-                if (factory == null || !factory.runsOn(owner.scene.context.side)) {
-                    val key = NodeTypes.key(script)
-                    if (NodeTypes.clientVersion(key) == null) return false
-                    return SceneComponentData.setClientNode(owner, id, key, CompoundTag(), true)
-                }
-                val type = checkNotNull(NodeTypes.lookup(canonicalPath))
-                if (!owner.canOfferInEditor(type)) return false
-                val instance = factory.instantiate(owner, id, saved, entry)
+        val scene = owner.scene
+        if (owner.isRemoved || scene.isClosed || !scene.context.runsScripts || scene.context.side != LogicalSide.SERVER) return false
+        val script = ScriptRegistry.parse(path)
+        val canonicalPath = ScriptRegistry.display(script)
+        return runCatching {
+            val key = NodeTypes.key(script)
+            val registered = ComponentRegistry.ofOrNull(key)
+            val known = registered != null || NodeTypes.clientPath(key) != null
+            when {
+                compiled != null -> NodeTypes.publish(script, compiled.fingerprint) { compiled }
+                (restart || !known) && ScriptRegistry.artifacts(script) != null -> NodeTypes.prepare(script)
+            }
+            val type = ComponentRegistry.ofOrNull(key)
+            val previous = owner.components.filterValues { pathOf(it) == canonicalPath }.keys
+            if (!restart && previous.isNotEmpty() && type?.rules?.allowMultiple != true) return false
+            val id = UUID.randomUUID()
+            if (NodeTypes.clientVersion(key) != null) {
+                if (restart) return false
+                return SceneComponentData.setClientNode(owner, id, key, CompoundTag(), true)
+            }
+            val factory = type?.factory as? NodeFactory ?: return false
+            if (!factory.runsOn(scene.context.side) || !type.rules.acceptsOwner(owner)) return false
+            if (ComponentHierarchy.attachmentProblem(owner, factory.type, previous.singleOrNull()) != null) return false
+            val saved = tag?.let { CompoundTag().apply { put(EXTRAS, it.copy()) } }
+            val instance = factory.instantiate(owner, id, saved, entry)
+            try {
+                if (restart) previous.forEach { owner.detach(it) }
                 owner.attach(instance, id)
                 true
-            }.onFailure { HollowEngine.LOGGER.error("Cannot attach node '{}'", canonicalPath, it) }.getOrDefault(false)
-        }
-        val runtime = owner.addComponent<NodeScriptComponent> {
-            path = canonicalPath
-            if (this is ServerNodeScriptRuntime) setInitialLaunch(saved, entry, compiled, discardOnFailure)
-        }
-        if (runtime !is ServerNodeScriptRuntime || runtime.lastStartSucceeded) return true
-        if (owner.component(runtime.componentId) === runtime) owner.detach(runtime.componentId)
-        return false
+            } catch (failure: Throwable) {
+                if (owner.component(id) === instance) owner.detach(id) else instance.binding.scope.cancel()
+                throw failure
+            }
+        }.onFailure { HollowEngine.LOGGER.error("Cannot attach node '{}'", canonicalPath, it) }.getOrDefault(false)
     }
 
     fun attachLocal(owner: ComponentOwner, path: String, id: UUID = UUID.randomUUID()): UUID {
@@ -95,7 +92,6 @@ object NodeScriptRuntime {
 
     private fun pathOf(value: Any): String? = when (value) {
         is NodeScript -> value.path
-        is NodeScriptComponent -> value.path.takeIf(String::isNotBlank)?.let(::canonicalNodePath)
         is ComponentConfig -> (value.type.factory as? NodeFactory)?.path
         is ClientNodeBinding -> value.path
         else -> null
@@ -131,18 +127,20 @@ object NodeScriptRuntime {
 
     internal fun contains(owner: ComponentOwner, path: String): Boolean {
         val canonicalPath = canonicalNodePath(path)
-        if (hasScript(owner, canonicalPath)) return true
+        if (owner.components.values.any { pathOf(it) == canonicalPath }) return true
         return isStarting(owner, canonicalPath)
     }
 
     internal fun isStarting(owner: ComponentOwner, path: String): Boolean {
         val canonicalPath = canonicalNodePath(path)
-        return owner.scene.extensionOrNull<SceneScriptCoordinator>()?.lifecycle?.isPending(NodeKey(owner, canonicalPath)) == true
+        return owner.scene.extensionOrNull<SceneScriptCoordinator>()?.lifecycle?.pendingPaths()
+            ?.any { it.owner === owner && it.path == canonicalPath } == true
     }
 
     internal fun isStopping(owner: ComponentOwner, path: String): Boolean {
         val canonicalPath = canonicalNodePath(path)
-        return owner.scene.extensionOrNull<SceneScriptCoordinator>()?.lifecycle?.isStopping(NodeKey(owner, canonicalPath)) == true
+        return owner.scene.extensionOrNull<SceneScriptCoordinator>()?.lifecycle?.stoppingPaths()
+            ?.any { it.owner === owner && it.path == canonicalPath } == true
     }
 
     internal fun executionPaths(owner: ComponentOwner): Set<String> = buildSet {
@@ -160,11 +158,7 @@ object NodeScriptRuntime {
     fun editors(entity: Entity): List<ScriptEditorInfo> = entity.sceneObjectOrNull?.let(::editors).orEmpty()
 
     fun editors(owner: ComponentOwner): List<ScriptEditorInfo> = owner.components.values.mapNotNull { value ->
-        when (value) {
-            is NodeScript -> value.editor.describe(value.path)
-            is ServerNodeScriptRuntime -> value.describeEditor()
-            else -> null
-        }
+        (value as? NodeScript)?.editor?.describe(value.path)
     }.sortedBy(ScriptEditorInfo::path)
 
     fun applyEditorValues(entity: Entity, path: String, values: JsonObject): Boolean =
@@ -172,49 +166,32 @@ object NodeScriptRuntime {
 
     fun applyEditorValues(owner: ComponentOwner, path: String, values: JsonObject): Boolean {
         val canonicalPath = canonicalNodePath(path)
-        owner.components.values.filterIsInstance<NodeScript>().singleOrNull { it.path == canonicalPath }?.let { script ->
-            return runCatching {
-                if (script.editor.apply(values)) NodeReplacement.replace(script, checkNotNull(NodeTypes.lookup(canonicalPath)))
-                true
-            }.getOrDefault(false)
-        }
-        val runtime = owner.components.values.firstNotNullOfOrNull { value ->
-            if (value is ServerNodeScriptRuntime && value.path.isNotBlank() && canonicalNodePath(value.path) == canonicalPath) {
-                value
-            } else null
-        } ?: return false
-        return runtime.applyEditorValues(values)
+        val script = owner.components.values.filterIsInstance<NodeScript>().singleOrNull { it.path == canonicalPath } ?: return false
+        return runCatching {
+            if (script.editor.apply(values)) NodeReplacement.replace(script, checkNotNull(NodeTypes.lookup(canonicalPath)))
+            true
+        }.onFailure { HollowEngine.LOGGER.error("Cannot update node '{}'", canonicalPath, it) }.getOrDefault(false)
     }
 
-    fun activatePending(entity: Entity) {
-        entity.sceneObjectOrNull?.scene?.let(::activatePending)
-    }
-
-    fun activatePending(scene: Scene) {
+    internal fun activatePending(scene: Scene) {
         val coordinator = scene.extensionOrNull<SceneScriptCoordinator>() ?: return
-        coordinator.forEach { it.activatePending() }
-        coordinator.scripts.toList().forEach { it.binding.activation?.ready(it) }
+        coordinator.scripts.toList().forEach { it.activation.ready() }
     }
 
-    /** Stops every attached node of [namespace] across all active scenes, keeping their state. */
-    fun suspendNamespace(namespace: String) = forEachRuntime { it.suspendNamespace(namespace) }
-
-    /** Starts them again once the namespace is back. */
-    fun resumeNamespace(namespace: String) = forEachRuntime { it.resumeNamespace(namespace) }
-
-    internal fun reloadChanged(server: MinecraftServer, plan: NodeReloadPlan) =
-        forEachRuntime { if (it.belongsToServer(server)) it.reloadChanged(plan) }
-
-    private fun forEachRuntime(action: (ServerNodeScriptRuntime) -> Unit) {
-        for (scene in Scene.liveScenes(LogicalSide.SERVER)) {
-            scene.extensionOrNull<SceneScriptCoordinator>()?.forEach(action)
+    /** Resource reload resumes matching instances after their types have been published again. */
+    internal fun suspendNamespace(namespace: String) {
+        for (side in LogicalSide.entries) for (scene in Scene.liveScenes(side)) {
+            if (!scene.context.runsScripts) continue
+            scene.nodeScope()?.launch {
+                if (scene.isClosed) return@launch
+                val coordinator = scene.extensionOrNull<SceneScriptCoordinator>() ?: return@launch
+                for (script in coordinator.scripts.toList()) {
+                    if (!script.isDestroyed && ScriptRegistry.parse(script.path).namespace == namespace)
+                        script.activation.suspendInstance()
+                }
+            }
         }
     }
-
-    private fun hasScript(owner: ComponentOwner, canonicalPath: String): Boolean =
-        owner.components.values.any { value ->
-            pathOf(value) == canonicalPath
-        }
 }
 
 internal data class NodeKey(val owner: ComponentOwner, val path: String, val instance: UUID? = null)
@@ -226,13 +203,8 @@ internal val Scene.scriptCoordinator: SceneScriptCoordinator
 internal class SceneScriptCoordinator(scene: Scene) {
     private val listeners = mutableListOf<() -> Unit>()
     val scripts = linkedSetOf<NodeScript>()
-    val runtimes = linkedSetOf<ServerNodeScriptRuntime>()
     val lifecycle = NodeLifecycle<NodeKey>(::notifyChanged) {
         scene.nodeScope() ?: inactiveScope
-    }
-
-    fun forEach(action: (ServerNodeScriptRuntime) -> Unit) {
-        for (runtime in runtimes.toList()) if (runtime in runtimes) action(runtime)
     }
 
     fun onExecutionChanged(listener: () -> Unit) {

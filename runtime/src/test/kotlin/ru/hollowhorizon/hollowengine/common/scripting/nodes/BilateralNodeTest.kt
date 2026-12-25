@@ -8,13 +8,9 @@ import ru.hollowhorizon.hollowengine.api.Syncable
 import ru.hollowhorizon.hollowengine.common.attachments.sync.SceneFieldSync
 import ru.hollowhorizon.hollowengine.common.events.LogicalSide
 import ru.hollowhorizon.hollowengine.common.scene.*
-import ru.hollowhorizon.hollowengine.common.scripting.compiling.CompiledScript
-import ru.hollowhorizon.hollowengine.common.scripting.compiling.ScriptResult
+import ru.hollowhorizon.hollowengine.common.scripting.cache.ScriptFingerprint.Fingerprint
 import ru.hollowhorizon.hollowengine.common.scripting.source.ScriptId
 import java.util.UUID
-import kotlin.reflect.KClass
-import kotlin.script.experimental.api.ScriptEvaluationConfiguration
-import kotlin.script.experimental.api.constructorArgs
 import kotlin.test.*
 
 class BilateralNodeTest {
@@ -44,28 +40,10 @@ class BilateralNodeTest {
     private val scope = CoroutineScope(Dispatchers.Unconfined)
     private val client = object : SceneContext { override val side = LogicalSide.CLIENT }
 
-    private fun publish(type: KClass<out NodeScript>, version: String = "v1"): ComponentType<*> {
-        val program = object : CompiledScript {
-            override val type = type
-            override val implicitReceiverCount = 0
-            override val name = id.path
-            override val isClientSide = false
-            @Suppress("UNCHECKED_CAST")
-            override fun <T> execute(body: ScriptEvaluationConfiguration.Builder.() -> Unit): Result<T> {
-                val params = ScriptEvaluationConfiguration(body = body)[ScriptEvaluationConfiguration.constructorArgs]!!
-                val binding = params[1] as NodeBinding
-                val instance = when (type) {
-                    Counter::class -> Counter(name, binding)
-                    Revised::class -> Revised(name, binding)
-                    else -> Empty(name, binding)
-                }
-                return Result.success(instance as T)
-            }
-            override fun evaluate(body: ScriptEvaluationConfiguration.Builder.() -> Unit): Result<ScriptResult> = error("unused")
-        }
-        @Suppress("UNCHECKED_CAST")
-        return ComponentRegistry.publish(key, type as KClass<NodeScript>, NodeFactory(id, program, version))
-    }
+    private inline fun <reified T : NodeScript> publish(
+        noinline construct: (String, NodeBinding) -> T,
+        version: String = "v1",
+    ) = TestNodeProgram(id, T::class, Fingerprint(version, "layout", "runtime"), construct = construct).publish()
 
     @AfterTest
     fun cleanup() {
@@ -77,7 +55,7 @@ class BilateralNodeTest {
 
     @Test
     fun independentInstancesReceiveOnlyPublishedFields() {
-        val type = publish(Counter::class)
+        val type = publish(::Counter)
         scene(SceneContext.SERVER).use { server ->
             scene(client).use { local ->
                 val sync = SceneFieldSync()
@@ -103,13 +81,13 @@ class BilateralNodeTest {
                 assertSame(copy, local.component(uuid))
                 assertEquals(6, copy.value)
                 assertEquals(1, copy.calls)
-                val nextType = publish(Revised::class, "v2")
+                val nextType = publish(::Revised, "v2")
                 val updated = snapshot.sceneComponents.getCompound(uuid.toString())
                 updated.putString("version", nextType.factory!!.version)
-                publish(Counter::class)
+                publish(::Counter)
                 snapshot.applyTo(local)
                 assertNull(local.component(uuid))
-                publish(Revised::class, "v2")
+                publish(::Revised, "v2")
                 assertNotNull(local.extensionOrNull<NodeReplicas>()).restore(local)
                 assertEquals(2, assertIs<Revised>(local.component(uuid)).renamed)
             }
@@ -118,7 +96,7 @@ class BilateralNodeTest {
 
     @Test
     fun savedNodeRestoresOnlyPersistentFieldsOnTheSameBinding() {
-        val type = publish(Counter::class)
+        val type = publish(::Counter)
         val saved = scene(SceneContext.SERVER).use { server ->
             val counter = type.create(server, uuid) as Counter
             server.attach(counter, uuid)
@@ -139,7 +117,7 @@ class BilateralNodeTest {
 
     @Test
     fun emptyNodeIsStillReplicatedAndLocalBindingsStayLocal() {
-        val type = publish(Empty::class)
+        val type = publish(::Empty)
         scene(SceneContext.SERVER).use { server ->
             scene(client).use { local ->
                 server.attach(type.create(server, uuid), uuid)
@@ -157,7 +135,7 @@ class BilateralNodeTest {
 
     @Test
     fun replacementWaitsForFinalWritesAndCancelsOldHandlers() {
-        val type = publish(Counter::class)
+        val type = publish(::Counter)
         scene(SceneContext.SERVER).use { server ->
             val counter = type.create(server, uuid) as Counter
             server.attach(counter, uuid)
@@ -170,7 +148,7 @@ class BilateralNodeTest {
                     withContext(NonCancellable) { stopped.await() }
                 }
             }
-            val revision = publish(Revised::class, "v2")
+            val revision = publish(::Revised, "v2")
             NodeReplacement.replace(counter, revision)
             assertSame(counter, server.component(uuid))
             stopped.complete(Unit)
@@ -182,13 +160,13 @@ class BilateralNodeTest {
 
     @Test
     fun pausedReplacementMigratesBySerialNameAndKeepsLocalDefaults() {
-        val type = publish(Counter::class)
+        val type = publish(::Counter)
         scene(SceneContext.SERVER).use { server ->
             val counter = type.create(server, uuid) as Counter
             server.attach(counter, uuid)
             counter.value = 42
             server.setComponentEnabled(uuid, false)
-            val revision = publish(Revised::class, "v2")
+            val revision = publish(::Revised, "v2")
             NodeReplacement.replace(counter, revision)
             val next = assertIs<Revised>(server.component(uuid))
             assertEquals(42, next.renamed)

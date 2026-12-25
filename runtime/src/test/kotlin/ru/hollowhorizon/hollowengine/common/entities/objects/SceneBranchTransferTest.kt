@@ -1,28 +1,19 @@
 package ru.hollowhorizon.hollowengine.common.entities.objects
 
 import kotlinx.coroutines.*
-import kotlinx.serialization.json.JsonObject
-import net.minecraft.nbt.CompoundTag
 import net.minecraft.resources.ResourceLocation
-import net.minecraft.server.MinecraftServer
 import org.joml.Vector3d
+import ru.hollowhorizon.hollowengine.api.Local
 import ru.hollowhorizon.hollowengine.api.SchemaType
 import ru.hollowhorizon.hollowengine.api.Syncable
-import ru.hollowhorizon.hollowengine.common.attachments.editor.ScriptEditorInfo
 import ru.hollowhorizon.hollowengine.common.coroutines.SingleThreadDispatcher
-import ru.hollowhorizon.hollowengine.common.events.LogicalSide
 import ru.hollowhorizon.hollowengine.common.scene.*
-import ru.hollowhorizon.hollowengine.common.scripting.cache.ScriptFingerprint
-import ru.hollowhorizon.hollowengine.common.scripting.compiling.CompiledScript
-import ru.hollowhorizon.hollowengine.common.scripting.nodes.NodeScriptComponent
-import ru.hollowhorizon.hollowengine.common.scripting.nodes.NodeScriptExecutor
-import ru.hollowhorizon.hollowengine.common.scripting.nodes.NodeStop
-import ru.hollowhorizon.hollowengine.common.scripting.nodes.RunningNodeHandle
+import ru.hollowhorizon.hollowengine.common.scripting.nodes.*
+import ru.hollowhorizon.hollowengine.common.scripting.source.ScriptId
 import ru.hollowhorizon.hollowengine.common.utils.math.*
 import ru.hollowhorizon.hollowengine.common.utils.rl
 import java.util.*
 import kotlin.math.abs
-import kotlin.reflect.KClass
 import kotlin.test.*
 
 class SceneBranchTransferTest {
@@ -43,30 +34,16 @@ class SceneBranchTransferTest {
     @Syncable
     private class TargetLink(var target: SceneAddress? = null) : Component()
 
-    private class FakeScriptHandle(
-        parentScope: CoroutineScope,
-        private val dispatcher: SingleThreadDispatcher,
-        initialSaved: CompoundTag,
-    ) : RunningNodeHandle {
-        override var job: Job = SupervisorJob(parentScope.coroutineContext[Job])
-        override var stopCompletion: CompletableJob = NodeStop(job, dispatcher) {}.completion
-        override val fingerprint: ScriptFingerprint.Fingerprint? = null
-        override val receiverCount: Int = 2
-        var value = initialSaved.getCompound("extras").getInt("value")
+    @RequiresExtension(SceneObject::class)
+    class Charm(path: String, binding: NodeBinding) : NodeScript(path, binding) {
+        @Local var value = 0
+        @Local var stopped = false
 
-        override fun pause() = Unit
-        override fun destroy() = Unit
-        override fun resume(parentScope: CoroutineScope) {
-            job = SupervisorJob(parentScope.coroutineContext.job)
-            stopCompletion = NodeStop(job, dispatcher) {}.completion
+        init {
+            onSave { it.tag.putInt("value", value) }
+            onLoad { value = it.tag.getInt("value") }
+            onStop { stopped = true }
         }
-
-        override fun persist(): CompoundTag = CompoundTag().apply {
-            put("extras", CompoundTag().apply { putInt("value", value) })
-        }
-
-        override fun describeEditor(): ScriptEditorInfo = ScriptEditorInfo("test")
-        override fun applyEditorValues(values: JsonObject): Boolean = false
     }
 
     private val namespace = "test_branch_transfer"
@@ -79,15 +56,12 @@ class SceneBranchTransferTest {
     private val syncedId = "test:transfer_synced".rl
     private val privateId = "test:transfer_private".rl
     private val linkId = "test:transfer_link".rl
-    private val nodeScriptId = "hollowengine:node_script".rl
+    private val program = TestNodeProgram(ScriptId("pack", "charm.node.kts"), Charm::class, construct = ::Charm)
 
     private lateinit var dispatcher: SingleThreadDispatcher
     private lateinit var scope: CoroutineScope
-    private lateinit var executor: NodeScriptExecutor
-    private val spawnedHandles = mutableListOf<FakeScriptHandle>()
 
     private fun newScene(): Scene = Scene(SceneContext.SERVER).apply {
-        setExtension(NodeScriptExecutor::class, executor)
         setExtension(CoroutineScope::class, scope)
     }
 
@@ -96,25 +70,11 @@ class SceneBranchTransferTest {
         ComponentRegistry.register(syncedId, SyncedTag::class)
         ComponentRegistry.register(privateId, PrivateData::class)
         ComponentRegistry.register(linkId, TargetLink::class)
-        ComponentRegistry.registerAnnotated(NodeScriptComponent::class.java)
+        program.publish()
         ScenePrefabs.register(prefabSource)
 
         dispatcher = SingleThreadDispatcher("transfer-test", Thread.currentThread())
         scope = CoroutineScope(SupervisorJob() + dispatcher)
-        executor = object : NodeScriptExecutor {
-            override fun isAvailable(canonicalPath: String) = true
-            override fun isHostReady(owner: ComponentOwner) = true
-            override fun parentScope(owner: ComponentOwner) = scope
-            override fun server(owner: ComponentOwner): MinecraftServer? = null
-            override fun start(
-                owner: ComponentOwner,
-                componentId: UUID,
-                canonicalPath: String,
-                saved: CompoundTag,
-                entry: String?,
-                compiled: CompiledScript?,
-            ): RunningNodeHandle = FakeScriptHandle(scope, dispatcher, saved).also { spawnedHandles += it }
-        }
     }
 
     @AfterTest
@@ -123,7 +83,7 @@ class SceneBranchTransferTest {
         dispatcher.shutdown()
         ScenePrefabs.unregister(namespace)
         stored.clear()
-        ComponentRegistry.unregister(nodeScriptId)
+        program.close()
         ComponentRegistry.unregister(linkId)
         ComponentRegistry.unregister(privateId)
         ComponentRegistry.unregister(syncedId)
@@ -177,8 +137,10 @@ class SceneBranchTransferTest {
                 val sub = branch.create("charm")
                 val syncedCompId = sub.attach(SyncedTag("enchanted"))
                 val privateCompId = sub.attach(PrivateData(99))
-                val scriptCompId = sub.attach(NodeScriptComponent("pack:charm.node.kts"))
-                spawnedHandles.single().value = 42
+                assertTrue(NodeScriptRuntime.attach(sub, program.id.qualified))
+                val original = sub.components.values.filterIsInstance<Charm>().single()
+                val scriptCompId = original.componentId
+                original.value = 42
 
                 val expectedWorld = SceneBranchTransfer.computeExtractedPlacement(sourcePosition, branch.worldTransform)
 
@@ -211,8 +173,11 @@ class SceneBranchTransferTest {
                 val movedSub = assertNotNull(moved.child("charm"))
                 assertEquals("enchanted", (movedSub.component(syncedCompId) as? SyncedTag)?.tag)
                 assertEquals(99, (movedSub.component(privateCompId) as? PrivateData)?.secret)
-                assertTrue(movedSub.component(scriptCompId) is NodeScriptComponent)
-                assertEquals(42, spawnedHandles.last().value)
+                val transferred = assertIs<Charm>(movedSub.component(scriptCompId))
+                assertTrue(original.stopped)
+                assertNotSame(original, transferred)
+                assertSame(movedSub, transferred.owner)
+                assertEquals(42, transferred.value)
 
                 val actualWorld = SceneBranchTransfer.computeExtractedPlacement(targetPosition, moved.worldTransform)
                 assertPlacementNear(expectedWorld, actualWorld)

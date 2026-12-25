@@ -16,7 +16,6 @@ import ru.hollowhorizon.hollowengine.common.scripting.DefaultScriptDefinitions
 import ru.hollowhorizon.hollowengine.common.scripting.ScriptLoader
 import ru.hollowhorizon.hollowengine.common.scripting.nodes.NodeScript
 import ru.hollowhorizon.hollowengine.common.scripting.nodes.NodeScriptRuntime
-import ru.hollowhorizon.hollowengine.common.scripting.nodes.nodeSave
 import ru.hollowhorizon.hollowengine.common.scripting.source.ScriptId
 import ru.hollowhorizon.hollowengine.common.scripting.source.ScriptRegistry
 import kotlin.coroutines.EmptyCoroutineContext
@@ -119,20 +118,10 @@ class ScriptRunService(
                 if (node) {
                     require(!compiled.isClientSide) { "A client node needs a client scene or an entity binding" }
                     require(compiled.implicitReceiverCount == 0) { "An attached node needs its declared host" }
-                    if (NodeScriptRuntime.contains(scene, path) || NodeScriptRuntime.isStopping(
-                            scene,
-                            path
-                        )
-                    ) return@execute
-                    NodeScriptRuntime.start(
-                        owner = scene,
-                        path = path,
-                        saved = nodeSave(null),
-                        entry = state,
-                        compiled = compiled,
-                        discardOnFailure = true,
-                    )
-                    check(NodeScriptRuntime.contains(scene, path)) { "Node initialization failed; see the server log" }
+                    if (NodeScriptRuntime.contains(scene, path) || NodeScriptRuntime.isStopping(scene, path)) return@execute
+                    check(NodeScriptRuntime.start(scene, path, entry = state, compiled = compiled)) {
+                        "Node initialization failed. See the server log."
+                    }
                 } else ScriptLoader.executeCompiled<Any?>(id, precompiled = compiled).getOrThrow()
             } catch (cancelled: CancellationException) {
                 throw cancelled

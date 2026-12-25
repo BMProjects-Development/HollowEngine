@@ -5,18 +5,12 @@ import ru.hollowhorizon.hollowengine.api.schema.*
 internal class ComponentBinding(
     private val entry: ComponentEntry,
     private val component: Component,
-    private val runtimeOwned: Boolean = false,
 ) {
     private val instance = component as GeneratedAccess
     private val store get() = entry.store
 
     init {
         attach(instance, SchemaPath())
-    }
-
-    /** Runtime nodes keep their fields through asynchronous stop handlers, then release the whole binding. */
-    private fun validateOwner() {
-        if (!runtimeOwned) entry.validate()
     }
 
     fun replace(next: GeneratedAccess, replicate: Boolean) {
@@ -102,7 +96,7 @@ internal class ComponentBinding(
         var valid = true
 
         override fun checkAccess() {
-            validateOwner()
+            entry.validateAccess()
             checkValid()
         }
 

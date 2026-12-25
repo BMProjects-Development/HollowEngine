@@ -1,6 +1,7 @@
 package ru.hollowhorizon.hollowengine.common.scripting.nodes
 
 import kotlinx.coroutines.cancel
+import net.minecraft.server.MinecraftServer
 import ru.hollowhorizon.hollowengine.HollowEngine
 import ru.hollowhorizon.hollowengine.api.schema.ComponentCodec
 import ru.hollowhorizon.hollowengine.api.schema.GeneratedAccess
@@ -9,18 +10,19 @@ import ru.hollowhorizon.hollowengine.common.events.LogicalSide
 import ru.hollowhorizon.hollowengine.common.scene.*
 
 internal object NodeReplacement {
-    fun refresh(side: LogicalSide) {
+    fun refresh(side: LogicalSide, server: MinecraftServer? = null) {
         for (scene in Scene.liveScenes(side)) {
+            if (server != null && scene.extensionOrNull<MinecraftServer>() !== server) continue
             val scripts = scene.extensionOrNull<SceneScriptCoordinator>()?.scripts?.toList().orEmpty()
             for (script in scripts) {
                 if (script.isDestroyed) continue
                 val type = NodeTypes.lookup(script.path)
                 if (type?.factory?.runsOn(side) != true) {
-                    script.binding.activation?.suspendInstance(script)
+                    script.activation.suspendInstance()
                     continue
                 }
                 if (type.type.java == script.javaClass) {
-                    script.binding.activation?.resume(script)
+                    script.activation.resume()
                     continue
                 }
                 if (side == LogicalSide.CLIENT && script.binding.remoteVersion != null &&
@@ -42,7 +44,7 @@ internal object NodeReplacement {
         val factory = type.factory as NodeFactory
         require(factory.runsOn(script.side) && type.rules.acceptsOwner(owner))
         require(ComponentHierarchy.attachmentProblem(owner, type.type.java, replacing = id) == null)
-        checkNotNull(script.binding.activation).afterStop(script) {
+        script.activation.afterStop {
             val state = script.saveSection()
             val next = factory.instantiate(owner, id, state)
             next.binding.remoteVersion = script.binding.remoteVersion

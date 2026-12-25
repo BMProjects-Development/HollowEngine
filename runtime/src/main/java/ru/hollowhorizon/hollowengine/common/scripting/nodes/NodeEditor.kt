@@ -73,7 +73,7 @@ class NodeEditor internal constructor(private val script: NodeScript) {
             assets = assets,
         )
 
-        val storage = PersistedValue(key, default, script.binding.initialTag?.getCompound(PropertiesTag))
+        val storage = PersistedValue(key, default, script.binding.initialState?.getCompound(EXTRAS)?.getCompound(PropertiesTag))
         EditorProperty(field, key, storage, restart, onChange).also {
             properties[property.name] = it
             bind()
@@ -138,6 +138,11 @@ class NodeEditor internal constructor(private val script: NodeScript) {
         return restart
     }
 
+    internal fun restore(extras: CompoundTag) {
+        val tag = extras.getCompound(PropertiesTag)
+        properties.values.forEach { it.restore(tag) }
+    }
+
     private fun bind() {
         if (bound) return
         bound = true
@@ -184,4 +189,5 @@ internal class EditorProperty<T : Any>(
     }
 
     fun save(tag: CompoundTag) = storage.save(tag)
+    fun restore(tag: CompoundTag) = storage.restore(tag)
 }

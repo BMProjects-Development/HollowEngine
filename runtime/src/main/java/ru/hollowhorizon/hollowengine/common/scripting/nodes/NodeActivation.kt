@@ -3,48 +3,53 @@ package ru.hollowhorizon.hollowengine.common.scripting.nodes
 import kotlinx.coroutines.*
 import net.minecraft.client.Minecraft
 import net.minecraft.nbt.CompoundTag
+import net.minecraft.server.MinecraftServer
 import ru.hollowhorizon.hollowengine.HollowEngine
 import ru.hollowhorizon.hollowengine.common.coroutines.coroutineScope
+import ru.hollowhorizon.hollowengine.common.coroutines.runtimeContext
 import ru.hollowhorizon.hollowengine.common.events.LogicalSide
 import ru.hollowhorizon.hollowengine.common.scene.*
+import ru.hollowhorizon.hollowengine.common.scripting.ScriptFailedEvent
+import ru.hollowhorizon.hollowengine.common.scripting.source.ScriptRegistry
 import ru.hollowhorizon.hollowengine.common.utils.isPhysicalClient
 
 internal fun Scene.nodeScope(): CoroutineScope? =
     extensionOrNull<CoroutineScope>() ?: when (context.side) {
-        LogicalSide.SERVER -> nodeExecutor.parentScope(this)
+        LogicalSide.SERVER -> extensionOrNull<MinecraftServer>()?.runtimeContext?.scope
         LogicalSide.CLIENT -> if (isPhysicalClient) Minecraft.getInstance()?.coroutineScope else null
     }
 
 /** A component may be enabled again before its previous children have completed cancellation. */
-internal class NodeActivation(
-    private val key: NodeKey,
-    private var saved: CompoundTag? = null,
-    private var entry: String? = null,
-) {
+internal class NodeActivation(private val script: NodeScript) {
+    private val key = NodeKey(
+        script.binding.owner, script.path,
+        script.binding.componentId.takeIf { ComponentRules.of(script.javaClass).allowMultiple },
+    )
+    private var saved = script.binding.initialState
+    private var entry = script.binding.entry
     private val coordinator get() = key.owner.scene.scriptCoordinator
     private val widgets = mutableListOf<AutoCloseable>()
     private var running = false
-    private var started = false
     private var waitingForHost = false
     private var suspended = false
     private var generation = 0
 
-    fun suspendInstance(script: NodeScript) {
+    fun suspendInstance() {
         generation++
         suspended = true
         script.events.deactivate()
-        disable(script)
+        disable()
     }
 
-    fun resume(script: NodeScript) {
+    fun resume() {
         if (!suspended) return
         suspended = false
-        if (script.isActive) enable(script)
+        if (script.isActive) enable()
     }
 
-    fun afterStop(script: NodeScript, action: () -> Unit) {
+    fun afterStop(action: () -> Unit) {
         val scope = checkNotNull(script.scene.nodeScope())
-        suspendInstance(script)
+        suspendInstance()
         val requested = generation
         val stopped = script.binding.stop.completion
         scope.launch(start = CoroutineStart.UNDISPATCHED) {
@@ -55,35 +60,35 @@ internal class NodeActivation(
                 action()
             } catch (failure: Throwable) {
                 HollowEngine.LOGGER.error("Cannot replace node '${script.path}'", failure)
-                if (!script.isDestroyed) resume(script)
+                if (!script.isDestroyed) resume()
             }
         }
     }
 
-    fun attach(script: NodeScript) {
+    fun attach() {
         coordinator.scripts.add(script)
-        saved?.let(script::restoreFields)
     }
 
-    fun enable(script: NodeScript) {
+    fun enable() {
         if (suspended) return
-        if (script.side == LogicalSide.SERVER && !script.scene.nodeExecutor.isHostReady(script.owner)) {
+        if (!script.scene.context.scriptHostReady) {
             waitingForHost = true
             return
         }
         waitingForHost = false
         script.scene.defer {
-            if (script.isActive && !script.isDestroyed && !suspended) start(script)
+            if (script.isActive && !script.isDestroyed && !suspended) start()
         }
     }
 
-    private fun start(script: NodeScript) {
+    private fun start() {
         coordinator.lifecycle.start(key) {
             if (!script.isActive || script.isDestroyed || script.scene.isClosed || running) return@start
             try {
                 val binding = script.binding
                 if (binding.stop.completion.isCompleted) binding.renew(checkNotNull(script.scene.nodeScope()))
                 val initial = saved
+                running = true
                 binding.prepareStop()
                 script.announceActivation(entry, initial?.getCompound(SECTIONS))
                 initial?.takeIf { it.contains(EXTRAS) }?.let {
@@ -94,35 +99,34 @@ internal class NodeActivation(
                 script.widgetHandlers.mapNotNullTo(widgets) { it() }
                 saved = null
                 entry = null
-                running = true
-                started = true
                 for (start in script.onStartHandlers) binding.scope.launch {
                     try {
                         start()
                     } catch (cancelled: CancellationException) {
                         throw cancelled
                     } catch (failure: Exception) {
-                        failed(script, failure)
+                        failed(failure)
                     }
                 }
                 coordinator.notifyChanged()
             } catch (failure: Exception) {
-                failed(script, failure)
+                failed(failure)
             }
         }
     }
 
-    private fun failed(script: NodeScript, failure: Exception) {
+    private fun failed(failure: Exception) {
         HollowEngine.LOGGER.error("Cannot activate node '${script.path}'", failure)
         script.events.deactivate()
-        disable(script)
+        disable()
+        if (script.side == LogicalSide.SERVER) ScriptFailedEvent.post(ScriptFailedEvent(ScriptRegistry.parse(script.path)))
     }
 
-    fun ready(script: NodeScript) {
-        if (waitingForHost && script.isActive) enable(script)
+    fun ready() {
+        if (waitingForHost && script.isActive) enable()
     }
 
-    fun disable(script: NodeScript) {
+    fun disable() {
         waitingForHost = false
         coordinator.lifecycle.cancelStart(key)
         try {
@@ -130,29 +134,37 @@ internal class NodeActivation(
             widgets.clear()
             script.sections.pause()
         } finally {
-            running = false
             val binding = script.binding
-            if (binding.scope.isActive) coordinator.lifecycle.stop(key, binding.scope.coroutineContext.job, binding.stop.completion)
+            if (binding.scope.isActive) {
+                if (running) coordinator.lifecycle.stop(key, binding.scope.coroutineContext.job, binding.stop.completion)
+                else binding.scope.cancel()
+            }
+            running = false
             coordinator.notifyChanged()
         }
     }
 
-    fun destroy(script: NodeScript) {
+    fun destroy() {
         generation++
-        if (script.binding.scope.isActive) disable(script)
+        if (script.binding.scope.isActive) disable()
         coordinator.scripts.remove(script)
         coordinator.notifyChanged()
     }
 
-    fun load(script: NodeScript, tag: CompoundTag) {
+    fun load(tag: CompoundTag) {
         saved = tag.copy()
-        script.restoreFields(tag)
+        script.editor.restore(tag.getCompound(EXTRAS))
     }
 
-    fun save(script: NodeScript, tag: CompoundTag) {
-        val state = if (!started && saved != null) checkNotNull(saved) else script.persist()
-        for (name in listOf(EXTRAS, SECTIONS)) {
-            if (!state.getCompound(name).isEmpty) tag.put(name, state.getCompound(name).copy())
+    fun save(tag: CompoundTag) {
+        saved?.let {
+            tag.merge(it)
+            return
         }
+        val context = SerializationContext(script.binding.server, CompoundTag())
+        script.onSaveHandlers.forEach { it(context) }
+        if (!context.tag.isEmpty) tag.put(EXTRAS, context.tag.copy())
+        val sections = script.sections.save()
+        if (!sections.isEmpty) tag.put(SECTIONS, sections)
     }
 }

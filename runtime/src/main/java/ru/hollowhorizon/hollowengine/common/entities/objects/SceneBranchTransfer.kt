@@ -8,8 +8,7 @@ import kotlin.math.abs
 
 /**
  * Transfers and extracts real authored [SceneObject] branches between independent [WorldObjectEntity] scenes,
- * rejecting virtual/imported nodes (`isImported`) and preserving world placement, components (including server-only
- * ones such as [ru.hollowhorizon.hollowengine.common.scripting.nodes.NodeScriptComponent]), and mounted source overrides.
+ * rejecting virtual/imported nodes (`isImported`) and preserving world placement, components, and mounted source overrides.
  */
 internal object SceneBranchTransfer {
     const val MIN_SCALE = 0.001f

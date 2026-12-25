@@ -8,11 +8,13 @@ import kotlin.script.experimental.api.implicitReceivers
 import kotlinx.coroutines.*
 import net.minecraft.nbt.CompoundTag
 import net.minecraft.resources.ResourceLocation
+import net.minecraft.world.entity.Entity
 import ru.hollowhorizon.hollowengine.HollowEngine
 import ru.hollowhorizon.hollowengine.api.schema.ComponentSchema
 import ru.hollowhorizon.hollowengine.common.events.LogicalSide
 import ru.hollowhorizon.hollowengine.common.scene.*
 import ru.hollowhorizon.hollowengine.common.scripting.NODE_SCRIPT_EXTENSION
+import ru.hollowhorizon.hollowengine.common.scripting.ScriptFailedEvent
 import ru.hollowhorizon.hollowengine.common.scripting.ScriptLoader
 import ru.hollowhorizon.hollowengine.common.scripting.annotations.Attach
 import ru.hollowhorizon.hollowengine.common.scripting.annotations.ServerSide
@@ -32,7 +34,6 @@ internal class NodeFactory(
     val path = ScriptRegistry.display(script)
     private val receiver = type.getAnnotation(Attach::class.java)?.value
     private val serverOnly = type.isAnnotationPresent(ServerSide::class.java)
-    private val multiple = ComponentRules.of(type).allowMultiple
     override val version = if (program.isClientSide) code else signature(code, ComponentSchema.forClass(type))
 
     init {
@@ -65,9 +66,7 @@ internal class NodeFactory(
         val host = receiver?.let { checkNotNull(owner.extensionOrNull(it)) { "Missing host ${it.simpleName} for '$path'" } }
         val parent = checkNotNull(scene.nodeScope()) { "No execution scope for '$path'" }
         val scope = CoroutineScope(parent.coroutineContext + scene.context.side + SupervisorJob(parent.coroutineContext.job))
-        val binding = NodeBinding(owner, id, scope, initialTag = saved?.getCompound(EXTRAS))
-        binding.activation = NodeActivation(NodeKey(owner, path, id.takeIf { multiple }), saved, entry)
-        binding.fingerprint = program.fingerprint
+        val binding = NodeBinding(owner, id, scope, saved, entry)
         try {
             val result = program.execute<NodeScript> {
                 constructorArgs(path, binding)
@@ -78,6 +77,7 @@ internal class NodeFactory(
             return result
         } catch (failure: Throwable) {
             scope.cancel()
+            if (scene.context.side == LogicalSide.SERVER) ScriptFailedEvent.post(ScriptFailedEvent(script))
             throw failure
         }
     }
@@ -86,7 +86,6 @@ internal class NodeFactory(
 /** Only discovery and local authoring may compile. Network readers only look up a published descriptor. */
 internal object NodeTypes {
     private const val PREFIX = "node/"
-    private val installed = linkedMapOf<ScriptId, NodeFactory>()
     // Resource reload publishes a snapshot for both the server tick and client render threads.
     @Volatile
     private var clientBindings = emptyMap<ResourceLocation, Pair<String, String>>()
@@ -102,48 +101,61 @@ internal object NodeTypes {
         return ResourceLocation.fromNamespaceAndPath("hollowengine", path)
     }
 
+    fun isNode(id: String) = id.startsWith("hollowengine:$PREFIX")
+
     fun lookup(path: String) = ComponentRegistry.ofOrNull(key(ScriptRegistry.parse(path)))
+
+    fun acceptsEntity(type: ComponentType<*>, entity: Entity, root: SceneObject?): Boolean {
+        if (type.factory !is NodeFactory || !type.rules.acceptsType(SceneObject::class)) return false
+        if (type.rules.extensions.any { !it.java.isInstance(entity) && root?.extensionOrNull(it) == null }) return false
+        return root == null || root.canOfferInEditor(type)
+    }
 
     fun clientVersion(key: ResourceLocation): String? = clientBindings[key]?.second
 
     fun clientPath(key: ResourceLocation): String? = clientBindings[key]?.first
 
+    fun prepare(script: ScriptId) =
+        publish(script, ScriptFingerprint.compute(script)) { ScriptLoader.compile(script).getOrThrow() }
+
     @Synchronized
-    fun resolve(script: ScriptId, compiled: CompiledScript? = null): NodeFactory? {
+    fun publish(
+        script: ScriptId,
+        fingerprint: ScriptFingerprint.Fingerprint?,
+        compile: () -> CompiledScript,
+    ): NodeFactory? {
         require(script.path.endsWith(".$NODE_SCRIPT_EXTENSION"))
-        val previous = installed[script]
-        val fingerprint = compiled?.fingerprint ?: ScriptFingerprint.compute(script)
-        if (previous != null && previous.program.fingerprint == fingerprint && (fingerprint != null || compiled == null)) return previous
-        return runCatching {
-            val id = key(script)
-            if (!isPhysicalClient && ScriptSides.isClientSide(script)) {
-                val stamp = fingerprint ?: ScriptLoader.compile(script).getOrThrow().fingerprint
-                clientBindings = clientBindings + (id to (ScriptRegistry.display(script) to requireNotNull(stamp).code))
-                return null
-            }
-            val program = compiled ?: ScriptLoader.compile(script).getOrThrow()
-            require(fingerprint == null || fingerprint == program.fingerprint) { "Stale node artifact: $script" }
-            val code = requireNotNull(program.fingerprint) { "Missing node version: $script" }.code
-            val factory = NodeFactory(script, program, code)
-            @Suppress("UNCHECKED_CAST")
-            ComponentRegistry.publish(id, factory.type.kotlin as KClass<NodeScript>, factory)
-            installed[script] = factory
-            clientBindings = if (program.isClientSide) clientBindings + (id to (factory.path to code)) else clientBindings - id
-            factory
-        }.onFailure { HollowEngine.LOGGER.error("Cannot register node '{}'", script, it) }.getOrNull() ?: previous
+        val id = key(script)
+        val previous = ComponentRegistry.ofOrNull(id)?.factory as? NodeFactory
+        if (previous != null && previous.program.fingerprint == fingerprint) return previous
+        if (!isPhysicalClient && ScriptSides.isClientSide(script)) {
+            val stamp = fingerprint ?: compile().fingerprint
+            clientBindings = clientBindings + (id to (ScriptRegistry.display(script) to requireNotNull(stamp).code))
+            if (previous != null) ComponentRegistry.unregister(id)
+            return null
+        }
+        val program = compile()
+        require(fingerprint == null || fingerprint == program.fingerprint) { "Stale node artifact: $script" }
+        val code = requireNotNull(program.fingerprint) { "Missing node version: $script" }.code
+        val factory = NodeFactory(script, program, code)
+        @Suppress("UNCHECKED_CAST")
+        ComponentRegistry.publish(id, factory.type.kotlin as KClass<NodeScript>, factory)
+        clientBindings = if (program.isClientSide) clientBindings + (id to (factory.path to code)) else clientBindings - id
+        return factory
     }
 
     @Synchronized
     fun discover() {
         val available = ScriptRegistry.list(".$NODE_SCRIPT_EXTENSION").toSet()
-        for (script in installed.keys - available) {
-            installed.remove(script)
-            ComponentRegistry.unregister(key(script))
-        }
         val keys = available.mapTo(hashSetOf(), ::key)
+        val removed = ComponentRegistry.mapNotNull { holder ->
+            val type = holder.value
+            type.id.takeIf { type.factory is NodeFactory && it !in keys }
+        }
+        removed.forEach(ComponentRegistry::unregister)
         clientBindings = clientBindings.filterKeys { it in keys }
         for (id in available) {
-            runCatching { resolve(id) }.onFailure { HollowEngine.LOGGER.error("Cannot prepare node '{}'", id, it) }
+            runCatching { prepare(id) }.onFailure { HollowEngine.LOGGER.error("Cannot prepare node '{}'", id, it) }
         }
     }
 }

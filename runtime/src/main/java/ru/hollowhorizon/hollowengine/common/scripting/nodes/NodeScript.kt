@@ -22,20 +22,17 @@ import ru.hollowhorizon.hollowengine.common.events.factory.EventManager
 import ru.hollowhorizon.hollowengine.common.scene.Component
 import ru.hollowhorizon.hollowengine.common.scene.ComponentOwner
 import ru.hollowhorizon.hollowengine.common.scene.Scene
-import ru.hollowhorizon.hollowengine.common.scene.SceneObject
-import ru.hollowhorizon.hollowengine.common.scripting.cache.ScriptFingerprint
 import ru.hollowhorizon.hollowengine.common.ui.scene.UiCompatible
 
 class NodeBinding(
     val owner: ComponentOwner,
     val componentId: UUID,
     scope: CoroutineScope,
-    internal val server: MinecraftServer? = owner.scene.extensionOrNull(MinecraftServer::class),
-    internal val initialTag: CompoundTag? = null,
+    internal var initialState: CompoundTag? = null,
+    internal val entry: String? = null,
 ) {
+    internal val server = owner.scene.extensionOrNull(MinecraftServer::class)
     internal var remoteVersion: String? = null
-    internal var activation: NodeActivation? = null
-    internal var fingerprint: ScriptFingerprint.Fingerprint? = null
     var scope = scope
         private set
     private val stopHandlers = mutableListOf<() -> Unit>()
@@ -44,19 +41,18 @@ class NodeBinding(
         private set
 
     internal fun onStop(handler: () -> Unit) {
-        if (declaring) stopHandlers += handler
-        if (!declaring || activation == null) stop.add(handler)
+        if (declaring) stopHandlers += handler else stop.add(handler)
     }
 
     internal fun finishDeclarations() {
         declaring = false
+        initialState = null
     }
 
     internal fun renew(parent: CoroutineScope) {
         check(stop.completion.isCompleted) { "Previous activation has not stopped" }
         scope = CoroutineScope(parent.coroutineContext + owner.scene.context.side + SupervisorJob(parent.coroutineContext.job))
         stop = newStop()
-        if (activation == null) prepareStop()
     }
 
     internal fun prepareStop() {
@@ -77,10 +73,6 @@ abstract class NodeScript(
     val path: String,
     internal val binding: NodeBinding,
 ) : Component(), CoroutineScope, CustomPersistence, UiCompatible {
-    init {
-        if (binding.activation == null) bindOwner(binding.owner, binding.componentId)
-    }
-
     val side: LogicalSide get() = binding.owner.scene.context.side
 
     fun client(block: () -> Unit) {
@@ -91,32 +83,33 @@ abstract class NodeScript(
         if (side == LogicalSide.SERVER) block()
     }
 
+    internal val activation = NodeActivation(this)
     val events = EventManager()
 
     final override fun onAwake() {
-        binding.activation?.attach(this)
+        activation.attach()
     }
 
     final override fun onEnable() {
-        binding.activation?.enable(this) ?: events.activate(binding.scope)
+        activation.enable()
     }
 
     final override fun onDisable() {
         events.deactivate()
-        binding.activation?.disable(this)
+        activation.disable()
     }
 
     final override fun onDestroy() {
-        binding.activation?.destroy(this)
+        activation.destroy()
         events.close()
     }
 
     final override fun onSave(tag: CompoundTag) {
-        binding.activation?.save(this, tag)
+        activation.save(tag)
     }
 
     final override fun onLoad(tag: CompoundTag) {
-        binding.activation?.load(this, tag)
+        activation.load(tag)
     }
 
     override val coroutineContext: CoroutineContext

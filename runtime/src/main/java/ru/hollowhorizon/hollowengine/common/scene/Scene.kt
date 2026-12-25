@@ -51,6 +51,7 @@ interface SceneContext {
     val side: LogicalSide
     val runsLifecycles: Boolean get() = true
     val runsScripts: Boolean get() = runsLifecycles
+    val scriptHostReady: Boolean get() = true
     val mountsSources: Boolean get() = runsLifecycles
     val enforcesExtensions: Boolean get() = false
     val preserveUnresolvedBindings: Boolean get() = !runsLifecycles
@@ -68,6 +69,7 @@ interface SceneContext {
         override val enforcesExtensions: Boolean = hostEntity != null,
     ) : SceneContext {
         override val side = LogicalSide.SERVER
+        override val scriptHostReady get() = hostEntity == null || AttachmentRegistry.isPromoted(hostEntity)
         override fun <T : Any> extensionOrNull(type: KClass<T>): T? =
             entityExtension(type, hostEntity, hostScope)
 

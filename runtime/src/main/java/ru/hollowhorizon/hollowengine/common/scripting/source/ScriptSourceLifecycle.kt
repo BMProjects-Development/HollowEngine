@@ -26,9 +26,8 @@ object ScriptSourceLifecycle : ScriptSourceListener {
     }
 
     override fun onScriptSourceChanged(namespace: String, available: Boolean) {
-        runCatching {
-            if (available) NodeScriptRuntime.resumeNamespace(namespace)
-            else NodeScriptRuntime.suspendNamespace(namespace)
+        if (!available) runCatching {
+            NodeScriptRuntime.suspendNamespace(namespace)
         }.onFailure { HollowEngine.LOGGER.error("Failed to update node scripts of '$namespace'", it) }
 
         if (isPhysicalClient) {

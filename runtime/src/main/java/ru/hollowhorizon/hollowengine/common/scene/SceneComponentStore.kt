@@ -30,12 +30,6 @@ internal class SceneComponentStore(private val owner: ComponentOwner) {
         if (id in entries) changed(id, ComponentChange.Replaced, true)
     }
 
-    fun bindRuntime(id: UUID, component: Component): ComponentBinding {
-        val entry = entries.getValue(id)
-        require(component.owner === owner && component.componentId == id)
-        return ComponentBinding(entry, component, runtimeOwned = true)
-    }
-
     fun contains(entry: ComponentEntry) = entries[entry.id] === entry
 
     fun isLocal(id: UUID): Boolean = localIds?.contains(id) == true
