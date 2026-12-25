@@ -43,7 +43,7 @@ data class CompiledScriptImpl(
         evaluate(body).map { result -> result.instance as T }
 
     override fun evaluate(body: ScriptEvaluationConfiguration.Builder.() -> Unit): Result<ScriptResult> {
-        val evaluator = HollowEngineScriptEvaluator()
+        val evaluator = HollowEngineScriptEvaluator(if (scriptClassDelegate.isInitialized()) type else null)
 
         val result = runScriptingBlocking {
             evaluator(script, evalConfiguration.with(body))

@@ -1,6 +1,7 @@
 package ru.hollowhorizon.hollowengine.common.models
 
 import ru.hollowhorizon.hollowengine.api.schema.GeneratedAccess
+import ru.hollowhorizon.hollowengine.api.schema.GeneratedComponentConfig
 import ru.hollowhorizon.hollowengine.api.schema.SchemaField
 import ru.hollowhorizon.hollowengine.common.animation.*
 import ru.hollowhorizon.hollowengine.common.decals.Decal
@@ -155,7 +156,11 @@ object ComponentFields {
         return result
     }
 
-    private fun preview(spec: Any): Any = if (spec is Component) spec.cloneConfig() else spec
+    private fun preview(spec: Any): Any = when {
+        spec !is Component -> spec
+        spec is GeneratedComponentConfig -> spec.cloneConfig()
+        else -> ComponentConfig.snapshot(spec)
+    }
 
     fun drive(spec: Any, property: String, time: Float, track: PropertyAnimationTrack, weight: Float): Any? =
         applyTrack(preview(spec), property, time, track, weight)

@@ -98,8 +98,6 @@ fun Entity.beginAnimation(animation: String, fadeIn: Double = 0.2, fadeOut: Doub
     startAnimation(animation, fadeIn, fadeOut, speed)
 }
 
-@EditorCategory(StoryCategory.ANIMATION)
-@SimpleAction("stop-animation")
 fun Entity.endAnimation(animation: String, fadeOut: Double = 0.2) = stopAnimation(animation, fadeOut)
 
 @EditorCategory(StoryCategory.ANIMATION)

@@ -27,14 +27,14 @@ class ScriptSideConfigurator : RefineScriptCompilationConfigurationHandler {
 
         val clientReceivers =
             context.compilationConfiguration[ScriptCompilationConfiguration.clientSideImplicitReceivers]
-                ?: return makeFailureResult("@file:ClientSide and @file:ServerSide only apply to .reload.kts and .mixin.kts; a .startup.kts runs on both sides and checks isClientSide instead")
+                ?: return makeFailureResult("@file:ClientSide and @file:ServerSide require a .node.kts, .reload.kts or .mixin.kts file")
         if (clientSide && serverSide) {
             return makeFailureResult("A script runs on one side only: keep either @file:ClientSide or @file:ServerSide")
         }
         if (!clientSide) return context.compilationConfiguration.asSuccess()
 
         return ScriptCompilationConfiguration(context.compilationConfiguration) {
-            implicitReceivers.put(clientReceivers)
+            if (clientReceivers.isNotEmpty()) implicitReceivers.put(clientReceivers)
             isClientSideScript(true)
         }.asSuccess()
     }

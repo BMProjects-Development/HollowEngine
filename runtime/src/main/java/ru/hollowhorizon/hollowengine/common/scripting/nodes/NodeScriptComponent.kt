@@ -1,5 +1,6 @@
 package ru.hollowhorizon.hollowengine.common.scripting.nodes
 
+import java.util.*
 import kotlinx.coroutines.CompletableJob
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -20,9 +21,9 @@ import ru.hollowhorizon.hollowengine.common.events.LogicalSide
 import ru.hollowhorizon.hollowengine.common.scene.*
 import ru.hollowhorizon.hollowengine.common.scripting.cache.ScriptFingerprint
 import ru.hollowhorizon.hollowengine.common.scripting.compiling.CompiledScript
+import ru.hollowhorizon.hollowengine.common.scripting.reload.ScriptSides
 import ru.hollowhorizon.hollowengine.common.scripting.source.ScriptRegistry
 import ru.hollowhorizon.hollowengine.common.ui.scene.UiCompatible
-import java.util.*
 
 internal const val NODE_SCRIPT_ID = "hollowengine:node_script"
 
@@ -104,13 +105,14 @@ private object DefaultNodeScriptExecutor : NodeScriptExecutor {
         val server = server(owner) ?: return null
         val parentScope = parentScope(owner) ?: return null
         val scriptId = ScriptRegistry.parse(canonicalPath)
+        if (ScriptSides.isClientSide(scriptId)) return null
         val receivers = when (owner) {
             is Scene -> when (val target = NodeAttachTargets.of(scriptId)) {
-                NodeAttachTargets.AttachTarget.None, NodeAttachTargets.AttachTarget.Unknown -> listOf(server)
+                NodeAttachTargets.AttachTarget.None, NodeAttachTargets.AttachTarget.Unknown -> emptyList()
                 is NodeAttachTargets.AttachTarget.Host -> {
                     val type = target.type
                     if (type != null && type.isInstance(owner)) {
-                        listOf(server, owner)
+                        listOf(owner)
                     } else {
                         HollowEngine.LOGGER.error(
                             "Cannot run node '{}' on scene: incompatible @file:Attach target",
@@ -131,7 +133,7 @@ private object DefaultNodeScriptExecutor : NodeScriptExecutor {
                     )
                     return null
                 }
-                listOf(server, receiver)
+                listOf(receiver)
             }
 
             else -> {
@@ -496,9 +498,9 @@ class ServerNodeScriptRuntime : NodeScriptComponent() {
     private fun lifecycleKey(): NodeKey? = canonicalPath.takeIf(String::isNotBlank)?.let { NodeKey(owner, it) }
 
     private fun defaultExpectedReceivers(owner: ComponentOwner, canonicalPath: String): Int {
-        if (owner !is Scene) return 2
+        if (owner !is Scene) return 1
         val target = NodeAttachTargets.of(ScriptRegistry.parse(canonicalPath))
-        return if (target is NodeAttachTargets.AttachTarget.Host) 2 else 1
+        return if (target is NodeAttachTargets.AttachTarget.Host) 1 else 0
     }
 
     private fun ComponentOwner.describeOwner(): String = when (this) {

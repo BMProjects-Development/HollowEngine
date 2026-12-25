@@ -1,7 +1,6 @@
 package ru.hollowhorizon.hollowengine.common.scripting
 
 import net.minecraft.resources.ResourceLocation
-import net.minecraft.server.MinecraftServer
 import net.minecraft.world.item.ItemStack
 import ru.hollowhorizon.hollowengine.common.events.SubscribeEvent
 import ru.hollowhorizon.hollowengine.common.scripting.annotations.Import
@@ -154,6 +153,8 @@ object DefaultScriptDefinitions {
                     "ru.hollowhorizon.hollowengine.common.coroutines.*",
                     "ru.hollowhorizon.hollowengine.common.scripting.annotations.*",
                     "ru.hollowhorizon.hollowengine.common.scripting.nodes.*",
+                    "ru.hollowhorizon.hollowengine.common.attachments.editor.*",
+                    "ru.hollowhorizon.hollowengine.common.ui.scene.*",
                     "kotlinx.coroutines.delay",
                     "kotlinx.coroutines.yield",
                     "kotlinx.coroutines.withTimeout",
@@ -212,9 +213,7 @@ object DefaultScriptDefinitions {
                     "ru.hollowhorizon.hollowengine.common.ui.net.*",
                     "ru.hollowhorizon.hollowengine.common.ui.hud.*",
                 ),
-                implicitReceivers = listOf(
-                    MinecraftServer::class
-                )
+                clientSideReceivers = emptyList(),
             )
             this += mixinProvider()
             this += Provider(

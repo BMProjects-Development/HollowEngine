@@ -1,6 +1,7 @@
 package ru.hollowhorizon.hollowengine.common.scene
 
 import net.minecraft.nbt.CompoundTag
+import ru.hollowhorizon.hollowengine.common.scripting.nodes.ClientNodeBinding
 import ru.hollowhorizon.hollowengine.HollowEngine
 import ru.hollowhorizon.hollowengine.api.schema.schema
 import java.io.ByteArrayOutputStream
@@ -224,13 +225,14 @@ internal class SceneWorldVariant private constructor(val id: String, val documen
                 putBoolean("patch", true)
                 put("data", CompoundTag())
             }
-            val schema = (node.component(edit.id) as Component).schema()
+            val component = node.component(edit.id) as Component
+            val schema = component.schema()
             val fields = data.getCompound("data")
             val old = before.getCompound("data")
             val updated = after.getCompound("data")
             val inherited = if (data.getBoolean("patch")) inheritedComponent(prefab, path, edit) else null
             for (key in updated.allKeys) {
-                if (schema[key] == null) continue
+                if (component !is ClientNodeBinding && schema[key] == null) continue
                 val value = updated.get(key) ?: continue
                 if (old.get(key) == value) continue
                 if (inherited?.getCompound("data")?.get(key) == value) fields.remove(key)

@@ -1,6 +1,8 @@
 package ru.hollowhorizon.hollowengine.common.scene
 
 import kotlinx.serialization.Serializable
+import ru.hollowhorizon.hollowengine.common.scripting.annotations.Attach
+import ru.hollowhorizon.hollowengine.common.scripting.nodes.NodeScript
 import java.lang.annotation.Inherited
 import kotlin.reflect.KClass
 
@@ -15,13 +17,13 @@ internal interface ComponentValidation {
  */
 @Inherited
 @Retention(AnnotationRetention.RUNTIME)
-@Target(AnnotationTarget.CLASS)
+@Target(AnnotationTarget.CLASS, AnnotationTarget.FILE)
 annotation class AllowMultiple
 
 /** Only the [Scene] itself can own this component. */
 @Inherited
 @Retention(AnnotationRetention.RUNTIME)
-@Target(AnnotationTarget.CLASS)
+@Target(AnnotationTarget.CLASS, AnnotationTarget.FILE)
 annotation class RootOnly
 
 /**
@@ -31,7 +33,7 @@ annotation class RootOnly
  */
 @Inherited
 @Retention(AnnotationRetention.RUNTIME)
-@Target(AnnotationTarget.CLASS)
+@Target(AnnotationTarget.CLASS, AnnotationTarget.FILE)
 annotation class RequiresExtension(vararg val extensions: KClass<*>)
 
 /** Search the logical node tree. A [Scene] is a separate owner, not the parent of its roots. */
@@ -47,13 +49,13 @@ enum class ComponentMatch { ALL, ANY }
  */
 @Inherited
 @Retention(AnnotationRetention.RUNTIME)
-@Target(AnnotationTarget.CLASS)
+@Target(AnnotationTarget.CLASS, AnnotationTarget.FILE)
 annotation class AllowsChildren(vararg val components: KClass<*>)
 
 /** The other declared components in the search range must satisfy this group. Groups are cumulative. */
 @Repeatable
 @Retention(AnnotationRetention.RUNTIME)
-@Target(AnnotationTarget.CLASS)
+@Target(AnnotationTarget.CLASS, AnnotationTarget.FILE)
 annotation class RequiresComponent(
     vararg val components: KClass<out Component>,
     val search: ComponentSearch = ComponentSearch.SELF,
@@ -63,7 +65,7 @@ annotation class RequiresComponent(
 /** Reject the combination if the other components in the search range satisfy this group. */
 @Repeatable
 @Retention(AnnotationRetention.RUNTIME)
-@Target(AnnotationTarget.CLASS)
+@Target(AnnotationTarget.CLASS, AnnotationTarget.FILE)
 annotation class ExcludesComponent(
     vararg val components: KClass<out Component>,
     val search: ComponentSearch = ComponentSearch.SELF,
@@ -111,9 +113,11 @@ data class ComponentRules(
 
         private val cache = object : ClassValue<ComponentRules>() {
             override fun computeValue(type: Class<*>): ComponentRules {
-                val declared = type.getAnnotation(RequiresExtension::class.java)?.extensions?.toList().orEmpty()
+                val declared = type.getAnnotation(RequiresExtension::class.java)?.extensions?.toList().orEmpty() +
+                    listOfNotNull(type.getAnnotation(Attach::class.java)?.value)
                 val (owners, extensions) = declared.partition { it.isOwnerType }
-                val rootOnly = type.isAnnotationPresent(RootOnly::class.java)
+                val rootOnly = type.isAnnotationPresent(RootOnly::class.java) ||
+                    NodeScript::class.java.isAssignableFrom(type) && !type.isAnnotationPresent(Attach::class.java) && owners.isEmpty()
                 return ComponentRules(
                     ownerTypes = if (rootOnly) (owners + Scene::class).distinct() else owners.ifEmpty { DEFAULT_OWNER_TYPES },
                     extensions = extensions,

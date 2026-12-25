@@ -38,7 +38,7 @@ internal object WorldSceneComponentEditor {
                 mark = UiMenuParts.icon(PartIcons.ADD),
                 children = componentTypeItems(sceneTypes) { value ->
                     val id = UUID.randomUUID()
-                    val data = SceneComponentData.initial(value)
+                    val data = SceneComponentData.initial(value, syncOnly = true)
                     if (edit(entity, scene, id, data)) {
                         WorldObjectScene.expand(entity.uuid.toString())
                         WorldObjectParts.select(WorldSceneSelection(entity.id, entity.uuid, SceneAddress.scene(), id))
@@ -83,7 +83,7 @@ internal object WorldSceneComponentEditor {
                     mark = UiMenuParts.icon(PartIcons.ADD),
                     children = componentTypeItems(types) { value ->
                         val id = UUID.randomUUID()
-                        val data = SceneComponentData.initial(value)
+                        val data = SceneComponentData.initial(value, syncOnly = true)
                         if (edit(entity, root, id, data)) {
                             WorldObjectScene.expand(entity.uuid.toString())
                             ownerAddress?.let {

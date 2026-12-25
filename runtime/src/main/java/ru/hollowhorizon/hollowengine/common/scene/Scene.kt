@@ -50,6 +50,7 @@ internal fun <T : Any> entityExtension(type: KClass<T>, entity: Entity?, scope: 
 interface SceneContext {
     val side: LogicalSide
     val runsLifecycles: Boolean get() = true
+    val runsScripts: Boolean get() = runsLifecycles
     val mountsSources: Boolean get() = runsLifecycles
     val enforcesExtensions: Boolean get() = false
     val preserveUnresolvedBindings: Boolean get() = !runsLifecycles

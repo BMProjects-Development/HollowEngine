@@ -5,6 +5,8 @@ package ru.hollowhorizon.hollowengine.client.ui.inspector
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.descriptors.SerialDescriptor
 import net.minecraft.locale.Language
+import ru.hollowhorizon.hollowengine.common.scene.ComponentRegistry
+import ru.hollowhorizon.hollowengine.common.scripting.nodes.NodeFactory
 import net.minecraft.resources.ResourceLocation
 import ru.hollowhorizon.hollowengine.client.ui.ide.PartIcons
 import ru.hollowhorizon.hollowengine.common.attachments.editor.*
@@ -18,6 +20,7 @@ internal object ComponentLabels {
 
     fun componentName(id: ResourceLocation, descriptor: SerialDescriptor, fallbackKey: String? = null): String {
         descriptor.annotations.filterIsInstance<EditorName>().firstOrNull()?.let { return translate(it.name) }
+        (ComponentRegistry.ofOrNull(id)?.factory as? NodeFactory)?.let { return it.path }
         return translateOrNull(componentKey(id)) ?: fallbackKey?.let(::translateOrNull)
             ?: prettify(id.path.substringAfterLast('/'))
     }

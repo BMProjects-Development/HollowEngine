@@ -15,7 +15,7 @@ import ru.hollowhorizon.hollowengine.common.vfx.*
 @Composable
 internal fun VfxMaterialPreview(state: VfxInspectorState, surface: ComponentConfig) {
     val preview = state.materialPreview
-    val previewScene = remember { Scene(ClientSceneContext()) }
+    val previewScene = remember { Scene(ClientSceneContext(runsScripts = false)) }
     val previewRoot = remember(previewScene) {
         previewScene.create("material_preview").apply {
             create("surface")

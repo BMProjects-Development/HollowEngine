@@ -200,7 +200,7 @@ private fun SceneEdit.Component.applyComponent(node: ComponentOwner, syncOnly: B
         return SceneComponentData.set(node, id, data, syncOnly = syncOnly)
     }
     val value = SceneComponentData.readPrefab(data, side = node.scene.context.side)
-    if (ComponentHierarchy.attachmentProblem(node, value.data.javaClass, id, value.data as? SceneScope) != null) return false
+    if (ComponentHierarchy.attachmentProblem(node, value.data.componentClass, id, value.data as? SceneScope) != null) return false
     SceneComponentData.validatePrefab(node, id, value)
     SceneComponentData.put(node, id, value)
     return true

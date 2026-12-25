@@ -55,6 +55,13 @@ class SceneUiActionPacket(
         val surface = projection.resolveSurface() ?: return
         if (surface.scene.extensionOrNull<Entity>()?.uuid != sourceOwner || surface.componentId != sourceId) return
         val node = validatedWidget(projection, surface) ?: return
+        if (node.component(binding) is UiWidget && action.startsWith("hollowengine:click/")) {
+            if (!projection.reachable(sender, entity, surface)) return
+            val inputs = node.scene.extensionOrNull<SceneWidgetInput>() ?: return
+            val token = inputs.token(node) ?: return
+            if (action == widgetClickAction(token)) inputs.click(node, sender)
+            return
+        }
         val name = ResourceLocation.tryParse(action) ?: return
         val handler = SceneUiAction.registry.find(name) ?: return
         if (!projection.reachable(sender, entity, surface)) return
@@ -77,7 +84,11 @@ class SceneUiActionPacket(
             is UiAction -> node.takeIf {
                 component.server && component.action == SurfaceAction.EVENT && component.event == action && payload.isEmpty
             }
-            is UiScriptPanel -> node.takeIf { component.server && component.panel == action }
+            is UiScriptPanel if component.server && component.panel == action -> node
+            is UiWidget -> node.takeIf {
+                val token = node.scene.extensionOrNull<SceneWidgetInput>()?.token(node)
+                component.isActive && token != null && action == widgetClickAction(token) && payload.isEmpty
+            }
             else -> null
         }
     }

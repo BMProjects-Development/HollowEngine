@@ -10,7 +10,8 @@ import ru.hollowhorizon.hollowengine.client.ui.UiAlign as Alignment
 
 internal fun SceneObject.isUiNode() = hasType<UiWidget>(true) || UiHierarchy.surfaceOf(this) != null
 
-internal fun Any.isUiComponent() = hasComponentType<UiWidget>() || hasComponentType<UiWidgetModifier>() ||
+internal fun Any.isUiComponent() = this is ComponentConfig && type.factory != null ||
+    hasComponentType<UiWidget>() || hasComponentType<UiWidgetModifier>() ||
     hasComponentType<UiSurface>() || hasComponentType<UiProjection>() || hasComponentType<UiMarker>()
 
 /** Author defaults on the new branch so preview, save and undo have the same values. */

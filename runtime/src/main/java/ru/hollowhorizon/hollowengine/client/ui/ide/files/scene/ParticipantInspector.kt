@@ -40,6 +40,7 @@ internal fun ScenePrefab.visualCopy(transform: TrsTransformF, original: UUID? = 
                     it
                 }
                 op.isScene || external || op.component.getString("type") == NODE_SCRIPT_ID ||
+                    SceneComponentData.typeOf(op.component)?.factory != null ||
                     op.component.getString("type") == SceneReplacement.ID
             }
             is PrefabOp.RemoveComponent -> op.isScene

@@ -348,6 +348,36 @@ class SceneProjectionUiTest : UiSceneFixture() {
     }
 
     @Test
+    fun `widget click permissions expire when a listener is replaced`() {
+        Scene(SceneContext.SERVER).use { scene ->
+            val root = scene.create("panel")
+            val source = root.addComponent<UiSurface>()
+            val projection = root.addComponent<UiPanel> { interactive = true }
+            val node = root.create("button")
+            val widget = node.addComponent<UiButton>()
+            val owner = UUID.randomUUID()
+            val first = widget.listenForClick {}
+            val inputs = assertNotNull(scene.extensionOrNull<SceneWidgetInput>())
+            fun packet(token: UUID) = SceneUiActionPacket(
+                "test:level", owner, root.address, projection.componentId, owner, source.componentId,
+                node.address, widget.componentId, widgetClickAction(token), CompoundTag(),
+            )
+            val original = packet(assertNotNull(inputs.token(node)))
+            assertSame(node, original.validatedWidget(projection, source))
+            first.close()
+            assertNull(original.validatedWidget(projection, source))
+            widget.listenForClick {}.use {
+                assertNull(original.validatedWidget(projection, source))
+                val next = packet(assertNotNull(inputs.token(node)))
+                assertSame(node, next.validatedWidget(projection, source))
+                node.enabled = false
+                assertNull(next.validatedWidget(projection, source))
+            }
+            assertNull(inputs.token(node))
+        }
+    }
+
+    @Test
     fun `server event requires the exact active projection surface and action`() {
         Scene(SceneContext.SERVER_DATA).use { scene ->
             val root = scene.create("panel")

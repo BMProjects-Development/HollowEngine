@@ -117,7 +117,8 @@ class ScriptRunService(
                 if (requester?.canControlServerScripts() == false) return@execute
                 tracker.markRunning(path)
                 if (node) {
-                    require(compiled.implicitReceiverCount == 1) { "An attached node must be started on its entity" }
+                    require(!compiled.isClientSide) { "A client node needs a client scene or an entity binding" }
+                    require(compiled.implicitReceiverCount == 0) { "An attached node needs its declared host" }
                     if (NodeScriptRuntime.contains(scene, path) || NodeScriptRuntime.isStopping(
                             scene,
                             path

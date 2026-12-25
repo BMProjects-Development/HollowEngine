@@ -2,6 +2,7 @@ package ru.hollowhorizon.hollowengine.client.ui.scene
 
 import androidx.compose.runtime.*
 import net.minecraft.nbt.CompoundTag
+import net.minecraft.client.Minecraft
 import net.minecraft.resources.ResourceLocation
 import java.util.UUID
 import ru.hollowhorizon.hollowengine.common.ui.hud.HudLayerRegistry
@@ -222,6 +223,25 @@ class SceneUiPresentation internal constructor(
                 is UiScroll -> scroll = component.cloneConfig()
                 is UiAction -> click = { activate(node, component) }
             }
+        }
+        val listeners = node.scene.extensionOrNull<SceneWidgetInput>()
+        if (listeners != null && listeners.clickable(node)) {
+            val previous = click
+            val token = listeners.remote(node)
+            click = {
+                if (canInteract(node) && node.component(widget.componentId) === widget) {
+                    if (token != null && token == listeners.remote(node)) {
+                        onEvent(SceneUiEvent(id, node.address, widgetClickAction(token), CompoundTag(), widget.componentId))
+                    }
+                    Minecraft.getInstance()?.player?.let { listeners.click(node, it) }
+                    previous?.invoke()
+                }
+            }
+        }
+        if (listeners != null && listeners.hoverable(node)) {
+            modifier = modifier.input(hoverable = true)
+                .onEnter { if (canInteract(node)) listeners.hover(node, true) }
+                .onExit { if (canInteract(node)) listeners.hover(node, false) }
         }
         val panel = if (widget is UiScriptPanel) {
             ScriptPanelContent(widget.panel, node.scene.extensionOrNull<Entity>(), host) { payload ->

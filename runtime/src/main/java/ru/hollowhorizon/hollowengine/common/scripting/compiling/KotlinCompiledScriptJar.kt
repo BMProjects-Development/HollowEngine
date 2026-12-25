@@ -54,7 +54,6 @@ internal class KotlinCompiledScriptJar(
     private val evaluationConfiguration: ScriptEvaluationConfiguration,
     override val fingerprint: ScriptFingerprint.Fingerprint?,
 ) : CompiledScript {
-    private val evaluator = HollowEngineScriptEvaluator()
     private val scriptClass = lazy {
         runBlocking {
             script.getClass(evaluationConfiguration).valueOr { failure ->
@@ -82,6 +81,7 @@ internal class KotlinCompiledScriptJar(
 
     override fun evaluate(body: ScriptEvaluationConfiguration.Builder.() -> Unit): Result<ScriptResult> {
         val result = try {
+            val evaluator = HollowEngineScriptEvaluator(if (scriptClass.isInitialized()) type else null)
             runBlocking { evaluator(script, evaluationConfiguration.with(body)) }
         } catch (e: LinkageError) {
             return Result.failure(e)
@@ -111,9 +111,12 @@ val ScriptCompilationConfigurationKeys.sharedScriptFingerprint by PropertiesColl
 /** Whether this compiled script declared `@file:ClientSide`. */
 val ScriptCompilationConfigurationKeys.isClientSideScript by PropertiesCollection.key<Boolean>()
 
-open class HollowEngineScriptEvaluator : ScriptEvaluator {
+open class HollowEngineScriptEvaluator(private val rootClass: KClass<*>? = null) : ScriptEvaluator {
     companion object {
-        private val constructorCache: MutableMap<Class<*>, MethodHandle> = Collections.synchronizedMap(WeakHashMap())
+        private val constructorCache = object : ClassValue<MethodHandle>() {
+            override fun computeValue(type: Class<*>): MethodHandle =
+                MethodHandles.publicLookup().unreflectConstructor(type.constructors.single())
+        }
     }
 
     override suspend operator fun invoke(
@@ -126,7 +129,9 @@ open class HollowEngineScriptEvaluator : ScriptEvaluator {
         scriptEvaluationConfiguration: ScriptEvaluationConfiguration,
         imported: Boolean,
     ): ResultWithDiagnostics<EvaluationResult> = try {
-        compiledScript.getClass(scriptEvaluationConfiguration).onSuccess evaluation@{ scriptClass ->
+        val resolved = if (!imported && rootClass != null) rootClass.asSuccess()
+            else compiledScript.getClass(scriptEvaluationConfiguration)
+        resolved.onSuccess evaluation@{ scriptClass ->
             val sharedConfiguration = scriptEvaluationConfiguration.getOrPrepareShared(scriptClass.java.classLoader)
             val configurationForOtherScripts by lazy {
                 sharedConfiguration.with {
@@ -258,11 +263,7 @@ open class HollowEngineScriptEvaluator : ScriptEvaluator {
         val saveClassLoader = Thread.currentThread().contextClassLoader
         Thread.currentThread().contextClassLoader = this.java.classLoader
         return try {
-            val constructorHandle = constructorCache.computeIfAbsent(this.java) { clazz ->
-                val ctor = clazz.constructors.single()
-                ctor.isAccessible = true
-                MethodHandles.publicLookup().unreflectConstructor(ctor)
-            }
+            val constructorHandle = constructorCache.get(this.java)
 
             wrapper?.invoke { constructorHandle.invokeWithArguments(args) } ?: constructorHandle.invokeWithArguments(
                 args

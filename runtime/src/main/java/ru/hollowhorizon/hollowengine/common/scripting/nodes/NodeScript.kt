@@ -1,26 +1,30 @@
 package ru.hollowhorizon.hollowengine.common.scripting.nodes
 
+import java.util.*
+import kotlin.coroutines.ContinuationInterceptor
+import kotlin.coroutines.CoroutineContext
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.job
 import net.minecraft.nbt.CompoundTag
 import net.minecraft.nbt.Tag
 import net.minecraft.server.MinecraftServer
 import net.minecraft.server.level.ServerLevel
 import net.minecraft.world.entity.Entity
+import net.minecraft.world.level.Level
 import ru.hollowhorizon.hollowengine.HollowEngine
+import ru.hollowhorizon.hollowengine.api.schema.CustomPersistence
 import ru.hollowhorizon.hollowengine.common.coroutines.dispatcher
 import ru.hollowhorizon.hollowengine.common.coroutines.runtimeContext
+import ru.hollowhorizon.hollowengine.common.events.LogicalSide
 import ru.hollowhorizon.hollowengine.common.events.factory.EventManager
 import ru.hollowhorizon.hollowengine.common.scene.Component
 import ru.hollowhorizon.hollowengine.common.scene.ComponentOwner
 import ru.hollowhorizon.hollowengine.common.scene.Scene
 import ru.hollowhorizon.hollowengine.common.scene.SceneObject
 import ru.hollowhorizon.hollowengine.common.scripting.cache.ScriptFingerprint
-import java.util.*
-import kotlin.coroutines.ContinuationInterceptor
-import kotlin.coroutines.CoroutineContext
+import ru.hollowhorizon.hollowengine.common.ui.scene.UiCompatible
 
 class NodeBinding(
     val owner: ComponentOwner,
@@ -29,6 +33,8 @@ class NodeBinding(
     internal val server: MinecraftServer? = owner.scene.extensionOrNull(MinecraftServer::class),
     internal val initialTag: CompoundTag? = null,
 ) {
+    internal var remoteVersion: String? = null
+    internal var activation: NodeActivation? = null
     internal var fingerprint: ScriptFingerprint.Fingerprint? = null
     var scope = scope
         private set
@@ -39,7 +45,7 @@ class NodeBinding(
 
     internal fun onStop(handler: () -> Unit) {
         if (declaring) stopHandlers += handler
-        stop.add(handler)
+        if (!declaring || activation == null) stop.add(handler)
     }
 
     internal fun finishDeclarations() {
@@ -48,8 +54,12 @@ class NodeBinding(
 
     internal fun renew(parent: CoroutineScope) {
         check(stop.completion.isCompleted) { "Previous activation has not stopped" }
-        scope = CoroutineScope(parent.coroutineContext + SupervisorJob(parent.coroutineContext.job))
+        scope = CoroutineScope(parent.coroutineContext + owner.scene.context.side + SupervisorJob(parent.coroutineContext.job))
         stop = newStop()
+        if (activation == null) prepareStop()
+    }
+
+    internal fun prepareStop() {
         stopHandlers.forEach(stop::add)
     }
 
@@ -62,25 +72,52 @@ class NodeBinding(
     }
 }
 
-/**
- * Base class of every `*.node.kts` script. The script body runs as the constructor, so by the time it
- * executes [binding] is already set. Editor delegates restore their values when declared, so the
- * rest of the body sees saved values. The registration handlers ([onStart], [onStop], [onSave],
- * [onLoad], [onUpdate], entity handlers) can attach themselves to this node's [CoroutineScope].
- */
+/** Declare fields and handlers in the script body. The restored owner and references are available in onStart. */
 abstract class NodeScript(
     val path: String,
     internal val binding: NodeBinding,
-) : Component(), CoroutineScope {
+) : Component(), CoroutineScope, CustomPersistence, UiCompatible {
     init {
-        bindOwner(binding.owner, binding.componentId)
+        if (binding.activation == null) bindOwner(binding.owner, binding.componentId)
+    }
+
+    val side: LogicalSide get() = binding.owner.scene.context.side
+
+    fun client(block: () -> Unit) {
+        if (side == LogicalSide.CLIENT) block()
+    }
+
+    fun server(block: () -> Unit) {
+        if (side == LogicalSide.SERVER) block()
     }
 
     val events = EventManager()
 
-    final override fun onEnable() = events.activate(binding.scope)
-    final override fun onDisable() = events.deactivate()
-    final override fun onDestroy() = events.close()
+    final override fun onAwake() {
+        binding.activation?.attach(this)
+    }
+
+    final override fun onEnable() {
+        binding.activation?.enable(this) ?: events.activate(binding.scope)
+    }
+
+    final override fun onDisable() {
+        events.deactivate()
+        binding.activation?.disable(this)
+    }
+
+    final override fun onDestroy() {
+        binding.activation?.destroy(this)
+        events.close()
+    }
+
+    final override fun onSave(tag: CompoundTag) {
+        binding.activation?.save(this, tag)
+    }
+
+    final override fun onLoad(tag: CompoundTag) {
+        binding.activation?.load(this, tag)
+    }
 
     override val coroutineContext: CoroutineContext
         get() = binding.scope.coroutineContext
@@ -90,14 +127,15 @@ abstract class NodeScript(
     /** Shared server scene, held in memory until the server runtime is stopped. */
     val serverScene: Scene get() = server.runtimeContext.scene
 
-    val entity: Entity? get() = owner.scene.extensionOrNull(Entity::class)
-    val level: ServerLevel?
-        get() = (entity?.level() as? ServerLevel) ?: owner.scene.extensionOrNull(ServerLevel::class)
+    val entity: Entity? get() = binding.owner.scene.extensionOrNull(Entity::class)
+    val level: Level?
+        get() = entity?.level() ?: binding.owner.scene.extensionOrNull(Level::class) ?: binding.owner.scene.extensionOrNull(ServerLevel::class)
 
     internal val onSaveHandlers = mutableListOf<(SerializationContext) -> Unit>()
     internal val onLoadHandlers = mutableListOf<(SerializationContext) -> Unit>()
     internal val onStartHandlers = mutableListOf<suspend CoroutineScope.() -> Unit>()
     internal val sections = NodeSections()
+    internal val widgetHandlers = mutableListOf<() -> AutoCloseable?>()
 
     val editor: NodeEditor = NodeEditor(this)
 

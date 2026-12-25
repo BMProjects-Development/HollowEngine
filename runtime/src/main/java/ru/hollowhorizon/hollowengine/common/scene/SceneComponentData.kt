@@ -1,14 +1,28 @@
 package ru.hollowhorizon.hollowengine.common.scene
 
+import java.util.UUID
+import kotlinx.coroutines.cancel
 import net.minecraft.nbt.CompoundTag
 import net.minecraft.resources.ResourceLocation
+import net.minecraft.world.entity.Entity
+import ru.hollowhorizon.hollowengine.HollowEngine
 import ru.hollowhorizon.hollowengine.api.schema.ComponentCodec
 import ru.hollowhorizon.hollowengine.api.schema.SchemaValues
 import ru.hollowhorizon.hollowengine.api.schema.schema
 import ru.hollowhorizon.hollowengine.common.events.LogicalSide
+import ru.hollowhorizon.hollowengine.common.scripting.nodes.ClientNodeBinding
+import ru.hollowhorizon.hollowengine.common.scripting.nodes.NodeReplicas
+import ru.hollowhorizon.hollowengine.common.scripting.nodes.NodeScript
+import ru.hollowhorizon.hollowengine.common.scripting.nodes.NodeTypes
+import ru.hollowhorizon.hollowengine.common.scripting.source.ScriptRegistry
 import ru.hollowhorizon.hollowengine.common.utils.nbt.NBTFormat
 import ru.hollowhorizon.hollowengine.common.vfx.VfxNodeSpec
-import java.util.UUID
+
+internal fun Scene.canRun(type: ComponentType<*>, local: Boolean = false): Boolean {
+    val factory = type.factory ?: return true
+    if (!context.runsScripts || !factory.runsOn(context.side)) return false
+    return local || context.side != LogicalSide.CLIENT || extensionOrNull<Entity>() == null
+}
 
 internal enum class ComponentProjection {
     CONFIGURATION, NETWORK, RELOAD, TRANSFER;
@@ -34,9 +48,10 @@ internal object SceneComponentData {
     fun typeOf(tag: CompoundTag): ComponentType<*>? =
         ResourceLocation.tryParse(tag.getString("type"))?.let(ComponentRegistry::ofOrNull)
 
-    fun initial(type: ComponentType<*>, fields: CompoundTag = CompoundTag()) = CompoundTag().apply {
+    fun initial(type: ComponentType<*>, fields: CompoundTag = CompoundTag(), syncOnly: Boolean = false) = CompoundTag().apply {
         putString("type", type.id.toString())
         putBoolean("enabled", true)
+        if (syncOnly) type.factory?.let { putString("version", it.version) }
         put("data", fields)
     }
 
@@ -65,6 +80,7 @@ internal object SceneComponentData {
         syncOnly: Boolean,
         removedDefaults: Set<UUID> = emptySet(),
     ) = owner.scene.loadComponents {
+        if (syncOnly) owner.scene.extensionOrNull<NodeReplicas>()?.reconcile(owner, tag)
         owner.applyRemovedDefaults(removedDefaults) { id ->
             !syncOnly || !owner.isLocal(id) && owner.createDefaultComponent(id)?.data?.let(::synced) != false
         }
@@ -73,7 +89,8 @@ internal object SceneComponentData {
             if (syncOnly && owner.isLocal(id)) continue
             if (syncOnly && !synced(value)) continue
             if (tag.contains(id.toString())) continue
-            if (!owner.hasDefaultComponent(id)) owner.detachInternal(id, recordDefaultRemoval = false)
+            if (!owner.hasDefaultComponent(id) || syncOnly && value is NodeScript && value.binding.remoteVersion != null)
+                owner.detachInternal(id, recordDefaultRemoval = false)
         }
         for (key in tag.allKeys) {
             val id = runCatching { UUID.fromString(key) }.getOrNull() ?: continue
@@ -107,36 +124,80 @@ internal object SceneComponentData {
         }
     }
 
+    fun setClientNode(owner: ComponentOwner, id: UUID, key: ResourceLocation, data: CompoundTag, enabled: Boolean): Boolean {
+        val path = NodeTypes.clientPath(key) ?: return false
+        val binding = ClientNodeBinding(path).also { it.fields = data.copy() }
+        val current = owner.component(id)
+        if (current is ClientNodeBinding && current.path == path) {
+            current.fields = binding.fields
+            owner.setComponentEnabled(id, enabled)
+            owner.componentSet.runtimeChanged(id)
+        } else {
+            if (current != null) return false
+            owner.attach(binding, id, enabled)
+        }
+        return true
+    }
+
     fun set(owner: ComponentOwner, id: UUID, tag: CompoundTag, syncOnly: Boolean, replace: Boolean = false): Boolean {
         if (syncOnly && owner.isLocal(id)) return false
         val key = ResourceLocation.tryParse(tag.getString("type")) ?: return false
-        val type = ComponentRegistry.ofOrNull(key) ?: return false
+        val type = ComponentRegistry.ofOrNull(key)
+        if (owner.scene.context.side == LogicalSide.SERVER && NodeTypes.clientPath(key) != null) {
+            if (syncOnly && tag.getString("version") != NodeTypes.clientVersion(key)) return false
+            return setClientNode(owner, id, key, tag.getCompound("data"), tag.getBoolean("enabled"))
+        }
+        if (syncOnly && replace && owner.scene.context.side == LogicalSide.CLIENT && tag.contains("version"))
+            owner.scene.extension(::NodeReplicas).receive(owner, id, tag)
+        if (syncOnly && (tag.contains("version") || type?.factory != null) &&
+            (type?.factory == null || !type.synced || tag.getString("version") != type.factory.version)) {
+            HollowEngine.LOGGER.warn("Ignoring missing or incompatible local node '{}'", key)
+            if (owner.scene.context.side == LogicalSide.CLIENT && owner.component(id)?.let(ComponentRegistry::typeOf)?.factory != null)
+                owner.detachInternal(id, recordDefaultRemoval = false)
+            return false
+        }
+        if (type == null) return false
         if (syncOnly && !type.synced) return false
         val data = tag.get("data") as? CompoundTag ?: return false
         val previous = owner.component(id)
-        val existing = previous?.takeUnless { replace && it is Unresolved }
+        val existing = previous?.takeUnless {
+            replace && it is Unresolved || syncOnly && type.factory != null &&
+                (it is ComponentConfig || it is NodeScript && it.binding.remoteVersion != type.factory.version)
+        }
         if (existing != null && ComponentRegistry.canonicalType(existing.componentClass.kotlin) != type.type) return false
-        if (owner.scene.context is ComponentDocument) {
-            require(!syncOnly)
+        if (owner.scene.context is ComponentDocument || type.factory != null && (!owner.scene.context.runsScripts ||
+            !syncOnly && !owner.scene.canRun(type))) {
             val config = runCatching { ComponentConfig.read(type, tag) }.getOrNull() ?: return false
             if (owner.attachmentProblem(config, local = false, replacing = id) != null) return false
             put(owner, id, Value(config, tag.getBoolean("enabled")))
             return true
         }
-        val component = (existing ?: type.create(owner.scene.context.side.takeIf { owner.scene.context.runsLifecycles })) as Component
-        if (!owner.accepts(component)) return false
+        val component = existing as? Component ?: if (type.factory == null) {
+            type.create(owner, id)
+        } else {
+            if (!type.rules.acceptsOwner(owner) || ComponentHierarchy.attachmentProblem(owner, type.type.java, id) != null) return false
+            runCatching { type.create(owner, id) }.onFailure {
+                HollowEngine.LOGGER.error("Cannot initialize component '{}'", key, it)
+            }.getOrNull() ?: return false
+        }
+        if (component is NodeScript && syncOnly && owner.scene.context.side == LogicalSide.CLIENT)
+            component.binding.remoteVersion = type.factory?.version
+        if (owner.attachmentProblem(component, false, id) != null) return false
         if (!syncOnly) owner.scene.extensionOrNull<ComponentDefaults>()?.let { defaults ->
             if (existing == null) defaults.capture(component, type)
             else if (replace) defaults.resetMissing(component, type, data)
         }
         val section = if (!syncOnly && tag.contains("state")) tag.getCompound("state") else null
-        val codec = if (syncOnly) component.schema().syncCodec else type.codec
+        val codec = if (syncOnly && NodeTypes.clientVersion(key) == null) component.schema().syncCodec else type.codec
         if (component is ComponentValidation && owner.scene.extensionOrNull<ComponentLoad>() == null) {
             val candidate = component.cloneConfig()
             runCatching { codec.restore(candidate, data) }.onFailure { return false }
             if ((candidate as ComponentValidation).configurationProblem(owner) != null) return false
         }
-        runCatching { codec.restore(component, data) }.onFailure { return false }
+        runCatching { codec.restore(component, data) }.onFailure {
+            if (existing == null && component is NodeScript) component.binding.scope.cancel()
+            return false
+        }
         val enabled = tag.getBoolean("enabled")
         owner.scene.loadComponents {
             if (existing == null) {
@@ -176,9 +237,12 @@ internal object SceneComponentData {
     fun readPrefab(tag: CompoundTag, copyPayload: Boolean = true, scene: Scene? = null, side: LogicalSide? = scene?.context?.side): Value {
         val key = requireNotNull(ResourceLocation.tryParse(tag.getString("type"))) { "Invalid component type" }
         val data = requireNotNull(tag.get("data")) { "Missing data for component '$key'" }
+        if (side == LogicalSide.SERVER) NodeTypes.clientPath(key)?.let { path ->
+            return Value(ClientNodeBinding(path).also { it.fields = (data as CompoundTag).copy() }, tag.getBoolean("enabled"))
+        }
         val type = ComponentRegistry.ofOrNull(key)
             ?: return Value(Unresolved(if (copyPayload) tag.copy() else tag), false)
-        if (scene?.context is ComponentDocument) return Value(ComponentConfig.read(type, tag), tag.getBoolean("enabled"))
+        if (scene?.context is ComponentDocument || type.factory != null) return Value(ComponentConfig.read(type, tag), tag.getBoolean("enabled"))
         val payload = (if (copyPayload) data.copy() else data) as CompoundTag
         val instance = type.create(side).also {
             scene?.extensionOrNull<ComponentDefaults>()?.capture(it, type)
@@ -208,7 +272,9 @@ internal object SceneComponentData {
         val sameType = current != null && data !is Unresolved &&
             ComponentRegistry.canonicalType(current.componentClass.kotlin) == ComponentRegistry.canonicalType(data.componentClass.kotlin)
         if (sameType) {
-            if (current !== data) owner.setComponent(id, data)
+            if (data is ComponentConfig && current is Component) {
+                data.type.codec.restore(current, data.encode(value.enabled).getCompound("data"))
+            } else if (current !== data) owner.setComponent(id, data)
             if (owner.componentEnabled(id) != value.enabled) owner.setComponentEnabled(id, value.enabled)
         } else {
             if (current == data && data is Unresolved) return
@@ -222,13 +288,15 @@ internal object SceneComponentData {
         }
     }
 
-    fun synced(value: Any): Boolean = ComponentRegistry.typeOf(value)?.synced == true
+    fun synced(value: Any): Boolean = value is ClientNodeBinding || ComponentRegistry.typeOf(value)?.synced == true
 
     /** Unresolved operations may have come from a world save or the resource editor. */
     fun forNetwork(tag: CompoundTag): CompoundTag? {
         val key = ResourceLocation.tryParse(tag.getString("type")) ?: return null
-        val type = ComponentRegistry.ofOrNull(key) ?: return null
-        if (!type.synced) return null
+        val type = ComponentRegistry.ofOrNull(key)
+        val clientVersion = NodeTypes.clientVersion(key)
+        if (clientVersion != null) return initialNetwork(key, tag, clientVersion)
+        if (type == null || !type.synced) return null
         val data = tag.getCompound("data")
         val filtered = CompoundTag()
         for (field in type.schema.syncedFields) {
@@ -237,8 +305,16 @@ internal object SceneComponentData {
         return CompoundTag().apply {
             putString("type", key.toString())
             putBoolean("enabled", tag.getBoolean("enabled"))
+            type.factory?.let { putString("version", it.version) }
             put("data", filtered)
         }
+    }
+
+    private fun initialNetwork(key: ResourceLocation, tag: CompoundTag, version: String) = CompoundTag().apply {
+        putString("type", key.toString())
+        putString("version", version)
+        putBoolean("enabled", tag.getBoolean("enabled"))
+        put("data", tag.getCompound("data").copy())
     }
 
     fun encode(value: Any, enabled: Boolean, syncOnly: Boolean = false): CompoundTag? =
@@ -256,6 +332,15 @@ internal object SceneComponentData {
 
     fun encode(value: Any, enabled: Boolean, projection: ComponentProjection, source: SchemaValues? = null): CompoundTag? {
         val syncOnly = projection == ComponentProjection.NETWORK
+        if (value is ClientNodeBinding) {
+            val key = NodeTypes.key(ScriptRegistry.parse(value.path))
+            return CompoundTag().apply {
+                putString("type", key.toString())
+                putBoolean("enabled", enabled)
+                put("data", value.fields.copy())
+                if (syncOnly) putString("version", NodeTypes.clientVersion(key) ?: return null)
+            }
+        }
         if (value is ComponentConfig) return if (syncOnly) forNetwork(value.encode(enabled)) else value.encode(enabled)
         if (value is Unresolved) return if (syncOnly) null else value.raw.copy()
         val type = ComponentRegistry.ofOrNull(value::class) ?: return null
@@ -266,6 +351,7 @@ internal object SceneComponentData {
         val format = if (component is VfxNodeSpec) NBTFormat.omittingDefaults else NBTFormat
         return CompoundTag().apply {
             putString("type", type.id.toString())
+            if (syncOnly) type.factory?.let { putString("version", it.version) }
             val data = if (syncOnly) component.schema().syncCodec.save(component, null, source, format)
                 else serializer.save(component, null, source, format)
             put("data", data)

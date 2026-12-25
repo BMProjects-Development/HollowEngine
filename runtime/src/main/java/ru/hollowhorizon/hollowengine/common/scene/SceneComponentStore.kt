@@ -1,9 +1,12 @@
 package ru.hollowhorizon.hollowengine.common.scene
 
+import java.util.UUID
+import kotlinx.coroutines.cancel
 import ru.hollowhorizon.hollowengine.api.schema.ComponentSchema
 import ru.hollowhorizon.hollowengine.api.schema.GeneratedAccess
 import ru.hollowhorizon.hollowengine.common.events.factory.post
-import java.util.UUID
+import ru.hollowhorizon.hollowengine.common.scripting.nodes.ClientNodeBinding
+import ru.hollowhorizon.hollowengine.common.scripting.nodes.NodeScript
 
 internal class SceneComponentStore(private val owner: ComponentOwner) {
     var defaults: MutableMap<UUID, ComponentDefinition>? = null
@@ -81,7 +84,19 @@ internal class SceneComponentStore(private val owner: ComponentOwner) {
     }
 
     fun add(value: Any, id: UUID, enabled: Boolean, local: Boolean = false): UUID {
-        require(value is Component || value is ComponentConfig && owner.scene.context is ComponentDocument)
+        if (value is ComponentConfig && value.type.factory != null && owner.scene.canRun(value.type, local)) {
+            owner.attachmentProblem(value, local)?.let { throw IllegalArgumentException(it) }
+            require(id !in entries) { "Duplicate component ID: $id" }
+            val instance = value.type.create(owner, id)
+            try {
+                value.type.codec.restore(instance, value.encode(enabled).getCompound("data"))
+                return add(instance, id, enabled, local)
+            } catch (failure: Throwable) {
+                if (instance is NodeScript) instance.binding.scope.cancel()
+                throw failure
+            }
+        }
+        require(value is Component || value is ComponentConfig && (owner.scene.context is ComponentDocument || value.type.factory != null))
         owner.attachmentProblem(value, local)?.let { throw IllegalArgumentException(it) }
         (value as? Component)?.requireDetached()
         return insert(promoteForSide(value), id, enabled, local, unknown = false)
@@ -146,12 +161,30 @@ internal class SceneComponentStore(private val owner: ComponentOwner) {
             id
         }
 
+    /** Swap the type and its binding together, retaining order, locality and prefab ownership. */
+    fun replaceInstance(id: UUID, previous: Component, next: Component) = owner.scene.mutate {
+        checkAttached()
+        val old = entries.getValue(id)
+        check(old.data === previous && !old.waitingForLoad)
+        val replacement = ComponentEntry(owner, id, this, next, old.enabled, unknown = false)
+        val failures = SceneFailures()
+        old.finish(failures)
+        entries[id] = replacement
+        owner.scene.dependencies.observe(next.javaClass)
+        owner.scene.extension(::SceneWorldState).track(replacement)
+        changed(id, ComponentChange.Replaced, !isLocal(id))
+        if (failures.capture { replacement.attach() }) replacement.refresh(owner.isActive, failures)
+        updateScope(next, failures)
+        failures.throwIfAny()
+    }
+
     fun set(id: UUID, value: Any, replicate: Boolean = true) {
         checkAttached()
         val entry = requireNotNull(entries[id]) { "Unknown component $id" }
         require(value is Component && entry.data is Component || value is ComponentConfig && entry.data is ComponentConfig)
         require(ComponentRegistry.canonicalType(value.componentClass.kotlin) == entry.type)
         if (value === entry.data) return
+        if (value is ClientNodeBinding) (entry.data as ClientNodeBinding).fields = value.fields.copy()
         (value as? Component)?.requireDetached()
         val binding = entry.binding
         if (binding != null) {

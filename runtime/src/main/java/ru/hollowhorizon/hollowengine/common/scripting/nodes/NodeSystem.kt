@@ -105,7 +105,7 @@ internal fun buildNode(
     }.getOrNull()
 }
 
-private fun NodeScript.announceActivation(entry: String?, initial: CompoundTag? = null) = sections.activate(initial) {
+internal fun NodeScript.announceActivation(entry: String?, initial: CompoundTag? = null) = sections.activate(initial) {
     ScriptStartedEvent.post(ScriptStartedEvent(ScriptRegistry.parse(path), this, binding.scope, entry))
 }
 
@@ -189,5 +189,5 @@ fun MinecraftServer.removeNode(path: String) {
 }
 
 private const val FIELDS = "fields"
-private const val EXTRAS = "extras"
-private const val SECTIONS = "sections"
+internal const val EXTRAS = "extras"
+internal const val SECTIONS = "sections"

@@ -316,7 +316,7 @@ class ModelViewerState(
     private fun loadModel(model: String): ClientModelMount {
         fun mount(location: String): ClientModelMount {
             if (!previewMotion) return mountModelAsset(location)
-            val scene = Scene(ClientSceneContext(), SceneMotionPreview())
+            val scene = Scene(ClientSceneContext(runsScripts = false), SceneMotionPreview())
             try {
                 return mountModelAsset(location, scene.create("model")).also { it.attachOwnedScene(scene) }
             } catch (failure: Exception) {

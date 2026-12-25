@@ -7,6 +7,8 @@ import ru.hollowhorizon.hollowengine.api.ReloadListener
 import ru.hollowhorizon.hollowengine.common.coroutines.dispatcher
 import ru.hollowhorizon.hollowengine.common.events.LogicalSide
 import ru.hollowhorizon.hollowengine.common.scripting.reload.ReloadScriptRunner
+import ru.hollowhorizon.hollowengine.common.scripting.nodes.NodeTypes
+import ru.hollowhorizon.hollowengine.common.scripting.nodes.NodeReplacement
 import ru.hollowhorizon.hollowengine.common.utils.Side
 
 /** Implicit receiver of `@file:ClientSide` reload scripts. */
@@ -36,6 +38,8 @@ object ClientReloadScripts : ResourceManagerReloadListener {
     private fun run(resourceManager: ResourceManager) {
         resources = resourceManager
         val minecraft = Minecraft.getInstance()
+        NodeTypes.discover()
+        minecraft.execute { NodeReplacement.refresh(LogicalSide.CLIENT) }
         runner.run(minecraft.dispatcher, resourceManager, ClientReloadContext(minecraft))
     }
 }

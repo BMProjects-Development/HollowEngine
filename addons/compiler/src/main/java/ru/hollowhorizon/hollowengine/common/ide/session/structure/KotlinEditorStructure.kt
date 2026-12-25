@@ -60,9 +60,9 @@ internal fun ScriptingAnalyzerImpl.editorStructure(file: KtFile): EditorStructur
             ?.findDefinition(KtFileScriptSource(file)) else null
         val baseClass = definition?.compilationConfiguration?.get(ScriptCompilationConfiguration.baseClass)?.typeName
         val node = file.isScript() && baseClass == NodeScript::class.qualifiedName
-        val attached = AttachClassId in file.symbol.annotations
+        val standalone = node && AttachClassId !in file.symbol.annotations && ClientSideClassId !in file.symbol.annotations
         if (file.isScript() && baseClass == "kotlin.Any") runs += ScriptRunTarget(0, ScriptRunKind.PLAIN)
-        if (node && !attached) runs += ScriptRunTarget(0, ScriptRunKind.NODE)
+        if (standalone) runs += ScriptRunTarget(0, ScriptRunKind.NODE)
         file.collectDescendantsOfType<KtDeclaration>().forEach { declaration ->
             if (declaration !is KtNamedFunction && !((declaration is KtProperty || declaration is KtParameter) && declaration.hasModifier(
                     KtTokens.OVERRIDE_KEYWORD
@@ -75,7 +75,7 @@ internal fun ScriptingAnalyzerImpl.editorStructure(file: KtFile): EditorStructur
             if (symbol is KaNamedFunctionSymbol) {
                 if (EventClassId in symbol.annotations) markers += GutterMarker(offset, GutterMarkerKind.EVENT)
                 if (ActionClassId in symbol.annotations) markers += GutterMarker(offset, GutterMarkerKind.ACTION)
-                if (node && !attached && StateClassId in symbol.annotations && declaration is KtNamedFunction && declaration.parent == file.script?.blockExpression && symbol.isSuspend && symbol.valueParameters.isEmpty() && !symbol.isExtension && symbol.contextParameters.isEmpty() && declaration.bodyExpression != null) {
+                if (standalone && StateClassId in symbol.annotations && declaration is KtNamedFunction && declaration.parent == file.script?.blockExpression && symbol.isSuspend && symbol.valueParameters.isEmpty() && !symbol.isExtension && symbol.contextParameters.isEmpty() && declaration.bodyExpression != null) {
                     val annotation = symbol.annotations.firstOrNull { it.classId == StateClassId }
                     val value = annotation?.arguments?.firstOrNull { it.name.asString() == "name" }?.expression
                     val stateName =
@@ -164,6 +164,8 @@ private fun KtDeclaration.markerSymbol(): KaDeclarationSymbol? = with(session) {
 internal fun PsiElement.fold(placeholder: String): CodeFold? =
     textRange.takeIf { '\n' in text }?.let { CodeFold(it.startOffset, it.endOffset, placeholder) }
 
+private val ClientSideClassId =
+    ClassId.topLevel(FqName("ru.hollowhorizon.hollowengine.common.scripting.annotations.ClientSide"))
 private val AttachClassId =
     ClassId.topLevel(FqName("ru.hollowhorizon.hollowengine.common.scripting.annotations.Attach"))
 private val StoryPackage = FqName("ru.hollowhorizon.hollowengine.addons.narrative.story")

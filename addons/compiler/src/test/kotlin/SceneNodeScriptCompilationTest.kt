@@ -4,9 +4,12 @@ import kotlinx.coroutines.cancel
 import ru.hollowhorizon.hollowengine.api.schema.ComponentSchema
 import ru.hollowhorizon.hollowengine.api.schema.GeneratedAccess
 import ru.hollowhorizon.hollowengine.common.ScriptingEnvironmentImpl
+import ru.hollowhorizon.hollowengine.common.scene.ComponentRules
 import ru.hollowhorizon.hollowengine.common.scene.Scene
 import ru.hollowhorizon.hollowengine.common.scene.SceneContext
 import ru.hollowhorizon.hollowengine.common.scripting.DefaultScriptDefinitions
+import ru.hollowhorizon.hollowengine.common.scripting.annotations.Attach
+import ru.hollowhorizon.hollowengine.common.scripting.annotations.ServerSide
 import ru.hollowhorizon.hollowengine.common.scripting.deobf.mappings.Mappings
 import ru.hollowhorizon.hollowengine.common.scripting.nodes.NodeBinding
 import ru.hollowhorizon.hollowengine.common.scripting.nodes.NodeScript
@@ -35,15 +38,20 @@ class SceneNodeScriptCompilationTest {
         try {
             val program = environment.compiler.compile(
                 path, """
+                @file:AllowMultiple
+                @file:RootOnly
                 @Persistent @Syncable @SerialName("balance") var money = 1
                 @Local val scratch = Any()
-                money += 2
+                server { money += 2 }
+                client { money += 7 }
                 AnimatorComponent().let { animator ->
                     animator[AnimatorComponent::animator].setLocal("test:sample.animator")
                     check(animator.animator == "test:sample.animator")
                 }
             """.trimIndent()
             ).getOrThrow()
+            val rules = ComponentRules.of(program.type.java)
+            assertTrue(rules.rootOnly && rules.allowMultiple, program.type.java.annotations.contentToString())
             Scene(SceneContext.SERVER).use { scene ->
                 fun create(): GeneratedAccess = program.execute<NodeScript> {
                     constructorArgs(path, NodeBinding(scene, UUID.randomUUID(), scope))
@@ -51,6 +59,7 @@ class SceneNodeScriptCompilationTest {
 
                 val first = create()
                 val second = create()
+                assertTrue(program.type.isInstance(first) && program.type.isInstance(second))
                 val schema = assertNotNull(ComponentSchema.of(first))
                 assertEquals(listOf("money"), schema.fields.map { it.name })
                 assertEquals(listOf("balance"), schema.syncedFields.map { it.key })
@@ -96,7 +105,7 @@ class SceneNodeScriptCompilationTest {
                     }
                 """.trimIndent(),
             ).getOrThrow()
-            assertEquals(1, script.implicitReceiverCount)
+            assertEquals(0, script.implicitReceiverCount)
         } finally {
             environment.close()
         }
@@ -164,7 +173,24 @@ class SceneNodeScriptCompilationTest {
                     }
                 """.trimIndent(),
             ).getOrThrow()
-            assertEquals(2, script.implicitReceiverCount)
+            assertEquals(1, script.implicitReceiverCount)
+            assertNotNull(script.type.java.getAnnotation(Attach::class.java))
+            val ui = environment.compiler.compile("button.node.kts", """
+                @file:ClientSide
+                @file:Attach(SceneObject::class)
+                import ru.hollowhorizon.hollowengine.common.ui.scene.UiButton
+                var button: UiButton? by componentRef()
+                onClick(::button) { player -> println(player.uuid) }
+                onHover(::button) { inside -> println(inside) }
+            """.trimIndent()).getOrThrow()
+            assertTrue(ui.isClientSide)
+            assertEquals(1, ui.implicitReceiverCount)
+            assertEquals("button", ComponentSchema.forClass(ui.type.java).configuration.single().key)
+            val server = environment.compiler.compile("only.node.kts", """
+                @file:ServerSide
+                server { onStart { println(serverScene) } }
+            """.trimIndent()).getOrThrow()
+            assertNotNull(server.type.java.getAnnotation(ServerSide::class.java))
             val schema = ComponentSchema.forClass(script.type.java)
             assertEquals(listOf("balance"), schema.persistentFields.map { it.key })
             assertEquals(listOf("visible"), schema.syncedFields.map { it.key })

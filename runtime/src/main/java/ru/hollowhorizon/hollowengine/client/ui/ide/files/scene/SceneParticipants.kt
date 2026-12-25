@@ -21,7 +21,7 @@ internal class ParticipantPreview(val source: Participant, stage: Scene, val lab
     private val data = Scene(object : SceneContext by SceneContext.CLIENT_DATA, ComponentDocument {})
     private val base = stage.context::worldSpace
     private val motion = SceneMotionPreview(base)
-    private val display = Scene(ClientSceneContext(preserveUnresolvedBindings = true, placement = base), motion)
+    private val display = Scene(ClientSceneContext(preserveUnresolvedBindings = true, placement = base, runsScripts = false), motion)
     val rest = data.create(source.rootName)
     val root = display.create(source.rootName)
     val player = SceneAnimationPlayback()

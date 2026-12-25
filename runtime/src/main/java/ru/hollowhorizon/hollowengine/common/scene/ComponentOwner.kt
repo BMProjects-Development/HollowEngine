@@ -43,7 +43,7 @@ inline fun <reified T : Component> ComponentOwner.addComponent(
     val type = requireNotNull(ComponentRegistry.ofOrNull(T::class)) {
         "Unregistered component ${T::class}"
     }
-    val instance = type.create(scene.context.side.takeIf { scene.context.runsLifecycles }) as T
+    val instance = type.create(this, id) as T
     instance.configure()
     attach(instance, id, enabled)
     return instance

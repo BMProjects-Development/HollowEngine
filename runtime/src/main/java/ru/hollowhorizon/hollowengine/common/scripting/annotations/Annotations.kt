@@ -18,7 +18,7 @@ annotation class Import(vararg val file: String)
 annotation class SharedScript
 
 /**
- * Attaches a `*.node.kts` script to a host type beyond the default [net.minecraft.server.MinecraftServer].
+ * Declares the host and implicit receiver for a node. Without it a node belongs to a scene.
  *
  * `@file:Attach(net.minecraft.world.entity.LivingEntity::class)` adds [value] as an implicit receiver, so the
  * script body can call members of the bound entity directly and the entity-specific handlers
@@ -30,18 +30,11 @@ annotation class SharedScript
 @Target(AnnotationTarget.FILE)
 annotation class Attach(val value: KClass<*>)
 
-/**
- * Makes a `*.reload.kts` a client script: it runs only on the physical client, is restarted by every
- * client resource reload (F3+T, a resource pack change) and gets `minecraft` instead of `recipeManager`.
- * A dedicated server does not even compile it.
- */
+/** Runs nodes and reload scripts on the client only. */
 @Target(AnnotationTarget.FILE)
 annotation class ClientSide
 
-/**
- * Makes a `*.reload.kts` a server script, which it is without any annotation: it runs on the logical server
- * and is restarted by every datapack load, the opening of a world and `/reload`.
- */
+/** Runs a node on the server only. Reload scripts already default to this side. */
 @Target(AnnotationTarget.FILE)
 annotation class ServerSide
 

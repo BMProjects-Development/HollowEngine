@@ -9,9 +9,11 @@ import ru.hollowhorizon.hollowengine.api.schema.schema
 import ru.hollowhorizon.hollowengine.common.scene.*
 import ru.hollowhorizon.hollowengine.common.scene.pose.poseEngineOrNull
 import ru.hollowhorizon.hollowengine.common.scripting.nodes.NODE_SCRIPT_ID
+import ru.hollowhorizon.hollowengine.common.scripting.nodes.NodeReplicas
 import ru.hollowhorizon.hollowengine.common.scripting.nodes.ServerNodeScriptRuntime
 import ru.hollowhorizon.hollowengine.common.utils.nbt.ForCompoundNBT
 import ru.hollowhorizon.hollowengine.common.utils.nbt.ForUuid
+import ru.hollowhorizon.hollowengine.common.ui.scene.SceneWidgetInput
 import java.util.UUID
 
 @Serializable
@@ -20,6 +22,7 @@ data class SceneFieldDelta(
     val id: UUID,
     val type: String,
     val fields: CompoundTag,
+    val version: String? = null,
 )
 
 /** A structural update lists nodes in parent-first order. Null nodes means a field-only batch. */
@@ -33,6 +36,7 @@ data class SceneNodeSync(
     val enabled: Boolean? = null,
     val components: CompoundTag = CompoundTag(),
     val removed: List<UUID> = emptyList(),
+    val click: UUID? = null,
 )
 
 @Serializable
@@ -90,6 +94,8 @@ data class SceneSyncUpdate(
             node.unresolvedOps = null
             if (node.sceneSource != null && !node.sourceReady) node.mountSceneSource()
             SceneComponentData.apply(node, state?.components ?: CompoundTag(), true, state?.removed.orEmpty().toSet())
+            if (state?.click != null) node.scene.extension(::SceneWidgetInput).receive(node, state.click)
+            else node.scene.extensionOrNull<SceneWidgetInput>()?.receive(node, null)
             val branch = children[path].orEmpty()
             val names = branch.mapNotNullTo(linkedSetOf()) { if (it.imported) null else it.path.last() }
             node.reconcileChildren(names) { child -> visit(child, path + child.name) }
@@ -154,8 +160,10 @@ data class SceneSyncUpdate(
                 continue
             }
             if (node.isLocal(delta.id)) continue
+            delta.version?.let { scene.extensionOrNull<NodeReplicas>()?.update(node, delta.id, delta.type, it, delta.fields) }
             val component = node.component(delta.id) as? Component ?: continue
-            if (ComponentRegistry.idFor(component::class)?.toString() != delta.type) continue
+            val type = ComponentRegistry.typeOf(component) ?: continue
+            if (type.id.toString() != delta.type || type.factory?.version != delta.version || !type.synced) continue
             component.schema().syncCodec.restore(component, delta.fields)
             node.componentSet.entry(delta.id)?.let {
                 node.scene.extensionOrNull<SceneProjection>()?.received(it, delta.fields.allKeys)
@@ -215,20 +223,22 @@ internal class SceneFieldSync {
         val value = owner.component(ref.id) ?: return null
         val component = if (value is ServerNodeScriptRuntime) value.component ?: return null
         else value as? Component ?: return null
-        val type = ComponentRegistry.idFor(value::class) ?: return null
+        val type = ComponentRegistry.typeOf(value) ?: return null
+        if (!type.synced && value !is ServerNodeScriptRuntime) return null
         val codec = component.schema().syncCodec
         if (codec.fields.isEmpty()) return null
         val source = owner.scene.extensionOrNull<SceneProjection>()?.let { projection ->
             owner.componentSet.entry(ref.id)?.let(projection::fields)
         }
         val data = codec.save(component, keys, source)
-        return SceneFieldDelta(owner.ownerAddress, ref.id, type.toString(), data)
+        return SceneFieldDelta(owner.ownerAddress, ref.id, type.id.toString(), data, type.factory?.version)
     }
 
     fun baseline(root: SceneObject) = baseline(root.scene, root, listOf(root))
 
     fun baseline(scene: Scene, primary: SceneObject? = null, roots: List<SceneObject> = scene.children): SceneSyncUpdate {
         val projection = scene.extensionOrNull<SceneProjection>()
+        val input = scene.extensionOrNull<SceneWidgetInput>()
         val poses = scene.poseEngineOrNull?.restPoses().orEmpty()
         val nodes = linkedMapOf<List<String>, SceneNodeSync>()
         val fields = mutableListOf<SceneFieldDelta>()
@@ -253,10 +263,11 @@ internal class SceneFieldSync {
                 node.removedDefaults.orEmpty().filter { id ->
                     node.createDefaultComponent(id)?.data?.let(SceneComponentData::synced) != false
                 },
+                click = input?.token(node),
             )
             nodes[path] = record
             for (child in node.children) visit(child, path + child.name)
-            if (record.imported && nodes.size == before + 1 && components.isEmpty && record.removed.isEmpty() &&
+            if (record.imported && record.click == null && nodes.size == before + 1 && components.isEmpty && record.removed.isEmpty() &&
                 record.pose == null && record.enabled == node.defaultEnabled && !record.overrideSource && node.unresolvedOps.isNullOrEmpty()
             ) nodes.remove(path)
             for (op in node.unresolvedOps.orEmpty()) {

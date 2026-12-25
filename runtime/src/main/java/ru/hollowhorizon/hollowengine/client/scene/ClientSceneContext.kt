@@ -39,6 +39,7 @@ interface SceneDrawSystem : SceneComponentSystem {
 class ClientSceneContext(
     hostEntity: Entity? = null,
     override val preserveUnresolvedBindings: Boolean = false,
+    override val runsScripts: Boolean = true,
     private val placement: (() -> SceneWorldSpace)? = null,
 ) : SceneContext {
     var hostEntity: Entity? = hostEntity

@@ -94,7 +94,8 @@ private fun WidgetContent(node: PresentedNode) {
     var modifier = node.pose?.let(frame.modifier::scenePose) ?: frame.modifier
     node.anchor?.let { modifier = modifier.anchor(it) }
     frame.scroll?.let { modifier = modifier.scrollable(it.vertical, it.horizontal) }
-    if (click != null && frame.widget is UiButton) {
+    if (click != null) {
+        if (frame.widget !is UiButton) modifier = modifier.focus()
         modifier = modifier.onKeyInput { event ->
             when (event.key) {
                 GLFW.GLFW_KEY_ENTER, GLFW.GLFW_KEY_KP_ENTER, GLFW.GLFW_KEY_SPACE -> {

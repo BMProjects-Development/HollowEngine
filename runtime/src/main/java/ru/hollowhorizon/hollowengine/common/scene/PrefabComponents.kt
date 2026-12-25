@@ -1,6 +1,7 @@
 package ru.hollowhorizon.hollowengine.common.scene
 
 import ru.hollowhorizon.hollowengine.api.schema.GeneratedAccess
+import ru.hollowhorizon.hollowengine.common.scripting.nodes.ClientNodeBinding
 import ru.hollowhorizon.hollowengine.api.schema.schema
 import java.util.UUID
 
@@ -28,7 +29,14 @@ internal fun ComponentOwner.isUnchangedDefault(id: UUID, value: Any): Boolean {
 
 internal fun sameComponentConfig(a: Any, b: Any): Boolean {
     if (a === b) return true
+    if (a is ClientNodeBinding && b is ClientNodeBinding) return a.path == b.path && a.fields == b.fields
     if (a is ComponentConfig && b is ComponentConfig) return a.sameFields(b)
+    if (a is ComponentConfig && b is Component) return sameComponentConfig(b, a)
+    if (a is Component && b is ComponentConfig) {
+        if (ComponentRegistry.typeOf(a) != b.type) return false
+        val access = a as GeneratedAccess
+        return b.type.schema.configuration.all { it !in b || access.heRead(it.index) == b[it] }
+    }
     if (a is Component && b is Component) {
         if (ComponentRegistry.canonicalType(a::class) != ComponentRegistry.canonicalType(b::class)) {
             return false
@@ -60,7 +68,20 @@ internal fun ComponentOwner.setDefaultComponent(id: UUID, definition: ComponentD
         return true
     }
     val previousDefault = previous?.create() ?: return true
-    if (attached is Component && value is Component &&
+    if (attached is Component && value is ComponentConfig && previousDefault.data is ComponentConfig &&
+        ComponentRegistry.typeOf(attached) == value.type
+    ) {
+        val old = previousDefault.data
+        val current = attached as GeneratedAccess
+        for (field in value.type.schema.configuration) {
+            if (field.persistent || field !in value) continue
+            if (field !in old || current.heRead(field.index) == old[field]) current.heAssign(field.index, value[field])
+        }
+        if (componentEnabled(id) == previousDefault.enabled && previousDefault.enabled != enabled)
+            setComponentEnabled(id, enabled)
+        return true
+    }
+    if (attached is Component && value is Component && value !is ClientNodeBinding &&
         ComponentRegistry.canonicalType(attached::class) == ComponentRegistry.canonicalType(value::class)
     ) {
         val prev = previousDefault.data as? GeneratedAccess

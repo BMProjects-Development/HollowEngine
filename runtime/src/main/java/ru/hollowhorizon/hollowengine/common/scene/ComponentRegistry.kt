@@ -26,6 +26,7 @@ import java.lang.invoke.MethodHandle
 import java.lang.invoke.MethodHandles
 import java.lang.invoke.MethodType
 import java.util.EnumMap
+import java.util.UUID
 import kotlin.reflect.KClass
 import kotlin.reflect.full.findAnnotation
 
@@ -64,6 +65,13 @@ interface TemplateChildrenOwner : SceneScope {
     val isolatesChildren: Boolean get() = true
 }
 
+/** Owner-dependent types are materialized only in a live scene. */
+interface ComponentFactory<T : Component> {
+    val version: String
+    fun create(owner: ComponentOwner, id: UUID): T
+    fun runsOn(side: LogicalSide): Boolean
+}
+
 /** Registered metadata and codecs for a single [Component] type. */
 class ComponentType<T : Component>(
     val id: ResourceLocation,
@@ -72,6 +80,7 @@ class ComponentType<T : Component>(
     val codec: ComponentCodec<T>,
     val looseOnDeath: Boolean = false,
     val synced: Boolean = schema.syncable,
+    val factory: ComponentFactory<T>? = null,
 ) {
     internal val formerIds = type.java.getAnnotation(FormerComponentId::class.java)?.value.orEmpty().map { it.rl }
     val rules: ComponentRules get() = ComponentRules.of(type.java)
@@ -79,6 +88,9 @@ class ComponentType<T : Component>(
     internal val syncCodec: ComponentCodec<T> by lazy {
         ComponentCodec(id.toString(), schema.syncedFields, schema.annotations, codec::createInstance)
     }
+
+    fun create(owner: ComponentOwner, id: UUID): T = factory?.create(owner, id)
+        ?: create(owner.scene.context.side.takeIf { owner.scene.context.runsLifecycles })
 
     @Suppress("UNCHECKED_CAST")
     fun create(side: LogicalSide? = null): T {
@@ -103,6 +115,12 @@ object ComponentRegistry : Registry<ComponentType<*>> by componentRegistryDelega
     )
 
     private val byClass get() = index.classes
+
+    // A previous class can still have live instances on the other logical side until it reloads.
+    private class DynamicSlot { var type: ComponentType<*>? = null }
+    private val dynamic = object : ClassValue<DynamicSlot>() {
+        override fun computeValue(type: Class<*>) = DynamicSlot()
+    }
 
     private val runtimes = object : ClassValue<Map<LogicalSide, Lazy<MethodHandle>>>() {
         override fun computeValue(type: Class<*>): Map<LogicalSide, Lazy<MethodHandle>> {
@@ -160,6 +178,23 @@ object ComponentRegistry : Registry<ComponentType<*>> by componentRegistryDelega
         return entry
     }
 
+    @Synchronized
+    internal fun <T : Component> publish(id: ResourceLocation, type: KClass<T>, factory: ComponentFactory<T>): ComponentType<T> {
+        val previous = ofOrNull(id)
+        require(previous == null || previous.factory != null) { "Component ID already in use: $id" }
+        val schema = ComponentSchema.forClass(type.java)
+        val entry = ComponentType(
+            id, type, schema, ComponentCodec(id.toString(), schema.configuration, schema.annotations, null),
+            synced = factory.runsOn(LogicalSide.CLIENT), factory = factory,
+        )
+        ensureRegisteringState()
+        dynamic.get(type.java).type = entry
+        if (previous != null) componentRegistryDelegate.unregister(id)
+        componentRegistryDelegate.register(id) { entry }
+        publishTypes()
+        return entry
+    }
+
     fun registerAnnotated(type: Class<*>): ExtensionHandle {
         require(Component::class.java.isAssignableFrom(type)) {
             "Registered component ${type.name} must extend Component"
@@ -206,6 +241,7 @@ object ComponentRegistry : Registry<ComponentType<*>> by componentRegistryDelega
         var current: Class<*>? = type.java
         while (current != null && current != Component::class.java) {
             types[current]?.let { return it }
+            dynamic.get(current).type?.let { return it }
             current = current.superclass
         }
         return null
@@ -220,6 +256,7 @@ object ComponentRegistry : Registry<ComponentType<*>> by componentRegistryDelega
     internal fun registerSerializers(builder: SerializersModuleBuilder) {
         builder.polymorphic(Any::class) {
             for ((_, entry) in byClass) {
+                if (entry.factory != null) continue
                 @Suppress("UNCHECKED_CAST")
                 subclass(entry.type as KClass<Any>, entry.codec as KSerializer<Any>)
             }

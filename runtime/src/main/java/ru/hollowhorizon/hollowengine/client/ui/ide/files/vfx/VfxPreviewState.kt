@@ -196,7 +196,7 @@ class VfxPreviewState(
             }
             current
         } else {
-            val scene = Scene(ClientSceneContext(placement = worldSpace), if (movable) SceneMotionPreview(worldSpace) else null)
+            val scene = Scene(ClientSceneContext(placement = worldSpace, runsScripts = false), if (movable) SceneMotionPreview(worldSpace) else null)
             try {
                 scene.setExtension(ComponentDefaults())
                 val display = if (widget) {

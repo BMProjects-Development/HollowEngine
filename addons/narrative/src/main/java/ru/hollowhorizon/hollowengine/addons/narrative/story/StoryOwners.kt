@@ -21,6 +21,7 @@ import ru.hollowhorizon.hollowengine.common.events.level.LevelEvent
 import ru.hollowhorizon.hollowengine.common.events.server.ServerEvent
 import ru.hollowhorizon.hollowengine.common.scripting.ScriptFailedEvent
 import ru.hollowhorizon.hollowengine.common.scripting.ScriptStartedEvent
+import ru.hollowhorizon.hollowengine.common.events.LogicalSide
 import ru.hollowhorizon.hollowengine.common.scene.Scene
 import ru.hollowhorizon.hollowengine.common.scripting.nodes.NodeScript
 import ru.hollowhorizon.hollowengine.common.scripting.nodes.NodeSection
@@ -56,6 +57,7 @@ object StoryOwners {
     /** Makes every script that starts reachable to stories, and gives nodes their runs and their entry stage. */
     @SubscribeEvent
     fun onScriptStarted(event: ScriptStartedEvent) {
+        if ((event.script as? NodeScript)?.side == LogicalSide.CLIENT) return
         StoryInstances.register(event.script, event.scope) // Каждый скрипт может содержать State-функции, поэтому их нужно зарегистрировать
         val node = event.script as? NodeScript ?: return
         val runs = StoryRuns(NodeOwner(node, event.scope))

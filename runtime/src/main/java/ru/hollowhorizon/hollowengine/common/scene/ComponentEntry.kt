@@ -4,6 +4,7 @@ import ru.hollowhorizon.hollowengine.api.schema.GeneratedAccess
 import ru.hollowhorizon.hollowengine.common.animation.ClipClock
 import ru.hollowhorizon.hollowengine.common.animation.ClipTimed
 import java.util.UUID
+import ru.hollowhorizon.hollowengine.common.scripting.nodes.NodeScript
 
 /** Owns one attachment and its lifecycle. Editor scenes bind the owner without running callbacks. */
 internal class ComponentEntry(
@@ -24,7 +25,7 @@ internal class ComponentEntry(
         (initial as? Component)?.bindOwner(owner, id)
     }
 
-    val binding = if (initial is Component && initial is GeneratedAccess) ComponentBinding(this, initial) else null
+    val binding = if (initial is Component && initial is GeneratedAccess) ComponentBinding(this, initial, runtimeOwned = initial is NodeScript) else null
     var waitingForLoad = false
 
     fun attach() {
@@ -80,6 +81,7 @@ internal class ComponentEntry(
     fun finish(failures: SceneFailures) {
         owner.scene.extensionOrNull<SceneWorldState>()?.untrack(this)
         destroy(failures)
+        (data as? NodeScript)?.binding?.stop?.completion?.invokeOnCompletion { binding?.release() }
     }
 
     private fun destroy(failures: SceneFailures) {

@@ -3,6 +3,7 @@ package ru.hollowhorizon.hollowengine.common.scripting.reload
 import net.minecraft.server.packs.resources.ResourceManager
 import net.minecraft.server.packs.resources.ResourceManagerReloadListener
 import ru.hollowhorizon.hollowengine.HollowEngine
+import ru.hollowhorizon.hollowengine.common.scripting.nodes.NodeTypes
 import ru.hollowhorizon.hollowengine.api.ReloadListener
 import ru.hollowhorizon.hollowengine.common.compat.util.currentRecipeManagerOrNull
 import ru.hollowhorizon.hollowengine.common.coroutines.RuntimeDispatcherState
@@ -25,6 +26,7 @@ object ServerReloadScripts : ResourceManagerReloadListener {
     }
 
     override fun onResourceManagerReload(resourceManager: ResourceManager) {
+        NodeTypes.discover()
         ServerReloadScriptsEvent.Pre.post(ServerReloadScriptsEvent.Pre())
         val recipeManager = currentRecipeManagerOrNull()
         if (recipeManager == null) {

@@ -1,6 +1,7 @@
 package ru.hollowhorizon.hollowengine.common.scripting.nodes
 
 import net.minecraft.server.MinecraftServer
+import ru.hollowhorizon.hollowengine.common.events.LogicalSide
 import ru.hollowhorizon.hollowengine.HollowEngine
 import ru.hollowhorizon.hollowengine.common.scripting.ScriptLoader
 import ru.hollowhorizon.hollowengine.common.scripting.cache.ScriptFingerprint
@@ -52,6 +53,7 @@ internal class NodeReloadPlan(
 
 internal object NodeScriptReload {
     fun reloadChanged(server: MinecraftServer) {
+        NodeReplacement.refresh(LogicalSide.SERVER)
         val plan = NodeReloadPlan()
         runCatching {
             NodeScriptRuntime.reloadChanged(server, plan)

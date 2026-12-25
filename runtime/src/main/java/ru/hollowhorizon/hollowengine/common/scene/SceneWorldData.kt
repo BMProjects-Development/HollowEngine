@@ -1,13 +1,13 @@
 package ru.hollowhorizon.hollowengine.common.scene
 
+import java.util.IdentityHashMap
+import java.util.UUID
 import net.minecraft.nbt.CompoundTag
 import net.minecraft.nbt.Tag
 import net.minecraft.resources.ResourceLocation
 import ru.hollowhorizon.hollowengine.HollowEngine
 import ru.hollowhorizon.hollowengine.api.schema.ComponentSchema
 import ru.hollowhorizon.hollowengine.api.schema.CustomPersistence
-import java.util.IdentityHashMap
-import java.util.UUID
 
 /** A world record identifies one placement. Only the resource defines its hierarchy. */
 internal object SceneWorldData {
@@ -326,6 +326,7 @@ internal class SceneWorldState {
             val id = UUID.fromString(key.substringAfterLast('#'))
             val typeId = ResourceLocation.tryParse(data.getString("type")) ?: continue
             val type = ComponentRegistry.ofOrNull(typeId) ?: continue
+            if (type.factory?.runsOn(node.scene.context.side) == false) continue
             var value = node.component(id)
             if (value != null && SceneComponentData.isUnknown(value)) continue
             if (value != null && ComponentRegistry.ofOrNull(value::class) != type) {
@@ -341,7 +342,7 @@ internal class SceneWorldState {
                     if (!data.getBoolean("added")) continue
                     if (!type.rules.acceptsOwner(node)) continue
                     if (type.rules.isUnique && node.components.values.any { ComponentRegistry.ofOrNull(it::class) == type }) continue
-                    value = type.create(root.scene.context.side)
+                    value = type.create(node, id)
                     if (ComponentSchema.of(value)?.persistent != true) {
                         state.remove(key)
                         continue
