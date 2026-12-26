@@ -1,18 +1,91 @@
 package ru.hollowhorizon.hollowengine.client.ui.render
 
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.io.TempDir
 import ru.hollowhorizon.hollowengine.client.ui.*
 import ru.hollowhorizon.hollowengine.client.ui.layout.UiLayoutPipeline
 import ru.hollowhorizon.hollowengine.client.ui.scroll.UiScrollState
 import ru.hollowhorizon.hollowengine.client.ui.shape.*
 import ru.hollowhorizon.hollowengine.client.ui.style.UiModifierResolver
 import ru.hollowhorizon.hollowengine.client.ui.style.UiPaint
+import ru.hollowhorizon.hollowengine.common.files.EngineAssets
 import java.awt.geom.Area
+import java.nio.file.Files
+import java.nio.file.Path
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
+import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 class UiSvgDocumentRenderTest {
+    @Test
+    fun `demo shapes keep contours for external fill and stroke without painting them as images`() {
+        val hexagon = parseResource("/assets/hollowengine/ui/shapes/hexagon.svg")
+        val badge = parseResource("/assets/hollowengine/ui/shapes/badge-check.svg")
+        val underline = parseResource("/assets/hollowengine/ui/shapes/underline.svg")
+        for (document in listOf(hexagon, badge, underline)) {
+            assertTrue(renderDocument(document, 60f, 60f).isEmpty())
+        }
+        val clip = SvgPathShape(hexagon.path, hexagon.viewBox).createPath(UiShapeSize(60f, 60f)).toAwtPath()
+        assertTrue(clip.contains(30.0, 30.0) && !clip.contains(1.0, 1.0))
+        assertEquals(2, badge.path.commands.count { it is UiPathCommand.MoveTo })
+        assertEquals(1, badge.path.commands.count { it == UiPathCommand.Close })
+        assertEquals(2, underline.path.commands.count { it is UiPathCommand.CubicTo })
+        assertIs<UiPathCommand.CubicTo>(underline.path.commands.last())
+    }
+
+    @Test
+    fun `unpainted subpaths retain transforms and remain open across use references`() {
+        val document = SvgFileParser.parse("""
+            <svg viewBox="0 0 20 20" fill="none">
+              <defs><path id="line" d="M1 1L4 2"/></defs>
+              <g transform="translate(2 3)"><path d=""/><use href="#line"/><use href="#line" y="5"/></g>
+            </svg>
+        """.trimIndent())
+        assertEquals(SvgPathParser.parse("M3 4L6 5M3 9L6 10"), document.path)
+    }
+
+    @Test
+    fun `unpainted bounds do not cover the visible icon or its clip`() {
+        val document = SvgFileParser.parse("""
+            <svg viewBox="0 0 20 20">
+              <rect width="20" height="20" fill="none"/>
+              <circle cx="10" cy="10" r="4"/>
+            </svg>
+        """.trimIndent())
+        val silhouette = document.path.toAwtPath()
+        assertTrue(silhouette.contains(10.0, 10.0) && !silhouette.contains(1.0, 1.0))
+        assertEquals(1, renderDocument(document, 20f, 20f).size)
+    }
+
+    @Test
+    fun `empty malformed and missing resources show a cached placeholder until reloaded`(@TempDir project: Path) {
+        val id = "svg_test:shape.svg"
+        val file = project.resolve("assets/svg_test/shape.svg")
+        Files.createDirectories(file.parent)
+        EngineAssets.overrideProjectRoot(project).use {
+            val invalidSources = listOf(
+                null,
+                "<svg",
+                """<svg viewBox="0 0 10 10"/>""",
+                """<svg viewBox="0 0 10 10"><path d="M1 2"/></svg>""",
+                """<svg viewBox="0 0 0 0" width="10" height="10"><rect width="2" height="2"/></svg>""",
+            )
+            for (source in invalidSources) {
+                if (source != null) Files.writeString(file, source)
+                HollowUiResourceAccess.clearCache()
+                val placeholder = svgResourceDocument(id)
+                assertSame(placeholder, svgResourceDocument(id))
+                assertTrue(renderDocument(placeholder, 16f, 16f).isNotEmpty())
+                assertTrue(svgResource(id).createPath(UiShapeSize(16f, 16f)).toAwtPath().contains(8.0, 8.0))
+            }
+            Files.writeString(file, """<svg viewBox="0 0 10 10"><rect width="2" height="3"/></svg>""")
+            HollowUiResourceAccess.clearCache()
+            val recovered = svgResource(id).createPath(UiShapeSize(10f, 10f)).toAwtPath()
+            assertTrue(recovered.contains(1.0, 1.0) && !recovered.contains(5.0, 5.0))
+        }
+    }
+
     @Test
     fun `stroke-only svg keeps independent elements and native paint`() {
         val document = parseResource("/assets/hollowengine/textures/gui/icons/light_spot.svg")
@@ -68,11 +141,41 @@ class UiSvgDocumentRenderTest {
     }
 
     @Test
-    fun `quest map outline does not overpaint its contents`() {
+    fun `quest map shows both halves of the route and complete pins inside the group clip`() {
         val document = parseResource("/assets/hollowengine/ui/shapes/demo-quest-map.svg")
+        val image = UiSvgRasterizer.render(document, 220, 140)
+        fun rgb(x: Int, y: Int) = image.getRGB(x, y) and 0xffffff
+        assertEquals(0xffb95c, rgb(54, 73))
+        assertEquals(0xffb95c, rgb(152, 40))
+        assertEquals(0x61d6a8, rgb(30, 85))
+        assertEquals(0x61d6a8, rgb(181, 67))
+        assertEquals(0x142033, rgb(38, 85))
+        assertEquals(0x142033, rgb(188, 67))
+        assertEquals(0xd6e6ff, rgb(110, 10))
+    }
 
-        assertTrue(document.elements.size > 8)
-        assertEquals(UiPaint.Color(UiColor(214f / 255f, 230f / 255f, 1f)), document.elements.last().paint)
+    @Test
+    fun `nested clips intersect in owner coordinates and respect clip-rule independently of stroke`() {
+        val document = SvgFileParser.parse("""
+            <svg viewBox="0 0 40 30">
+              <defs>
+                <clipPath id="window">
+                  <path fill="none" stroke="red" stroke-width="8" clip-rule="evenodd"
+                        d="M0 0H20V20H0Z M6 6H14V14H6Z"/>
+                </clipPath>
+                <clipPath id="column"><rect width="12" height="30"/></clipPath>
+              </defs>
+              <g transform="translate(5 4)" clip-path="url(#window)">
+                <g transform="translate(4 0)" clip-path="url(#column)">
+                  <rect x="-10" width="40" height="30"/>
+                </g>
+              </g>
+            </svg>
+        """.trimIndent())
+        val path = document.path.toAwtPath()
+        assertTrue(path.contains(10.0, 12.0) && path.contains(20.0, 12.0))
+        assertTrue(!path.contains(15.0, 12.0) && !path.contains(8.0, 12.0))
+        assertTrue(!path.contains(10.0, 25.0))
     }
 
     @Test

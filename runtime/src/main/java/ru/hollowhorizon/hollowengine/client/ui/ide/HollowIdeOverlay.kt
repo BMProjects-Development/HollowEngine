@@ -1527,6 +1527,8 @@ object HollowIdeOverlay {
         val analysisRevision = editorAnalysisRevision.toLong() + editorSession.revision
         val diagnostics = editorSession.diagnostics(file.text)
         val structure = editorSession.structure(file.text)
+        val folds = if ((remotePath ?: file.path).isMarkdownFile()) remember(file.text) { markdownFolds(file.text) }
+            else structure.folds
         val preserveGutterCapacity = editorSession.isAnalysisPending(file.text)
         val gutterMarkers = ideGutterMarkers(file, structure, { model.save(file.path) }) { offset ->
             editorSession.resolveGutterTargets(file.text, offset) { targets ->
@@ -1574,11 +1576,12 @@ object HollowIdeOverlay {
                         dock.updateItem(file.dockItem())
                     },
                     insight = UiCodeInsight(
-                        highlighter = editorSession.highlighter,
+                        highlighter = if ((remotePath ?: file.path).isMarkdownFile()) MarkdownSyntaxHighlighter else editorSession.highlighter,
                         highlightRevision = analysisRevision,
                         completions = editorSession.completions.takeUnless { file.readOnly },
                         signatureHelp = editorSession.signatures,
                         hover = editorSession.hover,
+                        onDocumentationLink = { openDefinition(it, file) },
                         diagnostics = diagnostics,
                         inlayHints = editorSession.inlayHints(file.text),
                         onInlayAction = { action -> runInlayAction(file, action) },
@@ -1586,7 +1589,7 @@ object HollowIdeOverlay {
                         inlayRevision = analysisRevision,
                     ),
                     view = UiCodeView(
-                        folds = structure.folds,
+                        folds = folds,
                         markers = gutterMarkers,
                         preserveGutterCapacity = preserveGutterCapacity,
                     ),
@@ -1599,6 +1602,8 @@ object HollowIdeOverlay {
                     attributes = mapOf("analysis-revision" to analysisRevision.toString()),
                     modifier = Modifier.size(100.percent, 100.percent).onFocus {
                         dock.focus(file.id)
+                    }.onKeyInput { input ->
+                        if ((remotePath ?: file.path).isMarkdownFile() && editorState.markdownFormat(input)) input.consume()
                     }.onScroll { event ->
                         if (!event.isCtrlDown()) return@onScroll
                         HollowIdeFontSize.zoom(event.rawScrollY)
@@ -1636,7 +1641,7 @@ object HollowIdeOverlay {
         val preview = view.preview
         val editor = editorState(file)
         val context = remember(file, view, preview) {
-            HollowIdePreviewContext(file, view, preview, editor.history, previewDocuments)
+            HollowIdePreviewContext(file, view, preview, editor.history, previewDocuments, sourceEditor = editor)
         }
         Box(modifier = Modifier.size(100.percent, 100.percent)) {
             Column(modifier = Modifier.size(100.percent, 100.percent)) {

@@ -66,6 +66,9 @@ class TextFieldState(
     var offsetAtPoint: ((Float, Float) -> Int)? = null
         internal set
 
+    /** Current rendered layout, for clients that synchronize their view with document positions. */
+    internal var scrollLayout: EditableFieldLayout? by mutableStateOf(null)
+
     var focused: Boolean by mutableStateOf(false)
         private set
 

@@ -441,6 +441,57 @@ class ScriptingAnalysisEnvironmentTest {
     }
 
     @Test
+    fun `hover preserves nested KDoc markup through real PSI analysis`() {
+        withEnvironment { environment ->
+            val text = """
+                /** **Example.**
+                 *
+                 * - Parent
+                 *   - Child
+                 *
+                 *     sample()
+                 */
+                fun sample() = 42
+                val result = sample()
+            """.trimIndent()
+            val usage = text.lastIndexOf("sample")
+            val hover = assertNotNull(environment.analyzer.hover("hover-markdown.analysis.kts", text, usage + 2))
+            assertEquals("**Example.**\n\n- Parent\n  - Child\n\n    sample()", hover.documentation)
+        }
+    }
+
+    @Test
+    fun `KDoc symbol link resolves in documented declaration scope not the caller scope`() {
+        withEnvironment { environment ->
+            val text = """
+                class Owner {
+                    fun target() = 1
+                    /** Calls [target], [label][target], [unresolvedMissingName] and [web](https://example.com).
+                     * @return value
+                     */
+                    fun documented() = target()
+                }
+                class Caller {
+                    fun target() = 2
+                    fun use() = Owner().documented()
+                }
+            """.trimIndent()
+            val name = "hover-doc-links.analysis.kt"
+            val info = assertNotNull(environment.analyzer.hover(name, text, text.lastIndexOf("documented") + 2))
+            val docs = assertNotNull(info.documentation)
+            assertTrue(docs.contains("**Returns:** value"), docs)
+            assertTrue(docs.contains("[web](https://example.com)"), docs)
+            assertTrue(docs.contains("[unresolvedMissingName]"), docs)
+            assertTrue(docs.contains("[label](he-doc:"), docs)
+            assertEquals(2, info.documentationLinks.size, docs)
+            for ((link, location) in info.documentationLinks) {
+                assertTrue(docs.contains("]($link)"), docs)
+                assertEquals(text.indexOf("target()"), location.offset, docs)
+            }
+        }
+    }
+
+    @Test
     fun `caret inside comment does not highlight the comment`() {
         withEnvironment { environment ->
             val text = "// comment\nval answer = 42"

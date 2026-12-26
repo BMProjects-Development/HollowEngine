@@ -156,19 +156,15 @@ internal fun shapesDemo() {
                 modifier = Modifier.align(UiAlign.CENTER, UiAlign.CENTER)
             )
         }
-        Box(
-            tags = listOf("shape-card"),
-            modifier = Modifier.position(650.px, 176.px)
-                .size(188.px, 126.px)
-                .shape(
-                    svgBadge,
-                    fill = UiPaint.None,
-                    stroke = UiPaint.Color(UiColor(0.72f, 0.9f, 1f, 1f)),
-                    strokeWidth = 2.px
-                )
-        ) {
-            Text("SVG stroke", tags = listOf("shape-label"), modifier = Modifier.align(UiAlign.CENTER, UiAlign.CENTER))
-        }
+        SvgDemoCard(
+            label = "SVG stroke",
+            shape = svgBadge,
+            x = 650,
+            y = 176,
+            fill = UiPaint.None,
+            stroke = UiPaint.Color(UiColor(0.72f, 0.9f, 1f, 1f)),
+            strokeWidth = 2.px,
+        )
         Box(
             tags = listOf("shape-card", "svg-clip-card"),
             modifier = Modifier.position(650.px, 320.px)
@@ -202,46 +198,35 @@ internal fun shapesDemo() {
                 )
         ) {
         }
-        Box(
-            tags = listOf("shape-card"),
-            modifier = Modifier.position(20.px, 320.px)
-                .size(398.px, 64.px)
-                .shape(
-                    svgUnderline,
-                    fill = UiPaint.None,
-                    stroke = UiPaint.Color(UiColor(1f, 0.86f, 0.42f, 1f)),
-                    strokeWidth = 5.px
-                )
-        ) {
-            Text("SVG file underline", tags = listOf("shape-label"), modifier = Modifier.position(142.px, 6.px))
-        }
-        Box(
-            tags = listOf("shape-card"),
-            modifier = Modifier.position(440.px, 320.px)
-                .size(188.px, 126.px)
-                .shape(
-                    engineLogo,
-                    fill = UiPaint.RadialGradient(
-                        UiRadialGradient(
-                            centerX = 38.percent,
-                            centerY = 34.percent,
-                            radius = 72.percent,
-                            stops = listOf(
-                                UiGradientStop(0f, UiColor(1f, 0.72f, 0.28f, 0.96f)),
-                                UiGradientStop(1f, UiColor(0.2f, 0.5f, 0.9f, 0.9f)),
-                            ),
-                        )
+        SvgDemoCard(
+            label = "SVG file underline",
+            shape = svgUnderline,
+            x = 20,
+            y = 320,
+            width = 398,
+            height = 88,
+            fill = UiPaint.None,
+            stroke = UiPaint.Color(UiColor(1f, 0.86f, 0.42f, 1f)),
+            strokeWidth = 5.px,
+        )
+        SvgDemoCard(
+            label = "Engine logo SVG",
+            shape = engineLogo,
+            x = 440,
+            y = 320,
+            fill = UiPaint.RadialGradient(
+                UiRadialGradient(
+                    centerX = 38.percent,
+                    centerY = 34.percent,
+                    radius = 72.percent,
+                    stops = listOf(
+                        UiGradientStop(0f, UiColor(1f, 0.72f, 0.28f, 0.96f)),
+                        UiGradientStop(1f, UiColor(0.2f, 0.5f, 0.9f, 0.9f)),
                     ),
-                    stroke = UiPaint.Color(UiColor(0.96f, 0.98f, 1f, 0.72f)),
-                    strokeWidth = 1.px,
                 )
-        ) {
-            Text(
-                "Engine logo SVG",
-                tags = listOf("shape-label"),
-                modifier = Modifier.align(UiAlign.CENTER, UiAlign.CENTER)
-            )
-        }
+            ),
+            stroke = UiPaint.Color(UiColor(0.96f, 0.98f, 1f, 0.72f)),
+        )
         SvgDemoCard(
             label = "Existing text SVG",
             shape = nbtIcon,
@@ -310,18 +295,13 @@ private fun SvgDocumentDemoCard(
     height: Int = 126,
     shadow: UiShadow? = null,
 ) {
-    var cardModifier: Modifier = Modifier.position(x.px, y.px).size(width.px, height.px)
+    var artwork: Modifier = Modifier
     if (shadow != null) {
-        cardModifier = cardModifier
+        artwork = artwork
             .shape(SvgPathShape(document.path, document.viewBox), UiPaint.None)
             .shadow(shadow)
     }
-    Box(
-        tags = listOf("shape-card"),
-        modifier = cardModifier.drawBehind { drawSvg(document) },
-    ) {
-        Text(label, tags = listOf("shape-label"), modifier = Modifier.position(14.px, 8.px))
-    }
+    SvgSample(label, x, y, width, height, artwork.drawBehind { drawSvg(document) })
 }
 
 @Composable
@@ -336,17 +316,16 @@ private fun SvgDemoCard(
     stroke: UiPaint? = UiPaint.Color(UiColor(0.96f, 0.98f, 1f, 0.62f)),
     strokeWidth: UiLength = 1.px,
 ) {
-    Box(
-        tags = listOf("shape-card"),
-        modifier = Modifier.position(x.px, y.px)
-            .size(width.px, height.px)
-            .drawBehind {
-                if (fill != UiPaint.None) drawShape(shape, fill)
-                if (stroke != null && stroke != UiPaint.None) {
-                    drawShape(shape, stroke, UiDrawStyle.Stroke(strokeWidth.resolve(size.width)))
-                }
-            },
+    SvgSample(label, x, y, width, height, Modifier.shape(shape, fill, stroke, strokeWidth))
+}
+
+@Composable
+private fun SvgSample(label: String, x: Int, y: Int, width: Int, height: Int, artwork: Modifier) {
+    Column(
+        tags = listOf("svg-sample"),
+        modifier = Modifier.position(x.px, y.px).size(width.px, height.px),
     ) {
-        Text(label, tags = listOf("shape-label"), modifier = Modifier.position(14.px, 8.px))
+        Text(label, tags = listOf("shape-label"), modifier = Modifier.align(UiAlign.CENTER, UiAlign.START))
+        Box(modifier = artwork.size(100.percent).grow()) {}
     }
 }

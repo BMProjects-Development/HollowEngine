@@ -166,6 +166,7 @@ data class DrawRawTextureCommand(
     val transform: UiMatrix4,
     val backfaceVisibility: UiBackfaceVisibility,
     val phase: UiRenderPhase = UiRenderPhase.CONTENT,
+    val svgBitmap: UiSvgBitmap? = null,
 ) : UiRenderCommand
 
 /**

@@ -118,12 +118,18 @@ internal fun UiLayoutNode.inputContains(x: Float, y: Float): Boolean {
         val inverse = transform.inverse() ?: return false
         val localX = inverse.transformX(x)
         val localY = inverse.transformY(y)
-        return localX >= 0f && localY >= 0f && localX <= rect.width && localY <= rect.height
+        return containsLocalPoint(localX, localY)
     }
     if (!inputQuadContains(x, y)) return false
     val inverse = transform.inverse() ?: return false
     val local = inverse.transform(x, y, 0f)
-    return local.x >= 0f && local.y >= 0f && local.x <= rect.width && local.y <= rect.height
+    return containsLocalPoint(local.x, local.y)
+}
+
+private fun UiLayoutNode.containsLocalPoint(x: Float, y: Float): Boolean {
+    if (x < 0f || y < 0f || x > rect.width || y > rect.height) return false
+    val lines = inlineDecoration?.lines ?: return true
+    return lines.size <= 1 || lines.any { it.contains(x, y) }
 }
 
 private fun UiLayoutNode.inputQuadContains(x: Float, y: Float): Boolean {

@@ -1,0 +1,26 @@
+$syntax-comment: #BFBFBF;
+$syntax-todo-comment: #A8C023;
+$syntax-keyword: #CF8E6D;
+$syntax-string: #6AAB73;
+$syntax-property-identifier: #C77DBB;
+$syntax-extension-receiver: #56A8F5;
+$syntax-annotation: #B3AE60;
+$syntax-value-argument-name: #57AAF7;
+$syntax-name-reference: #BCBEC4;
+$syntax-numeric-literal: #2AACB8;
+$syntax-parameter: #A9B7C6;
+$syntax-top-level: #F2F4F2;
+$syntax-variable: #A9B7C6;
+$syntax-class: #A9B7C6;
+$syntax-interface: #A9B7C6;
+$syntax-function: #FFC66D;
+$syntax-method: #FFC66D;
+$syntax-dsl-marker: #67C5A8;
+$syntax-default: #FFFFFF;
+
+$markdown-source-heading: $syntax-function;
+$markdown-source-emphasis: $syntax-keyword;
+$markdown-source-structure: $syntax-comment;
+$markdown-source-code: $syntax-string;
+$markdown-source-link: $syntax-extension-receiver;
+$markdown-source-html: $syntax-annotation;

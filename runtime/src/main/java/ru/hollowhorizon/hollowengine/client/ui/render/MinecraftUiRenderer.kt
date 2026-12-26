@@ -25,6 +25,7 @@ import ru.hollowhorizon.hollowengine.client.ui.scene.prepareCameraImages
 import ru.hollowhorizon.hollowengine.client.ui.*
 import ru.hollowhorizon.hollowengine.client.ui.layout.UiLayoutResult
 import ru.hollowhorizon.hollowengine.client.ui.layout.UiRect
+import ru.hollowhorizon.hollowengine.client.ui.layout.resolve
 import ru.hollowhorizon.hollowengine.client.ui.layout.transformedLocalRect
 import ru.hollowhorizon.hollowengine.client.ui.style.*
 import ru.hollowhorizon.hollowengine.client.ui.text.*
@@ -125,6 +126,8 @@ class MinecraftUiRenderer {
     private val layerStack = ArrayDeque<LayerState>()
     private val clipStack = ArrayDeque<UiRect>()
     private val shapeBatch = UiTriangleBatch()
+    private val svgBitmaps = UiSvgBitmapCache()
+    private val immediateBorder = UiTriangleBatch()
     private val analyticRectBatch = UiAnalyticRectBatch()
     private val analyticRectRenderer = UiAnalyticRectRenderer()
     private val pathTileBatch = UiPathTileBatch()
@@ -709,7 +712,7 @@ class MinecraftUiRenderer {
         if (isBackfaceHidden(width, height, transform, backfaceVisibility)) return null
         val revision = HollowUiResourceAccess.version(location)
         return runCatching {
-            val intrinsicSize = UiSvgRasterizer.intrinsicSize(location, revision)
+            val intrinsicSize = UiSvgRasterizer.intrinsicSize(location)
             val placement = imagePlacement(width, height, fit, intrinsicSize)
             val resolution = transformResolutionScale(transform, resolutionScratch)
             val pixelWidth = rasterPixelSize(placement.width * resolution)
@@ -737,7 +740,7 @@ class MinecraftUiRenderer {
     }
 
     private fun createSvgRasterTexture(key: SvgRasterKey): SvgRasterTexture {
-        val image = UiSvgRasterizer.rasterize(key.location, key.revision, key.width, key.height)
+        val image = UiSvgRasterizer.rasterize(key.location, key.width, key.height)
         val texture = DynamicTexture(image)
         val location = svgDynamicTextureLocation(key)
         Minecraft.getInstance().textureManager.register(location, texture)
@@ -868,7 +871,7 @@ class MinecraftUiRenderer {
                 transform = transform,
             )
         }
-        appendBorderShapes(command, transform)
+        shapeBatch.appendBorderShapes(command, transform)
         return true
     }
 
@@ -935,15 +938,13 @@ class MinecraftUiRenderer {
         return true
     }
 
-    private fun appendBorderShapes(command: DrawBoxCommand, transform: UiMatrix4) {
-        val borderWidth = command.border.width.left.resolve(command.rect.width)
-        if (borderWidth <= 0f) return
+    private fun UiTriangleBatch.appendBorderShapes(command: DrawBoxCommand, transform: UiMatrix4) {
+        if (command.border.width == UiInsets.Zero) return
         val width = command.rect.width
         val height = command.rect.height
         val colorAt = command.border.paint.resolve()
             .localColorAt(width, height, command.opacity) ?: return
-        val thickness = borderWidth.coerceAtLeast(1f).coerceAtMost(minOf(width, height) * 0.5f)
-        shapeBatch.appendLocalBorder(width, height, command.border.radius, thickness, colorAt, transform)
+        appendLocalBorder(width, height, command.border.radius, command.border.width.resolve(width, height), colorAt, transform)
     }
 
     private fun prepareFramebuffers(layout: UiLayoutResult): Boolean {
@@ -1330,6 +1331,7 @@ class MinecraftUiRenderer {
     }
 
     private fun releaseSvgRasters() {
+        svgBitmaps.clear()
         svgRasterTextures.values.forEach { Minecraft.getInstance().textureManager.release(it.location) }
         svgRasterTextures.clear()
         brokenSvgSources.clear()
@@ -1446,24 +1448,14 @@ class MinecraftUiRenderer {
 
             is UiResolvedPaint.Shader -> drawMaterial(command, paint.material, transform)
         }
-        val borderWidth = command.border.width.left.resolve(command.rect.width)
-        val borderColorAt = command.border.paint.resolve()
-            .localColorAt(command.rect.width, command.rect.height, command.opacity)
-        if (borderWidth > 0f && borderColorAt != null) {
-            drawLocalBorder(
-                command.rect.width,
-                command.rect.height,
-                command.border.radius,
-                borderWidth.coerceAtLeast(1f),
-                borderColorAt,
-                transform,
-            )
-        }
+        immediateBorder.clear()
+        immediateBorder.appendBorderShapes(command, transform)
+        drawBatchedTriangles(immediateBorder)
     }
 
     private fun drawRawTexture(command: DrawRawTextureCommand) {
         if (command.rect.width <= 0f || command.rect.height <= 0f || command.opacity <= 0f) return
-        val texture = command.texture?.invoke() ?: command.textureId
+        val texture = command.svgBitmap?.let(svgBitmaps::texture) ?: command.texture?.invoke() ?: command.textureId
         if (texture == 0) return
         val transform = effective(command.transform)
         if (isBackfaceHidden(command.rect.width, command.rect.height, transform, command.backfaceVisibility)) return
@@ -1546,7 +1538,15 @@ class MinecraftUiRenderer {
                 when (fragment) {
                     is UiInlineImageRun -> drawInlineImage(command, fragment, line, transform)
                     is UiInlineWidgetRun -> Unit
-                    is UiTextSpaceRun -> Unit
+                    is UiTextSpaceRun -> {
+                        val style = fragment.style
+                        if (style.underline || style.strikethrough || style.background != null || style.code ||
+                            command.textEffects.underlineRule() != null || command.textEffects.strikethroughRule() != null
+                        ) {
+                            val space = UiTextRun(" ", style, fragment.x, fragment.y, fragment.width, fragment.height)
+                            drawTextRun(command, space, line, transform, now)
+                        }
+                    }
                     is UiTextRun -> drawTextRun(command, fragment, line, transform, now)
                 }
             }

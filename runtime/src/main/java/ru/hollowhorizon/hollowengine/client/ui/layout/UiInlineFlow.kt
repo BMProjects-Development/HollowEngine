@@ -121,9 +121,10 @@ private class WordPiece(
 ) : Piece()
 
 private class SpacePiece(
-    override val width: Float,
+    override var width: Float,
     override val height: Float,
     override val group: GroupCtx?,
+    val style: UiInlineStyle,
     /** Preserved spaces (white-space: pre) keep their advance at line edges and never collapse. */
     val preserve: Boolean = false,
     /** Offset of this space in its span's source text. */
@@ -149,6 +150,7 @@ private class AtomPiece(
 private class PadPiece(
     override val width: Float,
     override val group: GroupCtx?,
+    val leading: Boolean,
 ) : Piece() {
     override val height: Float get() = 0f
 }
@@ -236,12 +238,12 @@ private fun UiLayoutPipeline.tokenizeInline(
                     child, parent, enclosingGroup, style, availableWidth, availableHeight, isSpan = false,
                 )
                 groups += group
-                if (group.leadPad > 0f) out += PadPiece(group.leadPad, group)
+                if (group.leadPad > 0f) out += PadPiece(group.leadPad, group, leading = true)
                 tokenizeInline(
                     layoutChildren(child), resolved, child, group,
                     availableWidth, availableHeight, scrollbarReserves, out, groups,
                 )
-                if (group.trailPad > 0f) out += PadPiece(group.trailPad, group)
+                if (group.trailPad > 0f) out += PadPiece(group.trailPad, group, leading = false)
             }
 
             else -> {
@@ -324,9 +326,7 @@ private fun tokenizeSpanWords(span: SpanNode, style: UiComputedStyle, group: Gro
             ch.isInlineWhitespace() -> {
                 flush(index)
                 if (whitespace != UiWhitespace.COLLAPSE || out.lastOrNull() !is SpacePiece) {
-                    out += SpacePiece(spaceWidth, height, group, preserve = whitespace == UiWhitespace.PRESERVE, sourceStart = index)
-                } else if (out.lastOrNull() !is SpacePiece) {
-                    out += SpacePiece(spaceWidth, height, group, sourceStart = index)
+                    out += SpacePiece(spaceWidth, height, group, inlineStyle, preserve = whitespace == UiWhitespace.PRESERVE, sourceStart = index)
                 }
             }
 
@@ -389,46 +389,49 @@ private fun breakIntoLines(pieces: List<Piece>, wrapWidth: Float, wrap: Boolean)
                 index++
             }
 
-            is PadPiece -> {
-                append(piece)
-                index++
-            }
-
-            is WordPiece -> {
+            is PadPiece, is WordPiece -> {
                 val wordStart = index
-                var wordWidth = 0f
+                var leading = 0f
                 while (index < pieces.size) {
-                    val word = pieces[index] as? WordPiece ?: break
-                    wordWidth += word.width
+                    val pad = pieces[index] as? PadPiece ?: break
+                    if (!pad.leading) break
+                    leading += pad.width
+                    index++
+                }
+                var wordWidth = leading
+                while (index < pieces.size) {
+                    val part = pieces[index]
+                    if (part !is WordPiece && part !is PadPiece) break
+                    if (part is PadPiece && part.leading) break
+                    wordWidth += part.width
                     index++
                 }
 
+                if (wrapping && breakBefore && line.pieces.isNotEmpty() &&
+                    line.width + wordWidth > wrapWidth + WrapEpsilon
+                ) commit(hard = false)
                 if (!wrapping || wordWidth <= wrapWidth + WrapEpsilon) {
-                    if (wrapping && breakBefore && line.pieces.isNotEmpty() &&
-                        line.width + wordWidth > wrapWidth + WrapEpsilon
-                    ) {
-                        commit(hard = false)
-                    }
                     for (wordIndex in wordStart until index) append(pieces[wordIndex])
                 } else {
-                    var mayBreakBefore = breakBefore
+                    var trailing = 0f
+                    for (i in index - 1 downTo wordStart) {
+                        val pad = pieces[i] as? PadPiece ?: break
+                        trailing += pad.width
+                    }
                     for (wordIndex in wordStart until index) {
-                        val word = pieces[wordIndex] as WordPiece
-                        if (word.width > wrapWidth + WrapEpsilon) {
-                            if (line.pieces.isNotEmpty()) commit(hard = false)
-                            splitOversizedWordPiece(word, wrapWidth).forEachIndexed { chunkIndex, chunk ->
+                        val word = pieces[wordIndex]
+                        if (word !is WordPiece) {
+                            append(word)
+                            continue
+                        }
+                        val room = (wrapWidth - leading - trailing).coerceAtLeast(0f)
+                        if (word.width > room + WrapEpsilon) {
+                            if (line.pieces.any { it !is PadPiece }) commit(hard = false)
+                            splitOversizedWordPiece(word, room).forEachIndexed { chunkIndex, chunk ->
                                 if (chunkIndex > 0) commit(hard = false)
                                 append(chunk)
                             }
-                        } else {
-                            if (mayBreakBefore && line.pieces.isNotEmpty() &&
-                                line.width + word.width > wrapWidth + WrapEpsilon
-                            ) {
-                                commit(hard = false)
-                            }
-                            append(word)
-                        }
-                        mayBreakBefore = false
+                        } else append(word)
                     }
                 }
                 breakBefore = false
@@ -498,8 +501,8 @@ private fun positionLines(lines: List<FlowLine>, wrapWidth: Float, align: UiAlig
             piece.lineIndex = lineIndex
             piece.lineTop = y
             piece.lineHeight = lineHeight
+            if (piece is SpacePiece) piece.width += extraPerSpace
             x += piece.width
-            if (piece is SpacePiece) x += extraPerSpace
         }
         y += lineHeight
         if (lineIndex != lines.lastIndex) y += lineSpacing
@@ -549,7 +552,7 @@ private fun assembleChildLayouts(
 }
 
 private fun Piece.contributesToGroupBounds(): Boolean =
-    this is WordPiece || this is AtomPiece || this is SpacePiece && preserve
+    this is WordPiece || this is AtomPiece || this is SpacePiece
 
 private fun GroupCtx.toPlacement(): InlinePlacement? {
     var firstLine = -1
@@ -632,7 +635,6 @@ private fun spanTextLayout(
         val lineHeight = reference.lineHeight
         var left = Float.MAX_VALUE
         var right = -Float.MAX_VALUE
-        var hasSpaces = false
         val fragments = ArrayList<UiTextFragment>(linePieces.size)
 
         for (piece in linePieces) {
@@ -644,8 +646,7 @@ private fun spanTextLayout(
             if (fragmentRight > right) right = fragmentRight
 
             if (piece is SpacePiece) {
-                hasSpaces = true
-                fragments.add(UiTextSpaceRun(UiInlineStyle.Empty, fragmentX, y, piece.width, piece.height))
+                fragments.add(UiTextSpaceRun(piece.style, fragmentX, y, piece.width, piece.height))
             } else {
                 val word = piece as WordPiece
                 fragments.add(UiTextRun(word.text, word.style, fragmentX, y, word.width, word.height))
@@ -656,16 +657,8 @@ private fun spanTextLayout(
         if (right == -Float.MAX_VALUE) right = 0f
 
         val text = buildString {
-            for (i in linePieces.indices) {
-                val piece = linePieces[i]
-                if (piece is SpacePiece) {
-                    append(" ")
-                } else {
-                    append((piece as WordPiece).text)
-                    if (!hasSpaces && i < linePieces.lastIndex) {
-                        append(" ")
-                    }
-                }
+            for (piece in linePieces) {
+                if (piece is SpacePiece) append(' ') else append((piece as WordPiece).text)
             }
         }
 

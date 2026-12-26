@@ -292,13 +292,45 @@ class IdeCodeInsightTest {
             class Example {
                 void run() { select(42); }
                 void select(String value) {}
+                /** Accepts a number. */
                 void select(int value) {}
             }
         """.trimIndent()
         val target = assertNotNull(javaAnalyzer.definition("Example.java", text, text.indexOf("select") + 2))
         assertEquals(text.indexOf("select(int"), target.offset)
-        assertNotNull(javaAnalyzer.hover("Example.java", text, text.indexOf("select") + 2))
+        val info = assertNotNull(javaAnalyzer.hover("Example.java", text, text.indexOf("select") + 2))
+        assertEquals("Accepts a number.", info.documentation)
         assertEquals(2, javaAnalyzer.occurrences("Example.java", text, text.indexOf("select") + 2).size)
+    }
+
+    @Test
+    fun `Javadoc inline links use declaration scope and unresolved references stay text`() {
+        val text = """
+            class Owner {
+                void target() {}
+                /** Calls {@link #target() label}, {@link #missing() unknown} and {@code value < 2}.
+                 * @param value argument
+                 * @return result
+                 * @see #target()
+                 */
+                int documented(int value) { return value; }
+            }
+            class Caller {
+                void target() {}
+                void run() { new Owner().documented(1); }
+            }
+        """.trimIndent()
+        val info = assertNotNull(javaAnalyzer.hover("Owner.java", text, text.lastIndexOf("documented") + 2))
+        val docs = assertNotNull(info.documentation)
+        assertTrue(docs.contains("**Parameter:** value argument"), docs)
+        assertTrue(docs.contains("**Returns:** result"), docs)
+        assertTrue(docs.contains("unknown"), docs)
+        assertTrue(docs.contains("value < 2"), docs)
+        assertTrue(info.documentationLinks.isNotEmpty(), docs)
+        for ((link, location) in info.documentationLinks) {
+            assertTrue(docs.contains("]($link)"), docs)
+            assertEquals(text.indexOf("target()"), location.offset, docs)
+        }
     }
 
     @Test

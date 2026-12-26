@@ -211,6 +211,7 @@ data class HoverInfo(
     val signature: String,
     val documentation: String? = null,
     val highlights: List<CodeInsightHighlight> = emptyList(),
+    val documentationLinks: Map<String, DefinitionLocation> = emptyMap(),
 )
 
 /**

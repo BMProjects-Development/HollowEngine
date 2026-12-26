@@ -115,7 +115,9 @@ dependencies {
     implementation(project(path = ":bridge", configuration = "namedElements"))
 
     addShadow("net.peanuuutz.tomlkt:tomlkt:0.5.0")
-    addShadow("com.github.weisj:jsvg:2.1.0")
+    addShadow("com.twelvemonkeys.imageio:imageio-webp:3.12.0")
+    addShadow("org.jsoup:jsoup:1.21.2")
+    addShadow("org.jetbrains:markdown-jvm:0.7.3")
     addShadow("org.jetbrains.kotlin:kotlin-stdlib-jdk8:$kotlinVersion")
     addShadow("org.jetbrains.kotlin:kotlin-reflect:$kotlinVersion")
     addShadow("org.jetbrains.kotlinx:kotlinx-serialization-core:$serializationVersion")

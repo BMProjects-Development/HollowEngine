@@ -15,6 +15,7 @@ data class UiSvgPathElement(
     val id: String? = null,
     val paint: UiPaint = style.fillColor()?.let(UiPaint::Color) ?: UiPaint.None,
     val filterEffects: List<UiSvgFilterEffect> = emptyList(),
+    val bitmap: UiSvgBitmap? = null,
 )
 
 sealed interface UiSvgFilterEffect {
@@ -74,6 +75,10 @@ data class UiSvgStyle(
     val clipPath: String? = null,
     val mask: String? = null,
     val filter: String? = null,
+    val bold: Boolean = false,
+    val italic: Boolean = false,
+    val letterSpacing: Float = 0f,
+    val clipRule: UiSvgFillRule = UiSvgFillRule.NON_ZERO,
 ) {
     fun fillColor(): UiColor? = fill?.withAlphaMultiplier(opacity * fillOpacity)
 

@@ -1,6 +1,5 @@
 package ru.hollowhorizon.hollowengine.common.ide.session.insight
 
-import com.intellij.psi.PsiDocCommentOwner
 import com.intellij.psi.PsiElement
 import org.jetbrains.kotlin.analysis.api.KaExperimentalApi
 import org.jetbrains.kotlin.analysis.api.KaSession
@@ -18,7 +17,6 @@ import org.jetbrains.kotlin.analysis.api.symbols.KaVariableSymbol
 import org.jetbrains.kotlin.analysis.api.symbols.name
 import org.jetbrains.kotlin.idea.references.mainReference
 import org.jetbrains.kotlin.psi.KtCallExpression
-import org.jetbrains.kotlin.psi.KtDeclaration
 import org.jetbrains.kotlin.psi.KtFile
 import org.jetbrains.kotlin.psi.KtSimpleNameExpression
 import org.jetbrains.kotlin.psi.KtValueArgumentList
@@ -55,7 +53,7 @@ fun ScriptingAnalyzerImpl.findSignatureHelp(file: KtFile, offset: Int): Signatur
 
 fun ScriptingAnalyzerImpl.findHoverInfo(file: KtFile, offset: Int): HoverInfo? {
     val expression = file.referenceAt(offset) ?: return null
-    return analyze(file) {
+    val (info, comment) = analyze(file) {
         val symbol = expression.mainReference.resolveToSymbols().firstNotNullOfOrNull { it as? KaDeclarationSymbol }
             ?: return@analyze null
         val presentation = renderSymbol(symbol)
@@ -63,10 +61,11 @@ fun ScriptingAnalyzerImpl.findHoverInfo(file: KtFile, offset: Int): HoverInfo? {
             start = expression.textRange.startOffset,
             end = expression.textRange.endOffset,
             signature = presentation.text,
-            documentation = symbol.documentationText(),
             highlights = presentation.highlights,
-        )
-    }
+        ) to symbol.documentationComment()
+    } ?: return null
+    val docs = comment.documentationPresentation(::definitionFor)
+    return info.copy(documentation = docs?.markdown, documentationLinks = docs?.links.orEmpty())
 }
 
 private fun KtFile.callAt(offset: Int): KtCallExpression? {
@@ -219,30 +218,13 @@ private data class RenderedSymbol(
 @Suppress("DEPRECATION")
 private fun KaFunctionCall<*>.resolvedSignature(): KaFunctionSignature<*> = partiallyAppliedSymbol.signature
 
-private fun PsiElement?.documentationText(): String? {
-    val owner = this ?: return null
-    val raw = when (owner) {
-        is KtDeclaration -> owner.docComment?.text
-        is PsiDocCommentOwner -> owner.docComment?.text
-        else -> null
-    } ?: when (val navigation = owner.navigationElement) {
-        is KtDeclaration -> navigation.docComment?.text
-        is PsiDocCommentOwner -> navigation.docComment?.text
-        else -> null
-    }
-    return raw?.lineSequence()
-        ?.map { line -> line.trim().removePrefix("/**").removeSuffix("*/").removePrefix("*").trim() }
-        ?.dropWhile(String::isBlank)
-        ?.toList()
-        ?.dropLastWhile(String::isBlank)
-        ?.joinToString("\n")
-        ?.takeIf(String::isNotBlank)
+context(session: KaSession)
+private fun KaDeclarationSymbol.documentationComment(): PsiElement? = with(session) {
+    psi.documentationComment() ?: (this@documentationComment as? KaConstructorSymbol)
+        ?.containingSymbol?.psi.documentationComment()
 }
 
 context(session: KaSession)
 private fun KaDeclarationSymbol.documentationText(): String? = with(session) {
-    psi.documentationText() ?: (this@documentationText as? KaConstructorSymbol)
-        ?.containingSymbol
-        ?.psi
-        .documentationText()
+    documentationComment()?.text?.let(::normalizeDocumentationComment)?.let(::formatDocumentationTags)
 }

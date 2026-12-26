@@ -4,6 +4,7 @@ import com.mojang.blaze3d.systems.RenderSystem
 import com.mojang.blaze3d.vertex.*
 import net.minecraft.client.renderer.GameRenderer
 import ru.hollowhorizon.hollowengine.client.ui.*
+import ru.hollowhorizon.hollowengine.client.ui.layout.ResolvedUiInsets
 import ru.hollowhorizon.hollowengine.client.ui.shape.*
 import ru.hollowhorizon.hollowengine.client.ui.style.*
 import java.util.concurrent.ConcurrentHashMap
@@ -98,19 +99,23 @@ internal fun UiTriangleBatch.appendLocalBorder(
     width: Float,
     height: Float,
     radius: Float,
-    thickness: Float,
+    edges: ResolvedUiInsets,
     colorAt: (Float, Float) -> UiColor,
     transform: UiMatrix4,
 ) {
-    val border = thickness.coerceAtLeast(1f)
-    if (radius > 0f) {
-        appendRoundedStroke(width, height, radius, border, colorAt, transform)
+    if (edges.horizontal >= width || edges.vertical >= height) {
+        appendRoundedFill(width, height, radius, transform, colorAt)
         return
     }
-    appendSampledQuad(0f, 0f, width, border, transform, colorAt)
-    appendSampledQuad(0f, height - border, width, border, transform, colorAt)
-    appendSampledQuad(0f, 0f, border, height, transform, colorAt)
-    appendSampledQuad(width - border, 0f, border, height, transform, colorAt)
+    if (radius > 0f) {
+        appendRoundedStroke(width, height, radius.coerceAtMost(min(width, height) / 2f), edges, colorAt, transform)
+        return
+    }
+    val middle = height - edges.vertical
+    if (edges.top > 0f) appendSampledQuad(0f, 0f, width, edges.top, transform, colorAt)
+    if (edges.bottom > 0f) appendSampledQuad(0f, height - edges.bottom, width, edges.bottom, transform, colorAt)
+    if (edges.left > 0f) appendSampledQuad(0f, edges.top, edges.left, middle, transform, colorAt)
+    if (edges.right > 0f) appendSampledQuad(width - edges.right, edges.top, edges.right, middle, transform, colorAt)
 }
 
 internal fun UiTriangleBatch.appendLocalShape(
@@ -294,32 +299,32 @@ private fun UiTriangleBatch.appendRoundedStroke(
     width: Float,
     height: Float,
     radius: Float,
-    thickness: Float,
+    edges: ResolvedUiInsets,
     colorAt: (Float, Float) -> UiColor,
     transform: UiMatrix4,
 ) {
-    val inset = thickness.coerceAtLeast(1f)
-    val innerWidth = width - inset * 2f
-    val innerHeight = height - inset * 2f
-    if (innerWidth <= 0f || innerHeight <= 0f) {
-        appendRoundedFill(width, height, radius, transform, colorAt)
-        return
-    }
     val segments = roundedSegments(radius)
     val outer = roundedPerimeter(width, height, radius, segments)
-    val inner = roundedPerimeter(innerWidth, innerHeight, max(0f, radius - inset), segments)
+    fun innerOffset(distance: Float, thickness: Float): Float =
+        thickness + distance * (radius - thickness).coerceAtLeast(0f) / radius
+    fun x(index: Int): Float = when ((index % outer.lastIndex) / (segments + 1)) {
+        0, 1 -> innerOffset(outer.x(index), edges.left).coerceAtMost(width - edges.right)
+        else -> (width - innerOffset(width - outer.x(index), edges.right)).coerceAtLeast(edges.left)
+    }
+    fun y(index: Int): Float = when ((index % outer.lastIndex) / (segments + 1)) {
+        0, 3 -> innerOffset(outer.y(index), edges.top).coerceAtMost(height - edges.bottom)
+        else -> (height - innerOffset(height - outer.y(index), edges.bottom)).coerceAtLeast(edges.top)
+    }
     for (index in 0 until outer.lastIndex) {
         val nextIndex = index + 1
-        val currentInnerIndex = index.coerceAtMost(inner.lastIndex)
-        val nextInnerIndex = nextIndex.coerceAtMost(inner.lastIndex)
         val outerX = outer.x(index)
         val outerY = outer.y(index)
         val nextOuterX = outer.x(nextIndex)
         val nextOuterY = outer.y(nextIndex)
-        val innerX = inner.x(currentInnerIndex) + inset
-        val innerY = inner.y(currentInnerIndex) + inset
-        val nextInnerX = inner.x(nextInnerIndex) + inset
-        val nextInnerY = inner.y(nextInnerIndex) + inset
+        val innerX = x(index)
+        val innerY = y(index)
+        val nextInnerX = x(nextIndex)
+        val nextInnerY = y(nextIndex)
         val outerColor = colorAt(outerX, outerY)
         val nextOuterColor = colorAt(nextOuterX, nextOuterY)
         val innerColor = colorAt(innerX, innerY)

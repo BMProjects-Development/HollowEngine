@@ -50,13 +50,17 @@ class HollowIdeOpenFile internal constructor(
     val projectRevision: Long get() = analysisProject?.observableRevision ?: 0L
 
     /** Reads a project-relative dependency from the same project as this tab. */
-    suspend fun readProjectFile(path: String): ByteArray? {
-        analysisProject?.let { return it.readBytes(path) }
+    suspend fun readProjectFile(path: String): ByteArray? = readProjectFile(path, Int.MAX_VALUE)
+
+    internal suspend fun readProjectFile(path: String, maxBytes: Int): ByteArray? {
+        analysisProject?.let { return it.readBytes(path)?.takeIf { bytes -> bytes.size <= maxBytes } }
         return withContext(Dispatchers.IO) {
             val source = runCatching { path.toPathInsideRoot() }.getOrNull() ?: return@withContext null
             if (!Files.isRegularFile(source)) return@withContext null
             val resolved = source.toRealPath()
-            if (resolved.startsWith(DirectoryManager.HOLLOW_ENGINE.toRealPath())) Files.readAllBytes(resolved) else null
+            if (!resolved.startsWith(DirectoryManager.HOLLOW_ENGINE.toRealPath()) || Files.size(resolved) > maxBytes) return@withContext null
+            if (maxBytes == Int.MAX_VALUE) Files.readAllBytes(resolved)
+            else Files.newInputStream(resolved).use { it.readNBytes(maxBytes + 1).takeIf { data -> data.size <= maxBytes } }
         }
     }
 

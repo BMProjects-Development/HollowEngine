@@ -29,6 +29,21 @@ class NestedInlineFlowTest {
     }
 
     @Test
+    fun paddedWordCarriesBothInsetsWhenItMovesToTheNextLine() {
+        val group = inlineGroup(Modifier.background(UiColor.White).padding(4.px, 1.px))
+            .apply { children.add(span("code")) }
+        val (layout, container) = flow(60f) {
+            children.add(span("aaa "))
+            children.add(group)
+        }
+        val box = groupBoxes(layout, group).single().rect
+        val content = layout.nodes.getValue(container).content
+        assertTrue(box.y > content.y)
+        assertEquals(content.x, box.x, 0.1f)
+        assertTrue(box.x + box.width <= content.x + content.width)
+    }
+
+    @Test
     fun `nested inline group flattens its words into the parent line`() {
         val group = inlineGroup().apply {
             children.add(span("bb cc"))

@@ -80,16 +80,16 @@ fun FormattedTextSpans(
     }
 }
 
-private fun List<FormattedTextStyle>.toModifier(): Modifier? {
-    if (isEmpty()) return null
-    val effects = filterNot { it is FormattedTextStyle.Scale }.map { it.toUiEffect() }
+internal fun List<FormattedTextStyle>.toModifier(extraEffects: List<UiTextEffect> = emptyList()): Modifier? {
+    if (isEmpty() && extraEffects.isEmpty()) return null
+    val effects = filterNot { it is FormattedTextStyle.Scale }.map { it.toUiEffect() } + extraEffects
     val scale = filterIsInstance<FormattedTextStyle.Scale>().fold(1f) { value, style -> value * style.value }
     var modifier = Modifier.textEffects(*effects.toTypedArray())
     if (scale != 1f) modifier = modifier.fontScale(scale)
     return modifier
 }
 
-private fun FormattedTextStyle.toUiEffect(): UiTextEffect = when (this) {
+internal fun FormattedTextStyle.toUiEffect(): UiTextEffect = when (this) {
     FormattedTextStyle.Bold -> Bold()
     FormattedTextStyle.Italic -> Italic()
     FormattedTextStyle.Underline -> Underline()

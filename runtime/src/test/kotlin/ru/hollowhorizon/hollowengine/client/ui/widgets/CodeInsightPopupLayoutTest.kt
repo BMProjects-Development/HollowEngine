@@ -7,6 +7,7 @@ import ru.hollowhorizon.hollowengine.client.ui.style.scrollable
 import ru.hollowhorizon.hollowengine.client.ui.text.UiTextFonts
 import ru.hollowhorizon.hollowengine.client.ui.text.UiTextLayouter
 import ru.hollowhorizon.hollowengine.common.scripting.ide.TokenType
+import ru.hollowhorizon.hollowengine.common.scripting.ide.DefinitionLocation
 import kotlin.test.*
 
 class CodeInsightPopupLayoutTest {
@@ -200,4 +201,100 @@ class CodeInsightPopupLayoutTest {
             }
         }
     }
+
+    @Test
+    fun `hover popup remains alive when moving into long documentation and scrolling`() = runBlocking {
+        val text = "val target = HoverName"
+        val symbolStart = text.indexOf("HoverName")
+        val state = TextFieldState(text, multiline = true)
+        val provider = UiHoverInfoProvider { context ->
+            if (context.caret in symbolStart until text.length) {
+                UiTextHoverInfo(symbolStart, text.length, "HoverName: String",
+                    (1..30).joinToString("\n\n") { "Paragraph $it with **formatted documentation**." })
+            } else null
+        }
+        val pointerX = UiTextLayouter.measureTextWidth(text.substring(0, symbolStart + 2), state.fontSize, state.fontFamily)
+        HollowUiSurface().use { surface ->
+            surface.setContent {
+                EditableTextField(state, modifier = Modifier.size(360.px, 100.px), insight = UiCodeInsight(hover = provider))
+            }
+            var time = 0L
+            fun frame(x: Float, y: Float): HollowUiFrame = surface.frame(400f, 160f, x, y, time.also { time += 16_000_000L })
+            repeat(3) { frame(pointerX, state.fontSize / 2f) }
+            delay(1_100)
+            var current = frame(pointerX, state.fontSize / 2f)
+            repeat(4) { current = frame(pointerX, state.fontSize / 2f) }
+            var popup = assertNotNull(current.nodeByIdentifier("editable-text-field-hover-info"))
+            val rect = current.layout[popup].rect
+            assertTrue(current.layout[popup].scrollRange.y > 0f, "long documentation must scroll")
+            assertTrue(rect.height <= 160f * 0.7f + 1f, "hover must leave room for the editor: $rect")
+            val x = rect.x + rect.width / 2f
+            val y = rect.y + rect.height / 2f
+            repeat(4) { current = frame(x, y) }
+            delay(300)
+            current = frame(x, y)
+            popup = assertNotNull(current.nodeByIdentifier("editable-text-field-hover-info"))
+            val before = current.layout[popup].scrollOffset.y
+            surface.runtime.mouseScrolled(x, y, 0f, -3f, 0)
+            repeat(5) { current = frame(x, y) }
+            popup = assertNotNull(current.nodeByIdentifier("editable-text-field-hover-info"))
+            assertTrue(current.layout[popup].scrollOffset.y > before, "scroll must reach the popup")
+            repeat(3) { frame(-1f, -1f) }
+            delay(300)
+            repeat(4) { current = frame(-1f, -1f) }
+            delay(300)
+            repeat(4) { current = frame(-1f, -1f) }
+            assertNull(current.nodeByIdentifier("editable-text-field-hover-info"))
+        }
+    }
+
+    @Test
+    fun `mapped documentation symbol navigates through hover and a forged token is inert`() = runBlocking {
+        val text = "val target = HoverName"
+        val symbolStart = text.indexOf("HoverName")
+        val state = TextFieldState(text, multiline = true)
+        val destination = DefinitionLocation("scripts/owner.kts", 42)
+        val opened = mutableListOf<DefinitionLocation>()
+        val provider = UiHoverInfoProvider { context ->
+            if (context.caret in symbolStart until text.length) UiTextHoverInfo(
+                symbolStart, text.length, "HoverName: String",
+                "[Declaration](he-doc:0) [Forged](he-doc:1)",
+                documentationLinks = mapOf("he-doc:0" to destination),
+            ) else null
+        }
+        val pointerX = UiTextLayouter.measureTextWidth(text.substring(0, symbolStart + 2), state.fontSize, state.fontFamily)
+        HollowUiSurface().use { surface ->
+            surface.setContent {
+                EditableTextField(state, modifier = Modifier.size(360.px, 100.px),
+                    insight = UiCodeInsight(hover = provider, onDocumentationLink = { opened += it }))
+            }
+            var tick = 0L
+            fun frame(x: Float, y: Float) = surface.frame(400f, 160f, x, y, ++tick * 16_000_000L)
+            repeat(3) { frame(pointerX, state.fontSize / 2f) }
+            delay(1_100)
+            var current = frame(pointerX, state.fontSize / 2f)
+            repeat(4) { current = frame(pointerX, state.fontSize / 2f) }
+            for (label in listOf("Forged", "Declaration")) {
+                val span = current.nodes.filterIsInstance<SpanNode>().single { it.text == label }
+                val rect = current.layout[span].rect
+                val x = rect.x + rect.width / 2
+                val y = rect.y + rect.height / 2
+                repeat(3) { current = frame(x, y) }
+                surface.runtime.mouseClicked(x, y, 0)
+                surface.runtime.mouseReleased(x, y, 0)
+                current = frame(x, y)
+            }
+            assertEquals(listOf(destination), opened)
+        }
+    }
+
+    @Test
+    fun `documentation links do not launch local files or commands`() {
+        assertTrue(isSafeMarkdownLink("https://example.org/docs"))
+        assertTrue(isSafeMarkdownLink("http://example.org/test"))
+        for (link in listOf("file:///tmp/x", "javascript:alert(1)", "https://user@example.org", "[symbol]", "https:invalid")) {
+            assertFalse(isSafeMarkdownLink(link), link)
+        }
+    }
+
 }

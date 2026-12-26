@@ -877,6 +877,10 @@ internal fun demoStylesheet() =
         height: 16px;
     }
 
+    .svg-sample {
+        gap: 6px;
+    }
+
     .shape-clip-card {
         padding: 0px;
     }

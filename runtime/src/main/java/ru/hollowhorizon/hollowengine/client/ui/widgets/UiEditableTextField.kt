@@ -79,6 +79,13 @@ internal class EditableFieldLayout(
 
     internal fun documentOffsetAtY(y: Float): Int = lines.getOrNull(lineAtY(y))?.start ?: 0
 
+    internal fun documentYAtOffset(offset: Int): Float {
+        if (lines.isEmpty()) return 0f
+        var index = lines.lineIndex(offset).coerceIn(0, lines.lastIndex)
+        while (index in hiddenLines && index > 0) index--
+        return offsets[index]
+    }
+
     /**
      * The inclusive index band whose rows fall within the scrolled viewport (plus overscan),
      * snapped outwards to a block boundary.
@@ -574,6 +581,7 @@ fun EditableTextField(
     DisposableEffect(state) {
         onDispose {
             state.offsetAtPoint = null
+            state.scrollLayout = null
             state.clearDropPreview()
             pointerState.cancelDrag()
         }
@@ -581,6 +589,7 @@ fun EditableTextField(
     SideEffect {
         completion.contributor = insight.completions
         completion.onFrame(insight.completionRevision)
+        state.scrollLayout = layout
         state.offsetAtPoint = { rootX, rootY ->
             val viewport = scrollState.viewport
             layout.offsetAt(
@@ -750,6 +759,7 @@ fun EditableTextField(
             hoverTarget = codeHoverTarget,
             signatureProvider = insight.signatureHelp,
             hoverProvider = insight.hover,
+            onDocumentationLink = insight.onDocumentationLink,
             revision = insight.revision,
             layout = layout,
             scrollState = scrollState,

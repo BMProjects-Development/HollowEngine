@@ -25,7 +25,7 @@ internal fun parseSvgCssRules(root: Element): List<SvgCssRule> {
 }
 
 internal fun Element.resolveSvgStyle(parent: UiSvgStyle, rules: List<SvgCssRule>): UiSvgStyle {
-    var style = parent
+    var style = if (parent.clipPath == null && parent.mask == null) parent else parent.copy(clipPath = null, mask = null)
     rules.forEach { rule ->
         if (rule.selectors.any(::matchesSimpleSelector)) style = style.applySvgDeclarations(rule.declarations)
     }
@@ -49,6 +49,7 @@ internal fun UiSvgStyle.applySvgDeclarations(declarations: Map<String, String>):
             }
 
             "fill-rule" -> style.copy(fillRule = parseFillRule(value, style.fillRule))
+            "clip-rule" -> style.copy(clipRule = parseFillRule(value, style.clipRule))
             "stroke" -> if (value.startsWith("url(", ignoreCase = true)) {
                 style.copy(strokeRef = value)
             } else {
@@ -65,7 +66,10 @@ internal fun UiSvgStyle.applySvgDeclarations(declarations: Map<String, String>):
             )
 
             "font-family" -> style.copy(fontFamily = normalizeFontFamily(value))
-            "font-size" -> style.copy(fontSize = parseSvgLength(value) ?: style.fontSize)
+            "font-size" -> style.copy(fontSize = svgTextLength(value, style.fontSize, style.fontSize) ?: style.fontSize)
+            "font-weight" -> style.copy(bold = value == "bold" || value == "bolder" || (value.toIntOrNull() ?: 0) >= 600)
+            "font-style" -> style.copy(italic = value == "italic" || value == "oblique")
+            "letter-spacing" -> style.copy(letterSpacing = svgTextLength(value, style.fontSize, style.fontSize) ?: 0f)
             "text-anchor" -> style.copy(textAnchor = parseTextAnchor(value, style.textAnchor))
             "display" -> style.copy(display = value.lowercase() != "none")
             "visibility" -> style.copy(visibility = value.lowercase() != "hidden" && value.lowercase() != "collapse")
@@ -291,6 +295,7 @@ private fun normalizeFontFamily(value: String): String {
 private val presentationAttributes = listOf(
     "fill",
     "fill-rule",
+    "clip-rule",
     "stroke",
     "stroke-width",
     "stroke-linecap",
@@ -301,6 +306,9 @@ private val presentationAttributes = listOf(
     "stroke-opacity",
     "font-family",
     "font-size",
+    "font-weight",
+    "font-style",
+    "letter-spacing",
     "text-anchor",
     "display",
     "visibility",

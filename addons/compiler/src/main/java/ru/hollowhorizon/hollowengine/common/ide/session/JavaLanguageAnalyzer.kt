@@ -5,6 +5,8 @@ import com.intellij.openapi.project.Project
 import com.intellij.psi.*
 import com.intellij.psi.util.PsiTreeUtil
 import ru.hollowhorizon.hollowengine.common.ide.session.definition.LibraryNavigation
+import ru.hollowhorizon.hollowengine.common.ide.session.insight.documentationComment
+import ru.hollowhorizon.hollowengine.common.ide.session.insight.documentationPresentation
 import ru.hollowhorizon.hollowengine.common.ide.session.structure.javaEditorStructure
 import ru.hollowhorizon.hollowengine.common.ide.session.structure.javaGutterTargets
 import ru.hollowhorizon.hollowengine.common.scripting.ide.*
@@ -65,7 +67,9 @@ internal class JavaLanguageAnalyzer(
         val target = reference.resolvedTarget() ?: return@synchronized null
         val range = reference.referenceNameElement?.textRange ?: reference.textRange
         val presentation = target.presentation()?.takeIf(String::isNotBlank) ?: return@synchronized null
-        HoverInfo(range.startOffset, range.endOffset, presentation)
+        val docs = target.documentationComment().documentationPresentation(navigation::definitionFor)
+        HoverInfo(range.startOffset, range.endOffset, presentation, documentation = docs?.markdown,
+            documentationLinks = docs?.links.orEmpty())
     }
 
     override fun occurrences(name: String, text: String, offset: Int): List<OccurrenceRange> = synchronized(lock) {

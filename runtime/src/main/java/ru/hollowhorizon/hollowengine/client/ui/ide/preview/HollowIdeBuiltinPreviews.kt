@@ -7,6 +7,7 @@ import ru.hollowhorizon.hollowengine.client.ui.ide.recipe.isRecipeFile
 
 internal fun HollowIdePreviewRegistry.registerBuiltinPreviews() {
     register(languageTablePreview)
+    register(markdownFilePreview)
     register(
         HollowIdeFilePreview(
             id = "sounds",

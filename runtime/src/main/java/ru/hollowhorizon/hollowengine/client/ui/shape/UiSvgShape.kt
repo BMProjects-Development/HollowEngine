@@ -4,13 +4,14 @@ import net.minecraft.resources.ResourceLocation
 import org.w3c.dom.Element
 import org.w3c.dom.Node
 import org.xml.sax.InputSource
+import org.xml.sax.helpers.DefaultHandler
+import ru.hollowhorizon.hollowengine.HollowEngine
 import ru.hollowhorizon.hollowengine.client.ui.HollowUiResourceAccess
 import ru.hollowhorizon.hollowengine.client.ui.UiColor
 import ru.hollowhorizon.hollowengine.client.ui.layout.UiRect
 import ru.hollowhorizon.hollowengine.client.ui.style.UiPaint
 import java.awt.Font
 import java.awt.GraphicsEnvironment
-import java.awt.font.FontRenderContext
 import java.io.StringReader
 import java.util.*
 import javax.xml.parsers.DocumentBuilderFactory
@@ -20,6 +21,8 @@ data class UiSvgPathDocument(
     val path: UiPath,
     val viewBox: UiRect,
     val elements: List<UiSvgPathElement> = listOf(UiSvgPathElement(path)),
+    val intrinsicWidth: Float = viewBox.width,
+    val intrinsicHeight: Float = viewBox.height,
 ) {
     /** The shape of each of [elements], in the same order. */
     internal val shapes: List<SvgPathShape> by lazy { elements.map { SvgPathShape(it.path, viewBox) } }
@@ -37,12 +40,17 @@ data class SvgResourceShape(
 object UiSvgResourceLoader {
     private val cache = mutableMapOf<ResourceLocation, CachedSvgDocument>()
 
+    @Synchronized
     fun load(location: ResourceLocation): UiSvgPathDocument {
         val version = HollowUiResourceAccess.version(location)
         val cached = cache[location]
         if (cached != null && cached.version == version) return cached.document
 
-        val document = SvgFileParser.parse(HollowUiResourceAccess.readText(location), location)
+        val document = try {
+            SvgFileParser.parse(HollowUiResourceAccess.readText(location), location)
+        } catch (failure: Exception) {
+            missingSvg(location, failure.message ?: failure.javaClass.simpleName)
+        }
         cache[location] = CachedSvgDocument(version, document)
         return document
     }
@@ -53,11 +61,19 @@ object UiSvgResourceLoader {
     )
 }
 
+private fun missingSvg(location: ResourceLocation?, reason: String): UiSvgPathDocument {
+    val summary = reason.take(240).lineSequence().first()
+    HollowEngine.LOGGER.warn("Using placeholder for SVG '{}': {}", location ?: "<inline>", summary)
+    val cross = SvgPathParser.parse("M2 4L4 2L8 6L12 2L14 4L10 8L14 12L12 14L8 10L4 14L2 12L6 8Z")
+    val element = UiSvgPathElement(cross, UiSvgStyle(fill = UiColor.White))
+    return UiSvgPathDocument(cross, UiRect(0f, 0f, 16f, 16f), listOf(element))
+}
+
 object SvgFileParser {
     fun parse(source: String): UiSvgPathDocument = parse(source, baseLocation = null)
 
     internal fun parse(source: String, baseLocation: ResourceLocation?): UiSvgPathDocument {
-        return SvgParseSession(source, baseLocation, emptySet()).parse()
+        return SvgParseSession(source, baseLocation, emptySet()).use { it.parse() }
     }
 }
 
@@ -71,21 +87,35 @@ private class SvgParseSession(
     source: String,
     private val baseLocation: ResourceLocation?,
     private val externalStack: Set<ResourceLocation>,
-) {
+    private val resources: SvgResources = SvgResources(),
+    private val depth: Int = 0,
+) : AutoCloseable {
     private val root = parseRoot(source)
     private val cssRules = parseSvgCssRules(root)
     private val idIndex = buildIdIndex(root)
-    private val viewBox = parseViewBox(root)
+    private val viewBox = parseViewBox(root).also { box ->
+        require(box.x.isFinite() && box.y.isFinite() && box.width.isFinite() && box.height.isFinite() &&
+                box.width > 0f && box.height > 0f) { "Invalid SVG viewBox" }
+    }
+    private val text = SvgTextLayout(root, viewBox, cssRules)
+
+    override fun close() = text.close()
 
     fun parse(): UiSvgPathDocument {
         require(root.svgName() == "svg") { "Expected <svg> root, got <${root.tagName}>" }
-        val elements = collect(root, SvgContext(isRoot = true))
-        val path = combineSvgPaths(elements.map { it.path })
-        require(!path.isEmpty()) { "SVG file does not contain drawable geometry" }
-        return UiSvgPathDocument(path = path, viewBox = viewBox, elements = elements)
+        val contours = collect(root, SvgContext(isRoot = true))
+        val elements = contours.filter { it.isPainted }
+        val silhouette = combineSvgPaths(elements.map { it.path })
+        val path = if (silhouette.isEmpty()) UiPath(contours.flatMap { it.path.commands }) else silhouette
+        if (path.isEmpty()) return missingSvg(baseLocation, "SVG contains no drawable geometry")
+        val width = root.svgLength("width", viewBox.width) ?: viewBox.width
+        val height = root.svgLength("height", viewBox.height) ?: viewBox.height
+        require(width.isFinite() && height.isFinite() && width > 0f && height > 0f) { "Invalid SVG size" }
+        return UiSvgPathDocument(path, viewBox, elements, width, height)
     }
 
     private fun collect(element: Element, context: SvgContext): List<UiSvgPathElement> {
+        resources.visit()
         val name = element.svgName()
         if (name in ignoredElements) return emptyList()
         if (name in definitionElements && context.renderDefinitions.not()) return emptyList()
@@ -94,7 +124,10 @@ private class SvgParseSession(
         if (!style.display || !style.visibility || style.opacity <= 0f) return emptyList()
 
         val transform = context.transform * element.localTransform(context.isRoot)
-        val next = context.copy(style = style, transform = transform, isRoot = false)
+        // Resolve in the owner's coordinate system, before children apply their own transforms.
+        val clip = resolveClip(style, transform, context)
+        if (clip?.isEmpty() == true) return emptyList()
+        val next = context.copy(style = style, transform = transform, clip = clip, isRoot = false)
         return when (name) {
             "path" -> pathElement(element, next)
             "rect" -> primitiveElement(element, next) { rectPrimitive(element) }
@@ -103,8 +136,11 @@ private class SvgParseSession(
             "line" -> primitiveElement(element, next) { linePrimitive(element) }
             "polyline" -> primitiveElement(element, next) { pointsPrimitive(element, close = false) }
             "polygon" -> primitiveElement(element, next) { pointsPrimitive(element, close = true) }
-            "text" -> textElement(element, next)
-            "image", "foreignobject" -> primitiveElement(element, next) { boxPrimitive(element) }
+            "text" -> text.layout(element, style).flatMap { (path, runStyle) ->
+                listOfElement(element, next.copy(style = runStyle), path)
+            }
+            "image" -> imageElement(element, next)
+            "foreignobject" -> emptyList()
             "use" -> useElement(element, next)
             "svg", "g", "symbol", "clippath", "mask", "a" -> collectChildren(element, next)
             "filter", "lineargradient", "radialgradient", "pattern", "marker" -> emptyList()
@@ -114,7 +150,7 @@ private class SvgParseSession(
 
     private fun pathElement(element: Element, context: SvgContext): List<UiSvgPathElement> {
         val data = element.getAttribute("d").trim()
-        require(data.isNotEmpty()) { "SVG <path> element requires non-empty d attribute" }
+        if (data.isEmpty()) return emptyList()
         return listOfElement(element, context, SvgPathParser.parse(data))
     }
 
@@ -126,21 +162,31 @@ private class SvgParseSession(
         return listOfElement(element, context, builder())
     }
 
-    private fun textElement(element: Element, context: SvgContext): List<UiSvgPathElement> {
-        val text = element.textContent.orEmpty()
-        if (text.isBlank()) return emptyList()
-        val font = resolveSvgTextFont(context.style.fontFamily, context.style.fontSize)
-        val vector = font.createGlyphVector(fontRenderContext, text)
-        val bounds = vector.visualBounds
-        val x = element.svgLength("x") ?: 0f
-        val y = element.svgLength("y") ?: 0f
-        val anchorOffset = when (context.style.textAnchor) {
-            UiSvgTextAnchor.START -> 0.0
-            UiSvgTextAnchor.MIDDLE -> -bounds.width * 0.5 - bounds.x
-            UiSvgTextAnchor.END -> -bounds.width - bounds.x
+    private fun imageElement(element: Element, context: SvgContext): List<UiSvgPathElement> {
+        val href = element.href()
+        val data = resources.image(href, baseLocation, depth) ?: return emptyList()
+        val x = element.svgLength("x", viewBox.width) ?: 0f
+        val y = element.svgLength("y", viewBox.height) ?: 0f
+        val width = element.svgLength("width", viewBox.width)
+        val height = element.svgLength("height", viewBox.height)
+        fun transform(w: Float, h: Float) = context.transform * element.imageTransform(x, y, width ?: w, height ?: h, w, h)
+        if (data.svg) {
+            return SvgParseSession(data.bytes.decodeToString(), data.location, externalStack, resources, depth + 1).use { nested ->
+                val box = nested.viewBox
+                val placement = transform(box.width, box.height) * UiSvgTransform.translation(-box.x, -box.y)
+                val imageContext = SvgContext(transform = placement, clip = context.clip, isRoot = true)
+                nested.collect(nested.root, imageContext).map { child ->
+                    child.copy(paint = child.paint.withSvgOpacity(context.style.opacity))
+                }
+            }
         }
-        val path = vector.getOutline((x + anchorOffset).toFloat(), y).toUiPath()
-        return listOfElement(element, context, path)
+        val pixels = resources.bitmaps.decode(data.bytes) ?: return emptyList()
+        val w = pixels.width.toFloat()
+        val h = pixels.height.toFloat()
+        val placement = transform(w, h)
+        val clipped = context.clipPath(rectPath(0f, 0f, w, h).transformed(placement))
+        val bitmap = UiSvgBitmap.create(pixels, placement, clipped) ?: return emptyList()
+        return listOf(UiSvgPathElement(clipped, context.style, element.svgId(), UiPaint.None, bitmap = bitmap))
     }
 
     private fun useElement(element: Element, context: SvgContext): List<UiSvgPathElement> {
@@ -182,14 +228,16 @@ private class SvgParseSession(
             )
         }
 
+        if (baseLocation == null || depth >= MaxSvgDepth) return emptyList()
         val location = resolveExternalLocation(reference.locationPart)
         require(location !in externalStack) { "Circular external SVG reference '$href'" }
         val external = SvgParseSession(
             source = HollowUiResourceAccess.readText(location),
             baseLocation = location,
             externalStack = externalStack + location,
+            resources = resources, depth = depth + 1,
         )
-        return external.collectExternal(reference.id, context, viewportWidth, viewportHeight)
+        return external.use { it.collectExternal(reference.id, context, viewportWidth, viewportHeight) }
     }
 
     private fun collectExternal(
@@ -204,9 +252,13 @@ private class SvgParseSession(
     }
 
     private fun listOfElement(element: Element, context: SvgContext, sourcePath: UiPath): List<UiSvgPathElement> {
-        if (sourcePath.isEmpty()) return emptyList()
+        if (sourcePath.commands.none { it !is UiPathCommand.MoveTo && it != UiPathCommand.Close }) return emptyList()
         val id = element.svgId()
         val result = mutableListOf<UiSvgPathElement>()
+        if (context.clipGeometry) {
+            appendElementPath(result, sourcePath.withFillRule(context.style.clipRule), context, id, UiPaint.None)
+            return result
+        }
         val bounds = sourcePath.bounds()
 
         val fill = svgPaint(context.style.fillRef, context, bounds, context.style.fillAlpha())
@@ -220,6 +272,8 @@ private class SvgParseSession(
             ?: context.style.strokeColor()?.let(UiPaint::Color)
         if (strokePath != null && stroke != null) {
             appendElementPath(result, strokePath, context, id, stroke)
+        } else if (fill == null) {
+            appendElementPath(result, sourcePath, context, id, UiPaint.None)
         }
 
         return result
@@ -242,8 +296,8 @@ private class SvgParseSession(
         id: String?,
         paint: UiPaint,
     ) {
-        val transformed = sourcePath.transformed(context.transform)
-        val clipped = applyClipAndMask(transformed, context)
+        val transformed = sourcePath.displacedBy(context.style.filter, idIndex::get).transformed(context.transform)
+        val clipped = context.clipPath(transformed)
         if (!clipped.isEmpty()) {
             result += UiSvgPathElement(
                 path = clipped,
@@ -255,24 +309,31 @@ private class SvgParseSession(
         }
     }
 
-    private fun applyClipAndMask(path: UiPath, context: SvgContext): UiPath {
-        val clipReference = parseUrlReference(context.style.clipPath)
-        val maskReference = parseUrlReference(context.style.mask)
-        var result = path
-        if (clipReference != null) referencePathOrNull(clipReference, context, luminance = false)?.let {
-            result = result.intersectedWith(it)
+    private fun resolveClip(style: UiSvgStyle, transform: UiSvgTransform, context: SvgContext): UiPath? {
+        if (style.clipPath == null && style.mask == null) return context.clip
+        var result = context.clip
+        fun intersect(reference: String?, luminance: Boolean) {
+            val href = parseUrlReference(reference) ?: return
+            val definition = SvgContext(
+                transform = transform,
+                referenceStack = context.referenceStack,
+                clipGeometry = !luminance,
+            )
+            val path = referencePathOrNull(href, definition, luminance) ?: return
+            result = result?.intersectedWith(path) ?: path
         }
-        if (maskReference != null) referencePathOrNull(maskReference, context, luminance = true)?.let {
-            result = result.intersectedWith(it)
-        }
+        intersect(style.clipPath, luminance = false)
+        intersect(style.mask, luminance = true)
         return result
     }
 
     private fun referencePathOrNull(href: String, context: SvgContext, luminance: Boolean): UiPath? {
         return runCatching {
-            val elements = collectReference(href, context.copy(style = context.style.withoutGeometryEffects()))
+            val elements = collectReference(href, context)
             if (!luminance) combineSvgPaths(elements.map { it.path })
-            else combineSvgMask(elements.map { it.path to (it.paint as? UiPaint.Color)?.color.orWhite() })
+            else combineSvgMask(elements.filter { it.isPainted }.map {
+                it.path to (it.paint as? UiPaint.Color)?.color.orWhite()
+            })
         }.getOrElse { error ->
             if (error.message?.contains("was not found") == true) null else throw error
         }
@@ -362,14 +423,6 @@ private class SvgParseSession(
         }
     }
 
-    private fun boxPrimitive(element: Element): UiPath {
-        val x = element.svgLength("x") ?: 0f
-        val y = element.svgLength("y") ?: 0f
-        val width = element.svgLength("width") ?: 0f
-        val height = element.svgLength("height") ?: 0f
-        return rectPath(x, y, width, height)
-    }
-
     private fun Element.localTransform(isRoot: Boolean): UiSvgTransform {
         var transform = UiSvgTransform.Identity
         if (!isRoot && svgName() == "svg") {
@@ -404,13 +457,19 @@ private class SvgParseSession(
     }
 }
 
+private val UiSvgPathElement.isPainted: Boolean get() = paint != UiPaint.None || bitmap != null
+
 private data class SvgContext(
     val style: UiSvgStyle = UiSvgStyle.Default,
     val transform: UiSvgTransform = UiSvgTransform.Identity,
+    val clip: UiPath? = null,
+    val clipGeometry: Boolean = false,
     val referenceStack: Set<String> = emptySet(),
     val isRoot: Boolean = false,
     val renderDefinitions: Boolean = false,
-)
+) {
+    fun clipPath(path: UiPath): UiPath = if (clip != null) path.intersectedWith(clip) else path
+}
 
 private data class SvgReference(
     val locationPart: String?,
@@ -440,6 +499,7 @@ private fun parseRoot(source: String): Element {
         disableFeature("http://apache.org/xml/features/nonvalidating/load-external-dtd", false)
     }
     return factory.newDocumentBuilder()
+        .apply { setErrorHandler(DefaultHandler()) }
         .parse(InputSource(StringReader(source)))
         .documentElement
 }
@@ -483,10 +543,6 @@ private fun Element.href(): String {
 
 private fun ResourceLocation?.orEmptyKey(): String {
     return this?.toString().orEmpty()
-}
-
-private fun UiSvgStyle.withoutGeometryEffects(): UiSvgStyle {
-    return copy(clipPath = null, mask = null, filter = null)
 }
 
 internal fun parseSvgResourceLocation(location: String): ResourceLocation {
@@ -571,4 +627,3 @@ private val genericFamilies = mapOf(
 private val ignoredElements = setOf("desc", "metadata", "style", "title", "stop")
 
 private val definitionElements = setOf("defs", "clippath", "mask", "symbol")
-private val fontRenderContext = FontRenderContext(null, true, true)

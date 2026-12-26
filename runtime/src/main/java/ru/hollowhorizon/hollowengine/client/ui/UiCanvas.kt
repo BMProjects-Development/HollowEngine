@@ -297,6 +297,21 @@ internal class UiCommandCanvasScope(
         }
         for (index in document.elements.indices) {
             val element = document.elements[index]
+            val bitmap = element.bitmap
+            if (bitmap != null) {
+                val destination = UiRect(
+                    contentRect.x + (bitmap.bounds.x - viewBox.x) * scaleX,
+                    contentRect.y + (bitmap.bounds.y - viewBox.y) * scaleY,
+                    bitmap.bounds.width * scaleX, bitmap.bounds.height * scaleY,
+                )
+                sink += DrawRawTextureCommand(
+                    node, destination.toCommandRect(), 0, opacity = opacity * element.style.opacity * tint.alpha,
+                    flipY = false, alpha = UiTextureAlpha.STRAIGHT,
+                    transform = layoutNode.worldTransform.translated(destination.x, destination.y),
+                    backfaceVisibility = backfaceVisibility, phase = phase, svgBitmap = bitmap,
+                )
+                continue
+            }
             if (element.paint === UiPaint.None) continue
             val shape = document.shapes[index]
             var blurRadius = 0f
