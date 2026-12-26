@@ -9,11 +9,11 @@ import net.irisshaders.iris.shaderpack.programs.ProgramSet;
 import net.irisshaders.iris.shaderpack.programs.ProgramSource;
 
 import java.io.IOException;
-import java.util.Map;
 import java.util.Optional;
 
 public interface IrisRenderingPipelineAccessor {
     ProgramSet getProgramSet();
+    Iterable<ShaderInstance> hollowengine$loadedShaders();
     RenderTargets hollowengine$renderTargets();
     void hollowengine$refreshSizes();
     void hollowengine$bindStorage();
@@ -23,8 +23,6 @@ public interface IrisRenderingPipelineAccessor {
     boolean hollowengine$blockIdsReady();
 
     void hollowengine$inheritBlockIds(IrisRenderingPipelineAccessor source);
-
-    Map<String, ShaderInstance> hollowengine$variants();
 
     void hollowengine$discardVariant(ShaderInstance shader);
 

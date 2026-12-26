@@ -1,12 +1,12 @@
 package ru.hollowhorizon.hollowengine.client.models.internal.rendering
 
 import com.mojang.blaze3d.platform.GlStateManager
-import net.minecraft.client.renderer.ShaderInstance
 import org.joml.Matrix3f
 import org.lwjgl.BufferUtils
 import org.lwjgl.opengl.GL33
 import org.lwjgl.opengl.GL44
 import ru.hollowhorizon.hollowengine.client.models.internal.utils.VboWrapper
+import ru.hollowhorizon.hollowengine.client.render.shaderpatch.ShaderBindings
 import java.nio.FloatBuffer
 import java.nio.IntBuffer
 
@@ -27,14 +27,13 @@ internal object StaticInstanceData {
     private val transforms by lazy { VboWrapper.createTextureBuffer() }
     private val attributes by lazy { VboWrapper.createArrayBuffer() }
     private val transformTexture by lazy { GL33.glGenTextures() }
-    private val texelLimit by lazy { GL33.glGetInteger(GL33.GL_MAX_TEXTURE_BUFFER_SIZE) }
 
     private var floats: FloatBuffer = BufferUtils.createFloatBuffer(HEADER_FLOATS * 64)
     private var ints: IntBuffer = BufferUtils.createIntBuffer(INTS_PER_INSTANCE * 16)
     private val normal = Matrix3f()
 
     /** One RGBA32F texel is four floats. The staging buffer also has a signed byte-size limit. */
-    fun batchLimit(slots: Int, texels: Int = texelLimit): Int {
+    fun batchLimit(slots: Int, texels: Int): Int {
         val stride = HEADER_TEXELS + SLOT_TEXELS.toLong() * slots
         val stagingLimit = Int.MAX_VALUE / (4 * Float.SIZE_BYTES)
         return (minOf(stagingLimit, texels) / stride).toInt()
@@ -68,18 +67,18 @@ internal object StaticInstanceData {
         attributes.uploadData(ints, GL33.GL_STREAM_DRAW)
     }
 
-    /** Points the instanced attributes [shader] declares at the shared buffer; called while a vertex array is built. */
-    fun pointInstanceAttributes(shader: ShaderInstance) {
+    /** Points the instanced attributes [bindings] declares at the shared buffer; called while a vertex array is built. */
+    fun pointInstanceAttributes(bindings: ShaderBindings) {
         attributes.bind()
-        pointInts(firstAttributeLocation(shader, "InstanceUV1", "iris_UV1"), 2, 0)
-        pointInts(firstAttributeLocation(shader, "InstanceUV2", "iris_UV2"), 2, 2)
-        pointInts(GL33.glGetAttribLocation(shader.id, "iris_Entity"), 3, 4)
-        pointInts(GL33.glGetAttribLocation(shader.id, "mc_Entity"), 3, 4)
+        pointInts(bindings.attributeLocation("InstanceUV1", "iris_UV1"), 2, 0)
+        pointInts(bindings.attributeLocation("InstanceUV2", "iris_UV2"), 2, 2)
+        pointInts(bindings.attributeLocation("iris_Entity"), 3, 4)
+        pointInts(bindings.attributeLocation("mc_Entity"), 3, 4)
     }
 
     /** A buffer texture stays attached as its storage is replaced for each batch. */
-    inline fun withTransforms(inputs: InstancingInputs, draw: () -> Unit) {
-        val unit = GL33.GL_TEXTURE0 + inputs.textureUnit
+    inline fun withTransforms(textureUnit: Int, draw: () -> Unit) {
+        val unit = GL33.GL_TEXTURE0 + textureUnit
         val previousBuffer = GL33.glGetInteger(GL44.GL_TEXTURE_BUFFER_BINDING)
         GL33.glActiveTexture(unit)
         val previousTexture = GL33.glGetInteger(GL33.GL_TEXTURE_BINDING_BUFFER)
@@ -88,7 +87,6 @@ internal object StaticInstanceData {
             GL33.glBindTexture(GL33.GL_TEXTURE_BUFFER, transformTexture)
             GL33.glTexBuffer(GL33.GL_TEXTURE_BUFFER, GL33.GL_RGBA32F, transforms.id)
             GL33.glActiveTexture(GlStateManager._getActiveTexture())
-            GL33.glUniform1i(inputs.transforms, inputs.textureUnit)
             draw()
         } finally {
             GL33.glActiveTexture(unit)

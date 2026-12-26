@@ -44,12 +44,7 @@ fun shaderPatch(
 /** The value is resolved on the consumer's tree. AST nodes cannot outlive one patch. */
 class ShaderExtension<T : Any>(val id: String)
 
-internal class ExtensionBinding<T : Any>(val resolve: ShaderPatchScope.() -> T)
-
-/** Link on the render thread. A binding lives exactly as long as its linked program. */
-fun interface ShaderResource {
-    fun link(programId: Int): Runnable?
-}
+internal class ExtensionBinding<T : Any>(val provider: ShaderPatch, val resolve: ShaderPatchScope.() -> T)
 
 internal object Inapplicable : RuntimeException(null, null, false, false)
 
@@ -64,7 +59,8 @@ class ShaderPatchScope internal constructor(
     private val extensions: Map<ShaderExtension<*>, ExtensionBinding<*>>,
 ) {
     private val trees = linkedMapOf<StageKey, GlslStage>()
-    internal val touched get() = trees.keys + added.keys
+    private var exportedStages: Set<StageKey> = emptySet()
+    internal val touched get() = trees.keys + added.keys + exportedStages
     internal val resources = linkedSetOf<ShaderResource>()
     internal val exports = linkedMapOf<ShaderExtension<*>, ExtensionBinding<*>>()
     private val added = linkedMapOf<StageKey, String>()
@@ -78,6 +74,18 @@ class ShaderPatchScope internal constructor(
     fun resource(resource: ShaderResource) {
         resources += resource
     }
+
+    inline fun <reified T : Any> uniform(name: String, count: Int = 1): ShaderParameter<T> =
+        shaderParameter<T>(name, T::class, false, count).also(::resource)
+
+    inline fun <reified T : Any> attribute(name: String): ShaderParameter<T> =
+        shaderParameter<T>(name, T::class, true, 1).also(::resource)
+
+    fun samplerBuffer(name: String, minimumTexels: Int = 1): BufferSampler =
+        BufferSampler(name, minimumTexels).also(::resource)
+
+    /** Resolve locations once at link time and return the update to run when the shader is bound. */
+    fun onLink(bind: (ShaderBindings) -> Runnable?) = resource(ShaderBinder(bind))
 
     fun hasStage(program: String, stage: ShaderStage): Boolean =
         StageKey(program, stage).let { it in input.keys || it in added }
@@ -119,20 +127,34 @@ class ShaderPatchScope internal constructor(
     fun <T : Any> expose(point: ShaderExtension<T>, resolve: ShaderPatchScope.() -> T) {
         require(point.id in patch.provides) { "Undeclared extension: ${point.id}" }
         require(point !in exports && point !in extensions) { "Duplicate extension: ${point.id}" }
-        resolve()
-        exports[point] = ExtensionBinding(resolve)
+        exports[point] = ExtensionBinding(patch, resolve)
     }
 
+    private var resolving = patch
+
     fun <T : Any> extension(point: ShaderExtension<T>): T {
-        require(point.id in patch.requires) { "Undeclared dependency: ${point.id}" }
+        require(point.id in resolving.requires) { "Undeclared dependency: ${point.id}" }
         @Suppress("UNCHECKED_CAST")
         val binding = extensions[point] as? ExtensionBinding<T>
-        return requireNotNull(binding) { "Missing extension: ${point.id}" }.resolve.invoke(this)
+        requireNotNull(binding) { "Missing extension: ${point.id}" }
+        val caller = resolving
+        resolving = binding.provider
+        return try {
+            binding.resolve.invoke(this)
+        } finally {
+            resolving = caller
+        }
     }
 
     internal fun finish(): Map<StageKey, String> {
-        require(trees.isNotEmpty() || added.isNotEmpty()) { "No shader stages selected" }
-        return added + trees.mapValues { it.value.print() }.filter { (key, source) -> key in added || source != input[key] }
+        require(trees.isNotEmpty() || added.isNotEmpty() || exports.isNotEmpty()) { "No shader stages selected" }
+        val changes = added + trees.mapValues { it.value.print() }.filter { (key, source) -> key in added || source != input[key] }
+        if (exports.isNotEmpty()) {
+            val output = if (changes.isEmpty()) this else ShaderPatchScope(patch, backend, input.overlay(changes), extensions)
+            for (binding in exports.values) binding.resolve.invoke(output)
+            if (output !== this) exportedStages = output.touched
+        }
+        return changes
     }
 }
 

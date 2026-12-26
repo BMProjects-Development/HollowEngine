@@ -15,16 +15,11 @@ import ru.hollowhorizon.hollowengine.common.scene.LightSource
 
 private const val RANGE_LANG = "hollowengine.component.hollowengine.light.range"
 
-/** A detached document may have only the explicit range of a light saved before modes were introduced. */
 internal class LightRangeEdit(private val config: ComponentConfig) {
     private val range = config.type.schema.property(LightSource::range.name)
     private val mode = config.type.schema.property(LightSource::autoRange.name)
     val overridden = mode in config || range in config
-    val automatic = when {
-        mode in config -> config[LightSource::autoRange]
-        range in config && config[range] != null -> false
-        else -> config[mode] as? Boolean ?: true
-    }
+    val automatic = config[mode] as? Boolean ?: true
     val calculated = LightSource.automaticRange(
         config[LightSource::intensity.name] as? Float ?: LightSource.DEFAULT_INTENSITY,
     )

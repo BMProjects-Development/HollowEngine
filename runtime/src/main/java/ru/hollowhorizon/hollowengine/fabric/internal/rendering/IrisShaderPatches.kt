@@ -1,14 +1,18 @@
 package ru.hollowhorizon.hollowengine.fabric.internal.rendering
 
 import net.irisshaders.iris.Iris
+import net.irisshaders.iris.gl.program.GlUniform1iCall
 import net.irisshaders.iris.pipeline.IrisRenderingPipeline
 import net.irisshaders.iris.shaderpack.loading.ProgramArrayId
 import net.irisshaders.iris.shaderpack.loading.ProgramId
 import net.irisshaders.iris.shaderpack.programs.ComputeSource
 import net.irisshaders.iris.shaderpack.programs.ProgramSet
 import net.irisshaders.iris.shaderpack.programs.ProgramSource
-import net.minecraft.client.renderer.ShaderInstance
+import org.lwjgl.opengl.GL20.glGetAttribLocation
+import org.lwjgl.opengl.GL20.glGetUniformLocation
 import ru.hollowhorizon.hollowengine.LOGGER
+import ru.hollowhorizon.hollowengine.bridge.client.ShaderSamplers
+import ru.hollowhorizon.hollowengine.client.models.internal.MATERIAL_SAMPLERS
 import ru.hollowhorizon.hollowengine.client.render.shaderpatch.*
 import ru.hollowhorizon.hollowengine.fabric.internal.IrisHelper
 import ru.hollowhorizon.hollowengine.fabric.internal.accessors.IrisRenderingPipelineAccessor
@@ -27,41 +31,82 @@ internal object IrisShaderPatches : IrisShaderBridge {
     ): IrisRenderingPipeline {
         val sources = original.sources()
         val plan = ShaderPatches.plan(ShaderBackend.IRIS, sources, Iris.getCurrentPackName())
-        if (plan.accepted.isEmpty()) return withBindings(original) { factory.apply(original) }
+        if (plan.accepted.isEmpty()) return createPipeline(original, factory)
         val patched = try {
             if (plan.changes.isEmpty()) original else original.patched(sources, plan.changes)
         } catch (failure: Exception) {
             LOGGER.warn("Could not assemble Iris shader patches {}", plan.applied, failure)
-            return withBindings(original) { factory.apply(original) }
+            return createPipeline(original, factory)
         }
         plans[patched] = plan
         return try {
-            withBindings(patched) { factory.apply(patched) }
+            createPipeline(patched, factory)
         } catch (failure: Exception) {
             plans.remove(patched)
-            LOGGER.warn("Iris rejected {}. Restoring the original shader pack.", plan.applied, failure)
-            withBindings(original) { factory.apply(original) }
+            // Iris owns the fallback and cleanup of resources allocated by an incomplete constructor.
+            LOGGER.warn("Iris rejected shader patches {}. Deferring to Iris fallback.", plan.applied)
+            throw failure
         }
     }
 
-    override fun createPrograms(pipeline: IrisRenderingPipeline): Map<String, ShaderInstance> = try {
-        val set = (pipeline as IrisRenderingPipelineAccessor).programSet
-        IrisPipelinePrograms.build(pipeline, set, plans[set])
-    } catch (failure: Exception) {
-        LOGGER.warn("Could not build shader variants for {}", Iris.getCurrentPackName(), failure)
-        emptyMap()
+    override fun createPrograms(pipeline: IrisRenderingPipeline) {
+        try {
+            val set = (pipeline as IrisRenderingPipelineAccessor).programSet
+            IrisPipelinePrograms.build(pipeline, set, plans[set])
+        } catch (failure: Exception) {
+            LOGGER.warn("Could not build shader variants for {}", Iris.getCurrentPackName(), failure)
+        }
     }
 
-    override fun link(program: Int): Runnable? {
+    override fun link(program: Int, reserved: Set<Int>, calls: List<GlUniform1iCall>, target: ShaderSamplers.Holder) {
+        val assignments = calls.associate { it.location() to it.value() }
+        val textures = buildMap {
+            if (assignments.isNotEmpty()) for (name in MATERIAL_SAMPLERS) {
+                val location = glGetUniformLocation(program, name)
+                assignments[location]?.let { put(name, it) }
+            }
+        }
+        target.`hollowengine$setLayout`(ShaderSamplers.Layout(reserved, assignments, textures))
         val resources = LinkedShaderPatches.pipelineBindings ?: run {
-            val current = IrisHelper.currentPipeline() as? IrisRenderingPipelineAccessor ?: return null
-            plans[current.programSet]?.resources ?: return null
+            val current = IrisHelper.currentPipeline() as? IrisRenderingPipelineAccessor ?: return
+            plans[current.programSet]?.resourceGroups ?: return
         }
-        return resources.bindProgram(program)
+        if (resources.isEmpty()) return
+        val host = HostSamplers(reserved, assignments)
+
+        // Iris builds unrelated programs in the same scope. Validate each participating contract in full.
+        val required = resources.filter { group ->
+            group.any { input ->
+                input is ShaderInput && (if (input.attribute) glGetAttribLocation(program, input.name)
+                else glGetUniformLocation(program, input.name)) >= 0
+            }
+        }.flatten().toSet()
+        if (required.isEmpty()) return
+        val bindings = ShaderBindings.resolve(program, required, host)
+        target.`hollowengine$setBindings`(bindings.updates(required))
     }
 
-    fun <T> withBindings(set: ProgramSet, build: () -> T): T =
-        LinkedShaderPatches.withPipelineBindings(plans[set]?.resources.orEmpty(), build)
+    fun createPipeline(
+        set: ProgramSet,
+        factory: Function<ProgramSet, IrisRenderingPipeline>,
+    ): IrisRenderingPipeline {
+        val plan = plans[set]
+        val pipeline = LinkedShaderPatches.withPipelineBindings(plan?.resourceGroups.orEmpty()) { factory.apply(set) }
+        if (plan == null) return pipeline
+        try {
+            for (shader in (pipeline as IrisRenderingPipelineAccessor).`hollowengine$loadedShaders`()) {
+                requireLinkedProgram(shader.id)
+            }
+        } catch (failure: Exception) {
+            try {
+                pipeline.destroy()
+            } catch (cleanup: Exception) {
+                failure.addSuppressed(cleanup)
+            }
+            throw failure
+        }
+        return pipeline
+    }
 }
 
 internal fun ProgramSource.stages(): Map<StageKey, String> = buildMap {

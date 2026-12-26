@@ -73,7 +73,12 @@ open class EventHandler<T : Event> {
         subscriptions = emptyArray()
     }
 
-    open fun post(event: T): T {
+    open fun post(event: T): T = dispatch(event) { it(event) }
+
+    /** Allows an event to isolate contributions while sharing the ordinary subscription order and filters. */
+    protected fun postEach(event: T, deliver: (EventListener<T>) -> Unit): T = dispatch(event, deliver)
+
+    private inline fun dispatch(event: T, deliver: (EventListener<T>) -> Unit): T {
         val current = subscriptions
         val cancellable = event as? Cancellable
         var postingSide: LogicalSide? = null
@@ -86,7 +91,7 @@ open class EventHandler<T : Event> {
             }
             if (subscription.job?.isActive == false) continue
 
-            subscription.listener(event)
+            deliver(subscription.listener)
             if (cancellable?.isCanceled == true) break
         }
         return event

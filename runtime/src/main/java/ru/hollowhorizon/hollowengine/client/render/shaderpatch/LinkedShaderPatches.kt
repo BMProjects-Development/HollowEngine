@@ -4,8 +4,8 @@ import org.lwjgl.opengl.GL20.*
 import org.lwjgl.opengl.GL30.glBindFragDataLocation
 import org.lwjgl.system.MemoryStack
 import ru.hollowhorizon.hollowengine.LOGGER
-import ru.hollowhorizon.hollowengine.client.render.shaderpatch.ast.ShaderPreprocessor
 import ru.hollowhorizon.hollowengine.bridge.client.LinkedShaderProgram
+import ru.hollowhorizon.hollowengine.client.render.shaderpatch.ast.ShaderPreprocessor
 
 /**
  * Compile into an independent program before the host resolves its uniforms. Never detach stages
@@ -14,10 +14,10 @@ import ru.hollowhorizon.hollowengine.bridge.client.LinkedShaderProgram
 internal object LinkedShaderPatches {
     private val stages = mapOf(ShaderStage.VERTEX to GL_VERTEX_SHADER, ShaderStage.FRAGMENT to GL_FRAGMENT_SHADER)
 
-    internal var pipelineBindings: Set<ShaderResource>? = null
+    internal var pipelineBindings: List<Set<ShaderResource>>? = null
         private set
 
-    fun <T> withPipelineBindings(resources: Set<ShaderResource>, build: () -> T): T {
+    fun <T> withPipelineBindings(resources: List<Set<ShaderResource>>, build: () -> T): T {
         val previous = pipelineBindings
         pipelineBindings = resources
         return try {
@@ -38,13 +38,14 @@ internal object LinkedShaderPatches {
             ShaderPreprocessor.expand(glGetShaderSource(shader))
         }
 
-    /** A successful replacement takes ownership of the original handle. On failure it remains intact. */
+    /** Sodium commits after constructing its uniform interface. Vanilla adopts a validated program immediately. */
     fun patch(
         name: String,
         program: Int,
         backend: ShaderBackend = ShaderBackend.VANILLA,
         attributes: Map<String, Int> = emptyMap(),
         outputs: Map<String, Int> = emptyMap(),
+        samplers: HostSamplers = HostSamplers(),
         accepted: (ShaderPatchPlan) -> Unit = {},
     ): LinkedShaderProgram? {
         if (pipelineBindings != null) return null
@@ -66,11 +67,13 @@ internal object LinkedShaderPatches {
                 attributes.forEach { (symbol, location) -> glBindAttribLocation(candidate, location, symbol) }
                 outputs.forEach { (symbol, location) -> glBindFragDataLocation(candidate, location, symbol) }
                 glLinkProgram(candidate)
-                check(glGetProgrami(candidate, GL_LINK_STATUS) == GL_TRUE) { glGetProgramInfoLog(candidate) }
+                requireLinkedProgram(candidate)
             }
-            val result = LinkedShaderProgram(candidate, plan.resources.bindProgram(candidate))
+            val resources = plan.resourcesByProgram[name].orEmpty()
+            val bindings = ShaderBindings.resolve(candidate, resources, samplers)
+            val result = LinkedShaderProgram(candidate, bindings.updates(resources))
             accepted(plan)
-            if (candidate != program) glDeleteProgram(program)
+            if (candidate != program && backend != ShaderBackend.SODIUM) glDeleteProgram(program)
             return result
         } catch (failure: Exception) {
             if (candidate != 0 && candidate != program) glDeleteProgram(candidate)

@@ -7,13 +7,11 @@ import ru.hollowhorizon.hollowengine.client.ui.*
 import ru.hollowhorizon.hollowengine.client.ui.style.UiGradientStop
 import java.util.UUID
 import kotlin.math.floor
-import kotlin.math.max
-import kotlin.math.min
 
 /** How wide a [ColorPicker] is, for whatever is laid out under it to match. */
 const val ColorPickerWidth = 180f
 
-/** HSV color picker with an optional alpha channel, controlled by a single [UiColor] value. */
+/** HSV uses a unit preview. The selected RGB scale stays fixed while dragging through darker HDR values. */
 @Composable
 fun ColorPicker(
     value: UiColor,
@@ -22,20 +20,31 @@ fun ColorPicker(
     id: String? = null,
     tags: Iterable<String> = emptyList(),
     modifier: Modifier? = null,
+    showChannels: Boolean = false,
 ) {
     val pickerId = id ?: remember { "color-picker-${UUID.randomUUID()}" }
     var selected by remember(id) { mutableStateOf(value.toHsv()) }
-    val hsv = if (selected.toUiColor() == value.clamped()) selected else value.toHsv(selected.hue)
+    val hsv = if (selected.toUiColor() == value) selected else value.toHsv(selected.hue)
 
     fun update(next: HsvColor) {
-        selected = next.normalized()
-        onValueChange(selected.toUiColor().copy(alpha = value.alpha))
+        selected = next
+        onValueChange(next.toUiColor())
+    }
+
+    fun editChannel(next: UiColor) {
+        selected = next.toHsv(hsv.hue)
+        onValueChange(next)
+    }
+
+    fun editAlpha(alpha: Float) {
+        selected = hsv.copy(alpha = alpha)
+        onValueChange(value.copy(alpha = alpha))
     }
 
     Column(
         id = id,
         tags = tags + "color-picker",
-        modifier = Modifier.size(ColorPickerWidth.px, 154.px).gap(4.px).then(modifier ?: Modifier),
+        modifier = Modifier.size(ColorPickerWidth.px, UiLength.Fit).gap(4.px).then(modifier ?: Modifier),
     ) {
         Box(
             tags = listOf("color-picker-saturation-value"),
@@ -67,7 +76,7 @@ fun ColorPicker(
                 tags = listOf("color-picker-cursor"),
                 modifier = Modifier.size(10.px, 10.px)
                     .position((hsv.saturation * 100f).percent - 5.px, ((1f - hsv.value) * 100f).percent - 5.px)
-                    .background(hsv.toUiColor().copy(alpha = 1f))
+                    .background(hsv.preview().copy(alpha = 1f))
                     .border(2.px, UiColor.White, 5f)
                     .borderRadius(5f),
             )
@@ -95,6 +104,7 @@ fun ColorPicker(
         }
 
         if (showAlpha) {
+            val preview = value.pickerPreview()
             Row(modifier = Modifier.size(100.percent, 20.px).alignItems(vertical = UiAlign.CENTER)) {
                 Box(
                     tags = listOf("color-picker-preview"),
@@ -104,7 +114,7 @@ fun ColorPicker(
                         .borderRadius(3f)
                         .clip(true),
                 ) {
-                    Box(modifier = Modifier.size(100.percent, 100.percent).background(hsv.toUiColor()))
+                    Box(modifier = Modifier.size(100.percent, 100.percent).background(preview))
                 }
                 Box(
                     tags = listOf("color-picker-alpha"),
@@ -114,7 +124,7 @@ fun ColorPicker(
                         .border(1.px, PickerBorderColor, 3f)
                         .borderRadius(3f),
                 ) {
-                    val opaque = hsv.toUiColor().copy(alpha = 1f)
+                    val opaque = preview.copy(alpha = 1f)
                     Box(
                         modifier = Modifier.size(100.percent, 100.percent).background(
                             90f,
@@ -127,17 +137,31 @@ fun ColorPicker(
                     Box(
                         tags = listOf("color-picker-alpha-cursor"),
                         modifier = Modifier.size(6.px, 16.px)
-                            .position((hsv.alpha * 100f).percent - 3.px, (-1).px)
+                            .position((hsv.alpha.coerceIn(0f, 1f) * 100f).percent - 3.px, (-1).px)
                             .background(UiColor.White)
                             .border(1.px, UiColor.Black, 2f)
                             .borderRadius(2f),
                     )
                     PickerInputLayer("$pickerId-alpha", UiCursorShape.HAND) { event ->
-                        updateAlpha(event, hsv) { next ->
-                            selected = next
-                            onValueChange(value.copy(alpha = next.alpha))
-                        }
+                        editAlpha((event.localX / event.width.coerceAtLeast(1f)).coerceIn(0f, 1f))
                     }
+                }
+            }
+        }
+        if (showChannels) {
+            Row(modifier = Modifier.size(100.percent).gap(3.px)) {
+                val cell = Modifier.size(0.px, UiLength.Fit).grow(1f)
+                NumberField(value.red.toDouble(), "$pickerId-r", "R", min = 0.0, modifier = cell) {
+                    editChannel(value.copy(red = it.toFloat()))
+                }
+                NumberField(value.green.toDouble(), "$pickerId-g", "G", min = 0.0, modifier = cell) {
+                    editChannel(value.copy(green = it.toFloat()))
+                }
+                NumberField(value.blue.toDouble(), "$pickerId-b", "B", min = 0.0, modifier = cell) {
+                    editChannel(value.copy(blue = it.toFloat()))
+                }
+                if (showAlpha) NumberField(value.alpha.toDouble(), "$pickerId-a", "A", min = 0.0, max = 1.0, modifier = cell) {
+                    editAlpha(it.toFloat())
                 }
             }
         }
@@ -200,47 +224,39 @@ private fun updateHue(event: UiEvent, current: HsvColor, update: (HsvColor) -> U
     update(current.copy(hue = (event.localX / event.width.coerceAtLeast(1f)).coerceIn(0f, 1f)))
 }
 
-private fun updateAlpha(event: UiEvent, current: HsvColor, update: (HsvColor) -> Unit) {
-    update(current.copy(alpha = (event.localX / event.width.coerceAtLeast(1f)).coerceIn(0f, 1f)))
-}
-
 private data class HsvColor(
     val hue: Float,
     val saturation: Float,
     val value: Float,
     val alpha: Float,
+    val scale: Float = 1f,
 ) {
-    fun normalized() = HsvColor(
-        hue = hue.mod(1f),
-        saturation = saturation.coerceIn(0f, 1f),
-        value = value.coerceIn(0f, 1f),
-        alpha = alpha.coerceIn(0f, 1f),
-    )
+    fun preview(): UiColor = toUiColor(1f)
 
-    fun toUiColor(): UiColor {
-        val normalized = normalized()
-        val scaledHue = normalized.hue * 6f
+    fun toUiColor(multiplier: Float = scale): UiColor {
+        val scaledHue = hue * 6f
         val sector = floor(scaledHue).toInt()
         val fraction = scaledHue - floor(scaledHue)
-        val p = normalized.value * (1f - normalized.saturation)
-        val q = normalized.value * (1f - normalized.saturation * fraction)
-        val t = normalized.value * (1f - normalized.saturation * (1f - fraction))
+        val v = value * multiplier
+        val p = v * (1f - saturation)
+        val q = v * (1f - saturation * fraction)
+        val t = v * (1f - saturation * (1f - fraction))
         val (red, green, blue) = when (sector % 6) {
-            0 -> Triple(normalized.value, t, p)
-            1 -> Triple(q, normalized.value, p)
-            2 -> Triple(p, normalized.value, t)
-            3 -> Triple(p, q, normalized.value)
-            4 -> Triple(t, p, normalized.value)
-            else -> Triple(normalized.value, p, q)
+            0 -> Triple(v, t, p)
+            1 -> Triple(q, v, p)
+            2 -> Triple(p, v, t)
+            3 -> Triple(p, q, v)
+            4 -> Triple(t, p, v)
+            else -> Triple(v, p, q)
         }
-        return UiColor(red, green, blue, normalized.alpha)
+        return UiColor(red, green, blue, alpha)
     }
 }
 
 private fun UiColor.toHsv(fallbackHue: Float = 0f): HsvColor {
-    val color = clamped()
-    val maximum = max(color.red, max(color.green, color.blue))
-    val minimum = min(color.red, min(color.green, color.blue))
+    val color = pickerPreview()
+    val maximum = maxOf(color.red, color.green, color.blue)
+    val minimum = minOf(color.red, color.green, color.blue)
     val delta = maximum - minimum
     val hue = when {
         delta == 0f -> fallbackHue
@@ -248,15 +264,15 @@ private fun UiColor.toHsv(fallbackHue: Float = 0f): HsvColor {
         maximum == color.green -> ((color.blue - color.red) / delta + 2f) / 6f
         else -> ((color.red - color.green) / delta + 4f) / 6f
     }
-    return HsvColor(hue, if (maximum == 0f) 0f else delta / maximum, maximum, color.alpha).normalized()
+    return HsvColor(hue, if (maximum == 0f) 0f else delta / maximum, maximum, alpha, rgbScale)
 }
 
-private fun UiColor.clamped() = UiColor(
-    red.coerceIn(0f, 1f),
-    green.coerceIn(0f, 1f),
-    blue.coerceIn(0f, 1f),
-    alpha.coerceIn(0f, 1f),
-)
+private val UiColor.rgbScale: Float get() = maxOf(red, green, blue).coerceAtLeast(1f)
+
+internal fun UiColor.pickerPreview(): UiColor {
+    val scale = rgbScale
+    return UiColor(red.coerceAtLeast(0f) / scale, green.coerceAtLeast(0f) / scale, blue.coerceAtLeast(0f) / scale, alpha)
+}
 
 private val HueStops = listOf(
     UiGradientStop(0f, UiColor(1f, 0f, 0f)),

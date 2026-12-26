@@ -153,7 +153,7 @@ data class SceneSyncUpdate(
             val component = node.component(delta.id) as? Component ?: continue
             val type = ComponentRegistry.typeOf(component) ?: continue
             if (type.id.toString() != delta.type || type.factory?.version != delta.version || !type.synced) continue
-            component.schema().syncCodec.applyFields(component, delta.fields)
+            component.schema().syncCodec.restore(component, delta.fields)
             node.componentSet.entry(delta.id)?.let {
                 node.scene.extensionOrNull<SceneProjection>()?.received(it, delta.fields.allKeys)
             }

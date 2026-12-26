@@ -26,7 +26,7 @@ object ShaderGraphPrograms {
         val resources = Minecraft.getInstance().resourceManager
         val pack = Minecraft.getInstance().vanillaPackResources
         val provider = GeneratedShaderResources(resources, pack, stage(name), json, stages)
-        return runCatching { ShaderInstance(provider, stage(name), format) }.onFailure { e ->
+        return runCatching { provider.build(format) }.onFailure { e ->
             HollowEngine.LOGGER.warn("Could not build the shader graph program {}: {}", name, e.message)
         }
     }

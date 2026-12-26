@@ -17,7 +17,7 @@ class DirectLightingSite(
     val viewNormal: String,
     private val irradiance: GlslExpression,
 ) {
-    fun contribute(expression: String) = irradiance.replace("${irradiance.source} + ($expression)")
+    fun contribute(expression: String) = irradiance.replace("(${irradiance.source}) + ($expression)")
 }
 
 val directLighting = ShaderExtension<Map<String, DirectLightingSite>>("hollowengine:direct_lighting")
@@ -27,11 +27,11 @@ internal val localLighting = shaderPatch(
     requires = setOf(directLighting.id),
     provides = setOf(WORLD_LIGHTING),
 ) {
-    val capacity = localLights()
+    val lightInputs = localLights()
     val sites = extension(directLighting)
     require(sites.isNotEmpty()) { "No direct lighting sites" }
     for (site in sites.values) {
-        site.stage.declareLocalLights(capacity)
+        site.stage.declareLocalLights(lightInputs)
         site.contribute("he_LocalLighting(${site.viewPosition}, ${site.viewNormal})")
     }
 }

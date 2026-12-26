@@ -24,6 +24,7 @@ internal class GlslEdits(private val source: String, val preserveLineDirectives:
     val calls = mutableListOf<FunctionCallExpression>()
     val references = mutableMapOf<String, MutableList<ReferenceExpression>>()
     private val extensions = linkedMapOf<String, ExtensionDirective>()
+    private val earlyDeclarations = mutableListOf<ExternalDeclaration>()
     private val declarations = mutableListOf<ExternalDeclaration>()
     private val replacements = linkedMapOf<Expression, Expression>()
     private val wrapped = linkedMapOf<Statement, CompoundStatement>()
@@ -43,7 +44,7 @@ internal class GlslEdits(private val source: String, val preserveLineDirectives:
 
     private fun checkOpen() = check(printed == null) { "Cannot modify a printed GLSL stage" }
 
-    fun declare(nodes: List<ExternalDeclaration>) {
+    fun declare(nodes: List<ExternalDeclaration>, placement: GlslPlacement) {
         checkOpen()
         val requested = linkedMapOf<String, ExtensionDirective>()
         for (extension in nodes.filterIsInstance<ExtensionDirective>()) {
@@ -58,7 +59,11 @@ internal class GlslEdits(private val source: String, val preserveLineDirectives:
             if (previous?.name != name) requested[name] = extension
         }
         extensions.putAll(requested)
-        declarations.addAll(nodes.filterNot { it is ExtensionDirective })
+        val target = when (placement) {
+            GlslPlacement.BEFORE_GLOBALS -> earlyDeclarations
+            GlslPlacement.BEFORE_FUNCTIONS -> declarations
+        }
+        nodes.filterNotTo(target) { it is ExtensionDirective }
     }
 
     fun replace(node: Expression, source: String) {
@@ -100,12 +105,15 @@ internal class GlslEdits(private val source: String, val preserveLineDirectives:
 
     fun print(): String {
         printed?.let { return it }
-        if (extensions.isEmpty() && declarations.isEmpty() && replacements.isEmpty() && insertions.isEmpty()) {
+        if (extensions.isEmpty() && earlyDeclarations.isEmpty() && declarations.isEmpty() &&
+            replacements.isEmpty() && insertions.isEmpty()
+        ) {
             printed = source
             return source
         }
-        unit.injectNodes(ASTInjectionPoint.BEFORE_DECLARATIONS, extensions.values)
         unit.injectNodes(ASTInjectionPoint.BEFORE_FUNCTIONS, declarations)
+        unit.injectNodes(ASTInjectionPoint.BEFORE_DECLARATIONS, earlyDeclarations)
+        unit.injectNodes(ASTInjectionPoint.BEFORE_DECLARATIONS, extensions.values)
         for ((target, replacement) in replacements) check(target.replaceByAndDelete(replacement))
         for ((statement, body) in wrapped) {
             check(statement.replaceBy(body))

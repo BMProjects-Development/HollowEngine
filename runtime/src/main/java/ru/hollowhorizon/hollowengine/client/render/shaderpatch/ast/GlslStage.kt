@@ -9,6 +9,9 @@ import io.github.douira.glsl_transformer.ast.node.external_declaration.FunctionD
 import io.github.douira.glsl_transformer.ast.node.type.struct.StructSpecifier
 import io.github.douira.glsl_transformer.ast.print.ASTPrinter
 
+/** Use BEFORE_GLOBALS for symbols referenced in host initializers. Modules may depend on host globals by default. */
+enum class GlslPlacement { BEFORE_GLOBALS, BEFORE_FUNCTIONS }
+
 /** One preprocessed translation unit. All edits target the original tree until [print] seals the stage. */
 class GlslStage private constructor(edits: GlslEdits) : GlslScope(edits, edits.unit) {
     private val symbols = edits.unit.globalNames().toMutableSet()
@@ -29,12 +32,17 @@ class GlslStage private constructor(edits: GlslEdits) : GlslScope(edits, edits.u
                 ASTPrinter.printCompact(declaration.type.typeSpecifier) == type
     }
 
-    fun declare(source: String = "", configure: ShaderDirectives.() -> Unit) {
+    fun declare(
+        source: String = "",
+        placement: GlslPlacement = GlslPlacement.BEFORE_FUNCTIONS,
+        configure: ShaderDirectives.() -> Unit,
+    ) {
         val profile = edits.unit.versionStatement?.profile?.name?.lowercase()
-        declare(ShaderPreprocessor.preprocess(source, ShaderVersion(version, profile), edits.preserveLineDirectives, configure))
+        val module = ShaderPreprocessor.preprocess(source, ShaderVersion(version, profile), edits.preserveLineDirectives, configure)
+        declare(module, placement)
     }
 
-    fun declare(source: String) {
+    fun declare(source: String, placement: GlslPlacement = GlslPlacement.BEFORE_FUNCTIONS) {
         val module = edits.parser.unit(source)
         require(module.versionStatement == null) { "A GLSL module cannot change the stage version" }
         require(module.children.isNotEmpty() && module.children.all {
@@ -43,22 +51,28 @@ class GlslStage private constructor(edits: GlslEdits) : GlslScope(edits, edits.u
         val names = module.globalNames()
         val conflict = names.firstOrNull { it in symbols }
         require(conflict == null) { "GLSL symbol '$conflict' is already declared" }
-        edits.declare(module.children)
+        edits.declare(module.children, placement)
         symbols += names
     }
 
-    fun uniform(type: String, name: String, arraySize: Int? = null) {
+    fun uniform(
+        type: String,
+        name: String,
+        arraySize: Int? = null,
+        placement: GlslPlacement = GlslPlacement.BEFORE_FUNCTIONS,
+    ) {
         require(arraySize == null || arraySize > 0) { "Uniform array size must be positive" }
-        binding("uniform", type, name, arraySize)
+        binding("uniform", type, name, placement, arraySize)
     }
 
-    fun vertexInput(type: String, name: String) = binding(if (version >= 130) "in" else "attribute", type, name)
+    fun vertexInput(type: String, name: String, placement: GlslPlacement = GlslPlacement.BEFORE_FUNCTIONS) =
+        binding(if (version >= 130) "in" else "attribute", type, name, placement)
 
-    private fun binding(qualifier: String, type: String, name: String, arraySize: Int? = null) {
+    private fun binding(qualifier: String, type: String, name: String, placement: GlslPlacement, arraySize: Int? = null) {
         Identifier.validateContents(type)
         Identifier.validateContents(name)
         val suffix = arraySize?.let { "[$it]" }.orEmpty()
-        declare("$qualifier $type $name$suffix;")
+        declare("$qualifier $type $name$suffix;", placement)
     }
 
     fun print(): String = edits.print()

@@ -39,11 +39,12 @@ internal fun AutoFields(
 @Composable
 internal fun FieldRows(
     owner: ResourceLocation?, descriptor: SerialDescriptor, query: String, excluded: Set<String>,
+    indices: Iterable<Int> = 0 until descriptor.elementsCount,
     groups: Map<String, InspectorComponentWidget> = emptyMap(),
     content: @Composable (Int, String, String, FieldHints) -> Unit,
 ) {
     val animated = LocalAnimatedFields.current
-    for (index in 0 until descriptor.elementsCount) {
+    for (index in indices) {
         if (ComponentLabels.isHidden(descriptor, index)) continue
         val name = descriptor.getElementName(index)
         if (name in excluded || groups.values.any { name in it.siblings }) continue

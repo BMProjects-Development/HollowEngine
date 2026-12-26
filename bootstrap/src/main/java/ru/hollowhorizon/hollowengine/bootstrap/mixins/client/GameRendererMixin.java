@@ -34,7 +34,12 @@ public class GameRendererMixin {
 
     @Inject(method = "reloadShaders", at = @At("RETURN"))
     private void hollowengine$createVariants(ResourceProvider resources, CallbackInfo ci) {
-        BootstrapRuntimeManager.bridge().onVanillaShadersLoaded(resources, shaders);
+        BootstrapRuntimeManager.bridge().onVanillaShadersLoaded((GameRenderer) (Object) this, resources, shaders);
+    }
+
+    @Inject(method = "shutdownShaders", at = @At("HEAD"))
+    private void hollowengine$releaseVariants(CallbackInfo ci) {
+        BootstrapRuntimeManager.bridge().releaseShaderVariants(this);
     }
 
     @Inject(method = "getMainCamera", at = @At("HEAD"), cancellable = true)

@@ -33,12 +33,16 @@ internal fun <T : Any> AutoFields(
     allowReset: Boolean = true,
     onChange: (T) -> Unit,
 ) {
+    val schema = if (value is ComponentConfig) value.type.schema else ComponentSchema.of(value) ?: return
+    val indices = remember(schema, descriptor) {
+        schema.fields.mapNotNull { field -> descriptor.getElementIndex(field.key).takeIf { it >= 0 } }
+    }
     if (value is ComponentConfig) {
-        val groups = InspectorWidgets.groups(value, descriptor, excluded)
+        val groups = InspectorWidgets.groups(value, descriptor, excluded, indices)
         val animated = LocalAnimatedFields.current
         @Suppress("UNCHECKED_CAST")
         val change: (ComponentConfig) -> Unit = { onChange(it as T) }
-        FieldRows(owner, descriptor, query, excluded, groups) { index, name, label, hints ->
+        FieldRows(owner, descriptor, query, excluded, indices, groups) { index, name, label, hints ->
             val field = value.type.schema[name] ?: return@FieldRows
             val widget = groups[name]
             if (widget != null) {
@@ -49,8 +53,7 @@ internal fun <T : Any> AutoFields(
         }
         return
     }
-    val schema = ComponentSchema.of(value) ?: return
-    FieldRows(owner, descriptor, query, excluded) { index, name, label, hints ->
+    FieldRows(owner, descriptor, query, excluded, indices) { index, name, label, hints ->
         val field = schema[name] ?: return@FieldRows
         SchemaValue(owner, descriptor, index, label, hints, value as GeneratedAccess, field, "$path/$name") {
             @Suppress("UNCHECKED_CAST")

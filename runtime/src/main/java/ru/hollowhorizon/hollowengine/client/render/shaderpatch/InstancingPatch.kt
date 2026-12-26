@@ -1,12 +1,12 @@
 package ru.hollowhorizon.hollowengine.client.render.shaderpatch
 
-import ru.hollowhorizon.hollowengine.client.models.internal.rendering.StaticGeometry.Companion.SLOT_ATTRIBUTE
-import ru.hollowhorizon.hollowengine.client.models.internal.rendering.StaticGeometry.Companion.SLOT_COUNT_UNIFORM
-import ru.hollowhorizon.hollowengine.client.models.internal.rendering.StaticGeometry.Companion.TRANSFORMS_UNIFORM
 import ru.hollowhorizon.hollowengine.client.models.internal.rendering.StaticInstanceData
 import ru.hollowhorizon.hollowengine.client.render.shaderpatch.ast.GlslFunction
 import ru.hollowhorizon.hollowengine.client.render.shaderpatch.ast.GlslStage
 
+internal const val SLOT_ATTRIBUTE = "_he_Slot"
+internal const val SLOT_COUNT_UNIFORM = "_he_SlotCount"
+internal const val TRANSFORMS_UNIFORM = "_he_Transforms"
 internal const val INSTANCE_MODEL_VIEW = "_he_ModelViewMat"
 internal const val GLTF_ENTITY = "hollowengine:gltf_entity-1.21.1"
 internal const val INSTANCED_OPAQUE = "hollowengine:instanced/entities"
@@ -14,11 +14,10 @@ internal const val INSTANCED_TRANSLUCENT = "hollowengine:instanced/entities_tran
 internal const val INSTANCED_SHADOW = "hollowengine:instanced/shadow_entities"
 
 internal val vanillaInstancing = shaderPatch("hollowengine:vanilla_instancing", ShaderBackend.VANILLA) {
-    for (id in programs) program(id, ShaderStage.VERTEX) {
+    instancedPrograms {
         val main = function("main", emptyList())
         require(hasDeclaration("mat4", "ModelViewMat") && hasDeclaration("mat3", "NormalMat"))
         require(hasDeclaration("ivec2", "UV1") && hasDeclaration("ivec2", "UV2"))
-        declareInstancing()
         vertexInput("ivec2", "InstanceUV1")
         vertexInput("ivec2", "InstanceUV2")
         main.prepend("mat4 he_ObjectToView = $INSTANCE_MODEL_VIEW();")
@@ -33,11 +32,15 @@ private fun GlslFunction.replaceInput(name: String, expression: String) {
     require(replaceReferences(name, expression) > 0) { "Missing instanced vertex input '$name'" }
 }
 
-internal fun GlslStage.declareInstancing() {
-    vertexInput("float", SLOT_ATTRIBUTE)
-    uniform("samplerBuffer", TRANSFORMS_UNIFORM)
-    uniform("int", SLOT_COUNT_UNIFORM)
-    declare(instanceTransforms)
+internal fun ShaderPatchScope.instancedPrograms(edit: GlslStage.() -> Unit) {
+    val transforms = samplerBuffer(TRANSFORMS_UNIFORM, StaticInstanceData.HEADER_TEXELS + StaticInstanceData.SLOT_TEXELS)
+    val slotCount = uniform<Int>(SLOT_COUNT_UNIFORM)
+    val slot = attribute<Float>(SLOT_ATTRIBUTE)
+    for (id in programs) program(id, ShaderStage.VERTEX) {
+        declare(transforms, slotCount, slot)
+        declare(instanceTransforms)
+        edit()
+    }
 }
 
 private val instanceTransforms = """

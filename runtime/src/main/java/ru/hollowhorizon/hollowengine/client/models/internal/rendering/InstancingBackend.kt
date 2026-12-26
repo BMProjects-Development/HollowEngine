@@ -9,7 +9,7 @@ import ru.hollowhorizon.hollowengine.client.models.internal.drawWithShader
 import ru.hollowhorizon.hollowengine.client.models.internal.manager.HollowModelManager
 import ru.hollowhorizon.hollowengine.client.models.internal.opaqueShaderState
 import ru.hollowhorizon.hollowengine.client.models.internal.translucentShaderState
-import ru.hollowhorizon.hollowengine.client.render.shaderpatch.INSTANCED_OPAQUE
+import ru.hollowhorizon.hollowengine.client.render.shaderpatch.*
 import ru.hollowhorizon.hollowengine.common.registry.ModShaders
 
 interface ModelInstancingBackend {
@@ -19,12 +19,12 @@ interface ModelInstancingBackend {
 }
 
 object VanillaInstancingBackend : ShaderInstancingBackend(InstancedShaderLayoutMode.FIXED) {
-    override fun instancedShader(translucent: Boolean) = Minecraft.getInstance().gameRenderer.getShader(INSTANCED_OPAQUE)
+    override fun instancedShader(translucent: Boolean) = ShaderVariants[ShaderBackend.VANILLA, INSTANCED_OPAQUE]
     override fun fallbackShader(translucent: Boolean) = ModShaders.GLTF_ENTITY
 }
 
 abstract class ShaderInstancingBackend(private val layout: InstancedShaderLayoutMode) : ModelInstancingBackend {
-    protected abstract fun instancedShader(translucent: Boolean): ShaderInstance?
+    protected abstract fun instancedShader(translucent: Boolean): ShaderVariantProgram?
     protected abstract fun fallbackShader(translucent: Boolean): ShaderInstance
 
     final override fun flush(batches: Map<StaticBatchKey, List<StaticInstance>>) {
@@ -40,18 +40,17 @@ abstract class ShaderInstancingBackend(private val layout: InstancedShaderLayout
     private fun draw(groups: List<Pair<StaticBatchKey, List<StaticInstance>>>, translucent: Boolean) {
         val state = if (translucent) translucentShaderState() else opaqueShaderState()
         val candidate = instancedShader(translucent)
-        if (candidate != null && !InstancingInputs.unsupported(candidate) &&
-            groups.all { (key, _) -> StaticInstanceData.batchLimit(key.part.slots.size) > 0 }
+        if (candidate != null &&
+            groups.all { (key, _) -> StaticInstanceData.batchLimit(key.part.slots.size, candidate.bindings.maxBufferTexels) > 0 }
         ) {
-            drawWithShader(candidate, state) {
-                val inputs = InstancingInputs.applied(candidate) ?: return@drawWithShader
-                StaticInstanceData.withTransforms(inputs) {
+            drawWithShader(candidate.shader, state) {
+                StaticInstanceData.withTransforms(candidate.bindings.textureUnit(TRANSFORMS_UNIFORM)) {
                     groups.forEach { (key, instances) ->
-                        key.part.geometry.drawInstanced(key.part, key.material, candidate, instances, layout, inputs)
+                        key.part.geometry.drawInstanced(key.part, key.material, candidate, instances, layout)
                     }
                 }
-                return
             }
+            return
         }
         val fallback = fallbackShader(translucent)
         drawWithShader(fallback, state) {

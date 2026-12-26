@@ -57,7 +57,7 @@ import java.util.UUID
 internal class SceneViewportRenderer {
     private var target: TextureTarget? = null
     private var viewportBuffers: ViewBuffers? = null
-    private val renderFrame = RenderFrame(isPreview = true)
+    private val renderFrame = RenderFrame(isPreview = true, worldGeometry = true)
     private val vfxFrame = VfxDrawList()
     private val started = System.nanoTime()
 

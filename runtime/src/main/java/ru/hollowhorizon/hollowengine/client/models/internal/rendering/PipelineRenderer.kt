@@ -1,7 +1,6 @@
 package ru.hollowhorizon.hollowengine.client.models.internal.rendering
 
 import com.mojang.blaze3d.systems.RenderSystem
-import org.joml.Matrix3f
 import org.joml.Matrix4f
 import org.joml.Matrix4fc
 import org.lwjgl.BufferUtils
@@ -12,9 +11,9 @@ import ru.hollowhorizon.hollowengine.client.models.internal.utils.VboWrapper
 import ru.hollowhorizon.hollowengine.client.models.internal.utils.toFloatBuffer
 import ru.hollowhorizon.hollowengine.client.models.internal.v2.MeshSurface
 import ru.hollowhorizon.hollowengine.client.utils.InstancingEntityInfo
-import ru.hollowhorizon.hollowengine.client.utils.areShadersEnabled
 import ru.hollowhorizon.hollowengine.client.utils.instancingEntityInfo
 import ru.hollowhorizon.hollowengine.client.utils.math.asMatrix4f
+import ru.hollowhorizon.hollowengine.common.registry.ModShaders
 import ru.hollowhorizon.hollowengine.fabric.internal.IrisHelper
 import java.nio.FloatBuffer
 
@@ -143,10 +142,10 @@ class PipelineRenderer(private val primitive: Primitive) {
         shader.getUniform("NormalMat")?.let {
             val modelNormal = normalMatrixOf(sceneToView)
                 .mul(normalMatrixOf(nodeMatrix))
-            val normal = if (areShadersEnabled) {
-                normalMatrixOf(RenderSystem.getModelViewMatrix()).mul(modelNormal)
-            } else {
+            val normal = if (shader === ModShaders.GLTF_ENTITY) {
                 modelNormal
+            } else {
+                normalMatrixOf(RenderSystem.getModelViewMatrix()).mul(modelNormal)
             }
             it.set(normal)
             it.upload()

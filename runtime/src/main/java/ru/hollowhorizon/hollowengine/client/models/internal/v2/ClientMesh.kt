@@ -40,7 +40,7 @@ import ru.hollowhorizon.hollowengine.client.models.internal.Model as AssetModel
 /**
  * Unified client-side [Renderable] implementation of [Mesh].
  *
- * World geometry uses model programs, including during shadow passes. Local procedural previews use mesh batches.
+ * The world and scene viewport share model programs. VFX meshes keep their own batches.
  */
 internal class ClientMesh : Mesh(), Renderable {
     private var cachedMount: ClientModelMount? = null

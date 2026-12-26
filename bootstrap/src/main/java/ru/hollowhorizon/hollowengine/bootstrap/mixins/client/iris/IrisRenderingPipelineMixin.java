@@ -24,7 +24,6 @@ import ru.hollowhorizon.hollowengine.fabric.internal.accessors.IrisRenderingPipe
 import ru.hollowhorizon.hollowengine.fabric.internal.accessors.IrisTargetAccess;
 
 import java.io.IOException;
-import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 
@@ -71,8 +70,10 @@ public abstract class IrisRenderingPipelineMixin implements IrisRenderingPipelin
 
     @Shadow @Final private Set<ShaderInstance> loadedShaders;
 
-    @Unique
-    private Map<String, ShaderInstance> hollowengine$variants;
+    @Override
+    public Iterable<ShaderInstance> hollowengine$loadedShaders() {
+        return loadedShaders;
+    }
 
     @Override
     public void hollowengine$discardVariant(ShaderInstance shader) {
@@ -82,15 +83,15 @@ public abstract class IrisRenderingPipelineMixin implements IrisRenderingPipelin
         }
     }
 
-    @Override
-    public Map<String, ShaderInstance> hollowengine$variants() {
-        return hollowengine$variants;
+    @Inject(method = "destroy", at = @At("HEAD"))
+    private void hollowengine$releaseVariants(CallbackInfo ci) {
+        BootstrapRuntimeManager.bridge().releaseShaderVariants(this);
     }
 
     @Inject(method = "<init>", at = @At("TAIL"))
     private void hollowengine$captureProgramSet(ProgramSet set, CallbackInfo ci) {
         hollowengine$programSet = set;
-        hollowengine$variants = BootstrapRuntimeManager.bridge().irisShaders().createPrograms((IrisRenderingPipeline) (Object) this);
+        BootstrapRuntimeManager.bridge().irisShaders().createPrograms((IrisRenderingPipeline) (Object) this);
     }
 
     @Inject(method = "finalizeLevelRendering", at = @At("RETURN"))

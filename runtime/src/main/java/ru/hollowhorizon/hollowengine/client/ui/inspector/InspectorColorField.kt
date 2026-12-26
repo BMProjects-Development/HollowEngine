@@ -5,6 +5,7 @@ import org.lwjgl.glfw.GLFW
 import ru.hollowhorizon.hollowengine.client.ui.*
 import ru.hollowhorizon.hollowengine.client.ui.widgets.ColorPicker
 import ru.hollowhorizon.hollowengine.client.ui.widgets.checkerboard
+import ru.hollowhorizon.hollowengine.client.ui.widgets.pickerPreview
 import ru.hollowhorizon.hollowengine.client.ui.widgets.tooltipOnHover
 import ru.hollowhorizon.hollowengine.common.utils.Color
 
@@ -15,7 +16,7 @@ internal object InspectorColorField : InspectorWidget {
         val color = remember(field.value, format) {
             runCatching { format.decodeFromJsonElement(Color.serializer(), field.value) }.getOrNull()
         } ?: return UnsupportedField(field.label, field.descriptor)
-        InspectorColorSwatch("insp-color${field.path}", field.label, color.toUi(), field.description) { next ->
+        InspectorColorSwatch("insp-color${field.path}", field.label, color.toUi(), field.description, showChannels = true) { next ->
             if (next != null) field.onChange(format.encodeToJsonElement(Color.serializer(), next.toColor()))
         }
     }
@@ -29,6 +30,7 @@ internal fun InspectorColorSwatch(
     description: String? = null,
     showAlpha: Boolean = true,
     clearTooltip: String? = null,
+    showChannels: Boolean = false,
     change: (UiColor?) -> Unit,
 ) {
     var expanded by remember(id) { mutableStateOf(false) }
@@ -44,11 +46,13 @@ internal fun InspectorColorSwatch(
                     event.consume()
                 }.then(if (label != null) Modifier.tooltipOnHover(label) else Modifier),
         ) {
-            if (color != null) Box(modifier = Modifier.size(100.percent, 100.percent).background(color).inputTransparent())
+            if (color != null) Box(modifier = Modifier.size(100.percent, 100.percent).background(color.pickerPreview()).inputTransparent())
         }
         if (clearTooltip != null && color != null) {
             InspectorIconButton(InspectorIcons.REMOVE, clearTooltip, "$id-clear") { change(null) }
         }
     }
-    if (expanded) ColorPicker(color ?: UiColor.White, change, showAlpha, id = id, modifier = Modifier.size(100.percent))
+    if (expanded) ColorPicker(
+        color ?: UiColor.White, change, showAlpha, id = id, modifier = Modifier.size(100.percent), showChannels = showChannels,
+    )
 }

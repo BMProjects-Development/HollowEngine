@@ -76,11 +76,6 @@ class ComponentCodec<T : Any>(
 
     fun restore(target: Any, tag: CompoundTag) {
         val fields = (target as? ComponentDataUpgrade)?.upgradeFields(tag) ?: tag
-        applyFields(target, fields)
-    }
-
-    /** Apply current-schema fields. A sparse update omits unchanged fields, so snapshot migrations must not run. */
-    internal fun applyFields(target: Any, fields: CompoundTag) {
         val access = target as GeneratedAccess
         for ((index, value) in readFields(fields)) access.heAssign(index, value)
     }

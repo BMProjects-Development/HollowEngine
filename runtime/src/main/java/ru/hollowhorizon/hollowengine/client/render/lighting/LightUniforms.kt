@@ -3,18 +3,25 @@ package ru.hollowhorizon.hollowengine.client.render.lighting
 import org.joml.Matrix4fc
 import org.joml.Vector3f
 import org.joml.Vector3fc
+import org.joml.Vector4f
 import org.lwjgl.BufferUtils
 import org.lwjgl.opengl.GL20
 import ru.hollowhorizon.hollowengine.client.render.lighting.patches.*
 import ru.hollowhorizon.hollowengine.client.render.shaderpatch.ShaderPatchScope
-import ru.hollowhorizon.hollowengine.client.render.shaderpatch.ShaderResource
+import ru.hollowhorizon.hollowengine.client.render.shaderpatch.ShaderInput
 import java.nio.FloatBuffer
 
 internal const val MAX_LOCAL_LIGHTS = 32
 
-internal fun ShaderPatchScope.localLights(): Int {
-    resource(LightUniforms)
-    return MAX_LOCAL_LIGHTS
+internal fun ShaderPatchScope.localLights(): Array<ShaderInput> {
+    val count = uniform<Int>(LIGHT_COUNT)
+    val positions = uniform<Vector4f>(LIGHT_POSITION_RADIUS, MAX_LOCAL_LIGHTS)
+    val directions = uniform<Vector4f>(LIGHT_DIRECTION_INNER, MAX_LOCAL_LIGHTS)
+    val colors = uniform<Vector4f>(LIGHT_COLOR_OUTER, MAX_LOCAL_LIGHTS)
+    onLink { bindings ->
+        LightUniforms.upload(bindings[count], bindings[positions], bindings[directions], bindings[colors])
+    }
+    return arrayOf(count, positions, directions, colors)
 }
 
 internal class LightVectors(val capacity: Int) {
@@ -45,19 +52,11 @@ internal class LightVectors(val capacity: Int) {
 }
 
 /** Program locations are resolved once per link. All programs of a camera share the packed data. */
-private object LightUniforms : ShaderResource {
+private object LightUniforms {
     private val packed = LightVectors(MAX_LOCAL_LIGHTS)
     private var revision = Long.MIN_VALUE
 
-    override fun link(programId: Int): Runnable? {
-        val count = GL20.glGetUniformLocation(programId, LIGHT_COUNT)
-        if (count < 0) return null
-        fun array(name: String): Int = GL20.glGetUniformLocation(programId, "$name[0]").also {
-            check(it >= 0) { "Missing active light uniform $name" }
-        }
-        val positions = array(LIGHT_POSITION_RADIUS)
-        val directions = array(LIGHT_DIRECTION_INNER)
-        val colors = array(LIGHT_COLOR_OUTER)
+    fun upload(count: Int, positions: Int, directions: Int, colors: Int): Runnable {
         var uploaded = Long.MIN_VALUE
         return Runnable {
             val frame = SceneLights.revision

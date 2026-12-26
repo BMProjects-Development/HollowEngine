@@ -106,6 +106,7 @@ dependencies {
     neoForge("net.neoforged:neoforge:$neoForgeVersion")
 
     modImplementation("lib:iris-neoforge:1.8.14-beta.1+mc1.21.1")
+    compileOnly("lib:sodium-api-neoforge:0.8.13+mc1.21.1-mod")
     forgeRuntimeLibrary("lib:sodium-neoforge:0.8.13+mc1.21.1")
 
     implementation("org.anarres:jcpp:1.4.14")

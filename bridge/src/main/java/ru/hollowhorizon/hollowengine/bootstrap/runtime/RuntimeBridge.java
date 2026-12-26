@@ -353,9 +353,11 @@ public interface RuntimeBridge extends AutoCloseable {
     @Nullable LinkedShaderProgram patchVanillaShader(ShaderInstance shader);
 
     @Nullable LinkedShaderProgram patchSodiumShader(String name, int program, Map<String, Integer> attributes,
-                                                      Map<String, Integer> outputs);
+                                                      Map<String, Integer> outputs, int reservedUnits);
 
-    void onVanillaShadersLoaded(ResourceProvider resources, Map<String, ShaderInstance> shaders);
+    void onVanillaShadersLoaded(GameRenderer renderer, ResourceProvider resources, Map<String, ShaderInstance> shaders);
+
+    void releaseShaderVariants(Object owner);
 
     IrisShaderBridge irisShaders();
 

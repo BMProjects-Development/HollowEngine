@@ -88,14 +88,15 @@ import ru.hollowhorizon.hollowengine.client.handlers.TickHandler
 import ru.hollowhorizon.hollowengine.client.input.ClientKeyWaitManager
 import ru.hollowhorizon.hollowengine.client.models.internal.manager.MaterialSources
 import ru.hollowhorizon.hollowengine.client.models.internal.rendering.InstanceBatchManager
-import ru.hollowhorizon.hollowengine.client.models.internal.rendering.StaticGeometry
 import ru.hollowhorizon.hollowengine.client.models.internal.rendering.ProceduralWorldMeshes
 import ru.hollowhorizon.hollowengine.client.render.CameraFovEvent
 import ru.hollowhorizon.hollowengine.client.render.RenderManager
 import ru.hollowhorizon.hollowengine.client.render.WorldViews
 import ru.hollowhorizon.hollowengine.bridge.client.LinkedShaderProgram
+import ru.hollowhorizon.hollowengine.client.render.shaderpatch.HostSamplers
 import ru.hollowhorizon.hollowengine.client.render.shaderpatch.LinkedShaderPatches
 import ru.hollowhorizon.hollowengine.client.render.shaderpatch.ShaderBackend
+import ru.hollowhorizon.hollowengine.client.render.shaderpatch.ShaderVariants
 import ru.hollowhorizon.hollowengine.client.render.shaderpatch.VanillaPipelinePrograms
 import ru.hollowhorizon.hollowengine.client.shadergraph.WorldPostInputs
 import ru.hollowhorizon.hollowengine.client.sounds.ClientSounds
@@ -1050,22 +1051,23 @@ class RuntimeBridgeEntrypoint : RuntimeBridge {
     override fun patchVanillaShader(shader: ShaderInstance): LinkedShaderProgram? = VanillaPipelinePrograms.patch(shader)
 
     override fun patchSodiumShader(
-        name: String, program: Int, attributes: Map<String, Int>, outputs: Map<String, Int>,
+        name: String, program: Int, attributes: Map<String, Int>, outputs: Map<String, Int>, reservedUnits: Int,
     ): LinkedShaderProgram? {
-        if (IrisHelper.areShadersEnabled()) return null
-        return LinkedShaderPatches.patch(name, program, ShaderBackend.SODIUM, attributes, outputs)
+        if (IrisHelper.shaderPackInUse()) return null
+        val samplers = HostSamplers((0 until reservedUnits).toSet())
+        return LinkedShaderPatches.patch(name, program, ShaderBackend.SODIUM, attributes, outputs, samplers)
     }
 
-    override fun onVanillaShadersLoaded(resources: ResourceProvider, shaders: MutableMap<String, ShaderInstance>) {
-        StaticGeometry.invalidateBindings()
-        VanillaPipelinePrograms.create(resources, shaders)
-    }
+    override fun onVanillaShadersLoaded(
+        renderer: GameRenderer, resources: ResourceProvider, shaders: Map<String, ShaderInstance>,
+    ) = VanillaPipelinePrograms.create(renderer, resources, shaders)
+
+    override fun releaseShaderVariants(owner: Any) = ShaderVariants.clear(owner)
 
     override fun irisShaders(): IrisShaderBridge = IrisShaderPatches
 
     override fun onIrisPipelineDestroyed() {
         WorldCameraPreviewRenderer.invalidateShaderPipelines()
-        StaticGeometry.invalidateBindings()
     }
 
     override fun onIrisLevelFinished() {

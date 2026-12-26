@@ -1,11 +1,8 @@
 package ru.hollowhorizon.hollowengine.common.scene
 
 import kotlinx.serialization.SerialName
-import net.minecraft.nbt.ByteTag
-import net.minecraft.nbt.CompoundTag
 import ru.hollowhorizon.hollowengine.api.Registerable
 import ru.hollowhorizon.hollowengine.api.Syncable
-import ru.hollowhorizon.hollowengine.api.schema.ComponentDataUpgrade
 import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorCategory
 import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorDescription
 import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorIcon
@@ -14,7 +11,6 @@ import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorRange
 import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorWidget
 import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorWidgets
 import ru.hollowhorizon.hollowengine.common.utils.Color
-import ru.hollowhorizon.hollowengine.common.utils.nbt.NbtFormatNull
 import kotlin.math.sqrt
 
 /**
@@ -25,7 +21,7 @@ sealed class LightSource(
     var color: Color,
     @EditorRange(min = 0.0) var intensity: Float,
     @EditorRange(min = 0.0) var range: Float?,
-) : Component(), ComponentDataUpgrade {
+) : Component() {
     @EditorNotAnimated
     @EditorWidget(EditorWidgets.LIGHT_RANGE)
     var autoRange: Boolean = range == null
@@ -41,13 +37,6 @@ sealed class LightSource(
         require(blocks.isFinite() && blocks >= 0f) { "Light range must be finite and nonnegative" }
         range = blocks
         autoRange = false
-    }
-
-    override fun upgradeFields(data: CompoundTag): CompoundTag {
-        if (data.contains("autoRange")) return data
-        val saved = data.get("range") ?: return data
-        if (saved is ByteTag && saved.asByte == NbtFormatNull) return data
-        return data.copy().apply { putBoolean("autoRange", false) }
     }
 
     companion object {

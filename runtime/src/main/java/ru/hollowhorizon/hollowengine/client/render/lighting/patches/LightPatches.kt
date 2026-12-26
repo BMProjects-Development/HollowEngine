@@ -1,6 +1,8 @@
 package ru.hollowhorizon.hollowengine.client.render.lighting.patches
 
+import ru.hollowhorizon.hollowengine.client.render.shaderpatch.ShaderInput
 import ru.hollowhorizon.hollowengine.client.render.shaderpatch.ShaderPatch
+import ru.hollowhorizon.hollowengine.client.render.shaderpatch.declare
 import ru.hollowhorizon.hollowengine.client.render.shaderpatch.ast.GlslStage
 
 internal const val LIGHT_COUNT = "he_LightCount"
@@ -18,15 +20,12 @@ private fun readModule(name: String): String {
         .bufferedReader().use { it.readText() }
 }
 
-internal fun GlslStage.declareLocalLights(capacity: Int) {
-    uniform("int", LIGHT_COUNT)
-    uniform("vec4", LIGHT_POSITION_RADIUS, capacity)
-    uniform("vec4", LIGHT_DIRECTION_INNER, capacity)
-    uniform("vec4", LIGHT_COLOR_OUTER, capacity)
+internal fun GlslStage.declareLocalLights(inputs: Array<ShaderInput>) {
+    declare(*inputs)
     declare(localLightsSource)
 }
 
-internal fun GlslStage.declareLightmap(capacity: Int) {
-    declareLocalLights(capacity)
+internal fun GlslStage.declareLightmap(inputs: Array<ShaderInput>) {
+    declareLocalLights(inputs)
     declare(lightmapSource)
 }

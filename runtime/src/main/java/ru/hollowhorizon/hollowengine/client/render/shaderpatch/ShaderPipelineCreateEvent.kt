@@ -10,14 +10,21 @@ class ShaderPipelineCreateEvent internal constructor(
     val packName: String?,
     val shaders: PipelineShaders,
 ) : ClientEvent {
-    companion object : EventHandler<ShaderPipelineCreateEvent>()
+    companion object : EventHandler<ShaderPipelineCreateEvent>() {
+        override fun post(event: ShaderPipelineCreateEvent): ShaderPipelineCreateEvent = postEach(event) { listener ->
+            event.shaders.contribute { shaders ->
+                listener(ShaderPipelineCreateEvent(event.backend, event.packName, shaders))
+            }
+        }
+    }
 }
 
 class ShaderRecipe internal constructor(
     val source: String,
     internal val patches: List<ShaderPatch> = emptyList(),
+    internal val parent: String? = null,
 ) {
-    fun patch(vararg patches: ShaderPatch) = ShaderRecipe(source, this.patches + patches)
+    fun patch(vararg patches: ShaderPatch) = ShaderRecipe(source, this.patches + patches, parent)
 }
 
 /** The host keeps its original programs. A recipe can also extend an earlier named variant. */
@@ -28,13 +35,32 @@ class PipelineShaders internal constructor(
 ) {
     private val variants = linkedMapOf<String, ShaderRecipe>()
     internal val groups = mutableListOf<Map<String, ShaderRecipe>>()
+    internal val rejected = linkedMapOf<String, String>()
+
+    internal fun contribute(register: (PipelineShaders) -> Unit) {
+        val child = PipelineShaders(sources, inherited + variants)
+        try {
+            register(child)
+            variants.putAll(child.variants)
+            groups.addAll(child.groups)
+            rejected.putAll(child.rejected)
+        } catch (failure: Exception) {
+            rejected["registration:${rejected.size}"] = failure.toString()
+        }
+    }
 
     operator fun contains(name: String) = name in sources || name in variants || name in inherited
 
-    operator fun get(name: String): ShaderRecipe = variants[name] ?: inherited[name] ?: ShaderRecipe(name)
+    operator fun get(name: String): ShaderRecipe {
+        val base = variants[name] ?: inherited[name] ?: return ShaderRecipe(name)
+        return ShaderRecipe(base.source, parent = name)
+    }
 
     operator fun set(name: String, recipe: ShaderRecipe) {
-        require(name.isNotBlank() && name !in this) { "Invalid or duplicate shader name: $name" }
+        if (name.isBlank() || name in this) {
+            rejected["registration:$name"] = "Invalid or duplicate shader name: $name"
+            return
+        }
         variants[name] = recipe
         groups.add(mapOf(name to recipe))
     }
@@ -42,13 +68,23 @@ class PipelineShaders internal constructor(
     /** Publish the whole group only if every recipe matches and all programs link. */
     fun group(declare: PipelineShaders.() -> Unit) {
         val group = PipelineShaders(sources, inherited + variants).apply(declare)
+        if (group.rejected.isNotEmpty()) {
+            rejected.putAll(group.rejected)
+            for (name in group.variants.keys) rejected[name] = "Invalid group: ${group.rejected.values.first()}"
+            return
+        }
         if (group.variants.isEmpty()) return
         variants.putAll(group.variants)
         groups.add(group.variants.toMap())
     }
 }
 
-class ShaderVariant internal constructor(val name: String, val source: String, val plan: ShaderPatchPlan)
+class ShaderVariant internal constructor(
+    val name: String,
+    val source: String,
+    val plan: ShaderPatchPlan,
+    internal val parent: String? = null,
+)
 
 class ShaderPipelinePlan internal constructor(
     val groups: List<Map<String, ShaderVariant>>,
@@ -57,6 +93,7 @@ class ShaderPipelinePlan internal constructor(
     /** Failed links roll back only the unpublished group. Successful programs belong to the host. */
     internal fun <T : Any> link(discard: (T) -> Unit, compile: (ShaderVariant) -> T): Map<String, T> = buildMap {
         for (group in groups) {
+            if (group.values.any { it.parent != null && it.parent !in group && it.parent !in keys }) continue
             val linked = linkedMapOf<String, T>()
             try {
                 for ((name, variant) in group) linked[name] = compile(variant)
@@ -83,30 +120,38 @@ internal fun PipelineShaders.plan(
     selections: Map<String, String>,
     disabled: Set<String>,
 ): ShaderPipelinePlan {
-    val rejected = linkedMapOf<String, String>()
+    val rejected = this.rejected.toMutableMap()
+    val published = linkedMapOf<String, ShaderVariant>()
     val accepted = groups.mapNotNull { group ->
         try {
             val variants = linkedMapOf<String, ShaderVariant>()
             val batches = group.entries.groupBy { (_, recipe) ->
-                recipe.patches to parents[aliases[recipe.source]]
+                Triple(recipe.patches, parents[aliases[recipe.source]], recipe.parent)
             }
             for ((batch, recipes) in batches) {
-                val (patches, parent) = batch
+                val (patches, host, parentName) = batch
+                val base = parentName?.let {
+                    requireNotNull(variants[it] ?: published[it]) { "Missing parent variant: $it" }
+                }
+                val parent = base?.plan ?: host
                 val programs = recipes.mapTo(linkedSetOf()) { (_, recipe) ->
                     val name = requireNotNull(aliases[recipe.source]) { "Unknown pipeline shader: ${recipe.source}" }
                     require(name in inputs.programs) { "Missing pipeline source: ${recipe.source}" }
                     name
                 }
                 val keys = inputs.keys.filterTo(linkedSetOf()) { it.program in programs }
-                val subset = ShaderSources.lazy(keys, inputs::get)
-                val plan = ShaderPatchPlanner(patches).plan(backend, subset, selections, disabled, parent)
+                val inherited = base?.plan?.changes.orEmpty().filterKeys { it in keys }
+                val subset = ShaderSources.lazy(keys) { key -> inherited[key] ?: inputs[key] }
+                val delta = ShaderPatchPlanner(patches).plan(backend, subset, selections, disabled, parent)
+                val plan = if (inherited.isEmpty()) delta else delta.withChanges(inherited + delta.changes)
                 for (patch in patches) {
                     require(patch in plan.accepted && patch !in parent?.accepted.orEmpty()) {
                         "${patch.id}: ${plan.rejected[patch.id] ?: "disabled or incompatible"}"
                     }
                 }
-                for ((name, recipe) in recipes) variants[name] = ShaderVariant(name, recipe.source, plan)
+                for ((name, recipe) in recipes) variants[name] = ShaderVariant(name, recipe.source, plan, parentName)
             }
+            published.putAll(variants)
             variants
         } catch (failure: Exception) {
             for (name in group.keys) rejected[name] = failure.message ?: failure.javaClass.simpleName

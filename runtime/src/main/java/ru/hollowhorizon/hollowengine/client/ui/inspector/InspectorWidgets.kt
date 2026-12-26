@@ -98,14 +98,14 @@ object InspectorWidgets {
 
     @OptIn(ExperimentalSerializationApi::class)
     internal fun groups(
-        config: ComponentConfig, descriptor: SerialDescriptor, excluded: Set<String>,
+        config: ComponentConfig, descriptor: SerialDescriptor, excluded: Set<String>, indices: List<Int>,
     ): Map<String, InspectorComponentWidget> = buildMap {
         fun available(name: String): Boolean {
             if (name in excluded || name in keys || values.any { name in it.siblings }) return false
             val index = descriptor.getElementIndex(name)
             return index >= 0 && !ComponentLabels.isHidden(descriptor, index)
         }
-        for (index in 0 until descriptor.elementsCount) {
+        for (index in indices) {
             val id = ComponentLabels.widget(descriptor, index) ?: continue
             val widget = find(id) as? InspectorComponentWidget ?: continue
             val name = descriptor.getElementName(index)

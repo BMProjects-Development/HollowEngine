@@ -1,9 +1,13 @@
 package ru.hollowhorizon.hollowengine.bootstrap.mixins.client.sodium;
 
+import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
+import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
+import net.caffeinemc.mods.sodium.client.gl.shader.GlProgram;
+import net.caffeinemc.mods.sodium.client.render.chunk.shader.ChunkShaderTextureSlot;
 import net.minecraft.resources.ResourceLocation;
+import org.lwjgl.opengl.GL20C;
 import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
-import org.spongepowered.asm.mixin.Mutable;
 import org.spongepowered.asm.mixin.Pseudo;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.Unique;
@@ -15,15 +19,14 @@ import ru.hollowhorizon.hollowengine.bridge.client.ShaderBindingHolder;
 
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.function.Function;
 
 @Pseudo
 @Mixin(targets = "net.caffeinemc.mods.sodium.client.gl.shader.GlProgram$Builder", remap = false)
 public abstract class GlProgramBuilderMixin {
     @Shadow @Final private ResourceLocation name;
-    @Shadow @Final @Mutable private int program;
     @Unique private final Map<String, Integer> hollowengine$attributes = new LinkedHashMap<>();
     @Unique private final Map<String, Integer> hollowengine$outputs = new LinkedHashMap<>();
-    @Unique private Runnable hollowengine$bindings;
 
     @Inject(method = "bindAttribute", at = @At("RETURN"))
     private void hollowengine$attribute(String name, int index, CallbackInfoReturnable<?> cir) {
@@ -35,18 +38,12 @@ public abstract class GlProgramBuilderMixin {
         hollowengine$outputs.put(name, index);
     }
 
-    @Inject(method = "link", at = @At(value = "INVOKE", target = "Lorg/lwjgl/opengl/GL20C;glLinkProgram(I)V", shift = At.Shift.AFTER))
-    private void hollowengine$patchBeforeInterface(CallbackInfoReturnable<?> cir) {
+    @WrapOperation(method = "link", at = @At(value = "NEW", target = "net/caffeinemc/mods/sodium/client/gl/shader/GlProgram"))
+    private GlProgram<?> hollowengine$createProgram(int program, Function<?, ?> factory, Operation<GlProgram<?>> create) {
         var patched = BootstrapRuntimeManager.bridge().patchSodiumShader(
-                name.toString(), program, hollowengine$attributes, hollowengine$outputs);
-        if (patched != null) {
-            program = patched.id();
-            hollowengine$bindings = patched.bindings();
-        }
-    }
-
-    @Inject(method = "link", at = @At("RETURN"))
-    private void hollowengine$assignBindings(CallbackInfoReturnable<?> cir) {
-        ((ShaderBindingHolder) cir.getReturnValue()).hollowengine$setBindings(hollowengine$bindings);
+                name.toString(), program, hollowengine$attributes, hollowengine$outputs, ChunkShaderTextureSlot.values().length);
+        if (patched == null) return create.call(program, factory);
+        return (GlProgram<?>) patched.createHost(name.toString(), program,
+                id -> (ShaderBindingHolder) create.call(id, factory), GL20C::glDeleteProgram);
     }
 }

@@ -1,18 +1,17 @@
 package ru.hollowhorizon.hollowengine.fabric.internal.rendering
 
 import ru.hollowhorizon.hollowengine.client.render.shaderpatch.INSTANCE_MODEL_VIEW
-import ru.hollowhorizon.hollowengine.client.render.shaderpatch.ShaderStage
 import ru.hollowhorizon.hollowengine.client.render.shaderpatch.ShaderBackend
 import ru.hollowhorizon.hollowengine.client.render.shaderpatch.ast.GlslStage
-import ru.hollowhorizon.hollowengine.client.render.shaderpatch.declareInstancing
+import ru.hollowhorizon.hollowengine.client.render.shaderpatch.instancedPrograms
 import ru.hollowhorizon.hollowengine.client.render.shaderpatch.shaderPatch
 
 internal val irisInstancing = shaderPatch("hollowengine:instancing", ShaderBackend.IRIS) {
-    for (name in programs) program(name, ShaderStage.VERTEX) { applyInstancing() }
+    instancedPrograms { applyInstancing() }
 }
 
 /** Adapts the pack's legacy vertex inputs before Iris upgrades the shader to core GLSL. */
-internal fun GlslStage.applyInstancing() {
+private fun GlslStage.applyInstancing() {
     function("main", emptyList())
     val transforms = calls("ftransform").filter { it.arguments.isEmpty() }
     val matrices = mapOf(
@@ -27,7 +26,6 @@ internal fun GlslStage.applyInstancing() {
     vertexInput("vec3", "Position")
     vertexInput("vec2", "UV0")
     vertexInput("vec3", "Normal")
-    declareInstancing()
     declare(compatibilityVertexInputs)
 
     transforms.forEach { it.replace("_he_ModelViewProjectionMat() * _he_Vertex()") }

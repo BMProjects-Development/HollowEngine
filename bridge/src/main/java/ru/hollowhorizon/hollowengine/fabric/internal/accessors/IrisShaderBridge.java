@@ -1,15 +1,16 @@
 package ru.hollowhorizon.hollowengine.fabric.internal.accessors;
 
+import net.irisshaders.iris.gl.program.GlUniform1iCall;
 import net.irisshaders.iris.pipeline.IrisRenderingPipeline;
 import net.irisshaders.iris.shaderpack.programs.ProgramSet;
-import net.minecraft.client.renderer.ShaderInstance;
-import org.jetbrains.annotations.Nullable;
+import ru.hollowhorizon.hollowengine.bridge.client.ShaderSamplers;
 
-import java.util.Map;
+import java.util.List;
+import java.util.Set;
 import java.util.function.Function;
 
 public interface IrisShaderBridge {
     IrisRenderingPipeline create(ProgramSet original, Function<ProgramSet, IrisRenderingPipeline> factory);
-    Map<String, ShaderInstance> createPrograms(IrisRenderingPipeline pipeline);
-    @Nullable Runnable link(int program);
+    void createPrograms(IrisRenderingPipeline pipeline);
+    void link(int program, Set<Integer> reserved, List<GlUniform1iCall> calls, ShaderSamplers.Holder target);
 }

@@ -20,6 +20,8 @@ object IrisHelper {
 
     fun areShadersEnabled() = hasIris && IrisApi.getInstance().config.areShadersEnabled()
 
+    fun shaderPackInUse() = hasIris && IrisApi.getInstance().isShaderPackInUse
+
     fun isShadowRendering() = hasIris && IrisApi.getInstance().isRenderingShadowPass
 
     fun currentPipeline(): WorldRenderingPipeline? = if (hasIris) Iris.getPipelineManager().pipelineNullable else null

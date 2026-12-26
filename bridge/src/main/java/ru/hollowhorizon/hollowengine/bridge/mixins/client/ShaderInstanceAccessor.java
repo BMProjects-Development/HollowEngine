@@ -9,6 +9,9 @@ import java.util.List;
 
 @Mixin(ShaderInstance.class)
 public interface ShaderInstanceAccessor {
+    @Accessor("samplerNames")
+    List<String> samplerNames();
+
     @Accessor("samplerLocations")
     List<Integer> samplerLocations();
 

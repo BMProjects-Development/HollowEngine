@@ -16,15 +16,29 @@ class ShaderProgramCreateEvent internal constructor(
     val packName: String?,
     val sources: ShaderSources,
 ) : ClientEvent {
-    companion object : EventHandler<ShaderProgramCreateEvent>()
+    companion object : EventHandler<ShaderProgramCreateEvent>() {
+        override fun post(event: ShaderProgramCreateEvent): ShaderProgramCreateEvent = postEach(event) { listener ->
+            val contribution = ShaderProgramCreateEvent(event.backend, event.packName, event.sources)
+            try {
+                listener(contribution)
+                contribution.candidates.values.forEach(event::patch)
+                event.rejected.putAll(contribution.rejected)
+            } catch (failure: Exception) {
+                event.rejected["registration:${event.rejected.size}"] = failure.toString()
+            }
+        }
+    }
 
     val programs get() = sources.programs
     internal val candidates = linkedMapOf<String, ShaderPatch>()
+    internal val rejected = linkedMapOf<String, String>()
 
     fun patch(patch: ShaderPatch) {
         if (patch.backend != null && patch.backend != backend) return
         val existing = candidates.putIfAbsent(patch.id, patch)
-        require(existing == null || existing === patch) { "Duplicate shader patch: ${patch.id}" }
+        if (existing != null && existing !== patch) {
+            rejected["registration:${patch.id}"] = "Duplicate shader patch: ${patch.id}"
+        }
     }
 }
 
@@ -102,23 +116,15 @@ object ShaderPatches {
             onProgramCreate(event)
             ShaderProgramCreateEvent.post(event)
             ShaderPatchPlanner(event.candidates.values).plan(backend, sources, selections, disabled)
+                .withRejections(event.rejected)
         } catch (failure: Exception) {
             LOGGER.warn("Could not register shader patches for {}", packName ?: backend, failure)
-            return ShaderPatchPlan(emptyMap(), emptyList(), mapOf("registration" to failure.toString()), emptySet())
+            return ShaderPatchPlan(emptyMap(), emptyList(), mapOf("registration" to failure.toString()))
         }
         for ((id, reason) in plan.rejected) {
             LOGGER.warn("Rejected shader patch {} for {} ({}): {}", id, packName ?: backend, sources.programs.take(3), reason)
         }
         if (plan.applied.isNotEmpty()) LOGGER.debug("Applied shader patches {} to {} ({})", plan.applied, packName ?: backend, sources.programs.take(3))
         return plan
-    }
-}
-
-internal fun Collection<ShaderResource>.bindProgram(program: Int): Runnable? {
-    val updates = mapNotNull { it.link(program) }
-    return when (updates.size) {
-        0 -> null
-        1 -> updates.first()
-        else -> Runnable { updates.forEach(Runnable::run) }
     }
 }

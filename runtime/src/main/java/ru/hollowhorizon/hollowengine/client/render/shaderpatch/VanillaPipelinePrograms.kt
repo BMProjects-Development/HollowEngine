@@ -2,13 +2,14 @@ package ru.hollowhorizon.hollowengine.client.render.shaderpatch
 
 import com.mojang.blaze3d.shaders.Program
 import com.mojang.blaze3d.vertex.VertexFormat
+import net.minecraft.client.renderer.GameRenderer
 import net.minecraft.client.renderer.ShaderInstance
 import net.minecraft.resources.ResourceLocation
 import net.minecraft.server.packs.resources.ResourceProvider
 import net.minecraft.util.GsonHelper
-import org.lwjgl.opengl.GL20.*
 import ru.hollowhorizon.hollowengine.bridge.client.LinkedShaderProgram
 import ru.hollowhorizon.hollowengine.bridge.client.ShaderBindingHolder
+import ru.hollowhorizon.hollowengine.bridge.mixins.client.ShaderInstanceAccessor
 import ru.hollowhorizon.hollowengine.client.render.shaderpatch.ast.GlslStage
 import java.util.WeakHashMap
 
@@ -19,10 +20,13 @@ internal object VanillaPipelinePrograms {
     fun patch(shader: ShaderInstance): LinkedShaderProgram? {
         if (LinkedShaderPatches.pipelineBindings != null) return null
         val attributes = shader.vertexFormat.elementAttributeNames.withIndex().associate { it.value to it.index }
-        return LinkedShaderPatches.patch(shader.name, shader.id, ShaderBackend.VANILLA, attributes) { accepted[shader] = it }
+        val samplers = HostSamplers((shader as ShaderInstanceAccessor).samplerNames().indices.toSet())
+        return LinkedShaderPatches.patch(shader.name, shader.id, attributes = attributes, samplers = samplers) {
+            accepted[shader] = it
+        }
     }
 
-    fun create(resources: ResourceProvider, programs: MutableMap<String, ShaderInstance>) {
+    fun create(renderer: GameRenderer, resources: ResourceProvider, programs: Map<String, ShaderInstance>) {
         val parents = buildMap {
             for ((name, shader) in programs) accepted.remove(shader)?.let { put(name, it) }
         }
@@ -31,18 +35,14 @@ internal object VanillaPipelinePrograms {
             parents[key.program]?.changes?.get(key) ?: inputs.getValue(key.program)[key]
         }
         val plan = ShaderPatches.pipeline(ShaderBackend.VANILLA, sources, parents = parents)
-        val variants = plan.link(ShaderInstance::close) { variant ->
-            val format = programs.getValue(variant.source).vertexFormat
-            val shader = compile(resources, variant, sources, format)
-            try {
-                (shader as ShaderBindingHolder).`hollowengine$setBindings`(variant.plan.resources.bindProgram(shader.id))
-                shader
-            } catch (failure: Exception) {
-                shader.close()
-                throw failure
+        ShaderVariants.install(renderer, plan, ShaderInstance::close) { variant ->
+            val shader = compile(resources, variant, sources, programs.getValue(variant.source).vertexFormat)
+            val required = variant.plan.resourcesByProgram[variant.source].orEmpty()
+            ShaderVariants.link(shader, required, ShaderInstance::close) {
+                val locations = (shader as ShaderInstanceAccessor).samplerLocations()
+                ShaderBindingTarget(shader as ShaderBindingHolder, HostSamplers.sequential(locations))
             }
         }
-        programs.putAll(variants)
     }
 
     internal fun compile(
@@ -71,17 +71,6 @@ internal object VanillaPipelinePrograms {
         val provider = GeneratedShaderResources(
             resources, descriptor.source(), name, json.toString(), mapOf("vsh" to vertex, "fsh" to fragment),
         )
-        val shader = try {
-            LinkedShaderPatches.withPipelineBindings(variant.plan.resources) { ShaderInstance(provider, name, format) }
-        } catch (failure: Exception) {
-            Program.Type.entries.forEach { it.programs[name]?.close() }
-            throw failure
-        }
-        if (glGetProgrami(shader.id, GL_LINK_STATUS) != GL_TRUE) {
-            val log = glGetProgramInfoLog(shader.id)
-            shader.close()
-            error("Could not link ${variant.name}: $log")
-        }
-        return shader
+        return LinkedShaderPatches.withPipelineBindings(emptyList()) { provider.build(format) }
     }
 }
