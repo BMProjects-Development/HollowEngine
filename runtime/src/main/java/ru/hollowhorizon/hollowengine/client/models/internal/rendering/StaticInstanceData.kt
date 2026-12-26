@@ -5,6 +5,7 @@ import net.minecraft.client.renderer.ShaderInstance
 import org.joml.Matrix3f
 import org.lwjgl.BufferUtils
 import org.lwjgl.opengl.GL33
+import org.lwjgl.opengl.GL44
 import ru.hollowhorizon.hollowengine.client.models.internal.utils.VboWrapper
 import java.nio.FloatBuffer
 import java.nio.IntBuffer
@@ -26,20 +27,29 @@ internal object StaticInstanceData {
     private val transforms by lazy { VboWrapper.createTextureBuffer() }
     private val attributes by lazy { VboWrapper.createArrayBuffer() }
     private val transformTexture by lazy { GL33.glGenTextures() }
-
-    /** The last texture unit: Iris hands out units from the first, so a shader pack never takes this one. */
-    private val transformUnit by lazy { GL33.glGetInteger(GL33.GL_MAX_COMBINED_TEXTURE_IMAGE_UNITS) - 1 }
+    private val texelLimit by lazy { GL33.glGetInteger(GL33.GL_MAX_TEXTURE_BUFFER_SIZE) }
 
     private var floats: FloatBuffer = BufferUtils.createFloatBuffer(HEADER_FLOATS * 64)
     private var ints: IntBuffer = BufferUtils.createIntBuffer(INTS_PER_INSTANCE * 16)
     private val normal = Matrix3f()
 
-    fun upload(part: StaticPart, instances: List<StaticInstance>, layout: InstancedShaderLayoutMode) {
-        val slotFloats = part.slots.size * StaticInstance.MATRIX_FLOATS
-        floats = ensure(floats, instances.size * (HEADER_FLOATS + slotFloats))
-        ints = ensure(ints, instances.size * INTS_PER_INSTANCE)
+    /** One RGBA32F texel is four floats. The staging buffer also has a signed byte-size limit. */
+    fun batchLimit(slots: Int, texels: Int = texelLimit): Int {
+        val stride = HEADER_TEXELS + SLOT_TEXELS.toLong() * slots
+        val stagingLimit = Int.MAX_VALUE / (4 * Float.SIZE_BYTES)
+        return (minOf(stagingLimit, texels) / stride).toInt()
+    }
 
-        instances.forEach { instance ->
+    fun upload(
+        part: StaticPart, instances: List<StaticInstance>, layout: InstancedShaderLayoutMode,
+        first: Int, count: Int,
+    ) {
+        val slotFloats = part.slots.size * StaticInstance.MATRIX_FLOATS
+        floats = ensure(floats, count * (HEADER_FLOATS + slotFloats))
+        ints = ensure(ints, count * INTS_PER_INSTANCE)
+
+        for (index in first until first + count) {
+            val instance = instances[index]
             instance.modelView.get(floats)
             floats.position(floats.position() + StaticInstance.MATRIX_FLOATS)
             instance.baseNormal(layout, normal)
@@ -54,11 +64,8 @@ internal object StaticInstanceData {
         floats.flip()
         ints.flip()
 
-        GL33.glBindBuffer(GL33.GL_TEXTURE_BUFFER, transforms.id)
-        GL33.glBufferData(GL33.GL_TEXTURE_BUFFER, floats, GL33.GL_STREAM_DRAW)
-        GL33.glBindBuffer(GL33.GL_TEXTURE_BUFFER, 0)
-        attributes.bind()
-        GL33.glBufferData(GL33.GL_ARRAY_BUFFER, ints, GL33.GL_STREAM_DRAW)
+        transforms.uploadData(floats, GL33.GL_STREAM_DRAW)
+        attributes.uploadData(ints, GL33.GL_STREAM_DRAW)
     }
 
     /** Points the instanced attributes [shader] declares at the shared buffer; called while a vertex array is built. */
@@ -70,21 +77,25 @@ internal object StaticInstanceData {
         pointInts(GL33.glGetAttribLocation(shader.id, "mc_Entity"), 3, 4)
     }
 
-    /** Binds the matrices for the draw and tells the shader's sampler at [location] where they are. */
-    fun bindTransforms(location: Int) {
-        val previous = GlStateManager._getActiveTexture()
-        GL33.glActiveTexture(GL33.GL_TEXTURE0 + transformUnit)
-        GL33.glBindTexture(GL33.GL_TEXTURE_BUFFER, transformTexture)
-        GL33.glTexBuffer(GL33.GL_TEXTURE_BUFFER, GL33.GL_RGBA32F, transforms.id)
-        GL33.glActiveTexture(previous)
-        if (location != -1) GL33.glUniform1i(location, transformUnit)
-    }
-
-    fun unbindTransforms() {
-        val previous = GlStateManager._getActiveTexture()
-        GL33.glActiveTexture(GL33.GL_TEXTURE0 + transformUnit)
-        GL33.glBindTexture(GL33.GL_TEXTURE_BUFFER, 0)
-        GL33.glActiveTexture(previous)
+    /** A buffer texture stays attached as its storage is replaced for each batch. */
+    inline fun withTransforms(inputs: InstancingInputs, draw: () -> Unit) {
+        val unit = GL33.GL_TEXTURE0 + inputs.textureUnit
+        val previousBuffer = GL33.glGetInteger(GL44.GL_TEXTURE_BUFFER_BINDING)
+        GL33.glActiveTexture(unit)
+        val previousTexture = GL33.glGetInteger(GL33.GL_TEXTURE_BINDING_BUFFER)
+        try {
+            transforms.bind()
+            GL33.glBindTexture(GL33.GL_TEXTURE_BUFFER, transformTexture)
+            GL33.glTexBuffer(GL33.GL_TEXTURE_BUFFER, GL33.GL_RGBA32F, transforms.id)
+            GL33.glActiveTexture(GlStateManager._getActiveTexture())
+            GL33.glUniform1i(inputs.transforms, inputs.textureUnit)
+            draw()
+        } finally {
+            GL33.glActiveTexture(unit)
+            GL33.glBindTexture(GL33.GL_TEXTURE_BUFFER, previousTexture)
+            GL33.glBindBuffer(GL33.GL_TEXTURE_BUFFER, previousBuffer)
+            GL33.glActiveTexture(GlStateManager._getActiveTexture())
+        }
     }
 
     private fun pointInts(location: Int, size: Int, offset: Int) {
@@ -95,7 +106,8 @@ internal object StaticInstanceData {
     }
 
     private fun ensure(buffer: FloatBuffer, size: Int): FloatBuffer =
-        if (buffer.capacity() >= size) buffer.clear() else BufferUtils.createFloatBuffer(Integer.highestOneBit(size) * 2)
+        if (buffer.capacity() >= size) buffer.clear()
+        else BufferUtils.createFloatBuffer(minOf(Integer.highestOneBit(size - 1) * 2, Int.MAX_VALUE / Float.SIZE_BYTES))
 
     private fun ensure(buffer: IntBuffer, size: Int): IntBuffer =
         if (buffer.capacity() >= size) buffer.clear() else BufferUtils.createIntBuffer(Integer.highestOneBit(size) * 2)

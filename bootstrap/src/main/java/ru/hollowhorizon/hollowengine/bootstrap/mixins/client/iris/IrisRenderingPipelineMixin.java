@@ -1,15 +1,12 @@
 package ru.hollowhorizon.hollowengine.bootstrap.mixins.client.iris;
 
-import com.mojang.blaze3d.vertex.VertexFormat;
-import net.irisshaders.iris.gl.blending.AlphaTest;
 import net.irisshaders.iris.gl.buffer.ShaderStorageBufferHolder;
-import net.irisshaders.iris.gl.state.FogMode;
 import net.irisshaders.iris.pathways.CenterDepthSampler;
 import net.irisshaders.iris.pipeline.CompositeRenderer;
 import net.irisshaders.iris.pipeline.FinalPassRenderer;
 import net.irisshaders.iris.targets.RenderTargets;
 import net.irisshaders.iris.pipeline.IrisRenderingPipeline;
-import net.irisshaders.iris.shaderpack.loading.ProgramId;
+import net.irisshaders.iris.pipeline.programs.ShaderKey;
 import net.irisshaders.iris.shaderpack.programs.ProgramSet;
 import net.irisshaders.iris.shaderpack.programs.ProgramSource;
 import net.minecraft.client.renderer.ShaderInstance;
@@ -27,6 +24,9 @@ import ru.hollowhorizon.hollowengine.fabric.internal.accessors.IrisRenderingPipe
 import ru.hollowhorizon.hollowengine.fabric.internal.accessors.IrisTargetAccess;
 
 import java.io.IOException;
+import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
 
 @Mixin(value = IrisRenderingPipeline.class, remap = false)
 public abstract class IrisRenderingPipelineMixin implements IrisRenderingPipelineAccessor {
@@ -69,9 +69,28 @@ public abstract class IrisRenderingPipelineMixin implements IrisRenderingPipelin
     @Unique
     private ProgramSet hollowengine$programSet;
 
+    @Shadow @Final private Set<ShaderInstance> loadedShaders;
+
+    @Unique
+    private Map<String, ShaderInstance> hollowengine$variants;
+
+    @Override
+    public void hollowengine$discardVariant(ShaderInstance shader) {
+        if (loadedShaders.remove(shader)) {
+            shader.clear();
+            shader.close();
+        }
+    }
+
+    @Override
+    public Map<String, ShaderInstance> hollowengine$variants() {
+        return hollowengine$variants;
+    }
+
     @Inject(method = "<init>", at = @At("TAIL"))
     private void hollowengine$captureProgramSet(ProgramSet set, CallbackInfo ci) {
         hollowengine$programSet = set;
+        hollowengine$variants = BootstrapRuntimeManager.bridge().irisShaders().createPrograms((IrisRenderingPipeline) (Object) this);
     }
 
     @Inject(method = "finalizeLevelRendering", at = @At("RETURN"))
@@ -99,30 +118,12 @@ public abstract class IrisRenderingPipelineMixin implements IrisRenderingPipelin
     @Override
     @Invoker("createShader")
     public abstract ShaderInstance hollowengine$createShader(
-            String name,
-            ProgramSource source,
-            ProgramId programId,
-            AlphaTest fallbackAlpha,
-            VertexFormat vertexFormat,
-            FogMode fogMode,
-            boolean isIntensity,
-            boolean isFullbright,
-            boolean isGlint,
-            boolean isText,
-            boolean isIE
+            String name, Optional<ProgramSource> source, ShaderKey key
     ) throws IOException;
 
     @Override
     @Invoker("createShadowShader")
     public abstract ShaderInstance hollowengine$createShadowShader(
-            String name,
-            ProgramSource source,
-            ProgramId programId,
-            AlphaTest fallbackAlpha,
-            VertexFormat vertexFormat,
-            boolean isIntensity,
-            boolean isFullbright,
-            boolean isText,
-            boolean isIE
+            String name, Optional<ProgramSource> source, ShaderKey key
     ) throws IOException;
 }

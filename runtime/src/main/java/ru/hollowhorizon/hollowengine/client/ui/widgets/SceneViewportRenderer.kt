@@ -21,6 +21,7 @@ import ru.hollowhorizon.hollowengine.client.handlers.TickHandler
 import ru.hollowhorizon.hollowengine.client.models.internal.rendering.MODEL_RENDER_PARAMS_KEY
 import ru.hollowhorizon.hollowengine.client.models.internal.rendering.ModelRenderParams
 import ru.hollowhorizon.hollowengine.client.render.*
+import ru.hollowhorizon.hollowengine.client.render.lighting.SceneLights
 import ru.hollowhorizon.hollowengine.client.scene.ClientSceneContext
 import ru.hollowhorizon.hollowengine.client.scene.ensureModelsReady
 import ru.hollowhorizon.hollowengine.client.scene.presentationTime
@@ -132,6 +133,8 @@ internal class SceneViewportRenderer {
                 decalGround = DecalGround.floor(),
             )
 
+            val localScene = sceneRoot?.takeIf { worldProjection == null && !it.isRemoved }?.scene
+            val lights = SceneLights.preview(localScene, space, eye, view, projection)
             try {
                 if (guides && local == null && viewport.showFloor) {
                     drawFloor(DebugLines.batch(buffers, PoseStack(), DebugLines.PANEL_DEPTH))
@@ -216,6 +219,7 @@ internal class SceneViewportRenderer {
                 }
                 VfxPostProcessor.apply(vfxFrame.posts, offscreen, vfxView)
             } finally {
+                lights.close()
                 renderFrame.clear()
                 vfxFrame.clear()
             }

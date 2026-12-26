@@ -3,12 +3,14 @@ package ru.hollowhorizon.hollowengine.client.models.internal.rendering
 import com.mojang.blaze3d.platform.GlStateManager
 import com.mojang.blaze3d.systems.RenderSystem
 import net.minecraft.client.Minecraft
+import net.minecraft.client.renderer.ShaderInstance
 import org.lwjgl.opengl.GL33
-import ru.hollowhorizon.hollowengine.client.models.internal.INSTANCED_SHADER
 import ru.hollowhorizon.hollowengine.client.models.internal.drawWithShader
 import ru.hollowhorizon.hollowengine.client.models.internal.manager.HollowModelManager
 import ru.hollowhorizon.hollowengine.client.models.internal.opaqueShaderState
 import ru.hollowhorizon.hollowengine.client.models.internal.translucentShaderState
+import ru.hollowhorizon.hollowengine.client.render.shaderpatch.INSTANCED_OPAQUE
+import ru.hollowhorizon.hollowengine.common.registry.ModShaders
 
 interface ModelInstancingBackend {
     fun canBatch(): Boolean = true
@@ -16,19 +18,45 @@ interface ModelInstancingBackend {
     fun flush(batches: Map<StaticBatchKey, List<StaticInstance>>)
 }
 
-object VanillaInstancingBackend : ModelInstancingBackend {
-    override fun flush(batches: Map<StaticBatchKey, List<StaticInstance>>) {
+object VanillaInstancingBackend : ShaderInstancingBackend(InstancedShaderLayoutMode.FIXED) {
+    override fun instancedShader(translucent: Boolean) = Minecraft.getInstance().gameRenderer.getShader(INSTANCED_OPAQUE)
+    override fun fallbackShader(translucent: Boolean) = ModShaders.GLTF_ENTITY
+}
+
+abstract class ShaderInstancingBackend(private val layout: InstancedShaderLayoutMode) : ModelInstancingBackend {
+    protected abstract fun instancedShader(translucent: Boolean): ShaderInstance?
+    protected abstract fun fallbackShader(translucent: Boolean): ShaderInstance
+
+    final override fun flush(batches: Map<StaticBatchKey, List<StaticInstance>>) {
         if (batches.isEmpty()) return
         withInstancingRenderState {
             for (translucent in listOf(false, true)) {
                 val groups = drawOrder(batches, translucent)
-                if (groups.isEmpty()) continue
-                val shader = INSTANCED_SHADER
-                drawWithShader(shader, if (translucent) translucentShaderState() else opaqueShaderState()) {
+                if (groups.isNotEmpty()) draw(groups, translucent)
+            }
+        }
+    }
+
+    private fun draw(groups: List<Pair<StaticBatchKey, List<StaticInstance>>>, translucent: Boolean) {
+        val state = if (translucent) translucentShaderState() else opaqueShaderState()
+        val candidate = instancedShader(translucent)
+        if (candidate != null && !InstancingInputs.unsupported(candidate) &&
+            groups.all { (key, _) -> StaticInstanceData.batchLimit(key.part.slots.size) > 0 }
+        ) {
+            drawWithShader(candidate, state) {
+                val inputs = InstancingInputs.applied(candidate) ?: return@drawWithShader
+                StaticInstanceData.withTransforms(inputs) {
                     groups.forEach { (key, instances) ->
-                        key.part.geometry.drawInstanced(key.part, key.material, shader, instances, InstancedShaderLayoutMode.FIXED)
+                        key.part.geometry.drawInstanced(key.part, key.material, candidate, instances, layout, inputs)
                     }
                 }
+                return
+            }
+        }
+        val fallback = fallbackShader(translucent)
+        drawWithShader(fallback, state) {
+            groups.forEach { (key, instances) ->
+                key.part.geometry.drawEach(key.part, key.material, fallback, instances, layout)
             }
         }
     }

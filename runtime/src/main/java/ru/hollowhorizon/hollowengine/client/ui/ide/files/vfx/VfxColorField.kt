@@ -280,10 +280,6 @@ private fun ColorGradient.withStop(index: Int, stop: ColorGradientStop): ColorGr
 
 private fun ColorGradient.withoutStop(index: Int): ColorGradient = ColorGradient(stops.filterIndexed { at, _ -> at != index })
 
-internal fun Color.toUi(): UiColor = UiColor(r, g, b, a)
-
-internal fun UiColor.toColor(): Color = Color(red, green, blue, alpha)
-
 private fun Color.channels(): FloatArray = floatArrayOf(r, g, b, a)
 
 private const val PaletteWidth = 26f

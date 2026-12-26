@@ -1,0 +1,30 @@
+vec3 he_LocalLighting(vec3 positionVS, vec3 normalVS) {
+    float normalSquared = dot(normalVS, normalVS);
+    if (he_LightCount == 0 || !(normalSquared > 0.0)) return vec3(0.0);
+    vec3 n = normalVS * inversesqrt(normalSquared);
+    vec3 light = vec3(0.0);
+    for (int i = 0; i < he_LightCount; ++i) {
+        vec4 source = he_LightPositionRadius[i];
+        vec3 offsetVS = source.xyz - positionVS;
+        float distanceSquared = dot(offsetVS, offsetVS);
+        float radiusSquared = source.w * source.w;
+        if (distanceSquared >= radiusSquared || distanceSquared == 0.0) continue;
+
+        vec3 toLight = offsetVS * inversesqrt(distanceSquared);
+        float cosine = dot(n, toLight);
+        if (cosine <= 0.0) continue;
+
+        vec4 axisInner = he_LightDirectionInner[i];
+        vec4 colorOuter = he_LightColorOuter[i];
+        if (dot(axisInner.xyz, axisInner.xyz) > 0.0) {
+            float angleCos = dot(-toLight, axisInner.xyz);
+            cosine *= axisInner.w > colorOuter.w
+                ? smoothstep(colorOuter.w, axisInner.w, angleCos)
+                : step(colorOuter.w, angleCos);
+        }
+
+        float window = 1.0 - distanceSquared / radiusSquared;
+        light += colorOuter.rgb * (cosine * window * window / (1.0 + distanceSquared));
+    }
+    return light;
+}

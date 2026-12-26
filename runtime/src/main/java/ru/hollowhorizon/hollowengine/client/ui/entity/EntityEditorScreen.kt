@@ -15,6 +15,7 @@ import ru.hollowhorizon.hollowengine.client.ui.inspector.LocalInspectorSceneOwne
 import ru.hollowhorizon.hollowengine.client.ui.screen.HollowComposeUiScreen
 import ru.hollowhorizon.hollowengine.client.ui.style.CompiledHss
 import ru.hollowhorizon.hollowengine.client.ui.style.MinecraftHssResourceLoader
+import ru.hollowhorizon.hollowengine.client.ui.widgets.LocalNumberFieldHistory
 import ru.hollowhorizon.hollowengine.client.ui.widgets.formatUiNumber
 import ru.hollowhorizon.hollowengine.client.ui.widgets.tooltipOnHover
 import ru.hollowhorizon.hollowengine.common.attachments.api.sceneObjectOrNull
@@ -52,6 +53,7 @@ internal class EntityEditorScreen(
         session.sceneRevision
         CompositionLocalProvider(
             LocalEntityEditorSession provides session,
+            LocalNumberFieldHistory provides session.history,
             LocalInspectorHost provides session,
             LocalInspectorSceneOwner provides (session.entity?.sceneObjectOrNull ?: session.sceneRoot),
         ) {

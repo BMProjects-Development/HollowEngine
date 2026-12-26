@@ -1,6 +1,8 @@
 package ru.hollowhorizon.hollowengine.common.utils
 
 import kotlinx.serialization.Serializable
+import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorWidget
+import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorWidgets
 import ru.hollowhorizon.hollowengine.common.utils.Color.Companion.GAMMA_LINEAR_TO_sRGB
 import ru.hollowhorizon.hollowengine.common.utils.Color.Companion.GAMMA_sRGB_TO_LINEAR
 import ru.hollowhorizon.hollowengine.common.utils.math.MutableVec4f
@@ -12,6 +14,7 @@ import ru.hollowhorizon.hollowengine.common.utils.math.toRad
 import kotlin.math.*
 
 @Serializable
+@EditorWidget(EditorWidgets.COLOR)
 open class Color(
     open val r: Float = 1f,
     open val g: Float = 1f,

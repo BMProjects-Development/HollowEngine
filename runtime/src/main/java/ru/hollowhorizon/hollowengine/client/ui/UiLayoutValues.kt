@@ -5,6 +5,7 @@ import kotlinx.serialization.Serializable
 import ru.hollowhorizon.hollowengine.api.SchemaType
 import ru.hollowhorizon.hollowengine.api.schema.SchemaCopyable
 import ru.hollowhorizon.hollowengine.client.ui.UiLength.*
+import ru.hollowhorizon.hollowengine.common.utils.Color
 
 @Serializable
 enum class UiAlign {
@@ -154,6 +155,9 @@ data class UiTransformPivot(
 }
 
 // TODO: Replace with Color from common.utils
+internal fun Color.toUi(): UiColor = UiColor(r, g, b, a)
+internal fun UiColor.toColor(): Color = Color(red, green, blue, alpha)
+
 @Serializable
 @SchemaType
 data class UiColor(

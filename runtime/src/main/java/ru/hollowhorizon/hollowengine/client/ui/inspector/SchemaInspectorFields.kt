@@ -34,10 +34,18 @@ internal fun <T : Any> AutoFields(
     onChange: (T) -> Unit,
 ) {
     if (value is ComponentConfig) {
-        FieldRows(owner, descriptor, query, excluded) { index, name, label, hints ->
+        val groups = InspectorWidgets.groups(value, descriptor, excluded)
+        val animated = LocalAnimatedFields.current
+        @Suppress("UNCHECKED_CAST")
+        val change: (ComponentConfig) -> Unit = { onChange(it as T) }
+        FieldRows(owner, descriptor, query, excluded, groups) { index, name, label, hints ->
             val field = value.type.schema[name] ?: return@FieldRows
-            @Suppress("UNCHECKED_CAST")
-            ConfigField(owner, descriptor, index, label, hints, value, field, "$path/$name", allowReset) { onChange(it as T) }
+            val widget = groups[name]
+            if (widget != null) {
+                widget.Content(InspectorComponentField(value, name, label, path, allowReset, animated, change))
+            } else {
+                ConfigField(owner, descriptor, index, label, hints, value, field, "$path/$name", allowReset, change)
+            }
         }
         return
     }

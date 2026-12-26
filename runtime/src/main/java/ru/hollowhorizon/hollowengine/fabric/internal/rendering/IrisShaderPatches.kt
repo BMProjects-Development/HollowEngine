@@ -1,0 +1,140 @@
+package ru.hollowhorizon.hollowengine.fabric.internal.rendering
+
+import net.irisshaders.iris.Iris
+import net.irisshaders.iris.pipeline.IrisRenderingPipeline
+import net.irisshaders.iris.shaderpack.loading.ProgramArrayId
+import net.irisshaders.iris.shaderpack.loading.ProgramId
+import net.irisshaders.iris.shaderpack.programs.ComputeSource
+import net.irisshaders.iris.shaderpack.programs.ProgramSet
+import net.irisshaders.iris.shaderpack.programs.ProgramSource
+import net.minecraft.client.renderer.ShaderInstance
+import ru.hollowhorizon.hollowengine.LOGGER
+import ru.hollowhorizon.hollowengine.client.render.shaderpatch.*
+import ru.hollowhorizon.hollowengine.fabric.internal.IrisHelper
+import ru.hollowhorizon.hollowengine.fabric.internal.accessors.IrisRenderingPipelineAccessor
+import ru.hollowhorizon.hollowengine.fabric.internal.accessors.IrisShaderBridge
+import ru.hollowhorizon.hollowengine.fabric.internal.accessors.ProgramSetAccessor
+import java.util.WeakHashMap
+import java.util.function.Function
+
+/** Iris constructs all views of a dimension from the same ProgramSet. Keep its original set untouched. */
+internal object IrisShaderPatches : IrisShaderBridge {
+    private val plans = WeakHashMap<ProgramSet, ShaderPatchPlan>()
+
+    override fun create(
+        original: ProgramSet,
+        factory: Function<ProgramSet, IrisRenderingPipeline>,
+    ): IrisRenderingPipeline {
+        val sources = original.sources()
+        val plan = ShaderPatches.plan(ShaderBackend.IRIS, sources, Iris.getCurrentPackName())
+        if (plan.accepted.isEmpty()) return withBindings(original) { factory.apply(original) }
+        val patched = try {
+            if (plan.changes.isEmpty()) original else original.patched(sources, plan.changes)
+        } catch (failure: Exception) {
+            LOGGER.warn("Could not assemble Iris shader patches {}", plan.applied, failure)
+            return withBindings(original) { factory.apply(original) }
+        }
+        plans[patched] = plan
+        return try {
+            withBindings(patched) { factory.apply(patched) }
+        } catch (failure: Exception) {
+            plans.remove(patched)
+            LOGGER.warn("Iris rejected {}. Restoring the original shader pack.", plan.applied, failure)
+            withBindings(original) { factory.apply(original) }
+        }
+    }
+
+    override fun createPrograms(pipeline: IrisRenderingPipeline): Map<String, ShaderInstance> = try {
+        val set = (pipeline as IrisRenderingPipelineAccessor).programSet
+        IrisPipelinePrograms.build(pipeline, set, plans[set])
+    } catch (failure: Exception) {
+        LOGGER.warn("Could not build shader variants for {}", Iris.getCurrentPackName(), failure)
+        emptyMap()
+    }
+
+    override fun link(program: Int): Runnable? {
+        val resources = LinkedShaderPatches.pipelineBindings ?: run {
+            val current = IrisHelper.currentPipeline() as? IrisRenderingPipelineAccessor ?: return null
+            plans[current.programSet]?.resources ?: return null
+        }
+        return resources.bindProgram(program)
+    }
+
+    fun <T> withBindings(set: ProgramSet, build: () -> T): T =
+        LinkedShaderPatches.withPipelineBindings(plans[set]?.resources.orEmpty(), build)
+}
+
+internal fun ProgramSource.stages(): Map<StageKey, String> = buildMap {
+    vertexSource.ifPresent { put(StageKey(name, ShaderStage.VERTEX), it) }
+    geometrySource.ifPresent { put(StageKey(name, ShaderStage.GEOMETRY), it) }
+    tessControlSource.ifPresent { put(StageKey(name, ShaderStage.TESS_CONTROL), it) }
+    tessEvalSource.ifPresent { put(StageKey(name, ShaderStage.TESS_EVALUATION), it) }
+    fragmentSource.ifPresent { put(StageKey(name, ShaderStage.FRAGMENT), it) }
+}
+
+internal fun ProgramSource.withStages(changes: Map<StageKey, String>): ProgramSource {
+    val source = stages() + changes
+    fun stage(type: ShaderStage) = source[StageKey(name, type)]
+    val properties = (parent as ProgramSetAccessor).`hollowengine$properties`()
+    return ProgramSource(
+        name, stage(ShaderStage.VERTEX), stage(ShaderStage.GEOMETRY), stage(ShaderStage.TESS_CONTROL),
+        stage(ShaderStage.TESS_EVALUATION), stage(ShaderStage.FRAGMENT), parent, properties, null,
+    ).withDirectiveOverride(directives)
+}
+
+private fun ProgramSet.sources(): ShaderSources {
+    val slots = buildSet {
+        for (id in ProgramArrayId.entries) {
+            for (i in 0 until id.numPrograms) {
+                add(if (i == 0) id.sourcePrefix else "${id.sourcePrefix}$i")
+            }
+        }
+    }
+    return ShaderSources(allStages(), slots)
+}
+
+private fun ProgramSet.allStages(): Map<StageKey, String> = buildMap {
+    fun compute(array: Array<ComputeSource?>) {
+        for (shader in array) if (shader != null) {
+            shader.source.ifPresent { put(StageKey(shader.name, ShaderStage.COMPUTE), it) }
+        }
+    }
+    for (id in ProgramId.entries) this@allStages.get(id).ifPresent { putAll(it.stages()) }
+    for (id in ProgramArrayId.entries) {
+        getComposite(id).filterNotNull().forEach { putAll(it.stages()) }
+        getCompute(id).filterNotNull().forEach(::compute)
+    }
+    compute(setup)
+    compute(shadowCompute)
+    compute(finalCompute)
+}
+
+private fun ProgramSet.patched(input: ShaderSources, changes: Map<StageKey, String>): ProgramSet {
+    val changed = changes.keys.mapTo(hashSetOf(), StageKey::program)
+    val files = changes.filterKeys { it.stage == ShaderStage.COMPUTE || it.program !in input.programs }.mapKeys {
+        val extension = when (it.key.stage) {
+            ShaderStage.COMPUTE -> "csh"
+            ShaderStage.VERTEX -> "vsh"
+            ShaderStage.FRAGMENT -> "fsh"
+            else -> error("Unsupported new pass stage: ${it.key}")
+        }
+        "${it.key.program}.$extension"
+    }
+    val copy = (this as ProgramSetAccessor).`hollowengine$copy`(files)
+    val programs = (copy as ProgramSetAccessor).`hollowengine$programs`()
+    programs.replaceAll { _, source ->
+        if (source != null && source.name in changed) source.withStages(changes) else source
+    }
+    for (id in ProgramArrayId.entries) {
+        val passes = copy.getComposite(id)
+        for (index in passes.indices) {
+            val pass = passes[index] ?: continue
+            if (pass.name in changed) passes[index] = pass.withStages(changes)
+        }
+    }
+    val assembled = copy.allStages()
+    require(changes.all { (key, source) -> assembled[key] == source }) {
+        "Iris did not accept all program stages: ${changes.keys.filter { assembled[it] != changes[it] }}"
+    }
+    return copy
+}

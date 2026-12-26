@@ -33,6 +33,7 @@ data class ScriptField(
     val assets: List<String> = emptyList(),
     val hidden: Boolean = false,
     val initialValue: String? = null,
+    val optional: Boolean = false,
 )
 
 @Serializable
@@ -41,6 +42,7 @@ data class ScriptType(
     val serialName: String = "",
     val nullable: Boolean = false,
     val elements: List<ScriptField> = emptyList(),
+    val widget: String? = null,
 )
 
 enum class ScriptTypeKind {
@@ -95,7 +97,8 @@ object ScriptSchema {
             else -> emptyList()
         }
 
-        return ScriptType(kind, inner.serialName, nullable, elements)
+        val widget = inner.annotations.filterIsInstance<EditorWidget>().firstOrNull()?.id
+        return ScriptType(kind, inner.serialName, nullable, elements, widget)
     }
 
     fun fieldOf(owner: SerialDescriptor, index: Int, depth: Int): ScriptField {
@@ -114,13 +117,18 @@ object ScriptSchema {
             assets = annotations.filterIsInstance<EditorAsset>().flatMap { it.extensions.toList() }.distinct(),
             hidden = annotations.any { it is EditorHidden },
             initialValue = annotations.filterIsInstance<EditorDefault>().firstOrNull()?.json,
+            optional = owner.isElementOptional(index),
         )
     }
 }
 
-fun List<ScriptField>.toDescriptor(serialName: String): SerialDescriptor = buildClassSerialDescriptor(serialName) {
-    forEach { field -> element(field.name, field.type.toDescriptor(), field.annotations()) }
-}
+fun List<ScriptField>.toDescriptor(serialName: String): SerialDescriptor = classDescriptor(serialName, null)
+
+private fun List<ScriptField>.classDescriptor(serialName: String, widget: String?): SerialDescriptor =
+    buildClassSerialDescriptor(serialName) {
+        if (widget != null) annotations = listOf(EditorWidget(widget))
+        forEach { field -> element(field.name, field.type.toDescriptor(), field.annotations(), field.optional) }
+    }
 
 fun ScriptType.toDescriptor(): SerialDescriptor {
     val base = when (kind) {
@@ -142,7 +150,7 @@ fun ScriptType.toDescriptor(): SerialDescriptor {
 
         ScriptTypeKind.LIST -> listSerialDescriptor(elementDescriptor(0))
         ScriptTypeKind.MAP -> mapSerialDescriptor(elementDescriptor(0), elementDescriptor(1))
-        ScriptTypeKind.CLASS -> elements.toDescriptor(name())
+        ScriptTypeKind.CLASS -> elements.classDescriptor(name(), widget)
         ScriptTypeKind.OBJECT -> buildSerialDescriptor(name(), StructureKind.OBJECT)
         ScriptTypeKind.UNSUPPORTED -> buildSerialDescriptor(name(), SerialKind.CONTEXTUAL)
     }

@@ -109,7 +109,6 @@ internal object WorldCameraPreviewRenderer {
             PipelinedUiFrameBuilder.awaitPendingBuilds()
         }
         SceneCameraImages.beginFrame(minecraft.level)
-        if (minecraft.level != null && IrisPreviewPipeline.enabled) IrisPreviewPipeline.preparePlayer()
         if (views.isEmpty() && resources.isEmpty() && !SceneCameraImages.pending) return
         status = when {
             minecraft.level == null -> WorldCameraPreviewStatus.NO_WORLD

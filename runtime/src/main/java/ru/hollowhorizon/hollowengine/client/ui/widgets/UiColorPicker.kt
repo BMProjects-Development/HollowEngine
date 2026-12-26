@@ -1,8 +1,11 @@
 package ru.hollowhorizon.hollowengine.client.ui.widgets
 
 import androidx.compose.runtime.*
+import org.lwjgl.glfw.GLFW
+import ru.hollowhorizon.hollowengine.client.history.UndoHistory
 import ru.hollowhorizon.hollowengine.client.ui.*
 import ru.hollowhorizon.hollowengine.client.ui.style.UiGradientStop
+import java.util.UUID
 import kotlin.math.floor
 import kotlin.math.max
 import kotlin.math.min
@@ -20,19 +23,13 @@ fun ColorPicker(
     tags: Iterable<String> = emptyList(),
     modifier: Modifier? = null,
 ) {
-    var hsv by remember { mutableStateOf(value.toHsv()) }
-    var lastExternal by remember { mutableStateOf(value.clamped()) }
-    val external = value.clamped()
-    if (external != lastExternal) {
-        hsv = external.toHsv(hsv.hue)
-        lastExternal = external
-    }
+    val pickerId = id ?: remember { "color-picker-${UUID.randomUUID()}" }
+    var selected by remember(id) { mutableStateOf(value.toHsv()) }
+    val hsv = if (selected.toUiColor() == value.clamped()) selected else value.toHsv(selected.hue)
 
     fun update(next: HsvColor) {
-        hsv = next.normalized()
-        val color = hsv.toUiColor()
-        lastExternal = color
-        onValueChange(color)
+        selected = next.normalized()
+        onValueChange(selected.toUiColor().copy(alpha = value.alpha))
     }
 
     Column(
@@ -74,7 +71,7 @@ fun ColorPicker(
                     .border(2.px, UiColor.White, 5f)
                     .borderRadius(5f),
             )
-            PickerInputLayer(UiCursorShape.CROSSHAIR) { event ->
+            PickerInputLayer("$pickerId-sv", UiCursorShape.CROSSHAIR) { event ->
                 updateSaturationValue(event, hsv, ::update)
             }
         }
@@ -94,7 +91,7 @@ fun ColorPicker(
                     .border(1.px, UiColor.Black, 2f)
                     .borderRadius(2f),
             )
-            PickerInputLayer(UiCursorShape.HAND) { event -> updateHue(event, hsv, ::update) }
+            PickerInputLayer("$pickerId-hue", UiCursorShape.HAND) { event -> updateHue(event, hsv, ::update) }
         }
 
         if (showAlpha) {
@@ -135,7 +132,12 @@ fun ColorPicker(
                             .border(1.px, UiColor.Black, 2f)
                             .borderRadius(2f),
                     )
-                    PickerInputLayer(UiCursorShape.HAND) { event -> updateAlpha(event, hsv, ::update) }
+                    PickerInputLayer("$pickerId-alpha", UiCursorShape.HAND) { event ->
+                        updateAlpha(event, hsv) { next ->
+                            selected = next
+                            onValueChange(value.copy(alpha = next.alpha))
+                        }
+                    }
                 }
             }
         }
@@ -143,15 +145,46 @@ fun ColorPicker(
 }
 
 @Composable
-private fun PickerInputLayer(cursor: UiCursorShape, update: (UiEvent) -> Unit) {
+private fun PickerInputLayer(id: String, cursor: UiCursorShape, update: (UiEvent) -> Unit) {
+    val history = LocalNumberFieldHistory.current
+    val gesture = remember(id, history) { PickerGesture(history) }
+    DisposableEffect(gesture) { onDispose { gesture.finish() } }
     Box(
-        modifier = Modifier.size(100.percent, 100.percent).cursor(cursor)
-            .onPress(update)
-            .onDrag { event ->
+        id = id,
+        modifier = Modifier.size(100.percent, 100.percent).cursor(cursor).input(hoverable = true, draggable = true)
+            .onPress { event ->
+                if (event.button != GLFW.GLFW_MOUSE_BUTTON_LEFT) return@onPress
+                gesture.begin()
                 update(event)
+                event.consume()
+            }
+            .onDrag { event ->
+                if (!gesture.active) return@onDrag
+                update(event)
+                event.consume()
+            }.onRelease { event ->
+                if (event.button != GLFW.GLFW_MOUSE_BUTTON_LEFT || !gesture.active) return@onRelease
+                gesture.finish()
                 event.consume()
             },
     )
+}
+
+private class PickerGesture(private val history: UndoHistory?) {
+    var active = false
+        private set
+
+    fun begin() {
+        finish()
+        active = true
+        history?.begin()
+    }
+
+    fun finish() {
+        if (!active) return
+        active = false
+        history?.commit()
+    }
 }
 
 private fun updateSaturationValue(event: UiEvent, current: HsvColor, update: (HsvColor) -> Unit) {

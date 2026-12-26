@@ -327,6 +327,16 @@
     align-items: start center;
 }
 
+.insp-color-chip {
+    size: 54px 17px;
+    border: 1px $divider;
+    border-radius: $radius-small;
+    clip: true;
+    cursor: hand;
+}
+
+.insp-color-chip:hover { border: 1px $accent; }
+
 .insp-input {
     size: 100% fit;
     min-height: 18px;
@@ -373,6 +383,22 @@
 .insp-number-label.hinted { hoverable: true; }
 
 .insp-number-label.hinted:hover { foreground: $text; }
+
+.dropdown-button.insp-range {
+    height: 20px;
+    padding: 0px 4px;
+    gap: 3px;
+    background: $bg-field;
+    border-radius: $radius-small;
+}
+
+.dropdown-button.insp-range:hover { background: $bg-hover; }
+.dropdown-button.insp-range.expanded-label { width: 0px; grow: 1; }
+.dropdown-button.insp-range .dropdown-button-label {
+    size: 0px fit;
+    font-size: $font-size-small;
+    text-overflow: dots;
+}
 
 /* ---- inline fields ---- */
 

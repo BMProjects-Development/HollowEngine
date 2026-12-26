@@ -174,21 +174,10 @@ internal fun ResolutionFields(id: String, size: SurfaceResolution, ratio: Boolea
 internal fun ColorSwatch(
     id: String, label: String, color: UiColor?, clearable: Boolean = true, showAlpha: Boolean = true,
     change: (UiColor?) -> Unit,
-) {
-    var expanded by remember(id) { mutableStateOf(false) }
-    Row(tags = listOf("insp-input-row")) {
-        Text(label, tags = listOf("insp-label"), modifier = Modifier.grow(1f))
-        Box(id = "$id-chip", modifier = Modifier.size(54.px, 17.px).checkerboard(4f)
-            .input(hoverable = true, clickable = true).cursor(UiCursorShape.HAND).onClick {
-                expanded = !expanded
-                it.consume()
-            }.tooltipOnHover(label)) {
-            if (color != null) Box(modifier = Modifier.size(100.percent, 100.percent).background(color).inputTransparent())
-        }
-        if (clearable && color != null) InspectorIconButton(PartIcons.REMOVE, surfaceText("inherit"), "$id-clear") { change(null) }
-    }
-    if (expanded) ColorPicker(color ?: UiColor.White, { change(it) }, showAlpha, id = id, modifier = Modifier.size(100.percent))
-}
+) = InspectorColorSwatch(
+    id, label, color, showAlpha = showAlpha,
+    clearTooltip = if (clearable) surfaceText("inherit") else null, change = change,
+)
 
 @Composable
 internal fun GapField(state: SceneEditorState, node: SceneObject, id: UUID, gap: ComponentConfig?) {

@@ -39,10 +39,10 @@ internal class IsolatedCameraPass(private val view: WorldView) : AutoCloseable {
             try {
                 RenderSystem.setShaderFogStart(Float.MAX_VALUE)
                 RenderSystem.setShaderFogEnd(Float.MAX_VALUE)
-                val mask = view.visibility
-                if (mask.viewer || mask.otherPlayers || mask.otherEntities || mask.npcs) {
-                    val frustum = Frustum(rotation, projection)
-                    frustum.prepare(eye.x, eye.y, eye.z)
+                val frustum = Frustum(rotation, projection)
+                frustum.prepare(eye.x, eye.y, eye.z)
+                RenderManager.prepareWorldCamera(delta.getGameTimeDeltaPartialTick(true), frustum, eye, rotation, projection)
+                if (view.visibility.showsEntities) {
                     drawEntities(level, camera, delta, frustum, stack)
                 }
                 RenderManager.drawWorldScenes(stack, eye.x, eye.y, eye.z)
@@ -67,7 +67,6 @@ internal class IsolatedCameraPass(private val view: WorldView) : AutoCloseable {
         dispatcher.prepare(level, camera, null)
         dispatcher.setRenderShadow(false)
         try {
-            RenderManager.prepareModelFrames(delta.getGameTimeDeltaPartialTick(true), frustum)
             for (entity in level.entitiesForRendering()) {
                 if (!view.visibility.shows(entity) || !dispatcher.shouldRender(entity, frustum, eye.x, eye.y, eye.z)) continue
                 val partial = delta.getGameTimeDeltaPartialTick(!level.tickRateManager().isEntityFrozen(entity))

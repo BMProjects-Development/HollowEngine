@@ -7,11 +7,9 @@ import net.irisshaders.iris.pipeline.WorldRenderingPipeline
 import net.irisshaders.iris.uniforms.CapturedRenderingState
 import net.irisshaders.iris.vertices.IrisVertexFormats
 import ru.hollowhorizon.hollowengine.client.models.internal.rendering.ModelInstancingBackend
-import ru.hollowhorizon.hollowengine.client.models.internal.rendering.StaticGeometry
 import ru.hollowhorizon.hollowengine.client.utils.InstancingEntityInfo
 import ru.hollowhorizon.hollowengine.common.utils.ModList
 import ru.hollowhorizon.hollowengine.fabric.internal.rendering.IrisInstancingBackend
-import ru.hollowhorizon.hollowengine.fabric.internal.rendering.IrisInstancingPrograms
 
 object IrisHelper {
     @JvmStatic
@@ -40,10 +38,4 @@ object IrisHelper {
         blockEntity = CapturedRenderingState.INSTANCE.currentRenderedBlockEntity,
         item = CapturedRenderingState.INSTANCE.currentRenderedItem
     )
-
-    @JvmStatic
-    fun invalidateInstancingPrograms() {
-        IrisInstancingPrograms.invalidate()
-        StaticGeometry.invalidateBindings()
-    }
 }

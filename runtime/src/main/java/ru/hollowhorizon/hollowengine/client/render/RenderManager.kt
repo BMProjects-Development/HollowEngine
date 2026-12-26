@@ -14,8 +14,11 @@ import net.minecraft.world.entity.Entity
 import net.minecraft.world.entity.LivingEntity
 import net.minecraft.world.level.Level
 import net.minecraft.world.phys.AABB
+import net.minecraft.world.phys.Vec3
 import org.joml.Matrix4f
+import org.joml.Matrix4fc
 import org.joml.Quaternionf
+import org.joml.Vector3d
 import ru.hollowhorizon.hollowengine.client.handlers.TickHandler
 import ru.hollowhorizon.hollowengine.client.models.internal.animator.AnimatorEvaluationContext
 import ru.hollowhorizon.hollowengine.client.models.internal.animator.fillAnimationVariables
@@ -24,6 +27,9 @@ import ru.hollowhorizon.hollowengine.client.models.internal.manager.HollowModelM
 import ru.hollowhorizon.hollowengine.client.models.internal.rendering.InstanceBatchManager
 import ru.hollowhorizon.hollowengine.client.models.internal.rendering.MODEL_RENDER_PARAMS_KEY
 import ru.hollowhorizon.hollowengine.client.models.internal.rendering.ModelRenderParams
+import ru.hollowhorizon.hollowengine.client.render.lighting.SceneLightCollector
+import ru.hollowhorizon.hollowengine.client.render.lighting.SceneLights
+import ru.hollowhorizon.hollowengine.client.render.lighting.hasLightSources
 import ru.hollowhorizon.hollowengine.client.scene.ClientModelPoseModel
 import ru.hollowhorizon.hollowengine.client.scene.ClientSceneContext
 import ru.hollowhorizon.hollowengine.client.scene.ensureModelsReady
@@ -43,6 +49,7 @@ import ru.hollowhorizon.hollowengine.common.models.StandardPlayerAnimatorPreset
 import ru.hollowhorizon.hollowengine.common.scene.Scene
 import ru.hollowhorizon.hollowengine.common.scene.SceneConstraintSolver
 import ru.hollowhorizon.hollowengine.common.scene.SceneObject
+import ru.hollowhorizon.hollowengine.common.scene.SceneWorldSpace
 import ru.hollowhorizon.hollowengine.common.scene.calculateBounds
 import ru.hollowhorizon.hollowengine.common.scene.pose.NodePoseDriver
 import ru.hollowhorizon.hollowengine.common.scene.pose.ScenePoseEngine
@@ -97,7 +104,7 @@ object RenderManager {
      */
     val isShadowPass: Boolean get() = IrisHelper.isShadowRendering()
 
-    @SubscribeEvent
+    @SubscribeEvent(priority = -1)
     fun onTrackWorldPass(event: RenderLevelStageEvent) {
         WorldViews.current.inLevel = event.stage != RenderStage.AFTER_LEVEL
     }
@@ -128,14 +135,32 @@ object RenderManager {
      */
     @SubscribeEvent(10)
     fun onPrepareModelFrames(event: RenderLevelStageEvent) {
-        if (event.stage != RenderStage.AFTER_SKY) return
-        prepareModelFrames(event.partialTick, event.frustum)
+        if (event.stage != RenderStage.AFTER_SKY || isShadowPass) return
+        WorldViews.current.inLevel = true
+        val view = Matrix4f().rotation(event.camera.rotation().conjugate(Quaternionf()))
+        prepareWorldCamera(event.partialTick, event.frustum, event.camera.position, view, event.projectionMatrix)
+    }
+
+    internal fun prepareWorldCamera(
+        partialTick: Float, frustum: Frustum?, eye: Vec3, viewMatrix: Matrix4fc, projection: Matrix4fc,
+    ) {
+        val view = WorldViews.current
+        val sources = SceneLightCollector(Vector3d(eye.x, eye.y, eye.z), viewMatrix, projection)
+        if (view.visibility.showsEntities) prepareModelFrames(partialTick, frustum, sources)
+        val scenes = view.prepareScenes()
+        view.cameraScenes = scenes
+        for ((scene, space) in scenes) {
+            if (scene.hasLightSources) sources.collect(scene, space)
+        }
+        SceneLights.publish(viewMatrix, sources)
     }
 
     /**
      * Runs the coordinated multi-scene pose evaluation across every active entity scene in the current client level.
      */
-    fun prepareModelFrames(partialTick: Float, frustum: Frustum?) {
+    fun prepareModelFrames(partialTick: Float, frustum: Frustum?) = prepareModelFrames(partialTick, frustum, null)
+
+    private fun prepareModelFrames(partialTick: Float, frustum: Frustum?, sources: SceneLightCollector?) {
         modelCullingBounds.clear()
         frustumCullingDisabledHosts.clear()
         val level = Minecraft.getInstance().level ?: return
@@ -156,7 +181,7 @@ object RenderManager {
                 root = root,
                 worldTransform = worldTransform,
                 carriesVfx = carriesVfx,
-                culled = !carriesVfx && !hasConstraints && !hasUi,
+                culled = !carriesVfx && !hasConstraints && !hasUi && !root.scene.hasLightSources,
             )
             prepared += entry
             byScene[root.scene] = entry
@@ -177,6 +202,18 @@ object RenderManager {
                 else AnimatorEvaluationContext()
             },
         )
+
+        if (sources != null) {
+            val visibility = WorldViews.current.visibility
+            val timer = Minecraft.getInstance().timer
+            for ((scene, entry) in byScene) {
+                if (!scene.hasLightSources || !visibility.shows(entry.entity)) continue
+                val host = entry.entity
+                val tick = if (host.tickCount == 0) 1f
+                    else timer.getGameTimeDeltaPartialTick(!level.tickRateManager().isEntityFrozen(host))
+                sources.collect(scene, SceneWorldSpace.ofEntity(host, tick))
+            }
+        }
 
         for (entry in prepared) {
             val localBounds = entry.root.calculateBounds()
@@ -292,7 +329,7 @@ object RenderManager {
         val context = scene.context as? ClientSceneContext
         if (context != null && context.hostEntity == null) context.hostEntity = entity
 
-        val thinned = isWorldPass && scene.vfxEffects?.hasDraws != true
+        val thinned = isWorldPass && scene.vfxEffects?.hasDraws != true && !scene.hasLightSources
         poseSceneMounts(entity, scene, partialTick, worldTransform, frustum = null, culled = thinned)
 
         val drawnScene = scene.takeIf { it.hasDraws }
@@ -334,16 +371,12 @@ object RenderManager {
         val view = WorldViews.current
         val level = Minecraft.getInstance().level ?: return
         val shadows = isShadowPass
-        view.lights.clear()
-        for (connection in view.visibleScenes()) {
-            val scene = connection.binding.scene
-            if (scene.isClosed) continue
-            scene.children.forEach { it.ensureModelsReady() }
-            if (!scene.hasDraws) continue
-            val space = scene.context.worldSpace()
+        view.lightmap.clear()
+        for ((scene, space) in view.cameraScenes ?: view.prepareScenes()) {
+            if (scene.isClosed || !scene.hasDraws) continue
             val matrix = space.relativeTo(stack.last().pose(), x, y, z)
             val sample: ((SceneObject) -> Int)? = if (shadows) null else { node ->
-                view.lights.lightAt(level, space, node)
+                view.lightmap.lightAt(level, space, node)
             }
             submitScene(scene, matrix, LightTexture.FULL_BRIGHT, OverlayTexture.NO_OVERLAY, 1f, true, sample)
         }

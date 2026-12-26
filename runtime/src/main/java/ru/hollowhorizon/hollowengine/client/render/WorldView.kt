@@ -13,17 +13,13 @@ import net.minecraft.world.entity.player.Player
 import net.minecraft.world.level.Level
 import ru.hollowhorizon.hollowengine.client.models.internal.rendering.StaticBatchKey
 import ru.hollowhorizon.hollowengine.client.models.internal.rendering.StaticInstance
+import ru.hollowhorizon.hollowengine.client.render.lighting.SceneLightFrame
+import ru.hollowhorizon.hollowengine.client.scene.ensureModelsReady
 import ru.hollowhorizon.hollowengine.client.vfx.render.SceneTextureCopy
 import ru.hollowhorizon.hollowengine.client.vfx.render.WorldEffects
 import ru.hollowhorizon.hollowengine.common.entities.NpcEntity
 import ru.hollowhorizon.hollowengine.common.events.LogicalSide
-import ru.hollowhorizon.hollowengine.common.scene.ComponentChange
-import ru.hollowhorizon.hollowengine.common.scene.Scene
-import ru.hollowhorizon.hollowengine.common.scene.SceneChangedEvent
-import ru.hollowhorizon.hollowengine.common.scene.SceneObject
-import ru.hollowhorizon.hollowengine.common.scene.SceneReplacement
-import ru.hollowhorizon.hollowengine.common.scene.spatialScope
-import ru.hollowhorizon.hollowengine.common.scene.extension
+import ru.hollowhorizon.hollowengine.common.scene.*
 import java.util.UUID
 
 /** Membership is shared by cameras showing the same presentation. Neither side owns the other. */
@@ -66,6 +62,8 @@ class WorldViewContext : AutoCloseable {
 }
 
 internal data class WorldStandIn(val scene: Scene, val npc: Boolean)
+
+internal data class PlacedWorldScene(val scene: Scene, val space: SceneWorldSpace)
 
 class WorldSceneBinding private constructor(val scene: Scene) : AutoCloseable {
     private val connections = mutableStateListOf<WorldSceneConnection>()
@@ -158,6 +156,8 @@ data class WorldViewVisibility(
     internal val hiddenStandIns: Set<UUID> = emptySet(),
     val world: Boolean = true,
 ) {
+    internal val showsEntities: Boolean get() = viewer || otherPlayers || npcs || otherEntities
+
     fun shows(entity: Entity?): Boolean = when {
         this === ALL -> true
         entity == null -> world
@@ -182,8 +182,17 @@ internal class WorldView(val context: WorldViewContext) : AutoCloseable {
     val batches = linkedMapOf<StaticBatchKey, MutableList<StaticInstance>>()
     val effects = WorldEffects(this)
     val sceneTextures = SceneTextureCopy()
-    val lights = WorldSceneLighting()
+    val lightmap = WorldSceneLighting()
+    var cameraScenes: List<PlacedWorldScene>? = null
+    var sceneLights: SceneLightFrame? = null
     var inLevel = false
+        set(value) {
+            field = value
+            if (!value) {
+                cameraScenes = null
+                sceneLights = null
+            }
+        }
     internal var frameVisibility: WorldViewVisibility? = null
     val visibility get() = frameVisibility ?: context.gameVisibility
 
@@ -196,9 +205,18 @@ internal class WorldView(val context: WorldViewContext) : AutoCloseable {
         }
     }
 
+    /** Lighting and geometry of one view must use the same presentation and placement. */
+    fun prepareScenes(): List<PlacedWorldScene> = visibleScenes().mapNotNull { connection ->
+        val scene = connection.binding.scene
+        if (scene.isClosed) return@mapNotNull null
+        scene.children.forEach { it.ensureModelsReady() }
+        PlacedWorldScene(scene, scene.context.worldSpace())
+    }
+
     override fun close() {
+        inLevel = false
         frame.clear()
-        lights.clear()
+        lightmap.clear()
         entityFrame.clear()
         localFrame.clear()
         batches.clear()

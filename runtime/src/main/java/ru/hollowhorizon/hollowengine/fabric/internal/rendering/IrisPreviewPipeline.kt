@@ -9,6 +9,7 @@ import net.irisshaders.iris.pipeline.IrisRenderingPipeline
 import net.irisshaders.iris.shaderpack.programs.ProgramSet
 import ru.hollowhorizon.hollowengine.LOGGER
 import ru.hollowhorizon.hollowengine.bridge.client.IrisPreviewScope
+import ru.hollowhorizon.hollowengine.client.models.internal.rendering.StaticGeometry
 import ru.hollowhorizon.hollowengine.fabric.internal.IrisHelper
 import ru.hollowhorizon.hollowengine.fabric.internal.accessors.IrisRenderingPipelineAccessor
 import ru.hollowhorizon.hollowengine.fabric.internal.accessors.IrisTargetAccess
@@ -31,7 +32,6 @@ internal class IrisPreviewPipeline : AutoCloseable {
         }
         val reason = restriction ?: accessor.formatRestriction(output)
         if (reason == null) {
-            IrisInstancingPrograms.prepare(current)
             releaseDedicated()
             if (history?.matches(output) == false) {
                 history?.close()
@@ -48,7 +48,9 @@ internal class IrisPreviewPipeline : AutoCloseable {
     private fun createDedicated(source: IrisRenderingPipelineAccessor, reason: String): IrisRenderingPipeline {
         LOGGER.info("Using a dedicated Iris pipeline for a camera ({})", reason)
         try {
-            return IrisRenderingPipeline(source.programSet).also { dedicated = it }
+            return IrisShaderPatches.withBindings(source.programSet) {
+                IrisRenderingPipeline(source.programSet).also { dedicated = it }
+            }
         } finally {
             source.`hollowengine$bindStorage`()
         }
@@ -95,7 +97,7 @@ internal class IrisPreviewPipeline : AutoCloseable {
         val view = dedicated ?: return
         dedicated = null
         try {
-            IrisInstancingPrograms.forget(view)
+            StaticGeometry.invalidateBindings((view as IrisRenderingPipelineAccessor).`hollowengine$variants`().values)
             view.destroy()
         } finally {
             val active = IrisHelper.currentPipeline() as? IrisRenderingPipelineAccessor
@@ -113,12 +115,6 @@ internal class IrisPreviewPipeline : AutoCloseable {
     companion object {
         val active get() = IrisHelper.hasIris && IrisHelper.currentPipeline() is IrisRenderingPipeline
         val enabled = System.getProperty("hollowengine.iris.sharedViews", "true").toBoolean()
-
-        fun preparePlayer() {
-            if (!IrisHelper.hasIris) return
-            val pipeline = IrisHelper.currentPipeline() as? IrisRenderingPipeline ?: return
-            IrisInstancingPrograms.prepare(pipeline)
-        }
 
         private fun IrisRenderingPipelineAccessor.formatRestriction(output: RenderTarget): String? {
             if (IrisVideoSettings.colorSpace != ColorSpace.SRGB && !programSet.packDirectives.supportsColorCorrection()) {

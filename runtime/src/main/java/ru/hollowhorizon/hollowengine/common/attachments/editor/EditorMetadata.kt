@@ -74,6 +74,8 @@ annotation class EditorWidget(val id: String)
 
 /** The field editors the engine registers, by the id [EditorWidget] names them with. */
 object EditorWidgets {
+    const val COLOR = "hollowengine:color"
+    const val LIGHT_RANGE = "hollowengine:light_range"
     const val HUD_LAYERS = "hollowengine:hud_layers"
     const val SCENE_SOURCE = "hollowengine:scene_source"
 

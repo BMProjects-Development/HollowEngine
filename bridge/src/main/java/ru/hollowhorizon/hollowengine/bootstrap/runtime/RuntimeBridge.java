@@ -21,6 +21,7 @@ import net.minecraft.client.player.AbstractClientPlayer;
 import net.minecraft.client.renderer.GameRenderer;
 import net.minecraft.client.renderer.LevelRenderer;
 import net.minecraft.client.renderer.MultiBufferSource;
+import net.minecraft.client.renderer.ShaderInstance;
 import net.minecraft.client.renderer.culling.Frustum;
 import net.minecraft.client.renderer.entity.EntityRenderer;
 import net.minecraft.client.renderer.entity.EntityRendererProvider;
@@ -70,6 +71,8 @@ import ru.hollowhorizon.hollowengine.api.RegistryHelper;
 import ru.hollowhorizon.hollowengine.api.RegistryProvider;
 import ru.hollowhorizon.hollowengine.api.extensions.FakePlayerFactory;
 import ru.hollowhorizon.hollowengine.api.extensions.ItemStackHelper;
+import ru.hollowhorizon.hollowengine.bridge.client.LinkedShaderProgram;
+import ru.hollowhorizon.hollowengine.fabric.internal.accessors.IrisShaderBridge;
 
 import java.nio.file.Path;
 import java.util.List;
@@ -346,6 +349,15 @@ public interface RuntimeBridge extends AutoCloseable {
      *                cost the player their cape.
      */
     @Nullable PlayerSkin customizePlayerSkin(AbstractClientPlayer player, PlayerSkin vanilla);
+
+    @Nullable LinkedShaderProgram patchVanillaShader(ShaderInstance shader);
+
+    @Nullable LinkedShaderProgram patchSodiumShader(String name, int program, Map<String, Integer> attributes,
+                                                      Map<String, Integer> outputs);
+
+    void onVanillaShadersLoaded(ResourceProvider resources, Map<String, ShaderInstance> shaders);
+
+    IrisShaderBridge irisShaders();
 
     void onIrisPipelineDestroyed();
 

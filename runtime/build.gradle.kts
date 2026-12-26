@@ -115,6 +115,11 @@ dependencies {
     implementation(project(path = ":bridge", configuration = "namedElements"))
 
     addShadow("net.peanuuutz.tomlkt:tomlkt:0.5.0")
+    // Учитывая, что мод может быть запущен без Iris, эти зависимости тоже придётся подтянуть вместе с движком
+    addShadow("io.github.douira:glsl-transformer:3.0.0-pre3") { isTransitive = false }
+    addShadow("org.antlr:antlr4-runtime:4.13.1")
+    addShadow("org.anarres:jcpp:1.4.14") { isTransitive = false }
+    
     addShadow("org.glavo:webp:0.2.0")
     addShadow("org.jsoup:jsoup:1.21.2")
     addShadow("org.jetbrains:markdown-jvm:0.7.3")

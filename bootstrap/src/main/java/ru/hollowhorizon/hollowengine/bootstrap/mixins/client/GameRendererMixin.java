@@ -12,9 +12,13 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.GameRenderer;
 import net.minecraft.client.renderer.LevelRenderer;
 import net.minecraft.client.renderer.LightTexture;
+import net.minecraft.client.renderer.ShaderInstance;
+import net.minecraft.server.packs.resources.ResourceProvider;
 import org.joml.Matrix4f;
 import org.lwjgl.opengl.GL11;
+import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
@@ -22,8 +26,17 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 import ru.hollowhorizon.hollowengine.bootstrap.impl.BootstrapRuntimeManager;
 
+import java.util.Map;
+
 @Mixin(GameRenderer.class)
 public class GameRendererMixin {
+    @Shadow @Final private Map<String, ShaderInstance> shaders;
+
+    @Inject(method = "reloadShaders", at = @At("RETURN"))
+    private void hollowengine$createVariants(ResourceProvider resources, CallbackInfo ci) {
+        BootstrapRuntimeManager.bridge().onVanillaShadersLoaded(resources, shaders);
+    }
+
     @Inject(method = "getMainCamera", at = @At("HEAD"), cancellable = true)
     private void hollowengine$worldPreviewCamera(CallbackInfoReturnable<Camera> cir) {
         var preview = BootstrapRuntimeManager.bridge().getWorldPreviewCamera();

@@ -1,0 +1,67 @@
+package ru.hollowhorizon.hollowengine.client.render.shaderpatch
+
+import ru.hollowhorizon.hollowengine.client.models.internal.rendering.StaticGeometry.Companion.SLOT_ATTRIBUTE
+import ru.hollowhorizon.hollowengine.client.models.internal.rendering.StaticGeometry.Companion.SLOT_COUNT_UNIFORM
+import ru.hollowhorizon.hollowengine.client.models.internal.rendering.StaticGeometry.Companion.TRANSFORMS_UNIFORM
+import ru.hollowhorizon.hollowengine.client.models.internal.rendering.StaticInstanceData
+import ru.hollowhorizon.hollowengine.client.render.shaderpatch.ast.GlslFunction
+import ru.hollowhorizon.hollowengine.client.render.shaderpatch.ast.GlslStage
+
+internal const val INSTANCE_MODEL_VIEW = "_he_ModelViewMat"
+internal const val GLTF_ENTITY = "hollowengine:gltf_entity-1.21.1"
+internal const val INSTANCED_OPAQUE = "hollowengine:instanced/entities"
+internal const val INSTANCED_TRANSLUCENT = "hollowengine:instanced/entities_translucent"
+internal const val INSTANCED_SHADOW = "hollowengine:instanced/shadow_entities"
+
+internal val vanillaInstancing = shaderPatch("hollowengine:vanilla_instancing", ShaderBackend.VANILLA) {
+    for (id in programs) program(id, ShaderStage.VERTEX) {
+        val main = function("main", emptyList())
+        require(hasDeclaration("mat4", "ModelViewMat") && hasDeclaration("mat3", "NormalMat"))
+        require(hasDeclaration("ivec2", "UV1") && hasDeclaration("ivec2", "UV2"))
+        declareInstancing()
+        vertexInput("ivec2", "InstanceUV1")
+        vertexInput("ivec2", "InstanceUV2")
+        main.prepend("mat4 he_ObjectToView = $INSTANCE_MODEL_VIEW();")
+        main.replaceInput("ModelViewMat", "he_ObjectToView")
+        main.replaceInput("NormalMat", "_he_NormalMat()")
+        main.replaceInput("UV1", "InstanceUV1")
+        main.replaceInput("UV2", "InstanceUV2")
+    }
+}
+
+private fun GlslFunction.replaceInput(name: String, expression: String) {
+    require(replaceReferences(name, expression) > 0) { "Missing instanced vertex input '$name'" }
+}
+
+internal fun GlslStage.declareInstancing() {
+    vertexInput("float", SLOT_ATTRIBUTE)
+    uniform("samplerBuffer", TRANSFORMS_UNIFORM)
+    uniform("int", SLOT_COUNT_UNIFORM)
+    declare(instanceTransforms)
+}
+
+private val instanceTransforms = """
+    int _he_InstanceBase() {
+        return gl_InstanceID * (${StaticInstanceData.HEADER_TEXELS} + ${StaticInstanceData.SLOT_TEXELS} * $SLOT_COUNT_UNIFORM);
+    }
+    mat4 _he_SlotMat() {
+        int at = _he_InstanceBase() + ${StaticInstanceData.HEADER_TEXELS} + int($SLOT_ATTRIBUTE + 0.5) * ${StaticInstanceData.SLOT_TEXELS};
+        return mat4(texelFetch($TRANSFORMS_UNIFORM, at), texelFetch($TRANSFORMS_UNIFORM, at + 1),
+                    texelFetch($TRANSFORMS_UNIFORM, at + 2), texelFetch($TRANSFORMS_UNIFORM, at + 3));
+    }
+    mat4 $INSTANCE_MODEL_VIEW() {
+        int base = _he_InstanceBase();
+        return mat4(texelFetch($TRANSFORMS_UNIFORM, base), texelFetch($TRANSFORMS_UNIFORM, base + 1),
+                    texelFetch($TRANSFORMS_UNIFORM, base + 2), texelFetch($TRANSFORMS_UNIFORM, base + 3)) * _he_SlotMat();
+    }
+    mat3 _he_NormalMat() {
+        int base = _he_InstanceBase();
+        mat3 instanceNormal = mat3(texelFetch($TRANSFORMS_UNIFORM, base + 4).xyz,
+                                   texelFetch($TRANSFORMS_UNIFORM, base + 5).xyz,
+                                   texelFetch($TRANSFORMS_UNIFORM, base + 6).xyz);
+        mat3 slot = mat3(_he_SlotMat());
+        float det = determinant(slot);
+        if (abs(det) < 1e-8) return instanceNormal;
+        return instanceNormal * transpose(inverse(slot)) * pow(abs(det), 1.0 / 3.0);
+    }
+""".trimIndent()

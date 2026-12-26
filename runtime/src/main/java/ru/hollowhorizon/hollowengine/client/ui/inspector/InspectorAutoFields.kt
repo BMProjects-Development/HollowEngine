@@ -39,15 +39,19 @@ internal fun AutoFields(
 @Composable
 internal fun FieldRows(
     owner: ResourceLocation?, descriptor: SerialDescriptor, query: String, excluded: Set<String>,
+    groups: Map<String, InspectorComponentWidget> = emptyMap(),
     content: @Composable (Int, String, String, FieldHints) -> Unit,
 ) {
     val animated = LocalAnimatedFields.current
     for (index in 0 until descriptor.elementsCount) {
         if (ComponentLabels.isHidden(descriptor, index)) continue
         val name = descriptor.getElementName(index)
-        if (name in excluded) continue
+        if (name in excluded || groups.values.any { name in it.siblings }) continue
         val label = ComponentLabels.fieldName(owner, descriptor, index)
-        if (!matchesQuery(query, label, name)) continue
+        val matches = matchesQuery(query, label, name) || groups[name]?.siblings.orEmpty().any { sibling ->
+            matchesQuery(query, sibling, ComponentLabels.fieldName(owner, descriptor, descriptor.getElementIndex(sibling)))
+        }
+        if (!matches) continue
         key(name) {
             CompositionLocalProvider(LocalAnimatedFields provides animated?.nested(name)) {
                 AnimatedField(animated, name) {
@@ -903,7 +907,7 @@ internal fun KindPicker(
 }
 
 @Composable
-private fun UnsupportedField(label: String?, descriptor: SerialDescriptor) {
+internal fun UnsupportedField(label: String?, descriptor: SerialDescriptor) {
     Column(tags = listOf("insp-field")) {
         FieldLabel(label, description = null)
         Text(InspectorLang.unsupported(descriptor.serialName), tags = listOf("insp-hint"))
