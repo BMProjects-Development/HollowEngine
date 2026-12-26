@@ -8,6 +8,7 @@ import ru.hollowhorizon.hollowengine.client.ui.text.UiTextFonts
 import ru.hollowhorizon.hollowengine.client.ui.text.UiTextLayouter
 import ru.hollowhorizon.hollowengine.common.scripting.ide.TokenType
 import ru.hollowhorizon.hollowengine.common.scripting.ide.DefinitionLocation
+import ru.hollowhorizon.hollowengine.common.scripting.ide.HoverOrigin
 import kotlin.test.*
 
 class CodeInsightPopupLayoutTest {
@@ -285,6 +286,50 @@ class CodeInsightPopupLayoutTest {
                 current = frame(x, y)
             }
             assertEquals(listOf(destination), opened)
+        }
+    }
+
+    @Test
+    fun `quick documentation opens its source and keeps wrapped parameters in the header`() = runBlocking {
+        val source = DefinitionLocation("scripts/Example.kt", 16)
+        val code = "example()"
+        val signature = "public suspend fun Owner.example(first: String, second: (Int, Int) -> Boolean): Unit"
+        val parameters = listOf(
+            signature.indexOf("first") until signature.indexOf(','),
+            signature.indexOf("second") until signature.lastIndexOf(')'),
+        )
+        val provider = UiHoverInfoProvider {
+            UiTextHoverInfo(0, 7, signature, "Runs the example.",
+                origin = HoverOrigin("sample.editor", "Example.kt", "example-${"a".repeat(64)}.jar", source),
+                parameters = parameters)
+        }
+        val opened = mutableListOf<DefinitionLocation>()
+        val state = TextFieldState(code, multiline = true)
+        HollowUiSurface().use { surface ->
+            surface.setContent {
+                EditableTextField(state, modifier = Modifier.size(300.px, 120.px),
+                    insight = UiCodeInsight(hover = provider, onDocumentationLink = { opened += it }))
+            }
+            var tick = 0L
+            fun frame(x: Float, y: Float) = surface.frame(420f, 340f, x, y, ++tick * 16_000_000L)
+            repeat(3) { frame(4f, 4f) }
+            delay(1_100)
+            var current = frame(4f, 4f)
+            repeat(4) { current = frame(4f, 4f) }
+            val spans = current.nodes.filterIsInstance<SpanNode>().map { it.text }
+            assertTrue("second: (Int, Int) -> Boolean" in spans, spans.toString())
+            val archive = current.layout[assertNotNull(current.nodeByIdentifier("ide-hover-library"))].rect
+            val actions = current.layout[assertNotNull(current.nodeByIdentifier("ide-hover-actions"))].rect
+            assertTrue(archive.x + archive.width <= actions.x + 0.5f, "$archive overlaps $actions")
+            val file = assertNotNull(current.nodeByIdentifier("ide-hover-file"))
+            val rect = current.layout[file].rect
+            val x = rect.x + rect.width / 2
+            val y = rect.y + rect.height / 2
+            repeat(3) { frame(x, y) }
+            surface.runtime.mouseClicked(x, y, 0)
+            surface.runtime.mouseReleased(x, y, 0)
+            frame(x, y)
+            assertEquals(listOf(source), opened)
         }
     }
 

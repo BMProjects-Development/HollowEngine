@@ -7,7 +7,6 @@ import org.objectweb.asm.Opcodes
 import ru.hollowhorizon.hollowengine.common.files.DirectoryManager
 import ru.hollowhorizon.hollowengine.common.scripting.ide.DefinitionLocation
 import ru.hollowhorizon.hollowengine.common.scripting.ide.SourceDocumentPath
-import ru.hollowhorizon.hollowengine.common.scripting.ide.withNormalizedLineSeparators
 import java.io.IOException
 import java.lang.System.Logger.Level
 import java.nio.file.FileVisitResult
@@ -19,6 +18,11 @@ import java.nio.file.attribute.FileTime
 import java.util.zip.ZipEntry
 import java.util.zip.ZipFile
 import kotlin.io.path.*
+
+internal class LibraryDeclaration(path: SourceDocumentPath, declaration: SourceDeclaration, val sourceRoot: Path? = null) {
+    val element = declaration.element
+    val location = DefinitionLocation(path.path, declaration.offset, element.containingFile.text, readOnly = true)
+}
 
 internal class LibrarySourceRepository(
     private val matcher: SourceDeclarationMatcher,
@@ -37,7 +41,10 @@ internal class LibrarySourceRepository(
         listOfNotNull(javaHome.resolve("lib/src.zip"), javaHome.parent?.resolve("lib/src.zip")).existing()
     }
 
-    fun find(target: SourceDeclarationIdentity, classFile: VirtualFile?, packageName: String): DefinitionLocation? {
+    fun find(target: SourceDeclarationIdentity, classFile: VirtualFile?, packageName: String): DefinitionLocation? =
+        findDeclaration(target, classFile, packageName)?.location
+
+    fun findDeclaration(target: SourceDeclarationIdentity, classFile: VirtualFile?, packageName: String): LibraryDeclaration? {
         val packageDirectory = packageName.replace('.', '/')
         val fileNames = buildSet {
             classFile?.sourceFileName()?.let(::add)
@@ -45,17 +52,30 @@ internal class LibrarySourceRepository(
             add("$outer.kt")
             add("$outer.java")
         }
+        val fallback = mutableListOf<Pair<Path, ArchiveIndex>>()
         for (root in sourceRoots(classFile)) {
-            val found = if (root.isDirectory()) findInDirectory(root, packageDirectory, fileNames, target)
-            else findInArchive(root, packageDirectory, fileNames, target)
-            if (found != null) return found
+            if (root.isDirectory()) {
+                findInDirectory(root, packageDirectory, fileNames, target)?.let { return it }
+                continue
+            }
+            val index = archiveIndex(root)
+            val named = fileNames.flatMap { index.byFileName[it].orEmpty() }.sortedBy { !it.isInPackage(packageDirectory) }
+            if (named.isNotEmpty()) {
+                findInArchive(root, packageName, target) { named }?.let { return it }
+            }
+            if (index.mayContainKotlinPackage(packageName)) fallback += root to index
+        }
+        for ((archive, index) in fallback) {
+            findInArchive(archive, packageName, target) { zip ->
+                index.kotlinFilesIn(packageName, zip).filterNot { it.substringAfterLast('/') in fileNames }
+            }?.let { return it }
         }
         return null
     }
 
     private fun findInDirectory(
         root: Path, packageDirectory: String, fileNames: Set<String>, target: SourceDeclarationIdentity,
-    ): DefinitionLocation? {
+    ): LibraryDeclaration? {
         for (name in fileNames) {
             val entry = if (packageDirectory.isEmpty()) name else "$packageDirectory/$name"
             val file = root.resolve(entry).normalize()
@@ -66,36 +86,25 @@ internal class LibrarySourceRepository(
                 reportFailure(file, failure)
                 continue
             }
-            val offset = matcher.offset(entry, text, target) ?: continue
-            return DefinitionLocation(
-                SourceDocumentPath.SourceFile(file.toString()).path, offset, text, readOnly = true
-            ).withNormalizedLineSeparators()
+            val declaration = matcher.match(entry, text, target) ?: continue
+            return LibraryDeclaration(SourceDocumentPath.SourceFile(file.toString()), declaration, root)
         }
         return null
     }
 
     private fun findInArchive(
-        archive: Path, packageDirectory: String, fileNames: Set<String>, target: SourceDeclarationIdentity,
-    ): DefinitionLocation? {
-        val index = archiveIndex(archive)
-        val named = fileNames.flatMap { index.byFileName[it].orEmpty() }.sortedBy { !it.isInPackage(packageDirectory) }
-        if (named.isEmpty() && index.kotlinEntries.isEmpty()) return null
-        val packageName = packageDirectory.replace('/', '.')
+        archive: Path, packageName: String, target: SourceDeclarationIdentity, candidates: (ZipFile) -> List<String>,
+    ): LibraryDeclaration? {
+        val packageDirectory = packageName.replace('.', '/')
         return try {
             ZipFile(archive.toFile()).use { zip ->
-                val candidates = sequence {
-                    yieldAll(named)
-                    yieldAll(index.kotlinFilesIn(packageName, zip))
-                }.distinct()
-                for (name in candidates) {
+                for (name in candidates(zip)) {
                     val entry = zip.getEntry(name) ?: continue
                     val text = zip.readText(entry)
                     if (!text.contains(target.name)) continue
                     if (!name.isInPackage(packageDirectory) && text.declaredPackage() != packageName) continue
-                    val offset = matcher.offset(name, text, target.copy(packageName = packageName)) ?: continue
-                    return DefinitionLocation(
-                        SourceDocumentPath.ArchiveEntry(archive.toString(), name).path, offset, text, true
-                    ).withNormalizedLineSeparators()
+                    val declaration = matcher.match(name, text, target.copy(packageName = packageName)) ?: continue
+                    return LibraryDeclaration(SourceDocumentPath.ArchiveEntry(archive.toString(), name), declaration)
                 }
                 null
             }
@@ -162,8 +171,10 @@ private class AttachedSources(val stamp: List<Any?>, val roots: List<Path>)
 
 private class ArchiveIndex(val size: Long, val modified: FileTime?, entries: List<String>) {
     val byFileName: Map<String, List<String>> = entries.groupBy { it.substringAfterLast('/') }
-    val kotlinEntries: List<String> = entries.filter { it.endsWith(".kt") }
+    private val kotlinEntries: List<String> = entries.filter { it.endsWith(".kt") }
     private var kotlinByPackage: Map<String, List<String>>? = null
+
+    fun mayContainKotlinPackage(name: String): Boolean = kotlinByPackage?.containsKey(name) ?: kotlinEntries.isNotEmpty()
 
     /** Read once per archive version, and only when a lookup by file name has failed. */
     fun kotlinFilesIn(packageName: String, zip: ZipFile): List<String> {

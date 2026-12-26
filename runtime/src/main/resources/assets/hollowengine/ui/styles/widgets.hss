@@ -598,9 +598,38 @@
     border-radius: 2px;
 }
 
-.ide-hover-documentation {
-    foreground: $text-soft;
+.ide-hover-info {
+    padding: 9px 12px;
+    background: $bg-hover;
+    border: 1px alpha($border, 0.9);
+    border-radius: $radius;
 }
+
+.ide-hover-content { gap: 7px; }
+.ide-hover-signature { line-spacing: 2px; white-space: pre-wrap; }
+.ide-hover-divider { background: $border; }
+
+.ide-hover-documentation {
+    foreground: $text-strong;
+    font-family: $font;
+    gap: 6px;
+}
+
+.ide-hover-source { gap: 3px; }
+.ide-hover-files { gap: 5px; }
+.ide-hover-origin-row { gap: 4px; align-items: start center; }
+.ide-hover-origin-icon { size: $icon-small $icon-small; }
+.ide-hover-package { foreground: $accent; }
+.ide-hover-file { foreground: $text-strong; font-family: $font; }
+.ide-hover-library {
+    foreground: $text-soft;
+    font-family: $font;
+    text-wrap: false;
+    text-overflow: dots;
+}
+.ide-hover-file-link:hover .ide-hover-file { foreground: $accent; }
+.ide-hover-actions { gap: 1px; align-items: end center; }
+.ide-hover-actions .icon-button:hover { background: $bg-pressed; }
 
 .ide-diagnostic-tooltip {
     padding: 5px 8px;

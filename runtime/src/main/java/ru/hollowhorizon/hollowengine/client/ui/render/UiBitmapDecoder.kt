@@ -1,8 +1,9 @@
 package ru.hollowhorizon.hollowengine.client.ui.render
 
 import com.mojang.blaze3d.platform.NativeImage
-import com.twelvemonkeys.imageio.plugins.webp.WebPImageReaderSpi
+import org.glavo.webp.WebPImageReader
 import java.awt.image.BufferedImage
+import java.awt.image.DataBufferInt
 import javax.imageio.ImageIO
 import javax.imageio.stream.MemoryCacheImageInputStream
 
@@ -16,21 +17,34 @@ internal class UiBitmapDecoder {
 
     fun decode(bytes: ByteArray): BufferedImage? {
         if (bytes.size !in 1..MaxImageBytes) return null
+        if (bytes.size >= 12 && bytes.decodeToString(0, 4) == "RIFF" && bytes.decodeToString(8, 12) == "WEBP") {
+            return decodeWebP(bytes)
+        }
         MemoryCacheImageInputStream(bytes.inputStream()).use { input ->
-            val webp = WebPImageReaderSpi()
-            val reader = if (webp.canDecodeInput(input)) webp.createReaderInstance()
-                else ImageIO.getImageReaders(input).asSequence().firstOrNull() ?: return null
+            val reader = ImageIO.getImageReaders(input).asSequence().firstOrNull() ?: return null
             try {
                 reader.setInput(input, true, true)
-                val width = reader.getWidth(0)
-                val height = reader.getHeight(0)
-                if (width !in 1..MaxImageSide || height !in 1..MaxImageSide || width * height > remaining) return null
-                remaining -= width * height
+                if (!reserve(reader.getWidth(0), reader.getHeight(0))) return null
                 return reader.read(0)
             } finally {
                 reader.dispose()
             }
         }
+    }
+
+    private fun decodeWebP(bytes: ByteArray): BufferedImage? =
+        WebPImageReader.open(bytes.inputStream()).use { reader ->
+            if (!reserve(reader.sourceWidth, reader.sourceHeight)) return null
+            val frame = reader.readNextFrame() ?: return null
+            val image = BufferedImage(frame.width, frame.height, BufferedImage.TYPE_INT_ARGB)
+            frame.argbPixels.get((image.raster.dataBuffer as DataBufferInt).data)
+            image
+        }
+
+    private fun reserve(width: Int, height: Int): Boolean {
+        if (width !in 1..MaxImageSide || height !in 1..MaxImageSide || width * height > remaining) return false
+        remaining -= width * height
+        return true
     }
 }
 

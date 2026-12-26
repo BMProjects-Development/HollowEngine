@@ -1,6 +1,7 @@
 package ru.hollowhorizon.hollowengine.client.ui.widgets
 
 import ru.hollowhorizon.hollowengine.common.scripting.ide.DefinitionLocation
+import ru.hollowhorizon.hollowengine.common.scripting.ide.HoverOrigin
 import ru.hollowhorizon.hollowengine.common.scripting.ide.TokenType
 
 private const val HighlightedRichTextCacheSize = 24
@@ -141,6 +142,8 @@ data class UiTextHoverInfo(
     val documentation: String? = null,
     val highlights: List<UiCodeInsightHighlight> = emptyList(),
     val documentationLinks: Map<String, DefinitionLocation> = emptyMap(),
+    val origin: HoverOrigin? = null,
+    val parameters: List<IntRange> = emptyList(),
 )
 
 fun interface UiHoverInfoProvider {

@@ -76,7 +76,7 @@ class SimpleDeclarationProviderFactory(
         val providers = mutableListOf<KotlinDeclarationProvider>()
 
         sourceFiles.forEach { ktFile ->
-            if (scope.contains(ktFile.virtualFile)) {
+            if (scope.contains(ktFile.virtualFile ?: ktFile.viewProvider.virtualFile)) {
                 providers.add(KotlinFileBasedDeclarationProvider(ktFile))
             }
         }

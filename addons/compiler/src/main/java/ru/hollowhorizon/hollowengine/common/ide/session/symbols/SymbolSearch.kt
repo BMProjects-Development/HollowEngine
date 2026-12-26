@@ -2,23 +2,20 @@ package ru.hollowhorizon.hollowengine.common.ide.session.symbols
 
 import org.jetbrains.kotlin.analysis.api.KaSession
 import org.jetbrains.kotlin.analysis.api.analyze
-import org.jetbrains.kotlin.analysis.api.renderer.types.impl.KaTypeRendererForSource
 import org.jetbrains.kotlin.analysis.api.symbols.KaCallableSymbol
 import org.jetbrains.kotlin.analysis.api.symbols.KaClassLikeSymbol
 import org.jetbrains.kotlin.analysis.api.symbols.KaClassSymbol
 import org.jetbrains.kotlin.analysis.api.symbols.KaDeclarationSymbol
 import org.jetbrains.kotlin.analysis.api.symbols.KaFunctionSymbol
-import org.jetbrains.kotlin.analysis.api.symbols.KaPropertySymbol
 import org.jetbrains.kotlin.analysis.api.symbols.KaSymbolVisibility
-import org.jetbrains.kotlin.analysis.api.symbols.markers.KaTypeParameterOwnerSymbol
-import org.jetbrains.kotlin.analysis.api.types.KaType
 import org.jetbrains.kotlin.name.ClassId
 import org.jetbrains.kotlin.name.FqName
 import org.jetbrains.kotlin.name.Name
 import org.jetbrains.kotlin.psi.KtFile
-import org.jetbrains.kotlin.types.Variance
+import ru.hollowhorizon.hollowengine.common.ide.session.KotlinDeclarationRendering
 import ru.hollowhorizon.hollowengine.common.ide.session.ScriptingAnalyzerImpl
 import ru.hollowhorizon.hollowengine.common.ide.session.completion.getKotlinDeclarationsFromIndex
+import ru.hollowhorizon.hollowengine.common.ide.session.definition.DeclarationSources
 import ru.hollowhorizon.hollowengine.common.ide.session.definition.definitionForSymbol
 import ru.hollowhorizon.hollowengine.common.ide.session.index.JavaClassNameIndex
 import ru.hollowhorizon.hollowengine.common.scripting.ide.DefinitionLocation
@@ -31,40 +28,41 @@ import ru.hollowhorizon.hollowengine.common.scripting.ide.SymbolMatch
  */
 internal fun ScriptingAnalyzerImpl.searchSymbols(file: KtFile, query: String, limit: Int): List<SymbolMatch> {
     val pattern = SymbolQuery.parse(query) ?: return emptyList()
-    val found = LinkedHashMap<String, RankedMatch>()
+    return analyze(file) {
+        val found = LinkedHashMap<String, RankedMatch>()
+        fun offer(rank: Int, match: SymbolMatch, callable: KaCallableSymbol? = null) {
+            val key = match.qualifiedName + match.signature
+            val existing = found[key]
+            if (existing == null || rank < existing.rank) found[key] = RankedMatch(rank, match, callable)
+        }
 
-    fun offer(rank: Int, match: SymbolMatch) {
-        val key = match.qualifiedName + match.signature
-        val existing = found[key]
-        if (existing == null || rank < existing.rank) found[key] = RankedMatch(rank, match)
-    }
-
-    analyze(file) {
         getKotlinDeclarationsFromIndex(file) { name -> pattern.rank(name) != null }.forEach { symbol ->
             val match = symbolMatch(symbol) ?: return@forEach
             if (!pattern.qualifies(match.qualifiedName)) return@forEach
             val rank = pattern.rank(match.qualifiedName.substringAfterLast('.')) ?: return@forEach
-            offer(rank, match)
+            offer(rank, match, symbol as? KaCallableSymbol)
         }
-    }
 
-    JavaClassNameIndex.getInstance(project).classes({ name -> pattern.rank(name) != null }).forEach { javaClass ->
-        if (javaClass.name.asString().first().isDigit() || !pattern.qualifies(javaClass.fqName)) return@forEach
-        val rank = pattern.rank(javaClass.name) ?: return@forEach
-        val kind = if (javaClass.isAnnotation) SymbolKind.ANNOTATION else SymbolKind.CLASS
-        offer(rank, SymbolMatch(kind, javaClass.fqName))
-    }
+        JavaClassNameIndex.getInstance(project).classes({ name -> pattern.rank(name) != null }).forEach { javaClass ->
+            if (javaClass.name.asString().first().isDigit() || !pattern.qualifies(javaClass.fqName)) return@forEach
+            val rank = pattern.rank(javaClass.name) ?: return@forEach
+            val kind = if (javaClass.isAnnotation) SymbolKind.ANNOTATION else SymbolKind.CLASS
+            offer(rank, SymbolMatch(kind, javaClass.fqName))
+        }
 
-    return found.values
-        .sortedWith(
+        // Source archives are only needed for the default values of results we actually return.
+        found.values.sortedWith(
             compareBy<RankedMatch> { it.rank }
                 .thenBy { originOrder(it.match.qualifiedName) }
                 .thenBy { it.match.kind }
                 .thenBy { it.match.qualifiedName.length }
                 .thenBy { it.match.qualifiedName },
-        )
-        .take(limit)
-        .map(RankedMatch::match)
+        ).take(limit).map { (_, match, callable) ->
+            if (callable is KaFunctionSymbol && callable.valueParameters.any { it.hasDefaultValue }) {
+                match.copy(signature = callable.render(KotlinDeclarationRendering.search(DeclarationSources(navigation))))
+            } else match
+        }
+    }
 }
 
 /**
@@ -82,7 +80,7 @@ internal fun ScriptingAnalyzerImpl.symbolSource(file: KtFile, qualifiedName: Str
     return definitionForSymbol(symbol)
 }
 
-private class RankedMatch(val rank: Int, val match: SymbolMatch)
+private data class RankedMatch(val rank: Int, val match: SymbolMatch, val callable: KaCallableSymbol?)
 
 /** Among equally close names, the game's and the engine's come first and the JDK's internals last. */
 private fun originOrder(qualifiedName: String): Int = when {
@@ -129,41 +127,9 @@ private fun symbolMatch(symbol: KaDeclarationSymbol): SymbolMatch? = with(sessio
         is KaCallableSymbol -> SymbolMatch(
             kind = if (symbol is KaFunctionSymbol) SymbolKind.FUNCTION else SymbolKind.PROPERTY,
             qualifiedName = symbol.callableId?.asSingleFqName()?.asString() ?: return null,
-            signature = signature(symbol),
+            signature = symbol.render(KotlinDeclarationRendering.search),
         )
         else -> null
-    }
-}
-
-/**
- * A one-line declaration with its receiver and type parameters, and `= …` after every parameter that
- * has a default, which is what tells a caller which arguments it can leave out.
- */
-context(session: KaSession)
-private fun signature(symbol: KaCallableSymbol): String = with(session) {
-    fun render(type: KaType) = type.render(KaTypeRendererForSource.WITH_SHORT_NAMES, Variance.INVARIANT)
-    buildString {
-        append(
-            when (symbol) {
-                is KaFunctionSymbol -> "fun "
-                is KaPropertySymbol -> if (symbol.isVal) "val " else "var "
-                else -> ""
-            }
-        )
-        val typeParameters = (symbol as? KaTypeParameterOwnerSymbol)?.typeParameters.orEmpty()
-        if (typeParameters.isNotEmpty()) {
-            append(typeParameters.joinToString(", ", "<", "> ") { it.name.asString() })
-        }
-        symbol.receiverParameter?.let { receiver -> append(render(receiver.returnType)).append('.') }
-        append(symbol.callableId?.callableName?.asString().orEmpty())
-        if (symbol is KaFunctionSymbol) {
-            append(symbol.valueParameters.joinToString(", ", "(", ")") { parameter ->
-                val vararg = if (parameter.isVararg) "vararg " else ""
-                val default = if (parameter.hasDefaultValue) " = …" else ""
-                "$vararg${parameter.name.asString()}: ${render(parameter.returnType)}$default"
-            })
-        }
-        append(": ").append(render(symbol.returnType))
     }
 }
 

@@ -15,6 +15,7 @@ import ru.hollowhorizon.hollowengine.common.scripting.source.ScriptId
 import ru.hollowhorizon.hollowengine.common.scripting.source.ScriptTranslators
 import java.io.File
 import kotlin.test.Test
+import kotlin.test.assertContains
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
@@ -344,10 +345,10 @@ class ScriptingAnalysisEnvironmentTest {
             val signature = help.signatures.single()
 
             assertTrue(signature.label.startsWith("Sample("), signature.label)
-            assertTrue(signature.label.contains("name: String = ..."), signature.label)
+            assertContains(signature.label, "name: String = \"demo\"")
             assertTrue(signature.label.contains("count: Int"), signature.label)
             assertEquals(
-                "(name: String = ..., count: Int)", signature.label.substring(
+                "(name: String = \"demo\", count: Int)", signature.label.substring(
                     signature.presentation.start,
                     signature.presentation.end,
                 )
@@ -359,9 +360,9 @@ class ScriptingAnalysisEnvironmentTest {
                 }.tokenType,
             )
             assertEquals(
-                TokenType.DEFAULT,
+                TokenType.STRING,
                 signature.highlights.single { highlight ->
-                    signature.label.substring(highlight.range.start, highlight.range.end) == "..."
+                    signature.label.substring(highlight.range.start, highlight.range.end) == "demo"
                 }.tokenType,
             )
             assertEquals(0, help.activeParameter)
@@ -409,6 +410,164 @@ class ScriptingAnalysisEnvironmentTest {
     }
 
     @Test
+    fun `hover ranges use the declaration parameter list even with nested types and default values`() {
+        withEnvironment { environment ->
+            val text = """
+                annotation class Example(val label: String)
+                @Example("A long annotation argument")
+                suspend fun <T> List<T>.transform(
+                    `when`: (T, Map<String, Int>) -> String,
+                    count: Int = 0,
+                    fallback: String = "value",
+                ): String = fallback
+                suspend fun demo() = listOf(1).transform({ _, _ -> "" })
+            """.trimIndent()
+            val hover = assertNotNull(environment.analyzer.hover("nested.analysis.kt", text, text.lastIndexOf("transform") + 2))
+            val label = hover.signature
+            assertContains(label, "@Example")
+            assertFalse("A long annotation argument" in label)
+            assertContains(label, "public suspend fun <T> List<T>.transform(")
+            assertEquals(
+                listOf("`when`: (T, Map<String, Int>) -> String", "count: Int = 0", "fallback: String = \"value\""),
+                hover.parameters.map { label.substring(it.start, it.end) },
+                label,
+            )
+            val tokens = hover.highlights.associate { label.substring(it.range.start, it.range.end) to it.tokenType }
+            assertEquals(TokenType.ANNOTATION, tokens["@"])
+            assertEquals(TokenType.ANNOTATION, tokens["Example"])
+            assertEquals(TokenType.EXTENSION_RECEIVER, tokens["transform"])
+            assertEquals(TokenType.VALUE_ARGUMENT_NAME, tokens["`when`"])
+            assertEquals(TokenType.KEYWORD, tokens["suspend"])
+            assertEquals(TokenType.CLASS, tokens["Map"])
+            assertEquals(TokenType.NUMERIC_LITERAL, tokens["0"])
+        }
+    }
+
+    @Test
+    fun `hover and signature help color properties and parameter references in declaration scope`() {
+        withEnvironment { environment ->
+            val text = """
+                object Settings { val initial = 2 }
+                class Owner {
+                    val limit = 5
+                    fun choose(from: Int = Settings.initial, to: Int = from + limit) = to
+                }
+                fun use(limit: Int) = Owner().choose()
+            """.trimIndent()
+            val name = "colors.kt"
+            val analyzer = environment.analyzer
+            val property = assertNotNull(analyzer.hover(name, text, text.indexOf("+ limit") + 3))
+            assertTrue(property.highlights.any {
+                property.signature.substring(it.range.start, it.range.end) == "limit" &&
+                    it.tokenType == TokenType.PROPERTY_IDENTIFIER
+            }, property.toString())
+            val hover = assertNotNull(analyzer.hover(name, text, text.lastIndexOf("choose") + 1))
+            val call = assertNotNull(analyzer.signatureHelp(name, text, text.lastIndexOf(')'))).signatures.single()
+            for ((label, highlights) in listOf(hover.signature to hover.highlights, call.label to call.highlights)) {
+                val colors = highlights.associate { label.substring(it.range.start, it.range.end) to it.tokenType }
+                assertEquals(TokenType.OBJECT, colors["Settings"], label)
+                assertEquals(TokenType.PROPERTY_IDENTIFIER, colors["initial"], label)
+                assertEquals(TokenType.PARAMETER, colors["from"], label)
+                assertEquals(TokenType.PROPERTY_IDENTIFIER, colors["limit"], label)
+            }
+        }
+    }
+
+    @Test
+    fun `hover highlights a type alias and preserves its expanded function type`() {
+        withEnvironment { environment ->
+            val source = "typealias Callback = (Int, Int) -> Boolean\nval action: Callback = { a, b -> a == b }"
+            val hover = assertNotNull(environment.analyzer.hover("alias.kt", source, source.lastIndexOf("Callback") + 1))
+            assertContains(hover.signature, "typealias Callback = (Int, Int) -> Boolean")
+            assertTrue(hover.parameters.isEmpty(), hover.signature)
+        }
+    }
+
+    @Test
+    fun `short defaults keep their source text and omitted expressions do not consume later parameters`() {
+        withEnvironment { environment ->
+            val text = """
+                fun display(
+                    color: String = "#ffffff",
+                    pair: Pair<Int, Int> = Pair(1, 2),
+                    long: String = "this expression is too long to fit in a signature",
+                    lines: String = listOf(
+                        "a", "b"
+                    ).first(),
+                    ellipsis: String = "...",
+                    negative: Int = -1,
+                    callback: (Int) -> Int = { it + 2 },
+                ) = color
+                val value = display()
+            """.trimIndent()
+            val name = "defaults.analysis.kts"
+            val hover = assertNotNull(environment.analyzer.hover(name, text, text.lastIndexOf("display") + 1))
+            val help = assertNotNull(environment.analyzer.signatureHelp(name, text, text.lastIndexOf(')')))
+            val call = help.signatures.single()
+            val expected = listOf(
+                "color: String = \"#ffffff\"",
+                "pair: Pair<Int, Int> = Pair(1, 2)",
+                "long: String = ...",
+                "lines: String = ...",
+                "ellipsis: String = \"...\"",
+                "negative: Int = -1",
+                "callback: (Int) -> Int = { it + 2 }",
+            )
+            assertEquals(expected, hover.parameters.map { hover.signature.substring(it.start, it.end) })
+            assertEquals(expected, call.parameters.map { call.label.substring(it.start, it.end) })
+        }
+    }
+
+    @Test
+    fun `signature help marks inherited default values on overrides`() {
+        withEnvironment { environment ->
+            val text = """
+                open class Parent { open fun choose(count: Int = 1): Int = count }
+                class Child : Parent() { override fun choose(size: Int): Int = size }
+                fun use() = Child().choose()
+            """.trimIndent()
+            val help = assertNotNull(environment.analyzer.signatureHelp("override.kt", text, text.lastIndexOf(')')))
+            val signature = help.signatures.single()
+            val range = signature.parameters.single()
+            assertEquals("size: Int = 1", signature.label.substring(range.start, range.end))
+        }
+    }
+
+    @Test
+    fun `signature help keeps the names of function type parameters`() {
+        withEnvironment { environment ->
+            val source = "val handler: (message: String, status: Int) -> Unit = { _, _ -> }\nhandler(\"ok\", 200)"
+            val help = assertNotNull(environment.analyzer.signatureHelp("callback.analysis.kts", source, source.lastIndexOf(')')))
+            val signature = help.signatures[help.activeSignature]
+            assertEquals(listOf("message: String", "status: Int"),
+                signature.parameters.map { signature.label.substring(it.start, it.end) }, signature.label)
+        }
+    }
+
+    @Test
+    fun `signature help and completion preserve substituted generic types`() {
+        withEnvironment { environment ->
+            val source = """
+                class Container<T>(val entry: T) {
+                    fun chooseItem(value: T): T = value
+                }
+                val container = Container("value")
+            """.trimIndent()
+            val call = source + "\nval result = container.chooseItem(\"text\")"
+            val help = assertNotNull(environment.analyzer.signatureHelp("types.analysis.kts", call, call.lastIndexOf(')')))
+            assertEquals("chooseItem(value: String): String", help.signatures.single().label)
+            val partial = source + "\ncontainer.choo"
+            val items = environment.analyzer.collectCompletions("types.analysis.kts", partial, partial.length)
+            val item = items.filterIsInstance<CompletionItem.Declaration>().first { it.name == "chooseItem" }
+            assertEquals("(value: String): String", item.middle)
+            val property = source + "\ncontainer.ent"
+            val entry = environment.analyzer.collectCompletions("types.analysis.kts", property, property.length)
+                .filterIsInstance<CompletionItem.Declaration>().first { it.name == "entry" }
+            assertEquals(": String", entry.middle)
+        }
+    }
+
+    @Test
     fun `hover returns symbol signature and plain kdoc`() {
         withEnvironment { environment ->
             val text = """
@@ -420,7 +579,7 @@ class ScriptingAnalysisEnvironmentTest {
 
             val hover = assertNotNull(environment.analyzer.hover("hover.analysis.kts", text, usage + 2))
 
-            assertTrue(hover.signature.startsWith("combine("), hover.signature)
+            assertContains(hover.signature, "fun combine(")
             assertTrue(hover.signature.contains("name: String"), hover.signature)
             assertEquals(
                 TokenType.FUNCTION,

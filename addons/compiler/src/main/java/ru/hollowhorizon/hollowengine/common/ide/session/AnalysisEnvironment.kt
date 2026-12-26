@@ -120,10 +120,10 @@ class AnalysisEnvironment(
         val libraries = createLibraryModules()
 
         // Создание и настройка провайдера структуры проекта
-        val projectStructureProvider = ProjectStructureProviderImpl()
+        val builtins = Builtins(kotlinCoreProjectEnvironment)
+        val projectStructureProvider = ProjectStructureProviderImpl(builtins)
         libraries.forEach { projectStructureProvider.registerLibraryModule(it) }
 
-        val builtins = Builtins(kotlinCoreProjectEnvironment)
         // Регистрация сервисов проекта
         registerProjectServices(builtins, libraries, projectStructureProvider)
 

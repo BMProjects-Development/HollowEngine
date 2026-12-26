@@ -1,6 +1,7 @@
 package ru.hollowhorizon.hollowengine.common.ide.session.insight
 
 import com.intellij.openapi.progress.ProcessCanceledException
+import com.intellij.psi.PsiClassOwner
 import com.intellij.psi.PsiDocCommentOwner
 import com.intellij.psi.PsiElement
 import com.intellij.psi.PsiPolyVariantReference
@@ -10,7 +11,14 @@ import com.intellij.psi.util.PsiTreeUtil
 import org.jetbrains.kotlin.kdoc.psi.impl.KDocLink
 import org.jetbrains.kotlin.kdoc.psi.impl.KDocName
 import org.jetbrains.kotlin.psi.KtDeclaration
+import org.jetbrains.kotlin.psi.KtFile
+import ru.hollowhorizon.hollowengine.common.ide.session.ProjectStructureProviderImpl
+import ru.hollowhorizon.hollowengine.common.ide.session.definition.DeclarationSources
+import ru.hollowhorizon.hollowengine.common.ide.session.definition.LibraryDeclaration
+import ru.hollowhorizon.hollowengine.common.ide.session.definition.developmentModuleName
 import ru.hollowhorizon.hollowengine.common.scripting.ide.DefinitionLocation
+import ru.hollowhorizon.hollowengine.common.scripting.ide.HoverOrigin
+import ru.hollowhorizon.hollowengine.common.scripting.ide.SourceDocumentPath
 
 /** A rendered Markdown fragment plus opaque destinations resolved at the documented declaration. */
 internal data class DocumentationPresentation(
@@ -18,19 +26,67 @@ internal data class DocumentationPresentation(
     val links: Map<String, DefinitionLocation>,
 )
 
-internal fun PsiElement?.documentationComment(): PsiElement? {
+internal class DocumentationSource(
+    private val declaration: PsiElement,
+    val comment: PsiElement?,
+    private val attached: LibraryDeclaration? = null,
+) {
+    fun origin(definition: (PsiElement) -> DefinitionLocation?): HoverOrigin? {
+        val file = declaration.containingFile ?: return null
+        val packageName = when (file) {
+            is KtFile -> file.packageFqName.asString()
+            is PsiClassOwner -> file.packageName
+            else -> return null
+        }
+        val binary = file.virtualFile?.extension == "class" || file.name.endsWith(".class")
+        val target = if (binary) attached?.location else definition(declaration)
+        val path = target?.path ?: file.name
+        val archive = SourceDocumentPath.parse(path) as? SourceDocumentPath.ArchiveEntry
+        val library = file.virtualFile?.path?.substringBefore("!/", "")?.takeIf { it.isNotEmpty() } ?: archive?.archive
+        return HoverOrigin(
+            packageName.takeIf { it.isNotBlank() }, path.fileName(), library?.fileName(), target,
+            module = attached?.sourceRoot?.let(::developmentModuleName),
+        )
+    }
+
+    private fun String.fileName() = substringAfterLast('/').substringAfterLast('\\')
+
+    fun presentation(
+        structure: ProjectStructureProviderImpl,
+        definition: (PsiElement) -> DefinitionLocation?,
+    ): DocumentationPresentation? {
+        val comment = comment ?: return null
+        val source = attached?.location ?: return comment.documentationPresentation(definition)
+        val file = comment.containingFile
+        return structure.withSourceContext(file) {
+            comment.documentationPresentation { target ->
+                if (target.containingFile == file) source.copy(offset = target.textOffset)
+                else definition(target)
+            }
+        }
+    }
+}
+
+internal fun DeclarationSources.documentationFor(element: PsiElement?): DocumentationSource? {
+    if (element == null) return null
+    val source = attachedDeclaration(element)
+    if (source != null) return DocumentationSource(element, source.element.documentationComment(), source)
+    return DocumentationSource(element, element.documentationComment())
+}
+
+private fun PsiElement.documentationComment(): PsiElement? {
     fun comment(owner: PsiElement?) = when (owner) {
         is KtDeclaration -> owner.docComment
         is PsiDocCommentOwner -> owner.docComment
         else -> null
     }
-    return comment(this) ?: comment(this?.navigationElement)
+    return comment(this) ?: comment(navigationElement)
 }
 
-internal fun PsiElement?.documentationPresentation(
+private fun PsiElement.documentationPresentation(
     definition: (PsiElement) -> DefinitionLocation?,
 ): DocumentationPresentation? {
-    val comment = this ?: return null
+    val comment = this
     val source = comment.text
     val base = comment.textRange.startOffset
     val links = linkedMapOf<String, DefinitionLocation>()

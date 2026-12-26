@@ -1,4 +1,5 @@
 {
+  "hover.copy_signature": "Копировать сигнатуру объявления",
   "completion.block_look": "блок, на который смотрит игрок",
   "completion.block_position": "блок игрока",
   "completion.player_look": "куда смотрит игрок",

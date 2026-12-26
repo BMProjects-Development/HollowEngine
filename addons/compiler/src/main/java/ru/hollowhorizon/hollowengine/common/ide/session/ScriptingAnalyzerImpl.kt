@@ -28,7 +28,6 @@ import ru.hollowhorizon.hollowengine.common.ide.session.highlight.highlightCode
 import ru.hollowhorizon.hollowengine.common.ide.session.highlight.occurrencesCode
 import ru.hollowhorizon.hollowengine.common.ide.session.insight.findHoverInfo
 import ru.hollowhorizon.hollowengine.common.ide.session.insight.findSignatureHelp
-import ru.hollowhorizon.hollowengine.common.ide.session.modules.KaKotlinSourceModule
 import ru.hollowhorizon.hollowengine.common.ide.session.modules.KaRekotLibraryModule
 import ru.hollowhorizon.hollowengine.common.ide.session.modules.KaScriptModule
 import ru.hollowhorizon.hollowengine.common.ide.session.rename.SymbolRename
@@ -90,8 +89,6 @@ class ScriptingAnalyzerImpl internal constructor(
     private val importDiagnostics = IdentityHashMap<KtFile, List<Diagnostic>>()
     private val translatedSources = IdentityHashMap<KtFile, String>()
     private val librarySources = LinkedHashSet<KtFile>()
-    private val sourceDependencies by lazy { libraries + builtins.kaModule }
-    private val classpath by lazy { libraries.filterNot { it.isSdk } }
 
     private fun getOrCreateFile(name: String, original: String): KtFile {
         val text = original.withUnixLineSeparators()
@@ -140,9 +137,7 @@ class ScriptingAnalyzerImpl internal constructor(
                 librarySources += file
                 updateLibrarySourcesModule()
             } else {
-                projectStructureProvider.setModule(
-                    file, KaKotlinSourceModule(project, listOf(file), sourceDependencies, classpath)
-                )
+                projectStructureProvider.setSourceModule(listOf(file))
             }
             return file
         }
@@ -168,9 +163,7 @@ class ScriptingAnalyzerImpl internal constructor(
      * declarations of the others even where the classpath has no binary for them.
      */
     private fun updateLibrarySourcesModule() {
-        if (librarySources.isEmpty()) return
-        val module = KaKotlinSourceModule(project, librarySources.toList(), sourceDependencies, classpath)
-        librarySources.forEach { projectStructureProvider.setModule(it, module) }
+        projectStructureProvider.setSourceModule(librarySources.toList())
     }
 
     /**

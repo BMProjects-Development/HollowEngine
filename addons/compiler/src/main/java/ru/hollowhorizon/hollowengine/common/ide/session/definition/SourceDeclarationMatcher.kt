@@ -27,6 +27,7 @@ import org.jetbrains.kotlin.psi.KtTypeElement
 import org.jetbrains.kotlin.psi.KtTypeReference
 import org.jetbrains.kotlin.psi.KtUserType
 import org.jetbrains.kotlin.psi.psiUtil.parents
+import java.lang.ref.WeakReference
 
 /** The declaration's identity survives attaching sources or decompiling a class. */
 internal data class SourceDeclarationIdentity(
@@ -62,7 +63,10 @@ internal data class SourceDeclarationIdentity(
                             it.typeReference.sourceType() + if (it.isVarArg) "[]" else ""
                         })
                 }
-                is KtProperty -> element.name?.let { SourceDeclarationIdentity(it, element.kotlinOwners(), Kind.PROPERTY) }
+                is KtProperty -> element.name?.let {
+                    SourceDeclarationIdentity(it, element.kotlinOwners(), Kind.PROPERTY,
+                        listOfNotNull(element.receiverTypeReference?.sourceType()))
+                }
                 is KtTypeAlias -> element.name?.let { SourceDeclarationIdentity(it, element.kotlinOwners(), Kind.CLASS) }
                 else -> null
             }
@@ -77,9 +81,11 @@ internal data class SourceDeclarationIdentity(
 }
 
 internal class SourceDeclarationMatcher(private val project: Project) {
+    private var recentKotlinFile: WeakReference<KtFile>? = null
+
     fun offset(fileName: String, text: String, target: SourceDeclarationIdentity): Int? {
-        val normalized = text.replace("\r\n", "\n").replace('\r', '\n')
-        val offset = normalizedOffset(fileName, normalized, target) ?: return null
+        val offset = match(fileName, text, target)?.offset ?: return null
+        if ('\r' !in text) return offset
         var originalOffset = 0
         repeat(offset) {
             if (text[originalOffset] == '\r' && text.getOrNull(originalOffset + 1) == '\n') originalOffset++
@@ -88,27 +94,30 @@ internal class SourceDeclarationMatcher(private val project: Project) {
         return originalOffset
     }
 
-    private fun normalizedOffset(fileName: String, text: String, target: SourceDeclarationIdentity): Int? {
-        val candidates = if (fileName.endsWith(".java")) javaDeclarations(fileName, text) else kotlinDeclarations(fileName, text)
+    /** The matched PSI and its offset use the editor's LF line separators. */
+    fun match(fileName: String, source: String, target: SourceDeclarationIdentity): SourceDeclaration? {
+        val text = source.replace("\r\n", "\n").replace('\r', '\n')
+        val candidates = if (fileName.endsWith(".java")) javaDeclarations(fileName, text)
+            else kotlinDeclarations(fileName, text, target)
         val named = candidates.filter { it.identity.name == target.name && it.identity.kind == target.kind &&
             it.identity.owners == target.owners && (target.packageName == null || target.packageName == it.identity.packageName) }
         val exact = named.filter { candidate ->
             sourceParametersMatch(candidate.identity.parameters, target.parameters, allowShortNames = false)
         }
-        if (exact.size == 1) return exact.single().offset
+        if (exact.size == 1) return exact.single()
         if (exact.size > 1) return null
         // Unresolved source PSI can spell a type with a short name. Only accept a unique signature.
         val short = named.filter { candidate ->
             sourceParametersMatch(candidate.identity.parameters, target.parameters, allowShortNames = true)
         }
-        return short.singleOrNull()?.offset
+        return short.singleOrNull()
     }
 
     private fun javaDeclarations(fileName: String, text: String): List<SourceDeclaration> {
         val file = PsiFileFactory.getInstance(project).createFileFromText(fileName.substringAfterLast('/'), JavaFileType.INSTANCE, text)
         val declarations = PsiTreeUtil.collectElementsOfType(file, PsiNameIdentifierOwner::class.java).mapNotNull { element ->
             val identity = SourceDeclarationIdentity.from(element) ?: return@mapNotNull null
-            element.nameIdentifier?.textRange?.startOffset?.let { SourceDeclaration(identity, it) }
+            element.nameIdentifier?.textRange?.startOffset?.let { SourceDeclaration(identity, it, element) }
         }.toMutableList()
         PsiTreeUtil.collectElementsOfType(file, PsiClass::class.java).filterNot { it.isInterface || it.isEnum }.forEach { declaration ->
             val identity = SourceDeclarationIdentity.from(declaration) ?: return@forEach
@@ -116,20 +125,29 @@ internal class SourceDeclarationMatcher(private val project: Project) {
             if (declarations.any { it.identity.kind == SourceDeclarationIdentity.Kind.CONSTRUCTOR && it.identity.owners == owners }) return@forEach
             val constructor = identity.copy(kind = SourceDeclarationIdentity.Kind.CONSTRUCTOR, owners = owners,
                 parameters = declaration.recordComponents.map { it.type.canonicalText })
-            declaration.nameIdentifier?.textRange?.startOffset?.let { declarations += SourceDeclaration(constructor, it) }
+            declaration.nameIdentifier?.textRange?.startOffset?.let { declarations += SourceDeclaration(constructor, it, declaration) }
         }
         return declarations
     }
 
-    private fun kotlinDeclarations(fileName: String, text: String): List<SourceDeclaration> {
-        val file = KtPsiFactory(project).createFile(fileName.substringAfterLast('/'), text)
-        val declarations = PsiTreeUtil.collectElementsOfType(file, KtNamedDeclaration::class.java).mapNotNull { declaration ->
+    private fun kotlinDeclarations(
+        fileName: String, text: String, target: SourceDeclarationIdentity,
+    ): List<SourceDeclaration> {
+        // Overloads often share a large generated file. Reuse its PSI only for identical source text.
+        val name = fileName.substringAfterLast('/')
+        val file = recentKotlinFile?.get()?.takeIf { it.isValid && it.name == name && it.textMatches(text) }
+            ?: KtPsiFactory(project).createFile(name, text).also { recentKotlinFile = WeakReference(it) }
+        val candidates = if (target.owners.isEmpty()) file.declarations.filterIsInstance<KtNamedDeclaration>()
+            else PsiTreeUtil.collectElementsOfType(file, KtNamedDeclaration::class.java)
+        val declarations = candidates.mapNotNull { declaration ->
+            if (declaration.name != target.name) return@mapNotNull null
             val identity = SourceDeclarationIdentity.from(declaration) ?: return@mapNotNull null
-            declaration.nameIdentifier?.textRange?.startOffset?.let { SourceDeclaration(identity, it) }
+            declaration.nameIdentifier?.textRange?.startOffset?.let { SourceDeclaration(identity, it, declaration) }
         }.toMutableList()
+        if (target.kind != SourceDeclarationIdentity.Kind.CONSTRUCTOR) return declarations
         PsiTreeUtil.collectElementsOfType(file, KtSecondaryConstructor::class.java).forEach { constructor ->
             val identity = SourceDeclarationIdentity.from(constructor) ?: return@forEach
-            declarations += SourceDeclaration(identity, constructor.getConstructorKeyword().textRange.startOffset)
+            declarations += SourceDeclaration(identity, constructor.getConstructorKeyword().textRange.startOffset, constructor)
         }
         // Primary constructors have no own name token: navigate to the class name.
         PsiTreeUtil.collectElementsOfType(file, KtClassOrObject::class.java).forEach { declaration ->
@@ -140,13 +158,15 @@ internal class SourceDeclarationMatcher(private val project: Project) {
                     SourceDeclarationIdentity.from(klass)?.let { it.copy(kind = SourceDeclarationIdentity.Kind.CONSTRUCTOR, owners = it.owners + it.name) }
                 } else null
             if (identity == null) return@forEach
-            declaration.nameIdentifier?.textRange?.startOffset?.let { declarations += SourceDeclaration(identity, it) }
+            declaration.nameIdentifier?.textRange?.startOffset?.let {
+                declarations += SourceDeclaration(identity, it, constructor ?: klass)
+            }
         }
         return declarations
     }
 }
 
-private data class SourceDeclaration(val identity: SourceDeclarationIdentity, val offset: Int)
+internal class SourceDeclaration(val identity: SourceDeclarationIdentity, val offset: Int, val element: PsiElement)
 
 internal fun sourceParametersMatch(source: List<String>, target: List<String>, allowShortNames: Boolean): Boolean =
     source.size == target.size && source.zip(target).all { (leftType, rightType) ->

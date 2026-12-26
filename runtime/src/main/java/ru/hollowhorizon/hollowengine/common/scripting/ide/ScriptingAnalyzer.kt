@@ -204,6 +204,15 @@ data class CallableSignature(
     val presentation: OccurrenceRange = OccurrenceRange(0, label.length),
 )
 
+/** Source metadata for quick documentation. A binary may have no attached source to open. */
+data class HoverOrigin(
+    val packageName: String?,
+    val fileName: String,
+    val library: String?,
+    val definition: DefinitionLocation?,
+    val module: String? = null,
+)
+
 /** Symbol information shown after a delayed hover. */
 data class HoverInfo(
     val start: Int,
@@ -212,6 +221,8 @@ data class HoverInfo(
     val documentation: String? = null,
     val highlights: List<CodeInsightHighlight> = emptyList(),
     val documentationLinks: Map<String, DefinitionLocation> = emptyMap(),
+    val origin: HoverOrigin? = null,
+    val parameters: List<OccurrenceRange> = emptyList(),
 )
 
 /**

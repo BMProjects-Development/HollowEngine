@@ -1,4 +1,5 @@
 {
+  "hover.copy_signature": "Copy declaration signature",
   "completion.block_look": "block the player looks at",
   "completion.block_position": "block of the player",
   "completion.player_look": "where the player looks",

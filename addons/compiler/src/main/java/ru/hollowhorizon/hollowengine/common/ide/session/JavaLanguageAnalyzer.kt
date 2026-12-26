@@ -3,10 +3,12 @@ package ru.hollowhorizon.hollowengine.common.ide.session
 import com.intellij.ide.highlighter.JavaFileType
 import com.intellij.openapi.project.Project
 import com.intellij.psi.*
+import com.intellij.psi.util.PsiFormatUtil
+import com.intellij.psi.util.PsiFormatUtilBase.*
 import com.intellij.psi.util.PsiTreeUtil
+import ru.hollowhorizon.hollowengine.common.ide.session.definition.DeclarationSources
 import ru.hollowhorizon.hollowengine.common.ide.session.definition.LibraryNavigation
-import ru.hollowhorizon.hollowengine.common.ide.session.insight.documentationComment
-import ru.hollowhorizon.hollowengine.common.ide.session.insight.documentationPresentation
+import ru.hollowhorizon.hollowengine.common.ide.session.insight.documentationFor
 import ru.hollowhorizon.hollowengine.common.ide.session.structure.javaEditorStructure
 import ru.hollowhorizon.hollowengine.common.ide.session.structure.javaGutterTargets
 import ru.hollowhorizon.hollowengine.common.scripting.ide.*
@@ -67,9 +69,10 @@ internal class JavaLanguageAnalyzer(
         val target = reference.resolvedTarget() ?: return@synchronized null
         val range = reference.referenceNameElement?.textRange ?: reference.textRange
         val presentation = target.presentation()?.takeIf(String::isNotBlank) ?: return@synchronized null
-        val docs = target.documentationComment().documentationPresentation(navigation::definitionFor)
+        val source = DeclarationSources(navigation).documentationFor(target)
+        val docs = source?.presentation(projectStructure, navigation::definitionFor)
         HoverInfo(range.startOffset, range.endOffset, presentation, documentation = docs?.markdown,
-            documentationLinks = docs?.links.orEmpty())
+            documentationLinks = docs?.links.orEmpty(), origin = source?.origin(navigation::definitionFor))
     }
 
     override fun occurrences(name: String, text: String, offset: Int): List<OccurrenceRange> = synchronized(lock) {
@@ -154,14 +157,13 @@ private fun PsiElement.tokenType(): TokenType? = when (this) {
 }
 
 private fun PsiElement.presentation(): String? = when (this) {
-    is PsiMethod -> buildString {
-        returnType?.let { append(it.presentableText).append(' ') }
-        append(containingClass?.qualifiedName?.let { "$it." }.orEmpty()).append(name)
-        append(parameterList.parameters.joinToString(", ", "(", ")") { "${it.type.presentableText} ${it.name}" })
-    }
-
-    is PsiClass -> qualifiedName ?: name.orEmpty()
-    is PsiVariable -> "${type.presentableText} $name"
+    is PsiMethod -> PsiFormatUtil.formatMethod(
+        this, PsiSubstitutor.EMPTY,
+        SHOW_TYPE or SHOW_NAME or SHOW_CONTAINING_CLASS or SHOW_FQ_NAME or SHOW_PARAMETERS,
+        SHOW_TYPE or SHOW_NAME, parameterList.parametersCount,
+    )
+    is PsiClass -> PsiFormatUtil.formatClass(this, SHOW_NAME or SHOW_FQ_NAME)
+    is PsiVariable -> PsiFormatUtil.formatVariable(this, SHOW_TYPE or SHOW_NAME, PsiSubstitutor.EMPTY)
     is PsiPackage -> qualifiedName
     is PsiNamedElement -> name
     else -> text

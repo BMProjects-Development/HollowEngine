@@ -1,5 +1,6 @@
 package ru.hollowhorizon.hollowengine.common.ide.session.definition
 
+import org.jetbrains.kotlin.analysis.api.KaSession
 import org.jetbrains.kotlin.analysis.api.analyze
 import org.jetbrains.kotlin.analysis.api.components.resolveToCallCandidates
 import org.jetbrains.kotlin.analysis.api.resolution.KaFunctionCall
@@ -19,17 +20,20 @@ fun ScriptingAnalyzerImpl.findDefinition(file: KtFile, offset: Int, project: Scr
     resourceLocationDefinition(file, offset, project)?.let { return it }
     val expression = file.referenceExpressionAt(offset) ?: return null
     return analyze(file) {
-        val call = expression.parent as? KtCallExpression
-        val resolvedCall = call?.takeIf { it.calleeExpression == expression }?.resolveToCallCandidates()
-            ?.filter { it.isInBestCandidates }?.mapNotNull { (it.candidate as? KaFunctionCall<*>)
-                ?.symbol }?.distinct()?.singleOrNull()
-        val symbol = resolvedCall ?: expression.mainReference.resolveToSymbols()
-            .filterIsInstance<KaDeclarationSymbol>().singleOrNull() ?: return@analyze null
-        definitionForSymbol(symbol)
+        expression.declarationSymbol()?.let(::definitionForSymbol)
     }
 }
 
-private fun KtFile.referenceExpressionAt(offset: Int): KtSimpleNameExpression? {
+context(session: KaSession)
+internal fun KtSimpleNameExpression.declarationSymbol(): KaDeclarationSymbol? = with(session) {
+    val call = parent as? KtCallExpression
+    val resolvedCall = call?.takeIf { it.calleeExpression == this@declarationSymbol }?.resolveToCallCandidates()
+        ?.filter { it.isInBestCandidates }?.mapNotNull { (it.candidate as? KaFunctionCall<*>)?.symbol }
+        ?.distinct()?.singleOrNull()
+    resolvedCall ?: mainReference.resolveToSymbols().filterIsInstance<KaDeclarationSymbol>().singleOrNull()
+}
+
+internal fun KtFile.referenceExpressionAt(offset: Int): KtSimpleNameExpression? {
     if (textLength == 0) return null
     val safeOffset = offset.coerceIn(0, textLength)
     return sequenceOf(safeOffset, safeOffset - 1).filter { it in 0 until textLength }

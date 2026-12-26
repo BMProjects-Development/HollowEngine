@@ -2,17 +2,25 @@ package ru.hollowhorizon.hollowengine.common.ide.session.definition
 
 import com.intellij.openapi.project.Project
 import com.intellij.psi.JavaPsiFacade
-import com.intellij.psi.PsiClassOwner
 import com.intellij.psi.PsiElement
 import com.intellij.psi.PsiNameIdentifierOwner
 import com.intellij.psi.search.GlobalSearchScope
 import org.jetbrains.kotlin.asJava.toLightElements
 import org.jetbrains.kotlin.psi.KtElement
-import org.jetbrains.kotlin.psi.KtFile
 import org.jetbrains.kotlin.psi.KtNamedDeclaration
 import ru.hollowhorizon.hollowengine.common.scripting.ide.DefinitionLocation
 import ru.hollowhorizon.hollowengine.common.scripting.ide.SourceDocumentPath
 import java.nio.file.Path
+
+/** Reuse the overload match for KDoc and all parameter defaults within a single analysis request. */
+internal class DeclarationSources(private val navigation: LibraryNavigation) {
+    private val matches = mutableMapOf<PsiElement, LibraryDeclaration?>()
+
+    fun attachedDeclaration(element: PsiElement): LibraryDeclaration? {
+        if (element !in matches) matches[element] = navigation.attachedDeclaration(element)
+        return matches[element]
+    }
+}
 
 /**
  * Opens declarations that live outside the analyzed files.
@@ -25,6 +33,13 @@ internal class LibraryNavigation(
     private val matcher = SourceDeclarationMatcher(project)
     private val decompiler = CfrDefinitionDecompiler()
     private val sources = LibrarySourceRepository(matcher, binaryRoots)
+
+    fun attachedDeclaration(element: PsiElement): LibraryDeclaration? {
+        val file = element.containingFile ?: return null
+        if (file.virtualFile?.extension != "class" && !file.name.endsWith(".class")) return null
+        val target = SourceDeclarationIdentity.from(element) ?: return null
+        return sources.findDeclaration(target, file.virtualFile, target.packageName.orEmpty())
+    }
 
     fun definitionFor(element: PsiElement): DefinitionLocation? {
         val file = element.containingFile ?: return null
@@ -39,12 +54,7 @@ internal class LibraryNavigation(
             return DefinitionLocation(SourceDocumentPath.ofLibraryFile(virtualFile.path).path, offset, file.text, true)
         }
         val target = SourceDeclarationIdentity.from(element) ?: return null
-        val packageName = when (file) {
-            is KtFile -> file.packageFqName.asString()
-            is PsiClassOwner -> file.packageName
-            else -> ""
-        }
-        sources.find(target, virtualFile, packageName)?.let { return it }
+        sources.find(target, virtualFile, target.packageName.orEmpty())?.let { return it }
         val jvmDeclarations = if (element is KtElement) element.toLightElements() else listOf(element)
         for (declaration in jvmDeclarations) {
             val jvmTarget = SourceDeclarationIdentity.from(declaration) ?: continue
