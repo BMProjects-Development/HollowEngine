@@ -1,8 +1,8 @@
 package ru.hollowhorizon.hollowengine.client.ui.render
 
-import ru.hollowhorizon.hollowengine.client.ui.UiColor
 import ru.hollowhorizon.hollowengine.client.ui.UiMatrix4
 import ru.hollowhorizon.hollowengine.client.ui.layout.ResolvedUiInsets
+import ru.hollowhorizon.hollowengine.common.utils.Color
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
@@ -13,7 +13,7 @@ class UiBorderEdgesTest {
             val points = mutableSetOf<Pair<Float, Float>>()
             UiTriangleBatch().appendLocalBorder(90f, 50f, 0f, edges, { x, y ->
                 points.add(x to y)
-                UiColor.White
+                Color.WHITE
             }, UiMatrix4.identity())
             return points
         }

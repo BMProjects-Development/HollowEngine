@@ -27,6 +27,7 @@ import ru.hollowhorizon.hollowengine.client.ui.layout.UiRect
 import ru.hollowhorizon.hollowengine.client.ui.style.UiPaint
 import ru.hollowhorizon.hollowengine.client.ui.widgets.tooltipOnHover
 import ru.hollowhorizon.hollowengine.client.utils.lang
+import ru.hollowhorizon.hollowengine.common.utils.Color
 import java.util.function.Function
 import kotlin.math.abs
 import kotlin.math.min
@@ -285,7 +286,7 @@ private fun UiCanvasDrawScope.drawVanillaModelGrid(state: VanillaModelViewerStat
 private const val GridSpacing = 36f
 private const val AutoRotateDegreesPerSecond = 20f
 private const val MinimumOrthographicDepth = 1000f
-private val GridColor = UiColor(0.62f, 0.7f, 0.85f, 0.14f)
+private val GridColor = Color(0.62f, 0.7f, 0.85f, 0.14f)
 
 private object VanillaModelLang {
     private const val ROOT = "hollowengine.gui.ide.vanilla_model."

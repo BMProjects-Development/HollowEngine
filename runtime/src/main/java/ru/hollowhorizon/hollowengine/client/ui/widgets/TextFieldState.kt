@@ -7,10 +7,10 @@ import ru.hollowhorizon.hollowengine.client.history.SnapshotStep
 import ru.hollowhorizon.hollowengine.client.history.UndoHistory
 import ru.hollowhorizon.hollowengine.client.history.UndoLabel
 import ru.hollowhorizon.hollowengine.client.history.UndoOwner
-import ru.hollowhorizon.hollowengine.client.ui.UiColor
 import ru.hollowhorizon.hollowengine.client.ui.scroll.UiScrollHandle
 import ru.hollowhorizon.hollowengine.client.ui.style.DefaultUiFontSize
 import ru.hollowhorizon.hollowengine.client.ui.text.Shadow
+import ru.hollowhorizon.hollowengine.common.utils.Color
 
 /**
  * Compose-observable holder for an editable text field. Owns the whole edit model - text plus a
@@ -32,8 +32,8 @@ class TextFieldState(
     fontSize: Float = DefaultUiFontSize,
     fontFamily: String? = null,
     wrap: Boolean = false,
-    caretColor: UiColor = DefaultTextFieldCaretColor,
-    selectionColor: UiColor = DefaultTextFieldSelectionColor,
+    caretColor: Color = DefaultTextFieldCaretColor,
+    selectionColor: Color = DefaultTextFieldSelectionColor,
     textShadow: Shadow? = Shadow(offsetX = 1f, offsetY = 1f),
     historyMergeWindowNanos: Long = TextFieldStateHistoryMergeWindowNanos,
     nanoTime: () -> Long = System::nanoTime,
@@ -47,8 +47,8 @@ class TextFieldState(
     var fontSize: Float by mutableStateOf(fontSize)
     var fontFamily: String? by mutableStateOf(fontFamily)
     var wrap: Boolean by mutableStateOf(wrap)
-    var caretColor: UiColor by mutableStateOf(caretColor)
-    var selectionColor: UiColor by mutableStateOf(selectionColor)
+    var caretColor: Color by mutableStateOf(caretColor)
+    var selectionColor: Color by mutableStateOf(selectionColor)
     var textShadow: Shadow? by mutableStateOf(textShadow)
 
     var text: String by mutableStateOf(initialText.normalizeEditorLineEndings())
@@ -463,8 +463,8 @@ class TextFieldState(
     private data class TextFieldHistoryEntry(val text: String, val caretRanges: List<UiTextCaret>)
 }
 
-private val DefaultTextFieldCaretColor = UiColor(0.85f, 0.88f, 0.95f, 1f)
-private val DefaultTextFieldSelectionColor = UiColor(0.28f, 0.54f, 0.95f, 0.35f)
+private val DefaultTextFieldCaretColor = Color(0.85f, 0.88f, 0.95f, 1f)
+private val DefaultTextFieldSelectionColor = Color(0.28f, 0.54f, 0.95f, 0.35f)
 
 private const val TextFieldStateHistoryLimit = 128
 private const val TextFieldStateHistoryMergeWindowNanos = 600_000_000L

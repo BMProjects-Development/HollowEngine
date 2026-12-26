@@ -1,9 +1,9 @@
 package ru.hollowhorizon.hollowengine.client.ui.render
 
 import org.junit.jupiter.api.Test
-import ru.hollowhorizon.hollowengine.client.ui.UiColor
 import ru.hollowhorizon.hollowengine.client.ui.UiResolvedPaint
 import ru.hollowhorizon.hollowengine.client.ui.style.UiGradientStop
+import ru.hollowhorizon.hollowengine.common.utils.Color
 import java.nio.FloatBuffer
 import kotlin.test.assertEquals
 
@@ -16,7 +16,7 @@ class UiPaintBufferEncoderTest {
         encoder.append(
             UiResolvedPaint.LinearGradient(
                 0f,
-                listOf(UiGradientStop(0.25f, UiColor(0.1f, 0.2f, 0.3f, 0.4f))),
+                listOf(UiGradientStop(0.25f, Color(0.1f, 0.2f, 0.3f, 0.4f))),
             ),
             opacity = 1f,
             width = 100f,

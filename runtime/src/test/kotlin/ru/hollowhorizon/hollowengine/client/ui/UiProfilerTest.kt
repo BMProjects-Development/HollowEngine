@@ -4,6 +4,7 @@ import org.junit.jupiter.api.Test
 import ru.hollowhorizon.hollowengine.client.ui.layout.UiLayoutPipeline
 import ru.hollowhorizon.hollowengine.client.ui.scroll.UiScrollState
 import ru.hollowhorizon.hollowengine.client.ui.style.UiModifierResolver
+import ru.hollowhorizon.hollowengine.common.utils.Color
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
@@ -27,7 +28,7 @@ class UiProfilerTest {
         val profile = profiler.beginFrame()!!
         val root = BoxNode(
             modifiers = listOf(
-                Modifier.size(64.px, 32.px).background(UiColor.White),
+                Modifier.size(64.px, 32.px).background(Color.WHITE),
             ),
         )
         val resolver = UiModifierResolver()

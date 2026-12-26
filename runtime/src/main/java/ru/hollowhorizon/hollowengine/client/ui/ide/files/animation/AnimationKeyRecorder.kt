@@ -50,9 +50,18 @@ internal class AnimationKeyRecorder(
             timeline.edit(TimelineEdits.DELETE_KEYS) { property.curves.forEach { it.keyframes.clear() } }
         } else {
             listing.pin(id)
-            timeline.addKeyframes(property, timeline.currentTime, values, discrete)
+            timeline.edit(TimelineEdits.ADD_KEY) {
+                timeline.select(insertKeys(property, values, discrete), additive = false)
+            }
         }
         return true
+    }
+
+    private fun insertKeys(property: AnimProperty<*>, values: FloatArray?, step: DiscreteValue?): List<Keyframe> {
+        val channels = tracks.fieldTargets[property.id]?.let { (key, field) -> tracks.colors.combinedChannels(key, field) }
+        val time = timeline.currentTime
+        if (channels == null || values == null) return timeline.insertKeys(property, time, values, step)
+        return channels.map { timeline.setKey(property.curves[it], time, values[it], selectKey = false) }
     }
 
     fun keyPicked(keys: List<Pair<AnimProperty<*>, FloatArray?>>, steps: Map<String, DiscreteValue>) {
@@ -62,7 +71,7 @@ internal class AnimationKeyRecorder(
             val added = editable.flatMap { (property, values) ->
                 listing.pin(property.id)
                 tracks.fieldTargets[property.id]?.let { (key, field) -> preview.releaseField(key, field) }
-                timeline.insertKeys(property, timeline.currentTime, values, steps[property.id])
+                insertKeys(property, values, steps[property.id])
             }
             timeline.select(added, additive = false)
         }

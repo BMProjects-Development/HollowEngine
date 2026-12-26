@@ -16,6 +16,7 @@ import ru.hollowhorizon.hollowengine.client.ui.inspector.InspectorIconButton
 import ru.hollowhorizon.hollowengine.client.ui.inspector.InspectorIcons
 import ru.hollowhorizon.hollowengine.common.scene.*
 import ru.hollowhorizon.hollowengine.common.ui.scene.UiFilter
+import ru.hollowhorizon.hollowengine.common.utils.Color
 import java.util.UUID
 
 private fun SceneEditorState.stateFilter(node: SceneObject, id: UUID) =
@@ -50,7 +51,7 @@ private fun FilterSample(effect: UiFilterEffect) {
     Box(modifier = Modifier.size(42.px, 17.px).borderRadius(3f).clip().inputTransparent()) {
         Box(modifier = Modifier.size(100.percent, 100.percent).background(90f, previewStops)
             .filter(effect).inputTransparent()) {
-            Text("Aa", modifier = Modifier.align(UiAlign.CENTER, UiAlign.CENTER).fontSize(11f).foreground(UiColor.White).inputTransparent())
+            Text("Aa", modifier = Modifier.align(UiAlign.CENTER, UiAlign.CENTER).fontSize(11f).foreground(Color.WHITE).inputTransparent())
         }
     }
 }

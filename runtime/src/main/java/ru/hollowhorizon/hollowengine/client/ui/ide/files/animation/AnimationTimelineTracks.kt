@@ -62,6 +62,7 @@ internal class AnimationTimelineTracks(
     private val clips: AnimationClipLanes,
     private val attachments: AnimationAttachments,
     private val audio: AnimationAudioLanes,
+    val colors: AnimationColorTracks,
 ) {
     private val animation get() = document.animation
     var restValue: (SceneAddress, NodeTrackProperty) -> Vec3f? = { _, _ -> null }
@@ -126,6 +127,7 @@ internal class AnimationTimelineTracks(
         valueTypes.clear()
         bones.clear()
         specs.clear()
+        colors.clear()
 
         for (entry in entries) specs[entry.key] = entry.spec
         val byComponent = animation.properties.groupBy(PropertyAnimationTrack::componentKey)
@@ -167,7 +169,7 @@ internal class AnimationTimelineTracks(
                 fieldId(key, enabled), animationText(if (entry.spec is VfxEmitterSpec) "emitter_enabled" else "component_enabled"),
                 TogglePropertyType, entry.enabled.channel(),
             ))
-            for (field in ComponentFields.animatable(entry.spec)) {
+            for (field in colors.bind(key, entry.spec, stored)) {
                 add(field.name, buildProperty(key, fieldId(key, field.name), field), field)
             }
         }

@@ -1,10 +1,10 @@
 package ru.hollowhorizon.hollowengine.client.editor
 
 import net.minecraft.world.phys.Vec3
-import ru.hollowhorizon.hollowengine.client.ui.UiColor
 import ru.hollowhorizon.hollowengine.common.colliders.Collider
 import ru.hollowhorizon.hollowengine.common.scene.SceneObject
 import ru.hollowhorizon.hollowengine.common.scene.edited
+import ru.hollowhorizon.hollowengine.common.utils.Color
 import ru.hollowhorizon.hollowengine.common.utils.math.MutableMat4f
 import ru.hollowhorizon.hollowengine.common.utils.math.MutableVec3f
 import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
@@ -45,7 +45,7 @@ internal object ColliderGizmoProvider : ComponentGizmoProvider<Collider> {
             handleId: String,
             origin: Vec3f,
             axis: Vec3f,
-            color: UiColor,
+            color: Color,
             readout: (Float) -> Float,
             mutate: (Float) -> Collider,
         ) {
@@ -103,5 +103,5 @@ internal object ColliderGizmoProvider : ComponentGizmoProvider<Collider> {
     }
 
     private const val MIN_SIZE = 0.02f
-    private val FrameColor = UiColor(0.45f, 0.85f, 1f, 0.85f)
+    private val FrameColor = Color(0.45f, 0.85f, 1f, 0.85f)
 }

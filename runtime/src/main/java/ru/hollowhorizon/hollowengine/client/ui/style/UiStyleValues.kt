@@ -9,6 +9,7 @@ import ru.hollowhorizon.hollowengine.client.ui.*
 import ru.hollowhorizon.hollowengine.common.animation.ClipClock
 import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorNotAnimated
 import ru.hollowhorizon.hollowengine.common.ui.scene.TextureSource
+import ru.hollowhorizon.hollowengine.common.utils.Color as EngineColor
 import kotlin.math.PI
 
 /**
@@ -107,7 +108,7 @@ sealed interface UiPaint : SchemaCopyable {
 
     @Serializable
     @SchemaType
-    data class Color(val color: UiColor) : UiPaint {
+    data class Color(val color: EngineColor) : UiPaint {
         @Transient
         internal val resolved = UiResolvedPaint.Color(color)
     }
@@ -147,7 +148,7 @@ data class UiRadialGradient(
 @SchemaType
 data class UiGradientStop(
     val offset: Float,
-    val color: UiColor,
+    val color: EngineColor,
 )
 
 @Serializable
@@ -156,7 +157,7 @@ data class UiShadow(
     val offset: UiVec3 = UiVec3(),
     val blur: Float = 0f,
     val spread: Float = 0f,
-    val color: UiColor = UiColor.Transparent,
+    val color: EngineColor = EngineColor.TRANSPARENT,
     val inset: Boolean = false,
 ) {
     fun interpolate(to: UiShadow, progress: Float) = UiShadow(
@@ -230,7 +231,7 @@ sealed interface UiFilterEffect : SchemaCopyable {
         val arguments: Map<String, Float> = emptyMap(),
         val vectors: Map<String, List<Float>> = emptyMap(),
         val textures: Map<String, String> = emptyMap(),
-        val colors: Map<String, UiColor> = emptyMap(),
+        val colors: Map<String, EngineColor> = emptyMap(),
         @Local @Transient val bindings: Map<String, MaterialBinding> = emptyMap(),
         @Local @Transient val clock: ClipClock? = null,
         val providers: Map<String, TextureSource.Output> = emptyMap(),
@@ -440,10 +441,3 @@ internal fun interpolateVec3(from: UiVec3, to: UiVec3, progress: Float) = UiVec3
 internal fun addVec3(a: UiVec3, b: UiVec3) = UiVec3(a.x + b.x, a.y + b.y, a.z + b.z)
 
 internal fun mulVec3(a: UiVec3, b: UiVec3) = UiVec3(a.x * b.x, a.y * b.y, a.z * b.z)
-
-internal fun mulColor(a: UiColor, b: UiColor) = UiColor(
-    red = a.red * b.red,
-    green = a.green * b.green,
-    blue = a.blue * b.blue,
-    alpha = a.alpha * b.alpha,
-)

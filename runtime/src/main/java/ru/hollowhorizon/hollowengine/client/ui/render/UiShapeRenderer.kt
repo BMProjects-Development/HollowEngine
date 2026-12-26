@@ -7,13 +7,14 @@ import ru.hollowhorizon.hollowengine.client.ui.*
 import ru.hollowhorizon.hollowengine.client.ui.layout.ResolvedUiInsets
 import ru.hollowhorizon.hollowengine.client.ui.shape.*
 import ru.hollowhorizon.hollowengine.client.ui.style.*
+import ru.hollowhorizon.hollowengine.common.utils.Color
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.*
 
 internal fun UiTriangleBatch.appendSolidQuad(
     width: Float,
     height: Float,
-    color: UiColor,
+    color: Color,
     transform: UiMatrix4,
 ) {
     appendGradientQuad(width, height, color, color, color, color, transform)
@@ -30,10 +31,10 @@ internal fun UiTriangleBatch.appendGradientQuad(
     appendGradientQuad(
         width = width,
         height = height,
-        topLeft = gradientColorAt(0f, 0f, width, height, angleDegrees, stops).withOpacity(opacity),
-        bottomLeft = gradientColorAt(0f, height, width, height, angleDegrees, stops).withOpacity(opacity),
-        bottomRight = gradientColorAt(width, height, width, height, angleDegrees, stops).withOpacity(opacity),
-        topRight = gradientColorAt(width, 0f, width, height, angleDegrees, stops).withOpacity(opacity),
+        topLeft = gradientColorAt(0f, 0f, width, height, angleDegrees, stops).mulAlpha(opacity),
+        bottomLeft = gradientColorAt(0f, height, width, height, angleDegrees, stops).mulAlpha(opacity),
+        bottomRight = gradientColorAt(width, height, width, height, angleDegrees, stops).mulAlpha(opacity),
+        topRight = gradientColorAt(width, 0f, width, height, angleDegrees, stops).mulAlpha(opacity),
         transform = transform,
     )
 }
@@ -42,7 +43,7 @@ internal fun UiTriangleBatch.appendLocalPaint(
     width: Float,
     height: Float,
     radius: Float,
-    color: UiColor,
+    color: Color,
     transform: UiMatrix4,
 ) {
     if (radius <= 0f) {
@@ -66,7 +67,7 @@ internal fun UiTriangleBatch.appendLocalGradient(
         return
     }
     appendRoundedFill(width, height, radius, transform) { x, y ->
-        gradientColorAt(x, y, width, height, angleDegrees, stops).withOpacity(opacity)
+        gradientColorAt(x, y, width, height, angleDegrees, stops).mulAlpha(opacity)
     }
 }
 
@@ -82,16 +83,16 @@ internal fun UiTriangleBatch.appendLocalRadialGradient(
         appendGradientQuad(
             width = width,
             height = height,
-            topLeft = radialGradientColorAt(0f, 0f, width, height, gradient).withOpacity(opacity),
-            bottomLeft = radialGradientColorAt(0f, height, width, height, gradient).withOpacity(opacity),
-            bottomRight = radialGradientColorAt(width, height, width, height, gradient).withOpacity(opacity),
-            topRight = radialGradientColorAt(width, 0f, width, height, gradient).withOpacity(opacity),
+            topLeft = radialGradientColorAt(0f, 0f, width, height, gradient).mulAlpha(opacity),
+            bottomLeft = radialGradientColorAt(0f, height, width, height, gradient).mulAlpha(opacity),
+            bottomRight = radialGradientColorAt(width, height, width, height, gradient).mulAlpha(opacity),
+            topRight = radialGradientColorAt(width, 0f, width, height, gradient).mulAlpha(opacity),
             transform = transform,
         )
         return
     }
     appendRoundedFill(width, height, radius, transform) { x, y ->
-        radialGradientColorAt(x, y, width, height, gradient).withOpacity(opacity)
+        radialGradientColorAt(x, y, width, height, gradient).mulAlpha(opacity)
     }
 }
 
@@ -100,7 +101,7 @@ internal fun UiTriangleBatch.appendLocalBorder(
     height: Float,
     radius: Float,
     edges: ResolvedUiInsets,
-    colorAt: (Float, Float) -> UiColor,
+    colorAt: (Float, Float) -> Color,
     transform: UiMatrix4,
 ) {
     if (edges.horizontal >= width || edges.vertical >= height) {
@@ -229,19 +230,19 @@ private data class UiShapeMesh(
 private fun UiTriangleBatch.appendGradientQuad(
     width: Float,
     height: Float,
-    topLeft: UiColor,
-    bottomLeft: UiColor,
-    bottomRight: UiColor,
-    topRight: UiColor,
+    topLeft: Color,
+    bottomLeft: Color,
+    bottomRight: Color,
+    topRight: Color,
     transform: UiMatrix4,
 ) {
     addTriangle(transform, 0f, 0f, topLeft, 0f, height, bottomLeft, width, height, bottomRight)
     addTriangle(transform, 0f, 0f, topLeft, width, height, bottomRight, width, 0f, topRight)
 }
 
-private fun BufferBuilder.addColoredQuad(corners: Array<UiVec3>, color: UiColor) {
+private fun BufferBuilder.addColoredQuad(corners: Array<UiVec3>, color: Color) {
     corners.forEach { corner ->
-        addVertex(corner.x, corner.y, corner.z).setColor(color.red, color.green, color.blue, color.alpha)
+        addVertex(corner.x, corner.y, corner.z).setColor(color.r, color.g, color.b, color.a)
     }
 }
 
@@ -250,7 +251,7 @@ private fun UiTriangleBatch.appendRoundedFill(
     height: Float,
     radius: Float,
     transform: UiMatrix4,
-    colorAt: (Float, Float) -> UiColor,
+    colorAt: (Float, Float) -> Color,
 ) {
     val centerX = width * 0.5f
     val centerY = height * 0.5f
@@ -282,7 +283,7 @@ private fun UiTriangleBatch.appendSampledQuad(
     width: Float,
     height: Float,
     transform: UiMatrix4,
-    colorAt: (Float, Float) -> UiColor,
+    colorAt: (Float, Float) -> Color,
 ) {
     appendGradientQuad(
         width = width,
@@ -300,7 +301,7 @@ private fun UiTriangleBatch.appendRoundedStroke(
     height: Float,
     radius: Float,
     edges: ResolvedUiInsets,
-    colorAt: (Float, Float) -> UiColor,
+    colorAt: (Float, Float) -> Color,
     transform: UiMatrix4,
 ) {
     val segments = roundedSegments(radius)
@@ -344,7 +345,7 @@ private fun UiTriangleBatch.appendRoundedStroke(
     }
 }
 
-internal fun drawLocalBorder(width: Float, height: Float, radius: Float, color: UiColor, transform: UiMatrix4) {
+internal fun drawLocalBorder(width: Float, height: Float, radius: Float, color: Color, transform: UiMatrix4) {
     drawLocalBorder(width, height, radius, 1f, { _, _ -> color }, transform)
 }
 
@@ -353,7 +354,7 @@ internal fun drawLocalBorder(
     height: Float,
     radius: Float,
     thickness: Float,
-    colorAt: (Float, Float) -> UiColor,
+    colorAt: (Float, Float) -> Color,
     transform: UiMatrix4,
 ) {
     val border = thickness.coerceAtLeast(1f)
@@ -373,7 +374,7 @@ private fun drawSampledQuad(
     width: Float,
     height: Float,
     transform: UiMatrix4,
-    colorAt: (Float, Float) -> UiColor,
+    colorAt: (Float, Float) -> Color,
 ) {
     val quadTransform = transform.translated(offsetX, offsetY)
     withCullStatePreserved {
@@ -393,7 +394,7 @@ private fun drawSampledQuad(
         corners.forEachIndexed { index, corner ->
             val color = colors[index]
             buffer.addVertex(corner.x, corner.y, corner.z)
-                .setColor(color.red, color.green, color.blue, color.alpha)
+                .setColor(color.r, color.g, color.b, color.a)
         }
         BufferUploader.drawWithShader(buffer.buildOrThrow())
     }
@@ -403,7 +404,7 @@ internal fun drawLocalPaint(
     width: Float,
     height: Float,
     radius: Float,
-    color: UiColor,
+    color: Color,
     transform: UiMatrix4,
 ) {
     if (radius > 0f) {
@@ -432,7 +433,7 @@ internal fun drawLocalGradient(
     transform: UiMatrix4,
 ) {
     drawRoundedFan(width, height, radius, transform) { x, y ->
-        gradientColorAt(x, y, width, height, angleDegrees, stops).withOpacity(opacity)
+        gradientColorAt(x, y, width, height, angleDegrees, stops).mulAlpha(opacity)
     }
 }
 
@@ -445,7 +446,7 @@ internal fun drawLocalRadialGradient(
     transform: UiMatrix4,
 ) {
     drawRoundedFan(width, height, radius, transform) { x, y ->
-        radialGradientColorAt(x, y, width, height, gradient).withOpacity(opacity)
+        radialGradientColorAt(x, y, width, height, gradient).mulAlpha(opacity)
     }
 }
 
@@ -484,7 +485,7 @@ internal fun drawProjectedShadow(
     val castX = shadow.offset.x
     val castY = shadow.offset.y
     val alpha = opacity * (0.78f + facing * 0.42f) / distanceFactor
-    drawProjectedShadowGradient(outline, spread, blur, castX, castY, shadow.color.withOpacity(alpha))
+    drawProjectedShadowGradient(outline, spread, blur, castX, castY, shadow.color.mulAlpha(alpha))
 }
 
 internal fun isBackfaceHidden(
@@ -543,22 +544,12 @@ private fun facingAmount(width: Float, height: Float, transform: UiMatrix4): Flo
     return abs(crossZ / length).coerceIn(0.05f, 1f)
 }
 
-internal fun UiColor.withOpacity(opacity: Float) = if (opacity == 1f) this else copy(alpha = alpha * opacity)
-
-internal fun UiColor.argb(): Int {
-    val a = (alpha * 255f).toInt().coerceIn(0, 255)
-    val r = (red * 255f).toInt().coerceIn(0, 255)
-    val g = (green * 255f).toInt().coerceIn(0, 255)
-    val b = (blue * 255f).toInt().coerceIn(0, 255)
-    return a shl 24 or (r shl 16) or (g shl 8) or b
-}
-
 private fun drawRoundedFan(
     width: Float,
     height: Float,
     radius: Float,
     transform: UiMatrix4,
-    colorAt: (Float, Float) -> UiColor,
+    colorAt: (Float, Float) -> Color,
 ) {
     withCullStatePreserved {
         RenderSystem.disableCull()
@@ -572,14 +563,14 @@ private fun drawRoundedFan(
         val center = transform.transform(centerX, centerY)
         val centerColor = colorAt(centerX, centerY)
         buffer.addVertex(center.x, center.y, center.z)
-            .setColor(centerColor.red, centerColor.green, centerColor.blue, centerColor.alpha)
+            .setColor(centerColor.r, centerColor.g, centerColor.b, centerColor.a)
         val perimeter = roundedPerimeter(width, height, radius)
         for (index in 0 until perimeter.size) {
             val x = perimeter.x(index)
             val y = perimeter.y(index)
             val point = transform.transform(x, y)
             val color = colorAt(x, y)
-            buffer.addVertex(point.x, point.y, point.z).setColor(color.red, color.green, color.blue, color.alpha)
+            buffer.addVertex(point.x, point.y, point.z).setColor(color.r, color.g, color.b, color.a)
         }
         BufferUploader.drawWithShader(buffer.buildOrThrow())
     }
@@ -591,14 +582,14 @@ private fun drawProjectedShadowGradient(
     blur: Float,
     offsetX: Float,
     offsetY: Float,
-    color: UiColor,
+    color: Color,
 ) {
-    if (color.alpha <= 0f) return
+    if (color.a <= 0f) return
     if (outline.isEmpty()) return
     val centerX = outline.sumOf { it.x.toDouble() }.toFloat() / outline.size.toFloat()
     val centerY = outline.sumOf { it.y.toDouble() }.toFloat() / outline.size.toFloat()
     val outerExpansion = blur.coerceAtLeast(1f)
-    val innerAlpha = color.alpha * 0.72f
+    val innerAlpha = color.a * 0.72f
     configureUiBlend()
     withCullStatePreserved {
         RenderSystem.disableCull()
@@ -615,20 +606,20 @@ private fun drawProjectedShadowGradient(
             val nextInner = inner[index + 1].withOffset(offsetX, offsetY)
             val currentOuter = outer[index].withOffset(offsetX, offsetY)
             val nextOuter = outer[index + 1].withOffset(offsetX, offsetY)
-            buffer.addVertex(center.x, center.y, center.z).setColor(color.red, color.green, color.blue, innerAlpha)
+            buffer.addVertex(center.x, center.y, center.z).setColor(color.r, color.g, color.b, innerAlpha)
             buffer.addVertex(currentInner.x, currentInner.y, 0f)
-                .setColor(color.red, color.green, color.blue, innerAlpha)
-            buffer.addVertex(nextInner.x, nextInner.y, 0f).setColor(color.red, color.green, color.blue, innerAlpha)
+                .setColor(color.r, color.g, color.b, innerAlpha)
+            buffer.addVertex(nextInner.x, nextInner.y, 0f).setColor(color.r, color.g, color.b, innerAlpha)
 
             buffer.addVertex(currentInner.x, currentInner.y, 0f)
-                .setColor(color.red, color.green, color.blue, innerAlpha)
-            buffer.addVertex(currentOuter.x, currentOuter.y, 0f).setColor(color.red, color.green, color.blue, 0f)
-            buffer.addVertex(nextOuter.x, nextOuter.y, 0f).setColor(color.red, color.green, color.blue, 0f)
+                .setColor(color.r, color.g, color.b, innerAlpha)
+            buffer.addVertex(currentOuter.x, currentOuter.y, 0f).setColor(color.r, color.g, color.b, 0f)
+            buffer.addVertex(nextOuter.x, nextOuter.y, 0f).setColor(color.r, color.g, color.b, 0f)
 
             buffer.addVertex(currentInner.x, currentInner.y, 0f)
-                .setColor(color.red, color.green, color.blue, innerAlpha)
-            buffer.addVertex(nextOuter.x, nextOuter.y, 0f).setColor(color.red, color.green, color.blue, 0f)
-            buffer.addVertex(nextInner.x, nextInner.y, 0f).setColor(color.red, color.green, color.blue, innerAlpha)
+                .setColor(color.r, color.g, color.b, innerAlpha)
+            buffer.addVertex(nextOuter.x, nextOuter.y, 0f).setColor(color.r, color.g, color.b, 0f)
+            buffer.addVertex(nextInner.x, nextInner.y, 0f).setColor(color.r, color.g, color.b, innerAlpha)
         }
         BufferUploader.drawWithShader(buffer.buildOrThrow())
     }
@@ -652,7 +643,7 @@ private fun drawRoundedStroke(
     height: Float,
     radius: Float,
     thickness: Float,
-    colorAt: (Float, Float) -> UiColor,
+    colorAt: (Float, Float) -> Color,
     transform: UiMatrix4,
 ) {
     val inset = thickness.coerceAtLeast(1f)
@@ -688,9 +679,9 @@ private fun drawRoundedStroke(
             val outerColor = colorAt(outerX, outerY)
             val innerColor = colorAt(innerX, innerY)
             buffer.addVertex(outerPoint.x, outerPoint.y, outerPoint.z)
-                .setColor(outerColor.red, outerColor.green, outerColor.blue, outerColor.alpha)
+                .setColor(outerColor.r, outerColor.g, outerColor.b, outerColor.a)
             buffer.addVertex(innerPoint.x, innerPoint.y, innerPoint.z)
-                .setColor(innerColor.red, innerColor.green, innerColor.blue, innerColor.alpha)
+                .setColor(innerColor.r, innerColor.g, innerColor.b, innerColor.a)
         }
         BufferUploader.drawWithShader(buffer.buildOrThrow())
     }
@@ -765,17 +756,17 @@ internal fun UiResolvedPaint.localColorAt(
     width: Float,
     height: Float,
     opacity: Float,
-): ((Float, Float) -> UiColor)? = when (this) {
-    is UiResolvedPaint.Color -> color.withOpacity(opacity).let { resolved ->
+): ((Float, Float) -> Color)? = when (this) {
+    is UiResolvedPaint.Color -> color.mulAlpha(opacity).let { resolved ->
         { _: Float, _: Float -> resolved }
     }
 
     is UiResolvedPaint.LinearGradient -> { x, y ->
-        gradientColorAt(x, y, width, height, angleDegrees, stops).withOpacity(opacity)
+        gradientColorAt(x, y, width, height, angleDegrees, stops).mulAlpha(opacity)
     }
 
     is UiResolvedPaint.RadialGradient -> { x, y ->
-        radialGradientColorAt(x, y, width, height, gradient).withOpacity(opacity)
+        radialGradientColorAt(x, y, width, height, gradient).mulAlpha(opacity)
     }
 
     UiResolvedPaint.None,
@@ -790,9 +781,9 @@ private fun radialGradientColorAt(
     width: Float,
     height: Float,
     gradient: UiRadialGradient,
-): UiColor {
+): Color {
     val stops = gradient.stops
-    if (stops.isEmpty()) return UiColor.Transparent
+    if (stops.isEmpty()) return Color.TRANSPARENT
     if (stops.size == 1) return stops.first().color
     val centerX = gradient.centerX.resolve(width)
     val centerY = gradient.centerY.resolve(height)
@@ -837,16 +828,16 @@ private fun UiPathPoint.colorAt(
     width: Float,
     height: Float,
     opacity: Float,
-): UiColor = paint.colorAt(x, y, width, height).withOpacity(opacity)
+): Color = paint.colorAt(x, y, width, height).mulAlpha(opacity)
 
-private fun UiResolvedPaint.colorAt(x: Float, y: Float, width: Float, height: Float): UiColor = when (this) {
-    UiResolvedPaint.None -> UiColor.Transparent
+private fun UiResolvedPaint.colorAt(x: Float, y: Float, width: Float, height: Float): Color = when (this) {
+    UiResolvedPaint.None -> Color.TRANSPARENT
     is UiResolvedPaint.Color -> color
     is UiResolvedPaint.LinearGradient -> gradientColorAt(x, y, width, height, angleDegrees, stops)
     is UiResolvedPaint.RadialGradient -> radialGradientColorAt(x, y, width, height, gradient)
     is UiResolvedPaint.Image,
     is UiResolvedPaint.Shader,
-        -> UiColor.Transparent
+        -> Color.TRANSPARENT
 }
 
 private fun UiResolvedPaint.canDrawAsShapePaint(): Boolean = when (this) {

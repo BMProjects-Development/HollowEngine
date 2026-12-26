@@ -5,6 +5,7 @@ import org.lwjgl.glfw.GLFW
 import ru.hollowhorizon.hollowengine.client.ui.*
 import ru.hollowhorizon.hollowengine.client.ui.style.UiTextOverflow
 import ru.hollowhorizon.hollowengine.client.ui.widgets.*
+import ru.hollowhorizon.hollowengine.common.utils.Color
 
 /** A titled group of rows. [boxed] draws the group as a card instead of a ruled heading. */
 @Composable
@@ -34,7 +35,7 @@ fun CollapsibleSection(
     id: String? = null,
     icon: String? = null,
     trailing: HollowUiContent? = null,
-    iconTint: UiColor? = null,
+    iconTint: Color? = null,
     collapsible: Boolean = true,
     onToggle: () -> Unit,
     content: HollowUiContent,

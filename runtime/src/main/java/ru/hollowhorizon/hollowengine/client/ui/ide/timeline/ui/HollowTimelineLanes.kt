@@ -16,6 +16,7 @@ import ru.hollowhorizon.hollowengine.client.ui.widgets.UiDropdownItem
 import ru.hollowhorizon.hollowengine.client.ui.widgets.UiMenuParts
 import ru.hollowhorizon.hollowengine.client.utils.lang
 import ru.hollowhorizon.hollowengine.common.animation.CurveInterpolation
+import ru.hollowhorizon.hollowengine.common.utils.Color
 import kotlin.math.abs
 
 internal const val LaneContentId = "timeline-lane-content"
@@ -239,10 +240,10 @@ private fun TimelineLane(
     val background = when {
         row.kind == TimelineRowKind.GROUP -> TimelineColors.Group
         row.kind == TimelineRowKind.SEGMENTS -> TimelineColors.Row
-        row.locked -> UiColor(0.08f, 0.08f, 0.09f, 1f)
-        !row.visible -> UiColor(0.09f, 0.09f, 0.1f, 1f)
+        row.locked -> Color(0.08f, 0.08f, 0.09f, 1f)
+        !row.visible -> Color(0.09f, 0.09f, 0.1f, 1f)
         row.kind == TimelineRowKind.CHANNEL -> TimelineColors.Row
-        else -> TimelineColors.Group.withAlpha(0.65f)
+        else -> TimelineColors.Group.mulAlpha(0.65f)
     }
     Box(
         id = "lane-${row.id}",
@@ -294,7 +295,7 @@ private fun TimelineKeyframe(
 ) {
     if (keysRevision < 0) return
     val selected = column?.all(controller::isSelected) ?: controller.isSelected(keyframe)
-    val color = keyframeColor(row.color?.toUiColor() ?: TimelineColors.Blue, selected, row.visible)
+    val color = keyframeColor(row.color?.timelineTint() ?: TimelineColors.Blue, selected, row.visible)
     val halfSize = TimelineKeyframeSize * 0.5f
     val x = controller.timeX(keyframe.time, pxPerSec) - leftHalfWidth
     val y = row.height * 0.5f - halfSize
@@ -410,9 +411,9 @@ internal class KeyPressGesture {
     }
 }
 
-internal fun keyframeColor(base: UiColor, selected: Boolean, visible: Boolean): UiColor {
-    val lifted = if (selected) base.interpolate(UiColor.White, 0.45f) else base
-    return lifted.withAlpha(if (visible) 1f else 0.4f)
+internal fun keyframeColor(base: Color, selected: Boolean, visible: Boolean): Color {
+    val lifted = if (selected) base.interpolate(Color.WHITE, 0.45f) else base
+    return lifted.mulAlpha(if (visible) 1f else 0.4f)
 }
 
 @Composable
@@ -420,14 +421,14 @@ private fun ToggleIntervals(
     controller: TimelineController, row: TimelineRow, curve: ChannelCurve, pxPerSec: Float, visible: ClosedFloatingPointRange<Float>,
 ) {
     val keys = curve.keyframes
-    val color = row.color?.toUiColor() ?: TimelineColors.Accent
+    val color = row.color?.timelineTint() ?: TimelineColors.Accent
     keys.forEachIndexed { index, key ->
         if (key.value < 0.5f) return@forEachIndexed
         val start = maxOf(visible.start, if (index == 0) 0f else key.time)
         val end = minOf(visible.endInclusive, keys.getOrNull(index + 1)?.time ?: controller.workAreaEnd)
         if (end > start) Box(modifier = Modifier.position(controller.timeX(start, pxPerSec).px, 3.px)
             .size(((end - start) * pxPerSec).px, (row.height - 6f).px)
-            .background(color.withAlpha(if (row.visible) 0.32f else 0.12f)).borderRadius(2f).inputTransparent())
+            .background(color.mulAlpha(if (row.visible) 0.32f else 0.12f)).borderRadius(2f).inputTransparent())
     }
 }
 
@@ -436,7 +437,7 @@ private fun KeyConnections(
     controller: TimelineController, row: TimelineRow, curve: ChannelCurve, pxPerSec: Float,
     visible: ClosedFloatingPointRange<Float>,
 ) {
-    val color = row.color?.toUiColor() ?: TimelineColors.Blue
+    val color = row.color?.timelineTint() ?: TimelineColors.Blue
     val keys = curve.ordered()
     for (index in 0 until keys.lastIndex) {
         val first = keys[index]
@@ -447,7 +448,7 @@ private fun KeyConnections(
         val width = (minOf(visible.endInclusive, second.time) - start) * pxPerSec
         if (width <= 1f) continue
         Box(modifier = Modifier.position(controller.timeX(start, pxPerSec).px, (row.height / 2f - 1f).px)
-            .size(width.px, 2.px).background(color.withAlpha(if (row.visible) 0.65f else 0.2f)).inputTransparent())
+            .size(width.px, 2.px).background(color.mulAlpha(if (row.visible) 0.65f else 0.2f)).inputTransparent())
     }
 }
 
@@ -476,7 +477,7 @@ internal fun WorkAreaShade(controller: TimelineController, pxPerSec: Float, cont
     )
 }
 
-private val OutsideWorkArea = UiColor(0f, 0f, 0f, 0.38f)
+private val OutsideWorkArea = Color(0f, 0f, 0f, 0.38f)
 
 @Composable
 internal fun TimelineContextMenu(
@@ -657,7 +658,7 @@ private fun DopeTransformLayer(
                         moveTo(pivotX, 0f)
                         lineTo(pivotX, height.coerceAtLeast(1f))
                     }
-                    drawShape(line, UiPaint.Color(TimelineColors.Muted.withAlpha(0.6f)), UiDrawStyle.Stroke(1f))
+                    drawShape(line, UiPaint.Color(TimelineColors.Muted.mulAlpha(0.6f)), UiDrawStyle.Stroke(1f))
                 }
             },
     ) {
@@ -665,7 +666,7 @@ private fun DopeTransformLayer(
             Text(
                 badge,
                 modifier = Modifier.position((scrollX + 8f).px, (scrollY + 6f).px).padding(6.px, 2.px)
-                    .background(UiColor(0.08f, 0.09f, 0.12f, 0.9f)).border(1.px, TimelineColors.Accent, radius = 3f)
+                    .background(Color(0.08f, 0.09f, 0.12f, 0.9f)).border(1.px, TimelineColors.Accent, radius = 3f)
                     .fontSize(9f).foreground(TimelineColors.Text).inputTransparent(),
             )
         }

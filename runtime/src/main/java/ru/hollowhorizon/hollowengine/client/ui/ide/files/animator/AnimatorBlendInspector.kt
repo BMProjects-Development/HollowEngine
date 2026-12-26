@@ -421,8 +421,8 @@ private fun UiCanvasDrawScope.drawFrame(view: BlendView, probe: BlendPoint, movi
     val plot = view.plot
     val grid = UiPaint.Color(AnimatorColors.Grid)
     val axis = UiPaint.Color(AnimatorColors.Border)
-    val crosshair = UiPaint.Color(AnimatorColors.Accent.copy(alpha = 0.55f))
-    val guide = UiPaint.Color(AnimatorColors.NodeEntry.copy(alpha = 0.5f))
+    val crosshair = UiPaint.Color(AnimatorColors.Accent.copy(a = 0.55f))
+    val guide = UiPaint.Color(AnimatorColors.NodeEntry.copy(a = 0.5f))
     val marker = view.toScreen(probe)
 
     fun vertical(x: Float, top: Float, length: Float, paint: UiPaint) =

@@ -85,7 +85,7 @@ internal class SceneViewportRenderer {
             RenderSystem.colorMask(true, true, true, true)
             RenderSystem.depthMask(true)
             if (local?.transparent == true) offscreen.setClearColor(0f, 0f, 0f, 0f)
-            else offscreen.setClearColor(Background.red, Background.green, Background.blue, 1f)
+            else offscreen.setClearColor(Background.r, Background.g, Background.b, 1f)
             offscreen.clear(Minecraft.ON_OSX)
             offscreen.bindWrite(true)
 

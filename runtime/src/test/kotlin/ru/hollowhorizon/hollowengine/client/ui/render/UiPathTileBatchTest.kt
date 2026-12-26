@@ -7,6 +7,7 @@ import ru.hollowhorizon.hollowengine.client.ui.shape.GenericShape
 import ru.hollowhorizon.hollowengine.client.ui.shape.UiPathStrokeLineCap
 import ru.hollowhorizon.hollowengine.client.ui.shape.UiPathStrokeLineJoin
 import ru.hollowhorizon.hollowengine.client.ui.style.UiBackfaceVisibility
+import ru.hollowhorizon.hollowengine.common.utils.Color
 import java.nio.FloatBuffer
 import java.nio.IntBuffer
 import kotlin.test.assertEquals
@@ -47,7 +48,7 @@ class UiPathTileBatchTest {
     fun `round stroke is encoded as analytic tile coverage`() {
         val command = command(square).copy(
             fill = UiResolvedPaint.None,
-            stroke = UiResolvedPaint.Color(UiColor.White),
+            stroke = UiResolvedPaint.Color(Color.WHITE),
             strokeWidth = 2f,
         )
 
@@ -71,7 +72,7 @@ class UiPathTileBatchTest {
         }
         val command = command(line).copy(
             fill = UiResolvedPaint.None,
-            stroke = UiResolvedPaint.Color(UiColor.White),
+            stroke = UiResolvedPaint.Color(Color.WHITE),
             strokeWidth = 4f,
         )
         val batch = UiPathTileBatch()
@@ -92,7 +93,7 @@ class UiPathTileBatchTest {
         }
         val command = command(line).copy(
             fill = UiResolvedPaint.None,
-            stroke = UiResolvedPaint.Color(UiColor.White),
+            stroke = UiResolvedPaint.Color(Color.WHITE),
             strokeWidth = 6f,
             strokeLineCap = UiPathStrokeLineCap.Square,
             strokeLineJoin = UiPathStrokeLineJoin.Bevel,
@@ -168,7 +169,7 @@ class UiPathTileBatchTest {
     @Test
     fun `cached tiles are rebased into a shared batch`() {
         val batch = UiPathTileBatch()
-        val redCommand = command(square).copy(fill = UiResolvedPaint.Color(UiColor(1f, 0f, 0f, 1f)))
+        val redCommand = command(square).copy(fill = UiResolvedPaint.Color(Color(1f, 0f, 0f, 1f)))
 
         repeat(2) {
             batch.append(command(square), UiMatrix4.identity())
@@ -241,7 +242,7 @@ class UiPathTileBatchTest {
         node = BoxNode(),
         rect = UiRect(0f, 0f, 64f, 64f),
         shape = shape,
-        fill = UiResolvedPaint.Color(UiColor.White),
+        fill = UiResolvedPaint.Color(Color.WHITE),
         stroke = UiResolvedPaint.None,
         strokeWidth = 0f,
         opacity = 1f,

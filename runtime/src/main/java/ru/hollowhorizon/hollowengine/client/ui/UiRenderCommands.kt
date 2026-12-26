@@ -13,6 +13,7 @@ import ru.hollowhorizon.hollowengine.client.ui.shape.*
 import ru.hollowhorizon.hollowengine.client.ui.style.*
 import ru.hollowhorizon.hollowengine.client.ui.text.*
 import ru.hollowhorizon.hollowengine.client.ui.widgets.UiInlineStyle
+import ru.hollowhorizon.hollowengine.common.utils.Color as EngineColor
 import java.util.*
 
 sealed interface UiRenderCommand {
@@ -92,7 +93,7 @@ data class DrawBoxCommand(
     val border: UiBorder,
     val shadows: List<UiShadow>,
     val opacity: Float,
-    val tint: UiColor,
+    val tint: EngineColor,
     val transform: UiMatrix4,
     val renderToFramebuffer: Boolean,
     val fit: UiImageFit,
@@ -123,7 +124,7 @@ data class DrawTextCommand(
     override val node: UiNode,
     val rect: UiRect,
     val text: String,
-    val color: UiColor,
+    val color: EngineColor,
     val opacity: Float,
     val transform: UiMatrix4,
     val wrap: Boolean,
@@ -143,7 +144,7 @@ data class DrawImageCommand(
     val rect: UiRect,
     val source: String,
     val opacity: Float,
-    val tint: UiColor,
+    val tint: EngineColor,
     val transform: UiMatrix4,
     val renderToFramebuffer: Boolean,
     val fit: UiImageFit,
@@ -834,7 +835,7 @@ class UiCommandRenderer {
 
 sealed interface UiResolvedPaint {
     data object None : UiResolvedPaint
-    data class Color(val color: UiColor) : UiResolvedPaint
+    data class Color(val color: EngineColor) : UiResolvedPaint
     data class LinearGradient(val angleDegrees: Float, val stops: List<UiGradientStop>) : UiResolvedPaint
     data class RadialGradient(val gradient: UiRadialGradient) : UiResolvedPaint
     data class Image(val source: String) : UiResolvedPaint
@@ -843,9 +844,9 @@ sealed interface UiResolvedPaint {
 
 internal fun UiResolvedPaint.hasVisiblePixels(): Boolean = when (this) {
     UiResolvedPaint.None -> false
-    is UiResolvedPaint.Color -> color.alpha > 0f
-    is UiResolvedPaint.LinearGradient -> stops.any { it.color.alpha > 0f }
-    is UiResolvedPaint.RadialGradient -> gradient.stops.any { it.color.alpha > 0f }
+    is UiResolvedPaint.Color -> color.a > 0f
+    is UiResolvedPaint.LinearGradient -> stops.any { it.color.a > 0f }
+    is UiResolvedPaint.RadialGradient -> gradient.stops.any { it.color.a > 0f }
     is UiResolvedPaint.Image,
     is UiResolvedPaint.Shader,
         -> true

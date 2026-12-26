@@ -8,6 +8,7 @@ import ru.hollowhorizon.hollowengine.common.ui.text.FormattedTextDocument
 import ru.hollowhorizon.hollowengine.common.ui.text.FormattedTextParser
 import ru.hollowhorizon.hollowengine.common.ui.text.FormattedTextStyle
 import ru.hollowhorizon.hollowengine.client.ui.text.Gradient as UiGradient
+import ru.hollowhorizon.hollowengine.common.utils.Color
 
 /**
  * Renders the lightweight markup understood by [FormattedTextParser] as an ordinary inline-flow
@@ -95,9 +96,9 @@ internal fun FormattedTextStyle.toUiEffect(): UiTextEffect = when (this) {
     FormattedTextStyle.Underline -> Underline()
     FormattedTextStyle.Strikethrough -> Strikethrough()
     is FormattedTextStyle.Scale -> error("Font scale is applied to the span")
-    is FormattedTextStyle.Color -> TextColor(toUiColor())
+    is FormattedTextStyle.Color -> TextColor(toColor())
     is FormattedTextStyle.Gradient -> UiGradient(
-        colors = listOf(from.toUiColor(), to.toUiColor()),
+        colors = listOf(from.toColor(), to.toColor()),
         speed = speed,
     )
 
@@ -152,9 +153,9 @@ internal fun FormattedTextStyle.toUiEffect(): UiTextEffect = when (this) {
 
 private fun FormattedTextStyle.Animation.number(name: String, default: Float): Float = parameters[name] ?: default
 
-private fun FormattedTextStyle.Color.toUiColor() = UiColor(
-    red = red / 255f,
-    green = green / 255f,
-    blue = blue / 255f,
-    alpha = alpha / 255f,
+private fun FormattedTextStyle.Color.toColor() = Color(
+    r = red / 255f,
+    g = green / 255f,
+    b = blue / 255f,
+    a = alpha / 255f,
 )

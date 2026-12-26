@@ -2,7 +2,6 @@ package ru.hollowhorizon.hollowengine.client.ui.ide.files.scene
 
 import androidx.compose.runtime.*
 import ru.hollowhorizon.hollowengine.api.schema.*
-import ru.hollowhorizon.hollowengine.client.ui.UiColor
 import ru.hollowhorizon.hollowengine.client.ui.inspector.*
 import ru.hollowhorizon.hollowengine.client.ui.style.UiProps
 import ru.hollowhorizon.hollowengine.client.ui.text.UiTextEffect
@@ -12,6 +11,7 @@ import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorName
 import ru.hollowhorizon.hollowengine.common.ui.scene.SceneStyleModifiers
 import ru.hollowhorizon.hollowengine.common.ui.scene.UiTextEffects
 import ru.hollowhorizon.hollowengine.common.scene.*
+import ru.hollowhorizon.hollowengine.common.utils.Color
 import java.util.UUID
 import kotlin.reflect.KClass
 import kotlin.reflect.full.createInstance
@@ -64,7 +64,7 @@ internal fun TextEffectFields(id: UUID, spec: ComponentConfig, change: (Componen
                         is Int -> NumberRow(label, value, path, onChange = ::update)
                         is Boolean -> ToggleRow(label, value) { replace(it, null) }
                         is String -> TextRow(label, value, path, onChange = ::update)
-                        is UiColor, null -> if (field.declaredType?.classifier == UiColor::class) {
+                        is Color, null -> if (field.declaredType?.classifier == Color::class) {
                             ColorSwatch(path, label, value, clearable = field.declaredType.isMarkedNullable, change = ::update)
                         }
                         is Enum<*> -> {
@@ -77,9 +77,9 @@ internal fun TextEffectFields(id: UUID, spec: ComponentConfig, change: (Componen
                                 }
                             }
                         }
-                        is List<*> -> if (field.declaredType?.arguments?.singleOrNull()?.type?.classifier == UiColor::class) {
+                        is List<*> -> if (field.declaredType?.arguments?.singleOrNull()?.type?.classifier == Color::class) {
                             @Suppress("UNCHECKED_CAST")
-                            EffectColors(path, label, value as List<UiColor>, keys?.nested(field.key), ::replace)
+                            EffectColors(path, label, value as List<Color>, keys?.nested(field.key), ::replace)
                         }
                     }
                 }
@@ -95,7 +95,7 @@ internal fun TextEffectFields(id: UUID, spec: ComponentConfig, change: (Componen
 
 @Composable
 private fun EffectColors(
-    path: String, label: String, colors: List<UiColor>, animated: AnimatedFields?, change: (List<UiColor>, String?) -> Unit,
+    path: String, label: String, colors: List<Color>, animated: AnimatedFields?, change: (List<Color>, String?) -> Unit,
 ) {
     for ((index, color) in colors.withIndex()) key(index) {
         AnimatedField(animated, index.toString()) {
@@ -106,5 +106,5 @@ private fun EffectColors(
             }
         }
     }
-    InspectorIconButton(InspectorIcons.ADD, InspectorLang.add, "$path/add") { change(colors + UiColor.White, null) }
+    InspectorIconButton(InspectorIcons.ADD, InspectorLang.add, "$path/add") { change(colors + Color.WHITE, null) }
 }

@@ -5,12 +5,13 @@ import ru.hollowhorizon.hollowengine.client.shadergraph.ShaderType
 import ru.hollowhorizon.hollowengine.client.ui.style.UiFilterEffect
 import ru.hollowhorizon.hollowengine.client.ui.style.UiPaint
 import ru.hollowhorizon.hollowengine.common.ui.scene.TextureSource
+import ru.hollowhorizon.hollowengine.common.utils.Color as EngineColor
 
 /** A code-only binding retains its closure when a style is copied. */
 sealed class MaterialBinding : SchemaCopyable {
     class Scalar internal constructor(val read: (Float) -> Float) : MaterialBinding()
     class Vector internal constructor(val width: Int, val read: (Float) -> List<Float>) : MaterialBinding()
-    class Color internal constructor(val read: (Float) -> UiColor) : MaterialBinding()
+    class Color internal constructor(val read: (Float) -> EngineColor) : MaterialBinding()
     class Texture internal constructor(val read: (Float) -> String) : MaterialBinding()
 
     internal fun accepts(type: ShaderType): Boolean = when (this) {
@@ -30,7 +31,7 @@ class UiMaterialBuilder {
     private val vectors = mutableMapOf<String, List<Float>>()
     private val textures = mutableMapOf<String, String>()
     private val providers = mutableMapOf<String, TextureSource.Output>()
-    private val colors = mutableMapOf<String, UiColor>()
+    private val colors = mutableMapOf<String, EngineColor>()
     private val bindings = mutableMapOf<String, MaterialBinding>()
 
     private fun claim(key: String) {
@@ -56,7 +57,7 @@ class UiMaterialBuilder {
     fun vec3(key: String, value: (Float) -> List<Float>) = bind(key, MaterialBinding.Vector(3, value))
     fun vec4(key: String, value: (Float) -> List<Float>) = bind(key, MaterialBinding.Vector(4, value))
     fun texture(key: String, value: (Float) -> String) = bind(key, MaterialBinding.Texture(value))
-    fun color(key: String, value: (Float) -> UiColor) = bind(key, MaterialBinding.Color(value))
+    fun color(key: String, value: (Float) -> EngineColor) = bind(key, MaterialBinding.Color(value))
 
     private fun bind(key: String, binding: MaterialBinding) {
         claim(key)
@@ -79,9 +80,9 @@ class UiMaterialBuilder {
         }
     }
 
-    fun color(key: String, value: UiColor) {
+    fun color(key: String, value: EngineColor) {
         claim(key)
-        colors[key] = value
+        colors[key] = value.snapshot()
     }
 
     internal fun build(name: String) = UiFilterEffect.Shader(name, scalars.toMap(), vectors.toMap(), textures.toMap(),

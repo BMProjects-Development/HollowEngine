@@ -22,7 +22,11 @@ internal data class BindingUse(
         val old = previous?.nodes?.find { it.address == path }?.components?.find { it.id == field.id }
         if (old != null && old.type != field.type || attachmentType != null && field.type != attachmentType) return false
         if (track.property == ComponentFields.ENABLED_PROPERTY) return track.discrete.isEmpty() && track.curves.all { it.channel == 0 }
-        val descriptor = field.fields[track.property] ?: return false
+        val descriptor = field.fields[track.property] ?: run {
+            val parent = field.fields[track.property.substringBeforeLast('.')] ?: return false
+            val type = ComponentFields.legacyChannelType(parent.type, track.property.substringAfterLast('.')) ?: return false
+            BindingField(type, 1)
+        }
         return (track.valueType.isBlank() || descriptor.type == track.valueType) &&
             track.curves.all { it.channel in 0 until descriptor.channels } &&
             (track.discrete.isEmpty() || descriptor.channels == 0)

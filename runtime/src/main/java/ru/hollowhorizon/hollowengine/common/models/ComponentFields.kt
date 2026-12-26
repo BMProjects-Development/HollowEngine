@@ -11,6 +11,7 @@ import ru.hollowhorizon.hollowengine.common.scene.ComponentConfig
 import ru.hollowhorizon.hollowengine.common.scene.componentClass
 import ru.hollowhorizon.hollowengine.common.scene.SceneObject
 import ru.hollowhorizon.hollowengine.common.scene.cloneConfig
+import ru.hollowhorizon.hollowengine.common.utils.Color
 
 object ComponentFields {
     /** Synthetic property name used by [PropertyAnimationTrack] to animate any component's enabled flag. */
@@ -36,6 +37,21 @@ object ComponentFields {
     internal fun fieldName(spec: Any, stored: String): String =
         if (Decal::class.java.isAssignableFrom(spec.componentClass)) stored.removePrefix("decal.") else stored
 
+    private class ColorChannel(val read: (Color) -> Float, val write: (Color, Float) -> Color)
+
+    private val colorChannels = mapOf(
+        "red" to ColorChannel(Color::r) { color, value -> color.copy(r = value) },
+        "green" to ColorChannel(Color::g) { color, value -> color.copy(g = value) },
+        "blue" to ColorChannel(Color::b) { color, value -> color.copy(b = value) },
+        "alpha" to ColorChannel(Color::a) { color, value -> color.copy(a = value) },
+    )
+
+    /** Resolves a stored scalar path when only the parent field's type is available. */
+    fun legacyChannelType(parentType: String, channel: String): String? {
+        if (channel !in colorChannels || AnimationValueTypes.byId(parentType)?.type != Color::class) return null
+        return AnimationValueTypes.byClass(Float::class)?.id
+    }
+
     private fun numbers(value: Any?): FloatArray? {
         val type = AnimationValueTypes.of(value) as? NumericType<*> ?: return null
         return type.channels(requireNotNull(value))
@@ -43,6 +59,26 @@ object ComponentFields {
 
     fun animatable(spec: Any): List<Field> = buildList {
         if (!AnimatorComponent::class.java.isAssignableFrom(spec.componentClass)) collect(spec, "", this)
+    }
+
+    /** Only expose old scalar channels when an existing track still uses them. */
+    fun animatable(spec: Any, stored: Set<String>): List<Field> {
+        val fields = animatable(spec)
+        if (stored.isEmpty()) return fields
+        return buildList {
+            for (field in fields) {
+                add(field)
+                legacyChannels(field).filterTo(this) { it.name in stored }
+            }
+        }
+    }
+
+    /** Scalar paths in the same RGBA order as the color animation type. */
+    internal fun legacyChannels(field: Field): List<Field> {
+        val color = field.current as? Color ?: return emptyList()
+        return buildList {
+            for ((key, channel) in colorChannels) collect(channel.read(color), join(field.name, key), this)
+        }
     }
 
     private fun collect(value: Any?, path: String, result: MutableList<Field>, schema: SchemaField? = null) {
@@ -76,7 +112,7 @@ object ComponentFields {
         if (key !is String || key.isEmpty()) return null
         val escaped = key.replace("%", "%25").replace(".", "%2E").replace("#", "%23")
         return when (entry) {
-            is Number -> escaped
+            is Number, is Color -> escaped
             is List<*> if entry.all { it is Number } -> "$escaped#${entry.size}"
             else -> escaped.takeIf { AnimationValueTypes.of(entry) is DiscreteType<*> }
         }
@@ -100,6 +136,7 @@ object ComponentFields {
                 }
                 is Map<*, *> -> current[current.parameter(key) ?: return null]
                 is List<*> -> current.getOrNull(key.toIntOrNull() ?: return null)
+                is Color -> colorChannels[key]?.let { it.read(current) }
                 else -> return null
             }
         }
@@ -143,6 +180,7 @@ object ComponentFields {
                 val next = replace(node[index], keys, depth + 1, value)
                 if (node[index] == next) node else node.toMutableList().also { it[index] = next }
             }
+            is Color if depth == keys.lastIndex && value is Float -> colorChannels[key]?.let { it.write(node, value) } ?: node
             else -> node
         }
     }

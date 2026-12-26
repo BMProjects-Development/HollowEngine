@@ -9,11 +9,11 @@ import ru.hollowhorizon.hollowengine.addons.narrative.ide.*
 import ru.hollowhorizon.hollowengine.addons.narrative.story.StoryActionFunctions
 import ru.hollowhorizon.hollowengine.addons.narrative.story.StoryCommand
 import ru.hollowhorizon.hollowengine.addons.narrative.story.TypeOperators
-import ru.hollowhorizon.hollowengine.client.ui.UiColor
 import ru.hollowhorizon.hollowengine.client.ui.graph.GraphNodeMetrics
 import ru.hollowhorizon.hollowengine.client.ui.widgets.ModelClipPreview
 import ru.hollowhorizon.hollowengine.client.ui.widgets.UiCompletionContributor
 import ru.hollowhorizon.hollowengine.client.ui.widgets.UiTextCompletion
+import ru.hollowhorizon.hollowengine.common.utils.Color
 import ru.hollowhorizon.hollowengine.common.utils.Spelling
 
 /**
@@ -88,7 +88,7 @@ internal class StoryNodeLayout(
     private fun tagOf(node: StoryNode): String = "st-${StoryNodeKind.of(node).tag}"
 
     /** The color of [node]: that of its category, or else that of its kind. */
-    private fun colorOf(node: StoryNode): UiColor = when (node) {
+    private fun colorOf(node: StoryNode): Color = when (node) {
         is StoryNode.Call -> StoryCatalog.signatureOf(node)?.let(StoryCatalog::color)
         is StoryNode.Pure -> StoryOperators.find(node.operator)?.let(StoryCatalog::operatorColor)
         else -> null

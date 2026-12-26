@@ -2,7 +2,7 @@ package ru.hollowhorizon.hollowengine.client.ui.shape
 
 import org.w3c.dom.Element
 import org.w3c.dom.Node
-import ru.hollowhorizon.hollowengine.client.ui.UiColor
+import ru.hollowhorizon.hollowengine.common.utils.Color
 
 internal fun parseSvgFilterEffects(
     filterValue: String?,
@@ -69,14 +69,14 @@ private class FilterRun(val onAlpha: Boolean) {
     var offsetX = 0f
     var offsetY = 0f
     var deviation = 0f
-    var color: UiColor? = null
+    var color: Color? = null
 
     fun toEffect(): UiSvgFilterEffect? = when {
         onAlpha -> UiSvgFilterEffect.DropShadow(
             offsetX = offsetX,
             offsetY = offsetY,
             standardDeviation = deviation,
-            color = color ?: UiColor.Black,
+            color = color ?: Color.BLACK,
         ).takeIf { deviation > 0f || offsetX != 0f || offsetY != 0f }
 
         deviation > 0f -> UiSvgFilterEffect.GaussianBlur(deviation)
@@ -87,14 +87,12 @@ private class FilterRun(val onAlpha: Boolean) {
 private fun Element.readDropShadow(): UiSvgFilterEffect.DropShadow {
     val deviation = svgLength("stdDeviation")?.coerceAtLeast(0f) ?: 0f
     val opacity = svgLength("flood-opacity")?.coerceIn(0f, 1f) ?: 1f
-    val color = parseSvgColor(getAttribute("flood-color").ifBlank { "black" })
-        ?.let { it.copy(alpha = it.alpha * opacity) }
-        ?: UiColor.Black.copy(alpha = opacity)
+    val color = parseSvgColor(getAttribute("flood-color")) ?: Color.BLACK
     return UiSvgFilterEffect.DropShadow(
         offsetX = svgLength("dx") ?: 2f,
         offsetY = svgLength("dy") ?: 2f,
         standardDeviation = deviation,
-        color = color,
+        color = color.mulAlpha(opacity),
     )
 }
 
@@ -102,13 +100,13 @@ private fun Element.readDropShadow(): UiSvgFilterEffect.DropShadow {
  * The flat color a 4x5 color matrix paints its input. Only the constant column and the alpha
  * coefficient are read, which is all a tint of a silhouette uses.
  */
-private fun Element.readColorMatrix(): UiColor? {
+private fun Element.readColorMatrix(): Color? {
     if (!getAttribute("type").trim().let { it.isEmpty() || it.equals("matrix", ignoreCase = true) }) return null
     val values = parseSvgNumbers(getAttribute("values"))
     if (values.size < 20) return null
     val alpha = values[18]
     if (alpha <= 0f) return null
-    return UiColor(values[4], values[9], values[14], alpha.coerceIn(0f, 1f))
+    return Color(values[4], values[9], values[14], alpha.coerceIn(0f, 1f))
 }
 
 internal fun Element.elementChildren(): List<Element> {

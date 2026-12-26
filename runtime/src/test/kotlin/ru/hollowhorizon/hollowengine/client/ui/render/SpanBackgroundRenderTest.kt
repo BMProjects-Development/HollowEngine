@@ -5,6 +5,7 @@ import ru.hollowhorizon.hollowengine.client.ui.*
 import ru.hollowhorizon.hollowengine.client.ui.layout.UiLayoutPipeline
 import ru.hollowhorizon.hollowengine.client.ui.scroll.UiScrollState
 import ru.hollowhorizon.hollowengine.client.ui.style.*
+import ru.hollowhorizon.hollowengine.common.utils.Color
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
@@ -37,7 +38,7 @@ class SpanBackgroundRenderTest {
 
     @Test
     fun `span background is one continuous box per line covering inner spaces`() {
-        val s = span("aa bb", Modifier.background(UiColor(0f, 1f, 0f, 0.5f)))
+        val s = span("aa bb", Modifier.background(Color(0f, 1f, 0f, 0.5f)))
         val boxes = spanBoxes(render(400f, s))
         assertEquals(1, boxes.size, "one line => one background box")
         assertEquals(33.333f, boxes.single().rect.width, 0.6f, "box spans word-to-word incl. the space")
@@ -45,7 +46,7 @@ class SpanBackgroundRenderTest {
 
     @Test
     fun `wrapped span paints a background box per line`() {
-        val s = span("aaaa bbbb cccc", Modifier.background(UiColor(0f, 1f, 0f, 0.5f)))
+        val s = span("aaaa bbbb cccc", Modifier.background(Color(0f, 1f, 0f, 0.5f)))
         val boxes = spanBoxes(render(60f, s))
         assertEquals(2, boxes.size, "one background box per wrapped line")
         val widths = boxes.map { it.rect.width }.sortedDescending()
@@ -64,7 +65,7 @@ class SpanBackgroundRenderTest {
             id = "caret",
             modifiers = listOf(
                 Modifier.size(2.px, 12.px)
-                    .background(UiColor.White)
+                    .background(Color.WHITE)
                     .animation(UiCaretBlinkKeyframes, UiCaretBlinkPeriodMillis, iterationCount = Float.POSITIVE_INFINITY),
             ),
         )

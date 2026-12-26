@@ -5,6 +5,7 @@ import ru.hollowhorizon.hollowengine.client.ui.*
 import ru.hollowhorizon.hollowengine.client.ui.layout.UiLayoutPipeline
 import ru.hollowhorizon.hollowengine.client.ui.scroll.UiScrollState
 import ru.hollowhorizon.hollowengine.client.ui.style.UiModifierResolver
+import ru.hollowhorizon.hollowengine.common.utils.Color
 import kotlin.test.assertEquals
 
 /**
@@ -18,7 +19,7 @@ class DraggableClickTest {
         val node = BoxNode(
             modifiers = listOf(
                 Modifier.size(100.px, 20.px)
-                    .background(UiColor(1f, 0f, 0f, 1f))
+                    .background(Color(1f, 0f, 0f, 1f))
                     .input(hoverable = true, clickable = true, draggable = true)
                     .onClick { clicks += it.button }
                     .onDrag { drags += it.button },

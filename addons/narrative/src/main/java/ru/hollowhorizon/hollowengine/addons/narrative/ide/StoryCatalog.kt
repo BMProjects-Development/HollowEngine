@@ -8,10 +8,10 @@ import ru.hollowhorizon.hollowengine.addons.narrative.story.ActionCommands
 import ru.hollowhorizon.hollowengine.addons.narrative.story.StoryActionFunctions
 import ru.hollowhorizon.hollowengine.addons.narrative.story.StoryCategory
 import ru.hollowhorizon.hollowengine.addons.narrative.story.TypeOperators
-import ru.hollowhorizon.hollowengine.client.ui.UiColor
 import ru.hollowhorizon.hollowengine.client.ui.widgets.UiDropdownItem
 import ru.hollowhorizon.hollowengine.client.ui.widgets.UiMenuParts
 import ru.hollowhorizon.hollowengine.client.utils.lang
+import ru.hollowhorizon.hollowengine.common.utils.Color
 
 /** What can be added to a story: the steps of its own and the commands stories know, under shared headings. */
 internal object StoryCatalog {
@@ -135,8 +135,8 @@ internal object StoryCatalog {
     }
 
     /** The color of the nodes of [signature]: the one it gives its category, or that of the category. */
-    fun color(signature: StoryFunctionSignature): UiColor? {
-        signature.categoryColor?.removePrefix("#")?.toIntOrNull(HEX)?.let { return UiColor.fromArgb(OPAQUE or it) }
+    fun color(signature: StoryFunctionSignature): Color? {
+        signature.categoryColor?.removePrefix("#")?.toIntOrNull(HEX)?.let { return Color.fromArgb(OPAQUE or it) }
         return signature.category?.let(StoryCategories::color)
     }
 
@@ -147,7 +147,7 @@ internal object StoryCatalog {
     /** The key of the category of operators [category] is: they share the categories of commands. */
     fun operatorCategory(category: String) = HEADING + category
 
-    fun operatorColor(operator: StoryOperator): UiColor = StoryCategories.color(operatorCategory(operator.category))
+    fun operatorColor(operator: StoryOperator): Color = StoryCategories.color(operatorCategory(operator.category))
 
     fun operatorIcon(operator: StoryOperator): String? = StoryCategories.icon(operatorCategory(operator.category))
 

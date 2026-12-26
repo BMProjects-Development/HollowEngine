@@ -4,11 +4,11 @@ import ru.hollowhorizon.hollowengine.addons.narrative.graph.StoryFieldForm
 import ru.hollowhorizon.hollowengine.addons.narrative.graph.StoryNode
 import ru.hollowhorizon.hollowengine.addons.narrative.graph.StoryPinType
 import ru.hollowhorizon.hollowengine.addons.narrative.ide.StorySignaturePart
-import ru.hollowhorizon.hollowengine.client.ui.UiColor
 import ru.hollowhorizon.hollowengine.client.ui.graph.GraphNodeMetrics
 import ru.hollowhorizon.hollowengine.client.ui.graph.GraphPin
 import ru.hollowhorizon.hollowengine.client.ui.graph.GraphRect
 import ru.hollowhorizon.hollowengine.client.ui.widgets.UiCompletionContributor
+import ru.hollowhorizon.hollowengine.common.utils.Color
 
 /** A pin of a row. [kotlin] is the exact type it carries, when [type] alone does not say. */
 data class StoryPinSpec(val name: String, val type: StoryPinType, val kotlin: String? = null)
@@ -96,7 +96,7 @@ class StoryNodeBox(
     val title: String,
     val icon: String?,
     val tag: String,
-    val color: UiColor?,
+    val color: Color?,
     val x: Float,
     val y: Float,
     val width: Float,

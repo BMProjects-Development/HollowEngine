@@ -5,7 +5,7 @@ import ru.hollowhorizon.hollowengine.api.SchemaType
 import ru.hollowhorizon.hollowengine.api.schema.SchemaCopyable
 import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorName
 import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorHidden
-import ru.hollowhorizon.hollowengine.client.ui.UiColor
+import ru.hollowhorizon.hollowengine.common.utils.Color
 import kotlin.math.cos
 
 @Serializable
@@ -49,7 +49,7 @@ data class Italic(val skewDegrees: Float = DefaultItalicSkew) : UiTextEffect {
 data class Underline(
     val thickness: Float = 0f,
     val offset: Float = 0f,
-    val color: UiColor? = null,
+    val color: Color? = null,
 ) : UiTextEffect {
     override val tag: String get() = "underline"
 }
@@ -61,7 +61,7 @@ data class Underline(
 data class Strikethrough(
     val thickness: Float = 0f,
     val offset: Float = 0f,
-    val color: UiColor? = null,
+    val color: Color? = null,
 ) : UiTextEffect {
     override val tag: String get() = "strikethrough"
 }
@@ -92,7 +92,7 @@ data class Link(val url: String) : UiTextEffect {
 @EditorHidden
 @EditorName("hollowengine.gui.scene_ui.effect_textcolor")
 @SchemaType
-data class TextColor(val value: UiColor) : UiTextEffect {
+data class TextColor(val value: Color) : UiTextEffect {
     override val tag: String get() = "color"
 }
 
@@ -127,7 +127,7 @@ data class Shadow(
     val offsetX: Float = 1.5f,
     val offsetY: Float = 1.5f,
     val blur: Float = 0f,
-    val color: UiColor = UiColor(0f, 0f, 0f, 0.7f),
+    val color: Color = Color(0f, 0f, 0f, 0.7f),
 ) : UiTextEffect {
     override val tag: String get() = "shadow"
 }
@@ -137,7 +137,7 @@ data class Shadow(
 @SchemaType
 data class Outline(
     val width: Float = 1.5f,
-    val color: UiColor = UiColor(0f, 0f, 0f, 1f),
+    val color: Color = Color(0f, 0f, 0f, 1f),
 ) : UiTextEffect {
     override val tag: String get() = "outline"
 }
@@ -147,7 +147,7 @@ data class Outline(
 @SchemaType
 data class Glow(
     val radius: Float = 3f,
-    val color: UiColor = UiColor(1f, 1f, 1f, 0.8f),
+    val color: Color = Color(1f, 1f, 1f, 0.8f),
     val quality: Int = 4,
 ) : UiTextEffect {
     override val tag: String get() = "glow"
@@ -160,13 +160,13 @@ enum class GradientMode { HORIZONTAL, VERTICAL }
 @EditorName("hollowengine.gui.scene_ui.effect_gradient")
 @SchemaType
 data class Gradient(
-    val colors: List<UiColor> = listOf(
-        UiColor(1f, 0.2f, 0.2f, 1f),
-        UiColor(1f, 0.8f, 0.2f, 1f),
-        UiColor(0.2f, 1f, 0.3f, 1f),
-        UiColor(0.2f, 0.7f, 1f, 1f),
-        UiColor(0.3f, 0.3f, 1f, 1f),
-        UiColor(0.8f, 0.2f, 1f, 1f),
+    val colors: List<Color> = listOf(
+        Color(1f, 0.2f, 0.2f, 1f),
+        Color(1f, 0.8f, 0.2f, 1f),
+        Color(0.2f, 1f, 0.3f, 1f),
+        Color(0.2f, 0.7f, 1f, 1f),
+        Color(0.3f, 0.3f, 1f, 1f),
+        Color(0.8f, 0.2f, 1f, 1f),
     ),
     val mode: GradientMode = GradientMode.HORIZONTAL,
     val speed: Float = 0f,
@@ -294,7 +294,7 @@ data class UiTextEffectResult(
     val offsetY: Float = 0f,
     val colorMultiplier: Float = 1f,
     val alphaMultiplier: Float = 1f,
-    val colorOverride: UiColor? = null,
+    val colorOverride: Color? = null,
 )
 
 val UiTextEffect.isAnimated: Boolean

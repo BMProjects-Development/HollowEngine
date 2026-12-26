@@ -16,6 +16,7 @@ import ru.hollowhorizon.hollowengine.client.ui.widgets.*
 import ru.hollowhorizon.hollowengine.client.utils.lang
 import ru.hollowhorizon.hollowengine.common.logging.HollowLogEntry
 import ru.hollowhorizon.hollowengine.common.logging.HollowLogStore
+import ru.hollowhorizon.hollowengine.common.utils.Color
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -385,7 +386,7 @@ private class ConsoleLogFilter private constructor(private val regex: Regex?) {
     }
 }
 
-private class LevelColors(level: UiColor, message: UiColor) {
+private class LevelColors(level: Color, message: Color) {
     val level: UiInlineStyle = UiInlineStyle().withColor(level)
     val message: UiInlineStyle = UiInlineStyle().withColor(message)
 }
@@ -399,19 +400,19 @@ private val ConsoleLevels = listOf(
     StandardLevel.TRACE,
 )
 
-private val MessageColor = UiColor.fromArgb(0xFFD7DEEA.toInt())
-private val QuietMessageColor = UiColor.fromArgb(0xFFA9B3C4.toInt())
-private val TimeStyle = UiInlineStyle().withColor(UiColor.fromArgb(0xFF4F5968.toInt()))
-private val LoggerStyle = UiInlineStyle().withColor(UiColor.fromArgb(0xFF7A8698.toInt()))
-private val ErrorColors = LevelColors(UiColor.fromArgb(0xFFF07878.toInt()), UiColor.fromArgb(0xFFF29A9A.toInt()))
+private val MessageColor = Color.fromArgb(0xFFD7DEEA.toInt())
+private val QuietMessageColor = Color.fromArgb(0xFFA9B3C4.toInt())
+private val TimeStyle = UiInlineStyle().withColor(Color.fromArgb(0xFF4F5968.toInt()))
+private val LoggerStyle = UiInlineStyle().withColor(Color.fromArgb(0xFF7A8698.toInt()))
+private val ErrorColors = LevelColors(Color.fromArgb(0xFFF07878.toInt()), Color.fromArgb(0xFFF29A9A.toInt()))
 private val ConsoleLevelColors = mapOf(
     StandardLevel.OFF to LevelColors(MessageColor, MessageColor),
     StandardLevel.FATAL to ErrorColors,
     StandardLevel.ERROR to ErrorColors,
-    StandardLevel.WARN to LevelColors(UiColor.fromArgb(0xFFE6B35A.toInt()), UiColor.fromArgb(0xFFE8CA92.toInt())),
-    StandardLevel.INFO to LevelColors(UiColor.fromArgb(0xFF7CC49A.toInt()), MessageColor),
-    StandardLevel.DEBUG to LevelColors(UiColor.fromArgb(0xFF6E8FBF.toInt()), QuietMessageColor),
-    StandardLevel.TRACE to LevelColors(UiColor.fromArgb(0xFF5F6A7B.toInt()), UiColor.fromArgb(0xFF7A8698.toInt())),
+    StandardLevel.WARN to LevelColors(Color.fromArgb(0xFFE6B35A.toInt()), Color.fromArgb(0xFFE8CA92.toInt())),
+    StandardLevel.INFO to LevelColors(Color.fromArgb(0xFF7CC49A.toInt()), MessageColor),
+    StandardLevel.DEBUG to LevelColors(Color.fromArgb(0xFF6E8FBF.toInt()), QuietMessageColor),
+    StandardLevel.TRACE to LevelColors(Color.fromArgb(0xFF5F6A7B.toInt()), Color.fromArgb(0xFF7A8698.toInt())),
     StandardLevel.ALL to LevelColors(MessageColor, MessageColor),
 )
 

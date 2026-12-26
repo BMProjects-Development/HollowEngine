@@ -1,7 +1,6 @@
 package ru.hollowhorizon.hollowengine.client.ui.ide.files.scene
 
 import org.junit.jupiter.api.io.TempDir
-import ru.hollowhorizon.hollowengine.client.ui.UiColor
 import ru.hollowhorizon.hollowengine.client.ui.ide.timeline.selectAllKeys
 import ru.hollowhorizon.hollowengine.client.ui.style.*
 import ru.hollowhorizon.hollowengine.common.animation.*
@@ -10,6 +9,7 @@ import ru.hollowhorizon.hollowengine.common.models.ComponentFields
 import ru.hollowhorizon.hollowengine.common.models.LayerBlendMode
 import ru.hollowhorizon.hollowengine.common.scene.*
 import ru.hollowhorizon.hollowengine.common.ui.scene.*
+import ru.hollowhorizon.hollowengine.common.utils.Color
 import java.nio.file.Files
 import java.nio.file.Path
 import kotlin.test.*
@@ -262,7 +262,7 @@ class DiscreteAnimationTest : SceneEditorFixture() {
             val filter = icon.addComponent<UiFilter> { effect = shader; this.mask = mask }
             val background = icon.addComponent<UiBackground>()
             SceneStyleModifiers.write(background, UiProps.Background, UiPaint.Image("test:base.png"))
-            val solid = background.edited { SceneStyleModifiers.write(this, UiProps.Background, UiPaint.Color(UiColor.White)) }
+            val solid = background.edited { SceneStyleModifiers.write(this, UiProps.Background, UiPaint.Color(Color.WHITE)) }
             assertFalse("background" in ComponentFields.keyableChanges(background, solid))
             assertFalse(ComponentFields.animatable(filter).any { it.name == "effect.name" })
             val fit = ComponentFields.readDiscrete(image.edited { fit = UiImageFit.COVER }, "fit")!!

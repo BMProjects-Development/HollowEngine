@@ -8,18 +8,42 @@ import ru.hollowhorizon.hollowengine.client.ui.scroll.UiScrollState
 import ru.hollowhorizon.hollowengine.client.ui.shape.GenericShape
 import ru.hollowhorizon.hollowengine.client.ui.shape.UiPathStrokeLineCap
 import ru.hollowhorizon.hollowengine.client.ui.shape.UiPathStrokeLineJoin
+import ru.hollowhorizon.hollowengine.client.ui.style.UiGradientStop
 import ru.hollowhorizon.hollowengine.client.ui.style.UiModifierResolver
 import ru.hollowhorizon.hollowengine.client.ui.style.UiPaint
 import ru.hollowhorizon.hollowengine.client.ui.style.UiShadow
+import ru.hollowhorizon.hollowengine.common.utils.Color
+import ru.hollowhorizon.hollowengine.common.utils.MutableColor
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
 import kotlin.test.assertTrue
 
 class UiCanvasModifierRenderTest {
     @Test
+    fun `canvas commands keep the color at submission when a scratch buffer is reused`() {
+        val buffer = MutableColor(Color.RED)
+        val solid = UiPaint.Color(buffer)
+        val gradient = UiPaint.LinearGradient(0f, listOf(UiGradientStop(0f, buffer)))
+        val node = BoxNode(modifiers = listOf(Modifier.size(20.px, 20.px).drawBehind {
+            drawRect(solid, tint = buffer)
+            buffer.set(Color.GREEN)
+            drawRect(gradient, border = UiBorder(UiInsets.all(1.px), solid))
+            buffer.set(Color.BLUE)
+            drawRect(solid)
+        }))
+
+        val boxes = render(node).filterIsInstance<DrawBoxCommand>()
+        assertEquals(UiResolvedPaint.Color(Color.RED), boxes[0].paint)
+        assertEquals(Color.RED, boxes[0].tint)
+        assertEquals(Color.GREEN, assertIs<UiResolvedPaint.LinearGradient>(boxes[1].paint).stops.single().color)
+        assertEquals(Color.GREEN, boxes[1].border.color)
+        assertEquals(UiResolvedPaint.Color(Color.BLUE), boxes[2].paint)
+    }
+
+    @Test
     fun `draw modifiers record local geometry in their requested phases`() {
-        val behind = UiColor(1f, 0f, 0f)
-        val overlay = UiColor(0f, 1f, 0f)
+        val behind = Color(1f, 0f, 0f)
+        val overlay = Color(0f, 1f, 0f)
         val node = BoxNode(
             modifiers = listOf(
                 Modifier
@@ -45,11 +69,11 @@ class UiCanvasModifierRenderTest {
     @Test
     fun `overlay draw is recorded after child content`() {
         val child = BoxNode(
-            modifiers = listOf(Modifier.size(10.px, 10.px).background(UiColor.White)),
+            modifiers = listOf(Modifier.size(10.px, 10.px).background(Color.WHITE)),
         )
         val parent = BoxNode(
             modifiers = listOf(
-                Modifier.size(20.px, 20.px).draw { drawRect(UiPaint.Color(UiColor.Black)) },
+                Modifier.size(20.px, 20.px).draw { drawRect(UiPaint.Color(Color.BLACK)) },
             ),
         ).also { it.children += child }
 
@@ -74,7 +98,7 @@ class UiCanvasModifierRenderTest {
                 Modifier.size(24.px, 12.px).drawBehind {
                     drawShape(
                         shape = shape,
-                        paint = UiPaint.Color(UiColor.White),
+                        paint = UiPaint.Color(Color.WHITE),
                         style = UiDrawStyle.Stroke(
                             width = 3f,
                             lineCap = UiPathStrokeLineCap.Butt,
@@ -104,8 +128,8 @@ class UiCanvasModifierRenderTest {
             modifiers = listOf(
                 Modifier
                     .size(24.px, 24.px)
-                    .shape(shape, UiPaint.Color(UiColor.White))
-                    .shadow(UiShadow(blur = 4f, spread = 2f, color = UiColor.Black)),
+                    .shape(shape, UiPaint.Color(Color.WHITE))
+                    .shadow(UiShadow(blur = 4f, spread = 2f, color = Color.BLACK)),
             ),
         )
 

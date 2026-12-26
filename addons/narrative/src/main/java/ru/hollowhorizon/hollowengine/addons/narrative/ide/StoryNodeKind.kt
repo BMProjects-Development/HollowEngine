@@ -3,7 +3,7 @@ package ru.hollowhorizon.hollowengine.addons.narrative.ide
 import ru.hollowhorizon.hollowengine.addons.narrative.graph.StoryNode
 import ru.hollowhorizon.hollowengine.addons.narrative.graph.resolved
 import ru.hollowhorizon.hollowengine.addons.narrative.story.StoryActionFunctions
-import ru.hollowhorizon.hollowengine.client.ui.UiColor
+import ru.hollowhorizon.hollowengine.common.utils.Color
 
 /**
  * What a node of a story is called and how it is painted: [tag] is its style, [color] that of its title bar and of its
@@ -28,7 +28,7 @@ internal enum class StoryNodeKind(val tag: String, icon: String, name: String, c
     COMMAND("command", "command", "command", 0x4C5566);
 
     val icon = storyIcon(icon)
-    val color = UiColor.fromArgb(0xFF shl 24 or color)
+    val color = Color.fromArgb(0xFF shl 24 or color)
     val title: String by lazy { storyLang("kind.$name") }
 
     companion object {

@@ -1,6 +1,6 @@
 package ru.hollowhorizon.hollowengine.client.ui.widgets
 
-import ru.hollowhorizon.hollowengine.client.ui.UiColor
+import ru.hollowhorizon.hollowengine.common.utils.Color
 import ru.hollowhorizon.hollowengine.common.utils.expressions.*
 
 /**
@@ -90,9 +90,9 @@ class ExpressionEditing<C>(private val language: Expression<C>) {
 
 /** The colors of expression tokens, the same in every editor that shows an expression. */
 object ExpressionTokenColors {
-    val Number = UiColor(0.72f, 0.62f, 0.92f)
-    val String = UiColor(0.62f, 0.82f, 0.55f)
-    val Keyword = UiColor(0.85f, 0.55f, 0.42f)
-    val Name = UiColor(0.42f, 0.72f, 0.92f)
-    val Operator = UiColor(0.62f, 0.66f, 0.72f)
+    val Number = Color(0.72f, 0.62f, 0.92f)
+    val String = Color(0.62f, 0.82f, 0.55f)
+    val Keyword = Color(0.85f, 0.55f, 0.42f)
+    val Name = Color(0.42f, 0.72f, 0.92f)
+    val Operator = Color(0.62f, 0.66f, 0.72f)
 }

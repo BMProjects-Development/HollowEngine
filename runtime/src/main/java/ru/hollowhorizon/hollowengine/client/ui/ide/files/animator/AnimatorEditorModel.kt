@@ -1,10 +1,10 @@
 package ru.hollowhorizon.hollowengine.client.ui.ide.files.animator
 
 import ru.hollowhorizon.hollowengine.client.models.internal.animator.AnimationExpressionLanguage
-import ru.hollowhorizon.hollowengine.client.ui.UiColor
 import ru.hollowhorizon.hollowengine.client.ui.widgets.ExpressionEditing
 import ru.hollowhorizon.hollowengine.client.utils.lang
 import ru.hollowhorizon.hollowengine.common.models.*
+import ru.hollowhorizon.hollowengine.common.utils.Color
 
 /** What the inspector is looking at. */
 sealed interface AnimatorSelection {
@@ -19,17 +19,17 @@ sealed interface AnimatorSelection {
 }
 
 object AnimatorColors {
-    val Panel = UiColor(0.13f, 0.14f, 0.17f)
-    val Canvas = UiColor(0.10f, 0.11f, 0.13f)
-    val Grid = UiColor(1f, 1f, 1f, 0.04f)
-    val Border = UiColor(1f, 1f, 1f, 0.10f)
-    val Text = UiColor(0.86f, 0.88f, 0.92f)
-    val Muted = UiColor(0.55f, 0.58f, 0.64f)
-    val AnyState = UiColor(0.62f, 0.52f, 0.92f)
-    val NodeSelected = UiColor(0.92f, 0.58f, 0.20f)
-    val NodeEntry = UiColor(0.36f, 0.74f, 0.42f)
-    val Edge = UiColor(0.60f, 0.64f, 0.72f)
-    val Accent = UiColor(0.38f, 0.60f, 0.92f)
+    val Panel = Color(0.13f, 0.14f, 0.17f)
+    val Canvas = Color(0.10f, 0.11f, 0.13f)
+    val Grid = Color(1f, 1f, 1f, 0.04f)
+    val Border = Color(1f, 1f, 1f, 0.10f)
+    val Text = Color(0.86f, 0.88f, 0.92f)
+    val Muted = Color(0.55f, 0.58f, 0.64f)
+    val AnyState = Color(0.62f, 0.52f, 0.92f)
+    val NodeSelected = Color(0.92f, 0.58f, 0.20f)
+    val NodeEntry = Color(0.36f, 0.74f, 0.42f)
+    val Edge = Color(0.60f, 0.64f, 0.72f)
+    val Accent = Color(0.38f, 0.60f, 0.92f)
 }
 
 internal fun animatorText(name: String): String = "hollowengine.gui.animator_editor.$name".lang

@@ -1,6 +1,7 @@
 package ru.hollowhorizon.hollowengine.client.ui.style
 
 import kotlinx.serialization.json.Json
+import ru.hollowhorizon.hollowengine.common.utils.Color
 import ru.hollowhorizon.hollowengine.common.utils.rl
 import ru.hollowhorizon.hollowengine.client.shadergraph.*
 import ru.hollowhorizon.hollowengine.client.ui.*
@@ -26,7 +27,7 @@ class HssMaterialTest {
             assertContains(slot.candidates(), "paint-tint(0.5, white)")
             val effect = assertIs<UiFilterEffect.Shader>(parseFilterChain("paint-tint(0.25, #ffffff)").effects.single())
             assertEquals(0.25f, effect.arguments["Strength"])
-            assertEquals(UiColor.White, effect.colors["Tint"])
+            assertEquals(Color.WHITE, effect.colors["Tint"])
         }
         assertFalse("paint-tint(0.5, white)" in slot.candidates())
         assertFailsWith<IllegalArgumentException> { parseFilterChain("paint-tint(0.5)") }
@@ -46,7 +47,7 @@ class HssMaterialTest {
         val instance = material(name) {
             float("Strength", 0.75f)
             vec2("Shift", 2f, 1f)
-            color("Tint", UiColor.White)
+            color("Tint", Color.WHITE)
             texture("Noise", "test:noise.png")
         }
         assertEquals(UiPaint.Shader(instance), result[UiProps.Background])
@@ -62,13 +63,13 @@ class HssMaterialTest {
         val b = material(name) {
             float("Strength", 0.75f)
             vec2("Shift", 2f, 3f)
-            color("Tint", UiColor.White)
+            color("Tint", Color.WHITE)
             texture("Noise", "test:other.png")
         }
         val half = interpolateMaterial(a, b, 0.5f, graph)
         assertEquals(0.5f, half.arguments["Strength"])
         assertEquals(listOf(1f, 2f), half.vectors["Shift"])
-        assertEquals(UiColor(0.5f, 0.5f, 0.5f), half.colors["Tint"])
+        assertEquals(Color(0.5f, 0.5f, 0.5f), half.colors["Tint"])
         assertTrue(half.textures.isEmpty())
         assertEquals(b, interpolateMaterial(a, b, 1f, graph))
         assertEquals(a, interpolateMaterial(a, b.copy(name = "other"), 0.5f, graph))

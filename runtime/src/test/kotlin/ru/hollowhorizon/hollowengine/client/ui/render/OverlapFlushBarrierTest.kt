@@ -2,6 +2,7 @@ package ru.hollowhorizon.hollowengine.client.ui.render
 
 import org.junit.jupiter.api.Test
 import ru.hollowhorizon.hollowengine.client.ui.*
+import ru.hollowhorizon.hollowengine.common.utils.Color
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
@@ -19,14 +20,14 @@ class OverlapFlushBarrierTest {
 
     private fun box(id: String, x: Int = 0, y: Int = 0) = BoxNode(
         id = id,
-        modifiers = listOf(Modifier.size(60.px, 60.px).position(x.px, y.px).background(UiColor.White)),
+        modifiers = listOf(Modifier.size(60.px, 60.px).position(x.px, y.px).background(Color.WHITE)),
     )
 
     @Test
     fun `higher-layer popup renders after earlier overlapping text`() {
         val popup = BoxNode(
             id = "popup",
-            modifiers = listOf(Modifier.size(60.px, 60.px).position(0.px, 0.px).background(UiColor.White).layer(30)),
+            modifiers = listOf(Modifier.size(60.px, 60.px).position(0.px, 0.px).background(Color.WHITE).layer(30)),
         ).also { it.children += SpanNode("popuptext") }
         val root = BoxNode(measurePolicy = UiMeasurePolicies.Box).also { node ->
             node.children += SpanNode("editortext")
@@ -50,7 +51,7 @@ class OverlapFlushBarrierTest {
             node.children += SpanNode("editortext")
             node.children += BoxNode(
                 id = "popup",
-                modifiers = listOf(Modifier.size(60.px, 60.px).position(0.px, 0.px).background(UiColor.White).layer(30)),
+                modifiers = listOf(Modifier.size(60.px, 60.px).position(0.px, 0.px).background(Color.WHITE).layer(30)),
             ).also { it.children += SpanNode("popuptext") }
         }
         // A panel whose children overlap on the same layer, so it wraps them in overlap ordering.
@@ -79,7 +80,7 @@ class OverlapFlushBarrierTest {
     fun `clip inside an overlap sibling survives after its background`() {
         val clipped = BoxNode(
             id = "clipped",
-            modifiers = listOf(Modifier.size(60.px, 60.px).background(UiColor.White).clip()),
+            modifiers = listOf(Modifier.size(60.px, 60.px).background(Color.WHITE).clip()),
         ).also { it.children += box("inner") }
         val root = BoxNode(measurePolicy = UiMeasurePolicies.Box).also { node ->
             node.children += box("a")
@@ -135,7 +136,7 @@ class OverlapFlushBarrierTest {
                     modifiers = listOf(
                         Modifier
                             .size(60.px, 60.px)
-                            .background(UiColor.Transparent)
+                            .background(Color.TRANSPARENT)
                             .borderRadius(4f),
                     ),
                 )
@@ -153,7 +154,7 @@ class OverlapFlushBarrierTest {
                 modifiers = listOf(
                     Modifier
                         .size(60.px, 60.px)
-                        .background(UiColor(1f, 1f, 1f, 0.01f))
+                        .background(Color(1f, 1f, 1f, 0.01f))
                         .borderRadius(4f),
                 ),
             )

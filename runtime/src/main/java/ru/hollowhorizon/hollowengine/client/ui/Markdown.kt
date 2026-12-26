@@ -11,7 +11,6 @@ import ru.hollowhorizon.hollowengine.client.ui.text.UiTextFonts
 import ru.hollowhorizon.hollowengine.client.ui.widgets.UiInlineStyle
 import ru.hollowhorizon.hollowengine.client.ui.widgets.UiCodeFontFamily
 import ru.hollowhorizon.hollowengine.client.ui.text.TextColor
-import ru.hollowhorizon.hollowengine.client.ui.ide.toUiColor
 import ru.hollowhorizon.hollowengine.common.scripting.ScriptingEnvironment
 import ru.hollowhorizon.hollowengine.common.scripting.ide.*
 import ru.hollowhorizon.hollowengine.client.ui.text.Underline
@@ -72,7 +71,7 @@ internal fun Markdown(
     val view = remember(id, loader) { MarkdownViewState(id ?: UUID.randomUUID().toString(), loader, scope) }
     val style = Modifier.style(MarkdownStyle).onResolvedStyle {
         val text = it.foreground
-        view.dark = text.red * 0.299f + text.green * 0.587f + text.blue * 0.114f >= 0.5f
+        view.dark = text.r * 0.299f + text.g * 0.587f + text.b * 0.114f >= 0.5f
     }
     CompositionLocalProvider(LocalMarkdownView provides view) {
         Column(id = id, tags = tags + "markdown", modifier = style.then(modifier ?: Modifier)) {
@@ -196,7 +195,7 @@ private fun MarkdownSpan(run: MarkdownRun, codeLanguage: String?, linked: Boolea
         segments.forEach { segment ->
             val effects = buildList<UiTextEffect> {
                 if (linked) add(Underline())
-                segment.type?.takeUnless { it == TokenType.DEFAULT }?.let { add(TextColor(it.toUiColor())) }
+                segment.type?.takeUnless { it == TokenType.DEFAULT }?.let { add(TextColor(it.toColor())) }
             }
             Span(segment.text, modifier = run.span.styles.toModifier(effects),
                 tags = if (run.code) listOf("markdown-code-text") else emptyList())

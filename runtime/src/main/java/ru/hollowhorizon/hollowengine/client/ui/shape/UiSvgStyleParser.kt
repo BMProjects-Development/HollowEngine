@@ -2,7 +2,7 @@ package ru.hollowhorizon.hollowengine.client.ui.shape
 
 import org.w3c.dom.Element
 import org.w3c.dom.Node
-import ru.hollowhorizon.hollowengine.client.ui.UiColor
+import ru.hollowhorizon.hollowengine.common.utils.Color
 import kotlin.math.roundToInt
 
 internal data class SvgCssRule(
@@ -141,7 +141,7 @@ private fun parseFillRule(value: String, fallback: UiSvgFillRule): UiSvgFillRule
     else -> fallback
 }
 
-internal fun parseSvgColor(value: String, currentColor: UiColor = UiColor.Black): UiColor? {
+internal fun parseSvgColor(value: String, currentColor: Color = Color.BLACK): Color? {
     val trimmed = value.trim()
     if (trimmed.equals("none", ignoreCase = true)) return null
     if (trimmed.equals("currentColor", ignoreCase = true)) return currentColor
@@ -222,22 +222,12 @@ private fun Element.matchesSimpleSelector(selector: String): Boolean {
     }
 }
 
-private fun parseHexColor(value: String): UiColor {
-    val hex = value.drop(1)
-    val expanded = when (hex.length) {
-        3 -> hex.flatMap { listOf(it, it) }.joinToString("")
-        4 -> hex.flatMap { listOf(it, it) }.joinToString("")
-        else -> hex
-    }
-    require(expanded.length == 6 || expanded.length == 8) { "Unsupported SVG color '$value'" }
-    val red = expanded.substring(0, 2).toInt(16)
-    val green = expanded.substring(2, 4).toInt(16)
-    val blue = expanded.substring(4, 6).toInt(16)
-    val alpha = expanded.takeIf { it.length == 8 }?.substring(6, 8)?.toInt(16) ?: 255
-    return UiColor(red / 255f, green / 255f, blue / 255f, alpha / 255f)
+private fun parseHexColor(value: String): Color = when (value.length - 1) {
+    3, 4, 6, 8 -> Color.fromHex(value)
+    else -> throw IllegalArgumentException("Unsupported SVG color '$value'")
 }
 
-private fun parseRgbColor(value: String): UiColor {
+private fun parseRgbColor(value: String): Color {
     val args = value.substringAfter('(').substringBeforeLast(')').split(',')
         .map(String::trim)
         .filter(String::isNotEmpty)
@@ -246,7 +236,7 @@ private fun parseRgbColor(value: String): UiColor {
     val green = parseColorChannel(args[1])
     val blue = parseColorChannel(args[2])
     val alpha = args.getOrNull(3)?.let(::parseAlphaChannel) ?: 1f
-    return UiColor(red, green, blue, alpha)
+    return Color(red, green, blue, alpha)
 }
 
 private fun parseColorChannel(value: String): Float {
@@ -318,19 +308,18 @@ private val presentationAttributes = listOf(
 )
 
 private val namedSvgColors = mapOf(
-    "black" to UiColor.Black,
-    "white" to UiColor.White,
-    "transparent" to UiColor.Transparent,
-    "red" to UiColor(1f, 0f, 0f, 1f),
-    "green" to UiColor(0f, 0.5f, 0f, 1f),
-    "blue" to UiColor(0f, 0f, 1f, 1f),
-    "yellow" to UiColor(1f, 1f, 0f, 1f),
-    "cyan" to UiColor(0f, 1f, 1f, 1f),
-    "magenta" to UiColor(1f, 0f, 1f, 1f),
-    "gray" to UiColor(0.5f, 0.5f, 0.5f, 1f),
-    "gray" to UiColor(0.5f, 0.5f, 0.5f, 1f),
-    "orange" to UiColor(1f, 0.647f, 0f, 1f),
-    "purple" to UiColor(0.5f, 0f, 0.5f, 1f),
+    "black" to Color.BLACK,
+    "white" to Color.WHITE,
+    "transparent" to Color.TRANSPARENT,
+    "red" to Color.RED,
+    "green" to Color.DARK_GREEN,
+    "blue" to Color.BLUE,
+    "yellow" to Color.YELLOW,
+    "cyan" to Color.CYAN,
+    "magenta" to Color.MAGENTA,
+    "gray" to Color.GRAY,
+    "orange" to Color(1f, 0.647f, 0f),
+    "purple" to Color.DARK_MAGENTA,
 )
 
 private val transformRegex = Regex("([A-Za-z]+)\\s*\\(([^)]*)\\)")

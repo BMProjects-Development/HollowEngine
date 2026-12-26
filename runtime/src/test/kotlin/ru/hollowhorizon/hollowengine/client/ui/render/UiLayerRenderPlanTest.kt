@@ -6,6 +6,7 @@ import ru.hollowhorizon.hollowengine.client.ui.layout.UiLayoutPipeline
 import ru.hollowhorizon.hollowengine.client.ui.scroll.UiScrollState
 import ru.hollowhorizon.hollowengine.client.ui.style.UiModifierResolver
 import ru.hollowhorizon.hollowengine.client.ui.style.UiFilterEffect
+import ru.hollowhorizon.hollowengine.common.utils.Color
 import kotlin.test.assertTrue
 import kotlin.test.assertEquals
 
@@ -15,7 +16,7 @@ class UiLayerRenderPlanTest {
         val shader = material("test:panel.material")
         val chain = listOf<UiFilterEffect>(UiFilterEffect.Blur(2f), shader, UiFilterEffect.Blur(3f), shader)
         val before = BoxNode(id = "before", modifiers = listOf(Modifier.size(20.px, 20.px)
-            .background(UiColor.White).backdropFilter(UiFilterEffect.Blur(0f)).filter(UiFilterEffect.Grayscale(0f))))
+            .background(Color.WHITE).backdropFilter(UiFilterEffect.Blur(0f)).filter(UiFilterEffect.Grayscale(0f))))
         val child = BoxNode(id = "child", modifiers = listOf(Modifier.size(20.px, 20.px)
             .background(shader).backdropFilter(shader).filter(*chain.toTypedArray())))
         val root = BoxNode(id = "root", modifiers = listOf(Modifier.size(100.px, 100.px)
@@ -37,15 +38,15 @@ class UiLayerRenderPlanTest {
     fun `plan collects only top-level framebuffer ranges`() {
         val nested = BoxNode(
             id = "nested",
-            modifiers = listOf(Modifier.size(20.px, 20.px).rotate(x = 12f).background(UiColor.White)),
+            modifiers = listOf(Modifier.size(20.px, 20.px).rotate(x = 12f).background(Color.WHITE)),
         )
         val first = BoxNode(
             id = "first",
-            modifiers = listOf(Modifier.size(40.px, 40.px).rotate(y = 18f).background(UiColor.White)),
+            modifiers = listOf(Modifier.size(40.px, 40.px).rotate(y = 18f).background(Color.WHITE)),
         ).also { it.children += nested }
         val second = BoxNode(
             id = "second",
-            modifiers = listOf(Modifier.size(40.px, 40.px).rotate(x = 8f).background(UiColor.White)),
+            modifiers = listOf(Modifier.size(40.px, 40.px).rotate(x = 8f).background(Color.WHITE)),
         )
         val root = BoxNode(measurePolicy = UiMeasurePolicies.Column).also {
             it.children += first

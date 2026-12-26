@@ -25,6 +25,7 @@ import ru.hollowhorizon.hollowengine.common.scripting.nodes.NodeScript
 import ru.hollowhorizon.hollowengine.common.scripting.nodes.TestNodeProgram
 import ru.hollowhorizon.hollowengine.common.scripting.source.ScriptId
 import ru.hollowhorizon.hollowengine.common.scene.*
+import ru.hollowhorizon.hollowengine.common.utils.Color
 import java.io.ByteArrayOutputStream
 import java.util.*
 import kotlin.test.*
@@ -136,7 +137,7 @@ class UiHierarchyTest : UiSceneFixture() {
     fun `sync codec preserves HollowUi enum and sealed paint variants`() {
         val alignment = UiAlign()
         SceneStyleModifiers.write(alignment, UiProps.AlignHorizontal, Alignment.SPACE_EVENLY)
-        val paint = UiPaint.LinearGradient(30f, listOf(UiGradientStop(0.25f, UiColor.White)))
+        val paint = UiPaint.LinearGradient(30f, listOf(UiGradientStop(0.25f, Color.WHITE)))
         val background = UiBackground()
         SceneStyleModifiers.write(background, UiProps.Background, paint)
         Scene(SceneContext.SERVER).use { scene ->
@@ -158,7 +159,7 @@ class UiHierarchyTest : UiSceneFixture() {
     @Test
     fun `text effects and shadows keep their order and parameters through sync and style application`() {
         val effects = listOf<UiTextEffect>(Wave(amplitude = 4f), Bold(weight = 0.1f))
-        val shadows = listOf(UiShadow(blur = 3f, color = UiColor.White), UiShadow(spread = 1f, inset = true))
+        val shadows = listOf(UiShadow(blur = 3f, color = Color.WHITE), UiShadow(spread = 1f, inset = true))
         val textStyle = UiTextEffects().apply { SceneStyleModifiers.write(this, UiProps.TextEffects, effects) }
         val shadow = UiBoxShadow().apply { SceneStyleModifiers.write(this, UiProps.Shadows, shadows) }
         Scene(SceneContext.SERVER).use { scene ->

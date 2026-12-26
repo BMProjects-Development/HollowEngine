@@ -9,6 +9,7 @@ import ru.hollowhorizon.hollowengine.client.ui.layout.UiRect
 import ru.hollowhorizon.hollowengine.client.ui.style.UiPaint
 import ru.hollowhorizon.hollowengine.client.ui.widgets.NumberField
 import ru.hollowhorizon.hollowengine.client.ui.widgets.tooltipOnHover
+import ru.hollowhorizon.hollowengine.common.utils.Color
 import ru.hollowhorizon.hollowengine.common.vfx.*
 
 internal val VfxModelExtensions: List<String> get() = EditorAssetRegistry.dotExtensionsOf("model")
@@ -316,25 +317,25 @@ private fun UiCanvasDrawScope.drawBlendPreview(blend: VfxBlend, width: Float, he
 }
 
 /** What the sample particle leaves on [ground], worked out the way the blend state would. */
-private fun blended(blend: VfxBlend, ground: UiColor): UiColor {
-    val alpha = SampleParticle.alpha
+private fun blended(blend: VfxBlend, ground: Color): Color {
+    val alpha = SampleParticle.a
     fun channel(source: Float, destination: Float): Float = when (blend) {
         VfxBlend.OPAQUE -> source
         VfxBlend.BLEND -> source * alpha + destination * (1f - alpha)
         VfxBlend.ADDITIVE -> (destination + source * alpha).coerceAtMost(1f)
         VfxBlend.MULTIPLY -> source * destination + destination * (1f - alpha)
     }
-    return UiColor(
-        channel(SampleParticle.red, ground.red),
-        channel(SampleParticle.green, ground.green),
-        channel(SampleParticle.blue, ground.blue),
+    return Color(
+        channel(SampleParticle.r, ground.r),
+        channel(SampleParticle.g, ground.g),
+        channel(SampleParticle.b, ground.b),
         1f,
     )
 }
 
-private val SampleParticle = UiColor(1f, 0.55f, 0.15f, 0.75f)
-private val DarkGround = UiColor(0.12f, 0.13f, 0.15f, 1f)
-private val LightGround = UiColor(0.78f, 0.8f, 0.84f, 1f)
-private val SelectedBorder = UiColor(0.43f, 0.61f, 0.86f, 1f)
-private val IdleBorder = UiColor(0.17f, 0.18f, 0.21f, 1f)
-private val MutedText = UiColor(0.55f, 0.58f, 0.65f, 1f)
+private val SampleParticle = Color(1f, 0.55f, 0.15f, 0.75f)
+private val DarkGround = Color(0.12f, 0.13f, 0.15f, 1f)
+private val LightGround = Color(0.78f, 0.8f, 0.84f, 1f)
+private val SelectedBorder = Color(0.43f, 0.61f, 0.86f, 1f)
+private val IdleBorder = Color(0.17f, 0.18f, 0.21f, 1f)
+private val MutedText = Color(0.55f, 0.58f, 0.65f, 1f)

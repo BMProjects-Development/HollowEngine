@@ -23,7 +23,7 @@ internal data class BonePoseOffset(
 }
 
 /** Unrecorded edits at one playhead position. Moving the playhead discards their undo steps. */
-internal class AnimationPreviewEdits(private val timeline: TimelineController) {
+internal class AnimationPreviewEdits(private val timeline: TimelineController, private val colors: AnimationColorTracks) {
     private data class Held(
         val bones: Map<SceneAddress, BonePoseOffset> = emptyMap(),
         val visibility: Map<SceneAddress, Boolean> = emptyMap(),
@@ -70,6 +70,12 @@ internal class AnimationPreviewEdits(private val timeline: TimelineController) {
 
     private fun Held.withChannels(key: AnimationComponentKey, field: String, changes: Map<Int, Float>): Held {
         if (changes.isEmpty()) return this
+        var result = this
+        colors.hold(key, field, changes) { path, values -> result = result.withTrack(key, path, values) }
+        return result
+    }
+
+    private fun Held.withTrack(key: AnimationComponentKey, field: String, changes: Map<Int, Float>): Held {
         val target = key to field
         val previous = fields[target]?.curves.orEmpty().filterNot { it.channel in changes }
         val curves = previous + changes.map { (channel, value) ->

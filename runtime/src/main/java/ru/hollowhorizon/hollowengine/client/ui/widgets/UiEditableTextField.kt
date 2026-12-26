@@ -12,6 +12,7 @@ import ru.hollowhorizon.hollowengine.client.ui.style.UiCaretBlinkPeriodMillis
 import ru.hollowhorizon.hollowengine.client.ui.style.UiComputedStyle
 import ru.hollowhorizon.hollowengine.client.ui.style.margin
 import ru.hollowhorizon.hollowengine.client.ui.text.*
+import ru.hollowhorizon.hollowengine.common.utils.Color
 import kotlin.math.abs
 
 /** One logical line of the field's text: its offset in the document and its text (no newline). */
@@ -783,7 +784,7 @@ private fun EditableFieldRow(
     rowDiagnostics: List<UiTextDiagnostic> = emptyList(),
     rowSearchMatches: List<EditableFieldSearchMatch> = emptyList(),
     indentGuides: Boolean = false,
-    indentGuideColor: UiColor = EditableFieldIndentGuideColor,
+    indentGuideColor: Color = EditableFieldIndentGuideColor,
     inlayMetrics: EditableFieldInlayMetrics,
     onInlayAction: ((UiInlayAction) -> Unit)? = null,
 ) {
@@ -998,7 +999,7 @@ private fun InlayHint(
                         modifier = Modifier.checkerboard(3f).clip(true),
                     ) {
                         Box(
-                            modifier = Modifier.size(100.percent, 100.percent).background(UiColor.fromArgb(part.argb)),
+                            modifier = Modifier.size(100.percent, 100.percent).background(Color.fromArgb(part.argb)),
                         )
                     }
                 }
@@ -1351,12 +1352,12 @@ internal fun bucketSearchMatchesByLine(
 private const val SearchMatchPadding = 1f
 private const val ActiveSearchMatchPadding = 1.5f
 private const val SearchMatchRadius = 2f
-private val SearchMatchColor = UiColor(0.42f, 0.36f, 0.12f, 0.45f)
-private val SearchMatchBorderColor = UiColor(0.78f, 0.68f, 0.32f, 0.65f)
-private val ActiveSearchMatchColor = UiColor(0.86f, 0.60f, 0.16f, 0.42f)
-private val ActiveSearchMatchBorderColor = UiColor(1f, 0.78f, 0.35f, 1f)
+private val SearchMatchColor = Color(0.42f, 0.36f, 0.12f, 0.45f)
+private val SearchMatchBorderColor = Color(0.78f, 0.68f, 0.32f, 0.65f)
+private val ActiveSearchMatchColor = Color(0.86f, 0.60f, 0.16f, 0.42f)
+private val ActiveSearchMatchBorderColor = Color(1f, 0.78f, 0.35f, 1f)
 
-internal val EditableFieldLineNumberColor = UiColor(0.56f, 0.6f, 0.66f, 0.78f)
-internal val EditableFieldIndentGuideColor = UiColor(0.56f, 0.6f, 0.66f, 0.22f)
-internal val EditableFieldPlaceholderColor = UiColor(0.56f, 0.6f, 0.66f, 0.65f)
+internal val EditableFieldLineNumberColor = Color(0.56f, 0.6f, 0.66f, 0.78f)
+internal val EditableFieldIndentGuideColor = Color(0.56f, 0.6f, 0.66f, 0.22f)
+internal val EditableFieldPlaceholderColor = Color(0.56f, 0.6f, 0.66f, 0.65f)
 

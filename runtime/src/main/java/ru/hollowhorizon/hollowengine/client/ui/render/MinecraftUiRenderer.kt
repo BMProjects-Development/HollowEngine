@@ -34,6 +34,7 @@ import ru.hollowhorizon.hollowengine.client.utils.popPose
 import ru.hollowhorizon.hollowengine.client.utils.pushPose
 import ru.hollowhorizon.hollowengine.client.utils.setIdentity
 import ru.hollowhorizon.hollowengine.common.registry.ModShaders
+import ru.hollowhorizon.hollowengine.common.utils.Color
 import java.util.*
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.*
@@ -70,7 +71,7 @@ private const val ProjectiveLayerTextureSubdivisions = 12
 private const val PORTRAIT_YAW = 180f
 
 /** Color links are drawn in when the style does not name one. */
-private val LinkColor = UiColor(0.34f, 0.67f, 1f, 1f)
+private val LinkColor = Color(0.34f, 0.67f, 1f, 1f)
 
 /** Below this an underline can fall between pixel centers and vanish entirely. */
 private const val MinTextRuleThickness = 0.5f
@@ -848,7 +849,7 @@ class MinecraftUiRenderer {
                 width = command.rect.width,
                 height = command.rect.height,
                 radius = command.border.radius,
-                color = paint.color.withOpacity(command.opacity),
+                color = paint.color.mulAlpha(command.opacity),
                 transform = transform,
             )
 
@@ -1295,7 +1296,7 @@ class MinecraftUiRenderer {
         if (bounds.width <= 0f || bounds.height <= 0f) return true
         val cacheImage = image.copy(tintAlpha = 1f)
         for (shadow in command.shadows) {
-            if (shadow.color.alpha <= 0f) continue
+            if (shadow.color.a <= 0f) continue
             val transform = effective(command.transform.shifted(shadow.offset.x, shadow.offset.y, shadow.offset.z))
             if (isBackfaceHidden(command.rect.width, command.rect.height, transform, command.backfaceVisibility)) continue
             val shadowBounds = imageShadowBounds(bounds, shadow.blur, shadow.spread)
@@ -1352,7 +1353,7 @@ class MinecraftUiRenderer {
                     command.backfaceVisibility,
                 )
             ) continue
-            if (shadow.color.alpha <= 0f) continue
+            if (shadow.color.a <= 0f) continue
             val blur = shadow.blur.coerceAtLeast(0f)
             val spread = if (shadow.inset) 0f else abs(shadow.spread)
             val padding = if (shadow.inset) 0f else spread + blur * 3f + 1f
@@ -1411,7 +1412,7 @@ class MinecraftUiRenderer {
                 command.rect.width,
                 command.rect.height,
                 command.border.radius,
-                paint.color.withOpacity(command.opacity),
+                paint.color.mulAlpha(command.opacity),
                 transform,
             )
 
@@ -1481,7 +1482,7 @@ class MinecraftUiRenderer {
             command.rect.width,
             command.rect.height,
             0f,
-            UiColor(0.2f, 0.2f, 0.24f, command.opacity),
+            Color(0.2f, 0.2f, 0.24f, command.opacity),
             transform,
         )
     }
@@ -1658,14 +1659,14 @@ class MinecraftUiRenderer {
         localY: Float,
     ) {
         val background = fragment.style.background ?: return
-        if (fragment.width <= 0f || fragment.height <= 0f || background.alpha <= 0f) return
+        if (fragment.width <= 0f || fragment.height <= 0f || background.a <= 0f) return
         drawTextRect(
             command,
             transform.translated(localX, localY),
             fragment.width,
             fragment.height,
             TextRectRadius,
-            background.withOpacity(command.opacity),
+            background.mulAlpha(command.opacity),
         )
     }
 
@@ -1678,9 +1679,9 @@ class MinecraftUiRenderer {
         width: Float,
         height: Float,
         radius: Float,
-        color: UiColor,
+        color: Color,
     ) {
-        if (width <= 0f || height <= 0f || color.alpha <= 0f) return
+        if (width <= 0f || height <= 0f || color.a <= 0f) return
         if (emitUnifiedGlyphs) {
             analyticRectBatch.appendSolidRect(placement, width, height, radius, color, glyphClip)
             return
@@ -1697,7 +1698,7 @@ class MinecraftUiRenderer {
         localY: Float,
         fontSize: Float,
         fontFamily: String?,
-        colorOverride: UiColor?,
+        colorOverride: Color?,
         alphaMultiplier: Float,
     ) {
         if (fragment.style.code) {
@@ -1707,7 +1708,7 @@ class MinecraftUiRenderer {
                 fragment.width,
                 fragment.height,
                 TextRectRadius,
-                UiColor(0f, 0f, 0f, 0.28f * command.opacity * alphaMultiplier),
+                Color(0f, 0f, 0f, 0.28f * command.opacity * alphaMultiplier),
             )
         }
 
@@ -1724,7 +1725,7 @@ class MinecraftUiRenderer {
         } else {
             command.color
         }
-        val color = baseColor.withOpacity(command.opacity * alphaMultiplier)
+        val color = baseColor.mulAlpha(command.opacity * alphaMultiplier)
 
         drawGlyphRun(fragment, font, glyphTransform, localX, baselineY, fontSize, color, boldWeight)
         drawTextRules(command, fragment, font, glyphTransform, localX, baselineY, fontSize, color, alphaMultiplier)
@@ -1741,7 +1742,7 @@ class MinecraftUiRenderer {
         localX: Float,
         baselineY: Float,
         fontSize: Float,
-        color: UiColor,
+        color: Color,
         boldWeight: Float,
     ) {
         val boldAdvance = boldWeight * fontSize
@@ -1778,7 +1779,7 @@ class MinecraftUiRenderer {
         x1: Float,
         yBottom: Float,
         glyph: UiPlacedGlyph,
-        color: UiColor,
+        color: Color,
         sdBias: Float,
     ) {
         if (emitUnifiedGlyphs) {
@@ -1811,7 +1812,7 @@ class MinecraftUiRenderer {
         localX: Float,
         baselineY: Float,
         fontSize: Float,
-        color: UiColor,
+        color: Color,
         alphaMultiplier: Float,
     ) {
         val underline = fragment.style.effects.underlineRule() ?: command.textEffects.underlineRule()
@@ -1823,7 +1824,7 @@ class MinecraftUiRenderer {
                 command, transform, localX, fragment.width,
                 centreY = baselineY - (font.underlineY - it.offset) * fontSize,
                 thickness = (it.thickness.takeIf { value -> value > 0f } ?: font.underlineThickness) * fontSize,
-                color = it.color?.withOpacity(command.opacity * alphaMultiplier) ?: color,
+                color = it.color?.mulAlpha(command.opacity * alphaMultiplier) ?: color,
             )
         }
         strikethrough?.let {
@@ -1831,7 +1832,7 @@ class MinecraftUiRenderer {
                 command, transform, localX, fragment.width,
                 centreY = baselineY - (font.strikethroughY - it.offset) * fontSize,
                 thickness = (it.thickness.takeIf { value -> value > 0f } ?: font.strikethroughThickness) * fontSize,
-                color = it.color?.withOpacity(command.opacity * alphaMultiplier) ?: color,
+                color = it.color?.mulAlpha(command.opacity * alphaMultiplier) ?: color,
             )
         }
     }
@@ -1843,7 +1844,7 @@ class MinecraftUiRenderer {
         width: Float,
         centreY: Float,
         thickness: Float,
-        color: UiColor,
+        color: Color,
     ) {
         val height = thickness.coerceAtLeast(MinTextRuleThickness)
         drawTextRect(command, transform.translated(localX, centreY - height / 2f), width, height, 0f, color)
@@ -1897,7 +1898,7 @@ class MinecraftUiRenderer {
 
             var charOffsetX = 0f
             var charOffsetY = 0f
-            var colorOverride: UiColor? = fragment.style.color
+            var colorOverride: Color? = fragment.style.color
             var alphaMul = 1f
 
             for (effect in animatedEffects) {
@@ -2001,7 +2002,7 @@ class MinecraftUiRenderer {
         transform: UiMatrix4,
         fit: UiImageFit = UiImageFit.STRETCH,
         slice: UiInsets = UiInsets.Zero,
-        tint: UiColor = UiColor.White,
+        tint: Color = Color.WHITE,
         uv: UiImageUv = UiImageUv.Full,
     ) {
         val svgQuad = svgRasterQuad(width, height, source, opacity, transform, fit)
@@ -2057,15 +2058,8 @@ class MinecraftUiRenderer {
         }
     }
 
-    private fun UiColor.textShadowColor(effect: UiTextEffect, textColor: UiColor): UiColor {
-        if (effect !is Shadow) return this
-        return UiColor(
-            red = red * textColor.red,
-            green = green * textColor.green,
-            blue = blue * textColor.blue,
-            alpha = alpha * textColor.alpha,
-        )
-    }
+    private fun Color.textShadowColor(effect: UiTextEffect, textColor: Color): Color =
+        if (effect is Shadow) tintedBy(textColor) else this
 
     private fun drawItem(command: DrawItemCommand) {
         val transform = effective(command.transform)
@@ -2154,14 +2148,14 @@ class MinecraftUiRenderer {
             command.rect.width,
             command.rect.height,
             0f,
-            UiColor(0.09f, 0.12f, 0.16f, command.opacity),
+            Color(0.09f, 0.12f, 0.16f, command.opacity),
             transform,
         )
         drawLocalBorder(
             command.rect.width,
             command.rect.height,
             0f,
-            UiColor(0.28f, 0.42f, 0.58f, command.opacity),
+            Color(0.28f, 0.42f, 0.58f, command.opacity),
             transform
         )
     }

@@ -7,6 +7,7 @@ import ru.hollowhorizon.hollowengine.client.ui.text.*
 import ru.hollowhorizon.hollowengine.client.ui.widgets.UiDropdown
 import ru.hollowhorizon.hollowengine.client.ui.widgets.UiDropdownItem
 import ru.hollowhorizon.hollowengine.client.ui.widgets.UiMenuParts
+import ru.hollowhorizon.hollowengine.common.utils.Color
 
 /**
  * The text lab: every font source and every inline effect, each with its parameters editable live,
@@ -216,7 +217,7 @@ private fun effectRow(
             Box(
                 tags = listOf("textlab-check"),
                 modifier = Modifier.background(
-                    if (checked) UiColor(0.36f, 0.78f, 0.5f, 1f) else UiColor(0.3f, 0.34f, 0.4f, 1f),
+                    if (checked) Color(0.36f, 0.78f, 0.5f, 1f) else Color(0.3f, 0.34f, 0.4f, 1f),
                 ),
             )
             Text(effect.label, tags = listOf("textlab-toggle-label"))
@@ -271,7 +272,7 @@ private fun labToggle(label: String, checked: Boolean, onToggle: () -> Unit) {
         Box(
             tags = listOf("textlab-check"),
             modifier = Modifier.background(
-                if (checked) UiColor(0.36f, 0.78f, 0.5f, 1f) else UiColor(0.3f, 0.34f, 0.4f, 1f),
+                if (checked) Color(0.36f, 0.78f, 0.5f, 1f) else Color(0.3f, 0.34f, 0.4f, 1f),
             ),
         )
         Text(label, tags = listOf("textlab-toggle-label"))
@@ -335,20 +336,20 @@ private class TextLabArgs(private val effect: TextLabEffect, private val values:
     fun int(index: Int): Int = number(index).toInt()
 
     /** Blank means "no override": the rule then takes the color the text is drawn in. */
-    fun color(index: Int): UiColor? {
+    fun color(index: Int): Color? {
         val raw = values[effect.key(index)]?.trim().orEmpty().ifEmpty { effect.params[index].default }
         return parseHexColor(raw)
     }
 }
 
 /** `#RRGGBB` or `#RRGGBBAA`; anything else (including an empty field) means "no override". */
-private fun parseHexColor(raw: String): UiColor? {
+private fun parseHexColor(raw: String): Color? {
     val hex = raw.removePrefix("#")
     if (hex.length != 6 && hex.length != 8) return null
     val value = hex.toLongOrNull(16) ?: return null
     val shift = if (hex.length == 8) 8 else 0
     fun channel(bits: Int) = ((value shr bits) and 0xFF).toInt() / 255f
-    return UiColor(
+    return Color(
         channel(16 + shift),
         channel(8 + shift),
         channel(shift),

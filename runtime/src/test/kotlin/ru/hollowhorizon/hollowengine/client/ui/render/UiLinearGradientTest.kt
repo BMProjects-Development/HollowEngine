@@ -1,17 +1,17 @@
 package ru.hollowhorizon.hollowengine.client.ui.render
 
-import ru.hollowhorizon.hollowengine.client.ui.UiColor
 import ru.hollowhorizon.hollowengine.client.ui.UiResolvedPaint
 import ru.hollowhorizon.hollowengine.client.ui.shape.SvgFileParser
 import ru.hollowhorizon.hollowengine.client.ui.style.UiGradientStop
 import ru.hollowhorizon.hollowengine.client.ui.style.UiPaint
+import ru.hollowhorizon.hollowengine.common.utils.Color
 import java.nio.FloatBuffer
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
 
 class UiLinearGradientTest {
-    private val stops = listOf(UiGradientStop(0f, UiColor.Black), UiGradientStop(1f, UiColor.White))
+    private val stops = listOf(UiGradientStop(0f, Color.BLACK), UiGradientStop(1f, Color.WHITE))
 
     @Test
     fun `CSS cardinal angles shade toward the named edge`() {
@@ -69,7 +69,7 @@ class UiLinearGradientTest {
         }
     }
 
-    private fun color(angle: Float, x: Float, y: Float): UiColor = gradientColorAt(x, y, 200f, 100f, angle, stops)
+    private fun color(angle: Float, x: Float, y: Float): Color = gradientColorAt(x, y, 200f, 100f, angle, stops)
 
     private fun direction(angle: Float): Pair<Float, Float> {
         val paints = UiFloatArrayBuilder()
@@ -81,10 +81,10 @@ class UiLinearGradientTest {
         return buffer[10] to buffer[11]
     }
 
-    private fun assertGray(expected: Float, actual: UiColor) {
-        assertEquals(expected, actual.red, 0.00001f)
-        assertEquals(expected, actual.green, 0.00001f)
-        assertEquals(expected, actual.blue, 0.00001f)
-        assertEquals(1f, actual.alpha, 0.00001f)
+    private fun assertGray(expected: Float, actual: Color) {
+        assertEquals(expected, actual.r, 0.00001f)
+        assertEquals(expected, actual.g, 0.00001f)
+        assertEquals(expected, actual.b, 0.00001f)
+        assertEquals(1f, actual.a, 0.00001f)
     }
 }

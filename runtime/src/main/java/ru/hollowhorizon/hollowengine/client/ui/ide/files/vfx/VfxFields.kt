@@ -11,6 +11,7 @@ import ru.hollowhorizon.hollowengine.client.ui.widgets.*
 import ru.hollowhorizon.hollowengine.client.utils.lang
 import ru.hollowhorizon.hollowengine.client.vfx.VfxExpressionLanguage
 import ru.hollowhorizon.hollowengine.common.animation.AnimCurve
+import ru.hollowhorizon.hollowengine.common.utils.Color
 import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
 import ru.hollowhorizon.hollowengine.common.vfx.*
 import kotlin.math.abs
@@ -335,10 +336,10 @@ private fun AxisNumber(
     }
 }
 
-private fun axisColor(axis: String): UiColor = when (axis) {
-    "X", "U" -> UiColor(0.91f, 0.42f, 0.42f, 1f)
-    "Y", "V" -> UiColor(0.52f, 0.82f, 0.45f, 1f)
-    else -> UiColor(0.45f, 0.62f, 0.95f, 1f)
+private fun axisColor(axis: String): Color = when (axis) {
+    "X", "U" -> Color(0.91f, 0.42f, 0.42f, 1f)
+    "Y", "V" -> Color(0.52f, 0.82f, 0.45f, 1f)
+    else -> Color(0.45f, 0.62f, 0.95f, 1f)
 }
 
 /**
@@ -531,6 +532,6 @@ internal const val CurveCellHeight = 15f
 private const val CurvePreviewSteps = 40
 private const val KeyframeIcon = "hollowengine:textures/gui/icons/vfx/key.svg"
 
-internal val HintTint = UiColor(0.55f, 0.58f, 0.65f, 1f)
-internal val CurveBackground = UiColor(0.09f, 0.1f, 0.11f, 1f)
-private val CurveLine = UiColor(0.85f, 0.75f, 0.45f, 1f)
+internal val HintTint = Color(0.55f, 0.58f, 0.65f, 1f)
+internal val CurveBackground = Color(0.09f, 0.1f, 0.11f, 1f)
+private val CurveLine = Color(0.85f, 0.75f, 0.45f, 1f)

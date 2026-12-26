@@ -71,8 +71,9 @@ private fun colorHints(value: String, valueStart: Int): List<InlayHint> =
 /** A color literal found inside a value, with offsets relative to the value's own start. */
 internal data class HssColorLiteral(val start: Int, val end: Int, val text: String, val argb: Int)
 
+private const val HexCandidate = """#[0-9a-fA-F]{3,8}\b"""
 private val ColorLiteralRegex = Regex(
-    """\balpha\s*\(\s*#[0-9a-fA-F]{6,8}\s*,[^)]*\)|#[0-9a-fA-F]{6,8}\b|\brgba?\s*\([^)]*\)|\b(?:transparent|white|black)\b""",
+    """\balpha\s*\(\s*$HexCandidate\s*,[^)]*\)|$HexCandidate|\brgba?\s*\([^)]*\)|\b(?:transparent|white|black)\b""",
 )
 
 internal fun hssColorLiterals(value: String): List<HssColorLiteral> =

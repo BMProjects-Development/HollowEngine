@@ -2,9 +2,9 @@ package ru.hollowhorizon.hollowengine.addons.narrative.ide
 
 import ru.hollowhorizon.hollowengine.addons.narrative.story.StoryCategory
 import ru.hollowhorizon.hollowengine.client.HighlightTheme
-import ru.hollowhorizon.hollowengine.client.ui.UiColor
+import ru.hollowhorizon.hollowengine.common.utils.Color
 
-class StoryCategoryStyle(val color: UiColor, val icon: String?)
+class StoryCategoryStyle(val color: Color, val icon: String?)
 
 object StoryCategories {
     const val PREFIX = StoryCategory.PREFIX
@@ -61,7 +61,7 @@ object StoryCategories {
 
     /** Gives the category of [key] its own [color], `0xRRGGBB`, and the [icon] of its nodes. */
     fun register(key: String, color: Int, icon: String? = null) {
-        styles[key] = StoryCategoryStyle(UiColor.fromArgb(OPAQUE or color), icon)
+        styles[key] = StoryCategoryStyle(Color.fromArgb(OPAQUE or color), icon)
     }
 
     /** Puts the category [key] before the others of its level when [rank] is below 0, after them when it is above. */
@@ -72,14 +72,14 @@ object StoryCategories {
     /** Where the category [key] stands among those of its level; the ones of the same rank go by name. */
     fun rank(key: String): Int = orders[key] ?: 0
 
-    fun color(key: String): UiColor = style(key)?.color ?: worked(root(key))
+    fun color(key: String): Color = style(key)?.color ?: worked(root(key))
 
     fun icon(key: String): String? = style(key)?.icon
 
     /** [color] raised to stand out as an icon on the dark of a menu, keeping its hue. */
-    fun tint(color: UiColor): UiColor {
-        val scale = LIT / maxOf(color.red, color.green, color.blue, 1e-3f)
-        return UiColor(color.red * scale, color.green * scale, color.blue * scale, color.alpha)
+    fun tint(color: Color): Color {
+        val scale = LIT / maxOf(color.r, color.g, color.b, 1e-3f)
+        return Color(color.r * scale, color.g * scale, color.b * scale, color.a)
     }
 
     /** The category [key] sits under in the menu: `world.entities` for `world.entities.players`, none for a top one. */
@@ -99,9 +99,9 @@ object StoryCategories {
 
     private fun root(key: String): String = parent(key)?.let(::root) ?: key
 
-    private fun worked(key: String): UiColor {
+    private fun worked(key: String): Color {
         val argb = HighlightTheme.paletteArgb(Math.floorMod(key.hashCode(), HUES))
-        return UiColor(channel(argb shr 16), channel(argb shr 8), channel(argb))
+        return Color(channel(argb shr 16), channel(argb shr 8), channel(argb))
     }
 
     private fun channel(value: Int) = (value and 0xFF) / 255f * DIMMED

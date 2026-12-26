@@ -52,6 +52,7 @@ import ru.hollowhorizon.hollowengine.common.scene.copyValidatedPoseTo
 import ru.hollowhorizon.hollowengine.common.scene.editPoseData
 import ru.hollowhorizon.hollowengine.common.scene.hasSamePoseAs
 import ru.hollowhorizon.hollowengine.common.scene.sceneModels
+import ru.hollowhorizon.hollowengine.common.utils.Color
 import ru.hollowhorizon.hollowengine.common.utils.isProduction
 import ru.hollowhorizon.hollowengine.common.utils.math.QuatF
 import ru.hollowhorizon.hollowengine.common.utils.math.TrsTransformF
@@ -442,12 +443,12 @@ object TransformGizmoEditor {
                 Text(
                     label.text,
                     modifier = Modifier.position((label.x - 36f).px, (label.y - 18f).px).padding(9.px, 5.px)
-                        .background(UiColor(0.08f, 0.10f, 0.14f, 0.95f))
-                        .border(1.px, UiColor(0.45f, 0.55f, 0.70f, 0.75f), 7f).shadow(
+                        .background(Color(0.08f, 0.10f, 0.14f, 0.95f))
+                        .border(1.px, Color(0.45f, 0.55f, 0.70f, 0.75f), 7f).shadow(
                             UiShadow(
-                                offset = UiVec3(0f, 2f), blur = 7f, spread = 0f, color = UiColor(0f, 0f, 0f, 0.55f)
+                                offset = UiVec3(0f, 2f), blur = 7f, spread = 0f, color = Color(0f, 0f, 0f, 0.55f)
                             )
-                        ).foreground(UiColor(0.94f, 0.96f, 1f)),
+                        ).foreground(Color(0.94f, 0.96f, 1f)),
                 )
             }
 

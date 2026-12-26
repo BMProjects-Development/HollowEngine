@@ -58,12 +58,13 @@ internal class AnimationTimelineSession(
         },
     )
 
-    private val preview = AnimationPreviewEdits(timeline)
+    private val colors = AnimationColorTracks()
+    private val preview = AnimationPreviewEdits(timeline, colors)
     val attachments = AnimationAttachments(document, { onPick?.invoke(it) }, preview::releaseComponent)
     val audio = AnimationAudioLanes(this)
     internal val actorLabels get() = attachments.actorLabels
     internal val actorRoots get() = attachments.actors
-    private val tracks = AnimationTimelineTracks(timeline, document, clips, attachments, audio)
+    private val tracks = AnimationTimelineTracks(timeline, document, clips, attachments, audio, colors)
     val listing: AnimationTrackListing = AnimationTrackListing(timeline, clips, tracks, audio)
     private val recorder = AnimationKeyRecorder(listing, timeline, tracks, preview, attachments)
     private var builtFor = -1
@@ -343,14 +344,13 @@ internal class AnimationTimelineSession(
     /** Whether [field] of [key] has keys. */
     fun isAnimated(key: AnimationComponentKey, field: String): Boolean {
         timeline.observeKeys()
-        return tracks.propertyOf(fieldId(key, field)).isKeyed()
+        return colors.paths(key, field).any { tracks.propertyOf(fieldId(key, it)).isKeyed() }
     }
 
     /** Reveals and pins [field] of component [key] on the timeline. */
     fun focusField(key: AnimationComponentKey, field: String) {
-        val id = fieldId(key, field)
         listing.touchComponent(key)
-        listing.pin(id)
+        colors.paths(key, field).forEach { listing.pin(fieldId(key, it)) }
         listing.applyListing()
     }
 
@@ -360,10 +360,13 @@ internal class AnimationTimelineSession(
      */
     fun drivenValue(key: AnimationComponentKey, field: String, baseSpec: Any): VfxDrivenValue? {
         timeline.observeKeys()
-        val property = tracks.propertyOf(fieldId(key, field)) ?: return null
-        val channels =
-            property.curves.indices.filter { property.curves[it].isVisible && property.curves[it].keyframes.isNotEmpty() }
-                .toSet()
+        fun keyed(path: String, index: Int): Boolean {
+            val curve = tracks.propertyOf(fieldId(key, path))?.curves?.getOrNull(index) ?: return false
+            return curve.isVisible && curve.keyframes.isNotEmpty()
+        }
+        val channels = colors.active(key, field, ::keyed)
+            ?: tracks.propertyOf(fieldId(key, field))?.curves?.indices?.filterTo(mutableSetOf()) { keyed(field, it) }
+            ?: return null
         if (channels.isEmpty()) return null
         val shown = shownSpec(key, baseSpec)
         val values = ComponentFields.read(shown, field) ?: return null
@@ -381,9 +384,15 @@ internal class AnimationTimelineSession(
 
     fun toggle(key: AnimationComponentKey, field: String) {
         val shown = componentEntry(key)?.let { shownSpec(key, it.spec) }
-        val values = shown?.let { ComponentFields.read(it, field) }
-        val step = shown?.let { ComponentFields.readDiscrete(it, field) }
-        if (recorder.toggle(fieldId(key, field), values, step)) preview.releaseField(key, field)
+        val paths = colors.paths(key, field)
+        val animated = paths.filter { tracks.propertyOf(fieldId(key, it)).isKeyed() }
+        document.history.transaction {
+            for (path in animated.ifEmpty { paths }) {
+                val values = shown?.let { ComponentFields.read(it, path) }
+                val step = shown?.let { ComponentFields.readDiscrete(it, path) }
+                if (recorder.toggle(fieldId(key, path), values, step)) preview.releaseField(key, path)
+            }
+        }
     }
 
     /** Whether [address] has held pose or visibility edits waiting at the playhead. */
@@ -418,7 +427,11 @@ internal class AnimationTimelineSession(
     fun keyField(key: AnimationComponentKey, field: String, value: FloatArray, shown: FloatArray) {
         if (!timeline.isRecording) return
         listing.touchComponent(key)
-        if (recorder.record(fieldId(key, field), value, shown)) preview.releaseField(key, field)
+        document.history.transaction {
+            colors.record(key, field, value, shown) { path, next, previous ->
+                if (recorder.record(fieldId(key, path), next, previous)) preview.releaseField(key, path)
+            }
+        }
     }
 
     fun isBoneAnimated(address: SceneAddress, property: NodeTrackProperty): Boolean {
@@ -556,12 +569,13 @@ internal class AnimationTimelineSession(
             entry != null -> {
                 listing.touchComponent(entry.key)
                 val shown = shownSpec(entry.key, entry.spec)
-                ComponentFields.animatable(shown).filter { field -> parts.covers(field.name) }.mapNotNull { field ->
-                    tracks.propertyOf(fieldId(entry.key, field.name))?.let {
-                        if (field.discrete != null) steps[it.id] = field.discrete
-                        it to field.values
+                ComponentFields.animatable(shown).filter { field -> parts.covers(field.name) }
+                    .flatMap { colors.project(entry.key, it) }.mapNotNull { field ->
+                        tracks.propertyOf(fieldId(entry.key, field.name))?.let {
+                            if (field.discrete != null) steps[it.id] = field.discrete
+                            it to field.values
+                        }
                     }
-                }
             }
 
             nodeAddress != null -> {

@@ -9,6 +9,7 @@ import ru.hollowhorizon.hollowengine.client.ui.*
 import ru.hollowhorizon.hollowengine.client.ui.layout.UiRect
 import ru.hollowhorizon.hollowengine.client.ui.shape.GenericShape
 import ru.hollowhorizon.hollowengine.client.ui.style.UiPaint
+import ru.hollowhorizon.hollowengine.common.utils.Color
 import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
 import kotlin.math.*
 
@@ -140,7 +141,7 @@ class OrbitCameraTurn(val camera: OrbitCamera) {
 
 private class AxisEnd(
     val axis: Vec3f,
-    val color: UiColor,
+    val color: Color,
     val label: String?,
     val x: Float,
     val y: Float,
@@ -178,7 +179,7 @@ fun ViewAxes(turn: OrbitCameraTurn, modifier: Modifier = Modifier) {
                         drawRect(rect, UiPaint.Color(color), radius = radius)
                     } else {
                         val ring = UiBorder(UiInsets.all(RingWidth.px), color, radius)
-                        drawRect(rect, UiPaint.Color(color.darkened()), radius = radius, border = ring)
+                        drawRect(rect, UiPaint.Color(color.mulRgb(0.35f)), radius = radius, border = ring)
                     }
                 }
             },
@@ -234,9 +235,6 @@ private fun dashedLine(x: Float, y: Float) = GenericShape {
     }
 }
 
-/** The color of a hollow end's middle: the axis color sunk most of the way toward the backdrop. */
-private fun UiColor.darkened() = UiColor(red * 0.35f, green * 0.35f, blue * 0.35f, alpha)
-
 /** The end under ([x], [y]), the one nearest the viewer where two overlap. */
 private fun endAt(ends: List<AxisEnd>, x: Float, y: Float): AxisEnd? =
     ends.filter { hypot(it.x - x, it.y - y) <= PickRadius }.maxByOrNull { it.depth }
@@ -258,4 +256,4 @@ private const val Dash = 3f
 private const val Gap = 2f
 private const val PickRadius = 8f
 private const val LabelHalf = 6.5f
-private val Backdrop = UiColor(0f, 0f, 0f, 0.18f)
+private val Backdrop = Color(0f, 0f, 0f, 0.18f)

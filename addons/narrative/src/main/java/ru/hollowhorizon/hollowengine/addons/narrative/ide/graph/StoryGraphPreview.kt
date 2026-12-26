@@ -21,6 +21,7 @@ import ru.hollowhorizon.hollowengine.client.ui.ide.preview.HollowIdeViewMode
 import ru.hollowhorizon.hollowengine.client.ui.inspector.*
 import ru.hollowhorizon.hollowengine.client.ui.layout.UiRect
 import ru.hollowhorizon.hollowengine.client.ui.widgets.*
+import ru.hollowhorizon.hollowengine.common.utils.Color
 
 private const val CanvasId = "story-graph"
 private const val StoryGraphStylesheet = "hollowengine-narrative:ui/styles/story-graph.hss"
@@ -224,7 +225,7 @@ private fun StoryNodeView(
         box.shownPins.forEach { pin ->
             GraphPinView(
                 controller, pin, box.x, box.y, boxes.isLinked(pin), listOf(boxes.typeOf(pin).tag()), boxes.tooltip(pin),
-                UiColor.fromArgb(boxes.typeOf(pin).color),
+                Color.fromArgb(boxes.typeOf(pin).color),
             )
         }
     }

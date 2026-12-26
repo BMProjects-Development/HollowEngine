@@ -1,11 +1,11 @@
 package ru.hollowhorizon.hollowengine.client.editor
 
 import net.minecraft.world.phys.Vec3
-import ru.hollowhorizon.hollowengine.client.ui.UiColor
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.vfx.VfxDrivenValue
 import ru.hollowhorizon.hollowengine.client.vfx.VfxSpace
 import ru.hollowhorizon.hollowengine.common.scene.SceneObject
 import ru.hollowhorizon.hollowengine.common.scene.edited
+import ru.hollowhorizon.hollowengine.common.utils.Color
 import ru.hollowhorizon.hollowengine.common.utils.math.MutableMat4f
 import ru.hollowhorizon.hollowengine.common.utils.math.MutableVec3f
 import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
@@ -51,7 +51,7 @@ internal object VfxEmitterGizmoProvider : ComponentGizmoProvider<VfxEmitterSpec>
             return Vec3(out.x.toDouble(), out.y.toDouble(), out.z.toDouble())
         }
 
-        fun circleInPlane(radius: Float, plane: Int, height: Float, color: UiColor) {
+        fun circleInPlane(radius: Float, plane: Int, height: Float, color: Color) {
             val center = when (plane) {
                 PLANE_XZ -> worldPoint(0f, height, 0f)
                 PLANE_XY -> worldPoint(0f, 0f, height)
@@ -69,7 +69,7 @@ internal object VfxEmitterGizmoProvider : ComponentGizmoProvider<VfxEmitterSpec>
             handleId: String,
             localPos: Vec3f,
             localAxis: Vec3f,
-            color: UiColor,
+            color: Color,
             readout: (Float) -> Float,
             mutate: (VfxEmitterSpec, Float) -> VfxShape,
         ) {
@@ -269,8 +269,8 @@ internal object VfxEmitterGizmoProvider : ComponentGizmoProvider<VfxEmitterSpec>
     private const val PLANE_YZ = 2
     private const val CONE_PREVIEW_HEIGHT = 1f
 
-    private val ShapeColor = UiColor(0.98f, 0.78f, 0.35f, 0.9f)
-    private val ShapeFaint = UiColor(0.98f, 0.78f, 0.35f, 0.45f)
-    private val HandleColor = UiColor(1f, 0.9f, 0.55f, 1f)
-    private val AngleColor = UiColor(0.75f, 0.55f, 1f, 1f)
+    private val ShapeColor = Color(0.98f, 0.78f, 0.35f, 0.9f)
+    private val ShapeFaint = Color(0.98f, 0.78f, 0.35f, 0.45f)
+    private val HandleColor = Color(1f, 0.9f, 0.55f, 1f)
+    private val AngleColor = Color(0.75f, 0.55f, 1f, 1f)
 }

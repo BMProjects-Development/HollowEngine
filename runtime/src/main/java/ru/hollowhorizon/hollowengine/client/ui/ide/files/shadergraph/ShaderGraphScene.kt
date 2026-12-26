@@ -2,12 +2,12 @@ package ru.hollowhorizon.hollowengine.client.ui.ide.files.shadergraph
 
 import ru.hollowhorizon.hollowengine.client.shadergraph.ShaderGraph
 import ru.hollowhorizon.hollowengine.client.shadergraph.ShaderGraphGroup
-import ru.hollowhorizon.hollowengine.client.ui.UiColor
 import ru.hollowhorizon.hollowengine.client.ui.graph.GROUP_HEADER
 import ru.hollowhorizon.hollowengine.client.ui.graph.GROUP_PADDING
 import ru.hollowhorizon.hollowengine.client.ui.graph.GraphCardView
 import ru.hollowhorizon.hollowengine.client.ui.graph.GraphPin
 import ru.hollowhorizon.hollowengine.client.ui.graph.GraphRect
+import ru.hollowhorizon.hollowengine.common.utils.Color
 
 /**
  * A collapsed group, drawn as one node at the corner of where its nodes are: a pin for every input
@@ -63,7 +63,7 @@ internal class ShaderGraphScene(
                 graph.links.filter { it.to in members && it.from !in members }.map { it.to to it.input }.distinct()
             val leaving =
                 graph.links.filter { it.from in members && it.to !in members }.map { it.from to it.output }.distinct()
-            val card = GraphCardView.of(group.id, "", UiColor(1f, 1f, 1f), around, entering, leaving)
+            val card = GraphCardView.of(group.id, "", Color.WHITE, around, entering, leaving)
             return ShaderGroupCard(group, card.rect, card.inputs, card.outputs)
         }
     }

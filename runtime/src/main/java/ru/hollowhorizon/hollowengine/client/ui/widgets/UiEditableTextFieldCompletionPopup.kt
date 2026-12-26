@@ -2,7 +2,6 @@ package ru.hollowhorizon.hollowengine.client.ui.widgets
 
 import androidx.compose.runtime.*
 import ru.hollowhorizon.hollowengine.client.ui.*
-import ru.hollowhorizon.hollowengine.client.ui.ide.toUiColor
 import ru.hollowhorizon.hollowengine.client.ui.layout.UiRect
 import ru.hollowhorizon.hollowengine.client.ui.scroll.UiScrollHandle
 import ru.hollowhorizon.hollowengine.client.ui.scroll.rememberScrollState
@@ -10,6 +9,7 @@ import ru.hollowhorizon.hollowengine.client.ui.style.parseColor
 import ru.hollowhorizon.hollowengine.client.ui.text.UiTextLayouter
 import ru.hollowhorizon.hollowengine.client.utils.lang
 import ru.hollowhorizon.hollowengine.common.scripting.ide.TokenType
+import ru.hollowhorizon.hollowengine.common.utils.Color
 import ru.hollowhorizon.hollowengine.generated.Assets
 import kotlin.math.floor
 
@@ -315,14 +315,14 @@ private fun CompletionDetail(detail: String, active: Boolean) {
                 segment.text,
                 tags = listOf("ide-completion-detail-seg"),
                 modifier = Modifier
-                    .foreground(segment.color.copy(alpha = segment.color.alpha * factor))
+                    .foreground(segment.color.mulAlpha(factor))
                     .textWrap(false),
             )
         }
     }
 }
 
-private data class CompletionSegment(val text: String, val color: UiColor)
+private data class CompletionSegment(val text: String, val color: Color)
 
 private val CompletionTokenRegex = Regex("""[A-Za-z_][A-Za-z0-9_]*|\s+|[^A-Za-z0-9_\s]""")
 
@@ -347,8 +347,8 @@ private fun completionDetailSegments(detail: String): List<CompletionSegment> {
     return result
 }
 
-private val CompletionTypeColor = TokenType.CLASS.toUiColor()
-private val CompletionNameColor = TokenType.VALUE_ARGUMENT_NAME.toUiColor()
+private val CompletionTypeColor = TokenType.CLASS.toColor()
+private val CompletionNameColor = TokenType.VALUE_ARGUMENT_NAME.toColor()
 private val CompletionPunctuationColor = parseColor("#6E7686")
 private val CompletionMatchColor = parseColor("#6CB6FF")
 

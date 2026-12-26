@@ -1,8 +1,8 @@
 package ru.hollowhorizon.hollowengine.client.ui.render
 
-import ru.hollowhorizon.hollowengine.client.ui.UiColor
 import ru.hollowhorizon.hollowengine.client.ui.style.UiGradientStop
 import ru.hollowhorizon.hollowengine.client.ui.style.linearGradientRadians
+import ru.hollowhorizon.hollowengine.common.utils.Color
 import ru.hollowhorizon.hollowengine.common.utils.sampleGradientStops
 import kotlin.math.abs
 import kotlin.math.cos
@@ -15,8 +15,8 @@ internal fun gradientColorAt(
     height: Float,
     angleDegrees: Float,
     stops: List<UiGradientStop>,
-): UiColor {
-    if (stops.isEmpty()) return UiColor.Transparent
+): Color {
+    if (stops.isEmpty()) return Color.TRANSPARENT
     if (stops.size == 1) return stops.first().color
     val radians = linearGradientRadians(angleDegrees)
     val directionX = cos(radians).toFloat()
@@ -27,9 +27,9 @@ internal fun gradientColorAt(
     return sampleGradientStops(
         stops,
         offset.coerceIn(0f, 1f),
-        UiColor.Transparent,
+        Color.TRANSPARENT,
         UiGradientStop::offset,
         UiGradientStop::color,
-        UiColor::interpolate,
+        Color::interpolate,
     )
 }

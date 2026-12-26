@@ -31,7 +31,7 @@ class KotlinFragmentAnalysis(
 
 /** Colors text by what a parser made of it, which any number of fields can do at once. */
 fun kotlinTokenHighlighter(tokens: (String) -> List<KotlinToken>) = UiSyntaxHighlighter { text ->
-    tokens(text).map { UiTextHighlight(it.start, it.end, UiInlineStyle().withColor(it.type.toUiColor())) }
+    tokens(text).map { UiTextHighlight(it.start, it.end, UiInlineStyle().withColor(it.type.toColor())) }
 }
 
 /**

@@ -2,10 +2,10 @@ package ru.hollowhorizon.hollowengine.addons.narrative.cutscene
 
 import net.minecraft.client.Minecraft
 import ru.hollowhorizon.hollowengine.client.ui.HollowUiFrame
-import ru.hollowhorizon.hollowengine.client.ui.UiColor
 import ru.hollowhorizon.hollowengine.client.ui.UiHudInput
 import ru.hollowhorizon.hollowengine.client.ui.scene.SceneScreen
 import ru.hollowhorizon.hollowengine.common.ui.scene.SceneUiRequest
+import ru.hollowhorizon.hollowengine.common.utils.Color
 
 class CutsceneView internal constructor(
     private val run: CutsceneRun,
@@ -14,7 +14,7 @@ class CutsceneView internal constructor(
     send: (SceneUiRequest) -> Unit,
 ) : AutoCloseable {
     private val screen = SceneScreen(run.root, gameHud, send)
-    private val host = screen.host.apply { if (!run.asset.playerBackground) backdrop = UiColor.Black }
+    private val host = screen.host.apply { if (!run.asset.playerBackground) backdrop = Color.BLACK }
     private val input = UiHudInput(host.runtime) { gameHud && screen.interactive && Minecraft.getInstance().screen == null }
 
     internal fun publish() = screen.publish()

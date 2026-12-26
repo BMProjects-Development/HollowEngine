@@ -16,8 +16,8 @@ internal object InspectorColorField : InspectorWidget {
         val color = remember(field.value, format) {
             runCatching { format.decodeFromJsonElement(Color.serializer(), field.value) }.getOrNull()
         } ?: return UnsupportedField(field.label, field.descriptor)
-        InspectorColorSwatch("insp-color${field.path}", field.label, color.toUi(), field.description, showChannels = true) { next ->
-            if (next != null) field.onChange(format.encodeToJsonElement(Color.serializer(), next.toColor()))
+        InspectorColorSwatch("insp-color${field.path}", field.label, color, field.description, showChannels = true) { next ->
+            if (next != null) field.onChange(format.encodeToJsonElement(Color.serializer(), next))
         }
     }
 }
@@ -26,12 +26,12 @@ internal object InspectorColorField : InspectorWidget {
 internal fun InspectorColorSwatch(
     id: String,
     label: String?,
-    color: UiColor?,
+    color: Color?,
     description: String? = null,
     showAlpha: Boolean = true,
     clearTooltip: String? = null,
     showChannels: Boolean = false,
-    change: (UiColor?) -> Unit,
+    change: (Color?) -> Unit,
 ) {
     var expanded by remember(id) { mutableStateOf(false) }
     Row(tags = listOf("insp-input-row")) {
@@ -53,6 +53,6 @@ internal fun InspectorColorSwatch(
         }
     }
     if (expanded) ColorPicker(
-        color ?: UiColor.White, change, showAlpha, id = id, modifier = Modifier.size(100.percent), showChannels = showChannels,
+        color ?: Color.WHITE, change, showAlpha, id = id, modifier = Modifier.size(100.percent), showChannels = showChannels,
     )
 }

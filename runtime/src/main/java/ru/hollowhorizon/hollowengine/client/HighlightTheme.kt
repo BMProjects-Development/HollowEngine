@@ -31,10 +31,7 @@ internal object SyntaxPalette {
             val source = requireNotNull(HssImports.reader.read(location.toString()))
             val scope = HssScope.of(parseHss(source))
             scope.variables.filterKeys { it.startsWith("syntax-") || it.startsWith("markdown-source-") }
-                .mapValues { (_, variable) ->
-                    val color = parseColor(scope.substitute(variable.value))
-                    Color(color.red, color.green, color.blue, color.alpha)
-                }
+                .mapValues { (_, variable) -> parseColor(scope.substitute(variable.value)) }
         } catch (error: Exception) {
             HollowEngine.LOGGER.warn("Could not reload syntax colors from '{}'", location, error)
             cached?.colors.orEmpty()
@@ -84,21 +81,6 @@ object HighlightTheme {
     private const val DslMarkerSaturation = 0.45f
     private const val DslMarkerValue = 0.88f
 
-    private fun hsvToArgb(hue: Float, saturation: Float, value: Float): Int {
-        val sector = (hue / 60f).toInt() % 6
-        val fraction = hue / 60f - (hue / 60f).toInt()
-        val p = value * (1f - saturation)
-        val q = value * (1f - saturation * fraction)
-        val t = value * (1f - saturation * (1f - fraction))
-        val (red, green, blue) = when (sector) {
-            0 -> Triple(value, t, p)
-            1 -> Triple(q, value, p)
-            2 -> Triple(p, value, t)
-            3 -> Triple(p, q, value)
-            4 -> Triple(t, p, value)
-            else -> Triple(value, p, q)
-        }
-        fun channel(component: Float) = (component.coerceIn(0f, 1f) * 255f + 0.5f).toInt()
-        return (0xFF shl 24) or (channel(red) shl 16) or (channel(green) shl 8) or channel(blue)
-    }
+    private fun hsvToArgb(hue: Float, saturation: Float, value: Float): Int =
+        Color.Hsv(hue, saturation, value).toSrgb().toArgb()
 }

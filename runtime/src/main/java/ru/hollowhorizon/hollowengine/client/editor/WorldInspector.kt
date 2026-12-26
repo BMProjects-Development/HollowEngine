@@ -27,6 +27,7 @@ import ru.hollowhorizon.hollowengine.common.events.ClientOnly
 import ru.hollowhorizon.hollowengine.common.events.SubscribeEvent
 import ru.hollowhorizon.hollowengine.common.events.client.render.RenderLevelStageEvent
 import ru.hollowhorizon.hollowengine.common.events.client.render.RenderStage
+import ru.hollowhorizon.hollowengine.common.utils.Color
 
 /** How far the editor reaches: what is boxed is what a click can pick. */
 private const val EditorReach = 24.0
@@ -203,7 +204,7 @@ object WorldInspector {
         )
     }
 
-    private fun outline(scope: UiCanvasDrawScope, entity: Entity, color: UiColor) {
+    private fun outline(scope: UiCanvasDrawScope, entity: Entity, color: Color) {
         val bounds = outlineBounds(entity)
         for (edge in GizmoGeometry.World.buildBoundsEdges(bounds)) GizmoRenderer.strokeLine(scope, edge, color, 1.2f)
     }

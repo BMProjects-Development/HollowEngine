@@ -12,6 +12,7 @@ import ru.hollowhorizon.hollowengine.common.ui.scene.UiSize
 import java.util.UUID
 import ru.hollowhorizon.hollowengine.client.ui.UiAlign as Alignment
 import ru.hollowhorizon.hollowengine.common.animation.NodeTrackProperty
+import ru.hollowhorizon.hollowengine.common.utils.Color
 import ru.hollowhorizon.hollowengine.common.utils.math.*
 import kotlin.math.*
 
@@ -172,8 +173,8 @@ internal fun ResolutionFields(id: String, size: SurfaceResolution, ratio: Boolea
 
 @Composable
 internal fun ColorSwatch(
-    id: String, label: String, color: UiColor?, clearable: Boolean = true, showAlpha: Boolean = true,
-    change: (UiColor?) -> Unit,
+    id: String, label: String, color: Color?, clearable: Boolean = true, showAlpha: Boolean = true,
+    change: (Color?) -> Unit,
 ) = InspectorColorSwatch(
     id, label, color, showAlpha = showAlpha,
     clearTooltip = if (clearable) surfaceText("inherit") else null, change = change,

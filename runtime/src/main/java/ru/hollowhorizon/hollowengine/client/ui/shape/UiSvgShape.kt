@@ -7,9 +7,9 @@ import org.xml.sax.InputSource
 import org.xml.sax.helpers.DefaultHandler
 import ru.hollowhorizon.hollowengine.HollowEngine
 import ru.hollowhorizon.hollowengine.client.ui.HollowUiResourceAccess
-import ru.hollowhorizon.hollowengine.client.ui.UiColor
 import ru.hollowhorizon.hollowengine.client.ui.layout.UiRect
 import ru.hollowhorizon.hollowengine.client.ui.style.UiPaint
+import ru.hollowhorizon.hollowengine.common.utils.Color
 import java.awt.Font
 import java.awt.GraphicsEnvironment
 import java.io.StringReader
@@ -65,7 +65,7 @@ private fun missingSvg(location: ResourceLocation?, reason: String): UiSvgPathDo
     val summary = reason.take(240).lineSequence().first()
     HollowEngine.LOGGER.warn("Using placeholder for SVG '{}': {}", location ?: "<inline>", summary)
     val cross = SvgPathParser.parse("M2 4L4 2L8 6L12 2L14 4L10 8L14 12L12 14L8 10L4 14L2 12L6 8Z")
-    val element = UiSvgPathElement(cross, UiSvgStyle(fill = UiColor.White))
+    val element = UiSvgPathElement(cross, UiSvgStyle(fill = Color.WHITE))
     return UiSvgPathDocument(cross, UiRect(0f, 0f, 16f, 16f), listOf(element))
 }
 
@@ -332,14 +332,12 @@ private class SvgParseSession(
             val elements = collectReference(href, context)
             if (!luminance) combineSvgPaths(elements.map { it.path })
             else combineSvgMask(elements.filter { it.isPainted }.map {
-                it.path to (it.paint as? UiPaint.Color)?.color.orWhite()
+                it.path to ((it.paint as? UiPaint.Color)?.color ?: Color.WHITE)
             })
         }.getOrElse { error ->
             if (error.message?.contains("was not found") == true) null else throw error
         }
     }
-
-    private fun UiColor?.orWhite(): UiColor = this ?: UiColor.White
 
     private fun collectChildren(element: Element, context: SvgContext): List<UiSvgPathElement> {
         val paths = mutableListOf<UiSvgPathElement>()

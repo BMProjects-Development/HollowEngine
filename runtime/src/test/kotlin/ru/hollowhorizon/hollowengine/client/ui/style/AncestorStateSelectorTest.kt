@@ -2,6 +2,7 @@ package ru.hollowhorizon.hollowengine.client.ui.style
 
 import org.junit.jupiter.api.Test
 import ru.hollowhorizon.hollowengine.client.ui.*
+import ru.hollowhorizon.hollowengine.common.utils.Color
 import kotlin.test.assertEquals
 import kotlin.test.assertSame
 
@@ -31,16 +32,16 @@ class AncestorStateSelectorTest {
         val resolver = UiModifierResolver(stylesheet = sheet)
 
         resolver.resolve(button, animate = false)
-        assertEquals(UiColor(0.5019608f, 0.5019608f, 0.5019608f, 1f), icon.resolvedSnapshot.tint)
+        assertEquals(Color(0.5019608f, 0.5019608f, 0.5019608f, 1f), icon.resolvedSnapshot.tint)
 
         button.setRuntimeStates(setOf(UiState.HOVER))
         resolver.resolve(button, animate = false)
-        assertEquals(UiColor.White, icon.resolvedSnapshot.tint, "hovering the ancestor restyles the child")
+        assertEquals(Color.WHITE, icon.resolvedSnapshot.tint, "hovering the ancestor restyles the child")
 
         button.setRuntimeStates(emptySet())
         resolver.resolve(button, animate = false)
         assertEquals(
-            UiColor(0.5019608f, 0.5019608f, 0.5019608f, 1f),
+            Color(0.5019608f, 0.5019608f, 0.5019608f, 1f),
             icon.resolvedSnapshot.tint,
             "leaving the ancestor puts the child back",
         )

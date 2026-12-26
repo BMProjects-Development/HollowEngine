@@ -7,13 +7,12 @@ import ru.hollowhorizon.hollowengine.client.ui.inspector.InspectorIconButton
 import ru.hollowhorizon.hollowengine.client.ui.ide.HollowIdeFontSize
 import ru.hollowhorizon.hollowengine.client.ui.widgets.ColorPicker
 import ru.hollowhorizon.hollowengine.client.ui.widgets.UiCodeEditor
-import kotlin.math.roundToInt
+import ru.hollowhorizon.hollowengine.common.utils.Color
 
 private const val WIDTH = 560
 private const val HEIGHT = 340
 private const val OPAQUE = 0xFF shl 24
 private const val HEX = 16
-private const val CHANNEL = 255f
 private const val CloseIcon = "hollowengine:textures/gui/icons/close.png"
 
 /** Kotlin of a field opened in a full editor. */
@@ -89,10 +88,7 @@ internal fun StoryColorDialog(state: StoryEditorState, field: StoryRowField) {
 }
 
 /** The color a field of `#RRGGBB` holds. */
-internal fun storyColor(value: String): UiColor =
-    value.trim().removePrefix("#").toIntOrNull(HEX)?.let { UiColor.fromArgb(OPAQUE or it) } ?: UiColor(0f, 0f, 0f)
+internal fun storyColor(value: String): Color =
+    value.trim().removePrefix("#").toIntOrNull(HEX)?.let { Color.fromArgb(OPAQUE or it) } ?: Color.BLACK
 
-private fun hex(color: UiColor): String {
-    fun channel(value: Float) = (value * CHANNEL).roundToInt().toString(HEX).padStart(2, '0')
-    return "#" + (channel(color.red) + channel(color.green) + channel(color.blue)).uppercase()
-}
+private fun hex(color: Color) = "#" + color.toHexString(inclAlpha = false).uppercase()

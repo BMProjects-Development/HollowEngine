@@ -48,7 +48,7 @@ class SegmentWaveTest {
         HollowUiSurface().use { surface ->
             surface.setContent {
                 val range = timeline.visibleTimeRange(timeline.timeX(start.floatValue, zoom), 300f, zoom)
-                SegmentWave(wave, clip, clip.length * zoom, 28f, zoom, range, UiColor.White)
+                SegmentWave(wave, clip, clip.length * zoom, 28f, zoom, range, Color.WHITE)
             }
             fun columns(time: Float): List<DrawBoxCommand> {
                 start.floatValue = time

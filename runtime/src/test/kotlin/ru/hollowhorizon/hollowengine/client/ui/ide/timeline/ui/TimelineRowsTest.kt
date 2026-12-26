@@ -21,6 +21,7 @@ import ru.hollowhorizon.hollowengine.client.ui.scroll.UiScrollHandle
 import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
 import ru.hollowhorizon.hollowengine.common.models.AnimationPlayMode
 import ru.hollowhorizon.hollowengine.common.utils.Color
+import ru.hollowhorizon.hollowengine.common.utils.MutableColor
 import java.util.Collections
 import java.util.IdentityHashMap
 import kotlin.test.Test
@@ -29,6 +30,16 @@ import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 class TimelineRowsTest {
+    @Test
+    fun `hidden keyframes fade relative to their original opacity`() {
+        val source = MutableColor(0.25f, 0.5f, 1f, 0.5f)
+        val tint = source.timelineTint()
+        source.set(Color.BLACK)
+
+        assertEquals(Color(0.25f, 0.5f, 1f, 0.5f), keyframeColor(tint, selected = false, visible = true))
+        assertEquals(Color(0.25f, 0.5f, 1f, 0.2f), keyframeColor(tint, selected = false, visible = false))
+    }
+
     @Test
     fun `discrete tracks are omitted from curve editor rows`() {
         val timeline = TimelineController()

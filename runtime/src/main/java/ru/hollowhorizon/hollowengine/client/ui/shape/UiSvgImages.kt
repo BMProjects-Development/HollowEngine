@@ -80,10 +80,11 @@ internal fun Element.imageTransform(x: Float, y: Float, width: Float, height: Fl
 
 internal fun UiPaint.withSvgOpacity(alpha: Float): UiPaint {
     if (alpha >= 1f) return this
+    val factor = alpha.coerceAtLeast(0f)
     return when (this) {
-        is UiPaint.Color -> UiPaint.Color(color.withAlphaMultiplier(alpha))
-        is UiPaint.LinearGradient -> copy(stops = stops.map { it.copy(color = it.color.withAlphaMultiplier(alpha)) })
-        is UiPaint.RadialGradient -> copy(gradient.copy(stops = gradient.stops.map { it.copy(color = it.color.withAlphaMultiplier(alpha)) }))
+        is UiPaint.Color -> UiPaint.Color(color.mulAlpha(factor))
+        is UiPaint.LinearGradient -> copy(stops = stops.map { it.copy(color = it.color.mulAlpha(factor)) })
+        is UiPaint.RadialGradient -> copy(gradient.copy(stops = gradient.stops.map { it.copy(color = it.color.mulAlpha(factor)) }))
         else -> this
     }
 }

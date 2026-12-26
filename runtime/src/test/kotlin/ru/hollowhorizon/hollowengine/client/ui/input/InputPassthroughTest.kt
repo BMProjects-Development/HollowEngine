@@ -5,6 +5,7 @@ import ru.hollowhorizon.hollowengine.client.ui.*
 import ru.hollowhorizon.hollowengine.client.ui.layout.UiLayoutPipeline
 import ru.hollowhorizon.hollowengine.client.ui.scroll.UiScrollState
 import ru.hollowhorizon.hollowengine.client.ui.style.UiModifierResolver
+import ru.hollowhorizon.hollowengine.common.utils.Color
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
@@ -18,7 +19,7 @@ class InputPassthroughTest {
 
     @Test
     fun `a painted panel blocks click-through, empty space does not`() {
-        val panel = BoxNode(modifiers = listOf(Modifier.size(100.px, 100.px).background(UiColor(1f, 0f, 0f, 1f))))
+        val panel = BoxNode(modifiers = listOf(Modifier.size(100.px, 100.px).background(Color(1f, 0f, 0f, 1f))))
         val root = BoxNode(measurePolicy = UiMeasurePolicies.Column).also { it.children.add(panel) }
         val frame = frameOf(root)
         assertTrue(frame.hitsVisible(50f, 50f), "over the painted panel → blocks")
@@ -28,7 +29,7 @@ class InputPassthroughTest {
     @Test
     fun `an invisible full-screen container does not block, its painted child does`() {
         // Mirrors the dock space: a full-size container with no background over a small window.
-        val window = BoxNode(modifiers = listOf(Modifier.size(60.px, 60.px).background(UiColor(0f, 0f, 1f, 1f))))
+        val window = BoxNode(modifiers = listOf(Modifier.size(60.px, 60.px).background(Color(0f, 0f, 1f, 1f))))
         val space = BoxNode(
             id = "space",
             measurePolicy = UiMeasurePolicies.Box,
@@ -43,7 +44,7 @@ class InputPassthroughTest {
     @Test
     fun `input-transparent lets a painted node pass presses through`() {
         val panel = BoxNode(
-            modifiers = listOf(Modifier.size(100.px, 100.px).background(UiColor(1f, 0f, 0f, 1f)).inputTransparent()),
+            modifiers = listOf(Modifier.size(100.px, 100.px).background(Color(1f, 0f, 0f, 1f)).inputTransparent()),
         )
         val root = BoxNode(measurePolicy = UiMeasurePolicies.Column).also { it.children.add(panel) }
         val frame = frameOf(root)

@@ -7,6 +7,9 @@ import ru.hollowhorizon.hollowengine.api.schema.SchemaCopyable
 import ru.hollowhorizon.hollowengine.client.ui.UiLength.*
 import ru.hollowhorizon.hollowengine.common.utils.Color
 
+@Deprecated("Use Color instead.", ReplaceWith("Color", "ru.hollowhorizon.hollowengine.common.utils.Color"))
+typealias UiColor = Color
+
 @Serializable
 enum class UiAlign {
     AUTO,
@@ -151,66 +154,6 @@ data class UiTransformPivot(
         val BottomLeft = UiTransformPivot(0.px, 100.percent, 0.px)
         val BottomCenter = UiTransformPivot(50.percent, 100.percent, 0.px)
         val BottomRight = UiTransformPivot(100.percent, 100.percent, 0.px)
-    }
-}
-
-// TODO: Replace with Color from common.utils
-internal fun Color.toUi(): UiColor = UiColor(r, g, b, a)
-internal fun UiColor.toColor(): Color = Color(red, green, blue, alpha)
-
-@Serializable
-@SchemaType
-data class UiColor(
-    val red: Float,
-    val green: Float,
-    val blue: Float,
-    val alpha: Float = 1f,
-) {
-    /**
-     * Mixes in premultiplied alpha, as CSS does. A straight mix from `transparent`, which is black at
-     * zero alpha, would pass through a dark translucent gray and flash darker before fading in.
-     */
-    fun interpolate(to: UiColor, progress: Float): UiColor {
-        val mixedAlpha = alpha + (to.alpha - alpha) * progress
-        if (mixedAlpha <= MinPremultipliedAlpha) {
-            return UiColor(
-                red = red + (to.red - red) * progress,
-                green = green + (to.green - green) * progress,
-                blue = blue + (to.blue - blue) * progress,
-                alpha = mixedAlpha,
-            )
-        }
-        fun channel(from: Float, target: Float) =
-            (from * alpha + (target * to.alpha - from * alpha) * progress) / mixedAlpha
-        return UiColor(channel(red, to.red), channel(green, to.green), channel(blue, to.blue), mixedAlpha)
-    }
-
-    fun over(base: UiColor): UiColor {
-        val mixedAlpha = alpha + base.alpha * (1f - alpha)
-        if (mixedAlpha <= MinPremultipliedAlpha) return Transparent
-        fun channel(top: Float, bottom: Float) = (top * alpha + bottom * base.alpha * (1f - alpha)) / mixedAlpha
-        return UiColor(channel(red, base.red), channel(green, base.green), channel(blue, base.blue), mixedAlpha)
-    }
-
-    fun toArgb(): Int {
-        fun channel(value: Float) = (value.coerceIn(0f, 1f) * 255f + 0.5f).toInt()
-        return (channel(alpha) shl 24) or (channel(red) shl 16) or (channel(green) shl 8) or channel(blue)
-    }
-
-    companion object {
-        val Transparent = UiColor(0f, 0f, 0f, 0f)
-        val White = UiColor(1f, 1f, 1f, 1f)
-        val Black = UiColor(0f, 0f, 0f, 1f)
-
-        /** Below this the mix has no color worth recovering, and dividing by it would blow up. */
-        private const val MinPremultipliedAlpha = 1e-4f
-
-        fun fromArgb(argb: Int) = UiColor(
-            red = (argb ushr 16 and 0xFF) / 255f,
-            green = (argb ushr 8 and 0xFF) / 255f,
-            blue = (argb and 0xFF) / 255f,
-            alpha = (argb ushr 24 and 0xFF) / 255f,
-        )
     }
 }
 

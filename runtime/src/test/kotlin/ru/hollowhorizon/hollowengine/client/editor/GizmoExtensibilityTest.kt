@@ -7,13 +7,13 @@ import org.junit.jupiter.api.Test
 import org.lwjgl.glfw.GLFW
 import ru.hollowhorizon.hollowengine.api.extensions.ExtensionHandle
 import ru.hollowhorizon.hollowengine.client.scene.ClientSceneContext
-import ru.hollowhorizon.hollowengine.client.ui.UiColor
 import ru.hollowhorizon.hollowengine.client.ui.widgets.SceneViewportState
 import ru.hollowhorizon.hollowengine.client.vfx.registerVfxDescriptorsForTest
 import ru.hollowhorizon.hollowengine.common.colliders.Collider
 import ru.hollowhorizon.hollowengine.common.decals.Decal
 import ru.hollowhorizon.hollowengine.common.scene.Scene
 import ru.hollowhorizon.hollowengine.common.scene.SceneObject
+import ru.hollowhorizon.hollowengine.common.utils.Color
 import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
 import ru.hollowhorizon.hollowengine.common.vfx.*
 import java.util.*
@@ -59,7 +59,7 @@ class GizmoExtensibilityTest {
                     id = "custom-x",
                     origin = Vec3(current.toDouble(), 0.0, 0.0),
                     axis = Vec3(1.0, 0.0, 0.0),
-                    color = UiColor(1f, 1f, 1f),
+                    color = Color(1f, 1f, 1f),
                     onBegin = {
                         began++
                         started = current

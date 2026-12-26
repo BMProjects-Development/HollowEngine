@@ -1,7 +1,7 @@
 package ru.hollowhorizon.hollowengine.client.ui.particles
 
 import net.minecraft.resources.ResourceLocation
-import ru.hollowhorizon.hollowengine.client.ui.UiColor
+import ru.hollowhorizon.hollowengine.common.utils.Color
 import kotlin.random.Random
 
 /** Mutable, pooled UI particle. Distances are UI pixels and time is measured in seconds. */
@@ -12,7 +12,7 @@ class UiParticle internal constructor() {
     var velocityY = 0f
     var lifetime = 1f
     var size = 8f
-    var color = UiColor.White
+    var color = Color.WHITE
     var age = 0f
         internal set
     val progress: Float get() = (age / lifetime).coerceIn(0f, 1f)
@@ -30,7 +30,7 @@ class UiParticle internal constructor() {
         velocityY = 0f
         lifetime = 1f
         size = 8f
-        color = UiColor.White
+        color = Color.WHITE
         age = 0f
         previousAge = 0f
     }
@@ -94,7 +94,7 @@ data class UiParticleEmitter(
                 velocityY = -12f - area.random.nextFloat() * 12f
                 lifetime = 2f + area.random.nextFloat() * 2f
                 size = 12f + area.random.nextFloat() * 12f
-                color = UiColor(0.7f, 0.7f, 0.7f, 0.65f)
+                color = Color(0.7f, 0.7f, 0.7f, 0.65f)
             },
         )
     }

@@ -54,6 +54,7 @@ import ru.hollowhorizon.hollowengine.common.files.DirectoryManager.fromReadableP
 import ru.hollowhorizon.hollowengine.common.scripting.ide.*
 import ru.hollowhorizon.hollowengine.common.scripting.ide.ui.hssColorLiteralText
 import ru.hollowhorizon.hollowengine.common.scripting.source.ProjectScriptSource
+import ru.hollowhorizon.hollowengine.common.utils.Color
 import ru.hollowhorizon.hollowengine.common.utils.DesktopUtil
 import ru.hollowhorizon.hollowengine.common.utils.isProduction
 import ru.hollowhorizon.hollowengine.common.utils.nbt.TagModuleRevision
@@ -2121,7 +2122,7 @@ object HollowIdeOverlay {
         }
     }
 
-    private fun applyPickedColor(color: UiColor) {
+    private fun applyPickedColor(color: Color) {
         val picker = colorPicker ?: return
         val file = model.files[picker.path] ?: return
         val text = file.text
@@ -2268,7 +2269,7 @@ private data class EditorColorPicker(
     val text: String,
     val start: Int,
     val end: Int,
-    val color: UiColor,
+    val color: Color,
     val x: Float,
     val y: Float,
 )

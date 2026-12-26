@@ -197,7 +197,7 @@ internal class BoundAnimationPlan(
                 "Invalid enabled track on '$id' at '${dest.path}'"
             }
         } else {
-            val field = ComponentFields.animatable(data).singleOrNull { it.name == name }
+            val field = ComponentFields.animatable(data, setOf(name)).singleOrNull { it.name == name }
             requireNotNull(field) { "Missing animation field '$name' on '$id' at '${dest.path}'" }
             require((track.valueType.isBlank() || track.valueType == field.type.id) &&
                 track.acceptsSteps(field) &&

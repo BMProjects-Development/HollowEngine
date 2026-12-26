@@ -8,6 +8,7 @@ import ru.hollowhorizon.hollowengine.client.ui.style.UiGradientStop
 import ru.hollowhorizon.hollowengine.client.ui.style.UiPaint
 import ru.hollowhorizon.hollowengine.client.ui.style.UiRadialGradient
 import ru.hollowhorizon.hollowengine.client.ui.style.UiShadow
+import ru.hollowhorizon.hollowengine.common.utils.Color
 
 @Composable
 internal fun shapesDemo() {
@@ -28,8 +29,8 @@ internal fun shapesDemo() {
             centerY = 34.percent,
             radius = 76.percent,
             stops = listOf(
-                UiGradientStop(0f, UiColor(0.34f, 0.78f, 0.74f, 1f)),
-                UiGradientStop(1f, UiColor(0.16f, 0.24f, 0.45f, 1f)),
+                UiGradientStop(0f, Color(0.34f, 0.78f, 0.74f, 1f)),
+                UiGradientStop(1f, Color(0.16f, 0.24f, 0.45f, 1f)),
             ),
         )
     )
@@ -57,7 +58,7 @@ internal fun shapesDemo() {
                     drawShape(bevel, radial)
                     drawShape(
                         bevel,
-                        UiPaint.Color(UiColor(0.82f, 0.94f, 1f, 0.8f)),
+                        UiPaint.Color(Color(0.82f, 0.94f, 1f, 0.8f)),
                         UiDrawStyle.Stroke(2f),
                     )
                 }
@@ -75,8 +76,8 @@ internal fun shapesDemo() {
                 .clip(bevel)
                 .background(
                     122f, listOf(
-                        UiGradientStop(0f, UiColor(0.36f, 0.58f, 0.95f, 1f)),
-                        UiGradientStop(1f, UiColor(0.18f, 0.8f, 0.64f, 1f)),
+                        UiGradientStop(0f, Color(0.36f, 0.58f, 0.95f, 1f)),
+                        UiGradientStop(1f, Color(0.18f, 0.8f, 0.64f, 1f)),
                     )
                 )
         ) {
@@ -104,7 +105,7 @@ internal fun shapesDemo() {
                 .shape(
                     bevel,
                     fill = UiPaint.None,
-                    stroke = UiPaint.Color(UiColor(0.82f, 0.94f, 1f, 0.82f)),
+                    stroke = UiPaint.Color(Color(0.82f, 0.94f, 1f, 0.82f)),
                     strokeWidth = 2.px
                 )
         ) {
@@ -117,16 +118,16 @@ internal fun shapesDemo() {
                         paint = UiPaint.LinearGradient(
                             125f,
                             listOf(
-                                UiGradientStop(0f, UiColor(0.22f, 0.72f, 0.92f, 0.96f)),
-                                UiGradientStop(1f, UiColor(0.42f, 0.22f, 0.72f, 0.96f)),
+                                UiGradientStop(0f, Color(0.22f, 0.72f, 0.92f, 0.96f)),
+                                UiGradientStop(1f, Color(0.42f, 0.22f, 0.72f, 0.96f)),
                             ),
                         ),
                         radius = 28f,
-                        border = UiBorder(width = UiInsets.all(2.px), color = UiColor(0.88f, 0.96f, 1f)),
+                        border = UiBorder(width = UiInsets.all(2.px), color = Color(0.88f, 0.96f, 1f)),
                     )
                     drawRect(
                         rect = UiRect(18f, 88f, 152f, 18f),
-                        paint = UiPaint.Color(UiColor(0.08f, 0.12f, 0.2f, 0.72f)),
+                        paint = UiPaint.Color(Color(0.08f, 0.12f, 0.2f, 0.72f)),
                         radius = 9f,
                     )
                 },
@@ -140,7 +141,7 @@ internal fun shapesDemo() {
                 .shape(
                     wave,
                     fill = UiPaint.None,
-                    stroke = UiPaint.Color(UiColor(0.72f, 0.9f, 1f, 1f)),
+                    stroke = UiPaint.Color(Color(0.72f, 0.9f, 1f, 1f)),
                     strokeWidth = 5.px
                 )
         ) {
@@ -162,7 +163,7 @@ internal fun shapesDemo() {
             x = 650,
             y = 176,
             fill = UiPaint.None,
-            stroke = UiPaint.Color(UiColor(0.72f, 0.9f, 1f, 1f)),
+            stroke = UiPaint.Color(Color(0.72f, 0.9f, 1f, 1f)),
             strokeWidth = 2.px,
         )
         Box(
@@ -172,8 +173,8 @@ internal fun shapesDemo() {
                 .clip(svgHexagon)
                 .background(
                     135f, listOf(
-                        UiGradientStop(0f, UiColor(0.92f, 0.58f, 0.36f, 1f)),
-                        UiGradientStop(1f, UiColor(0.26f, 0.84f, 0.75f, 1f)),
+                        UiGradientStop(0f, Color(0.92f, 0.58f, 0.36f, 1f)),
+                        UiGradientStop(1f, Color(0.26f, 0.84f, 0.75f, 1f)),
                     )
                 )
         ) {
@@ -193,7 +194,7 @@ internal fun shapesDemo() {
                 .shape(
                     svgHexagon,
                     fill = UiPaint.None,
-                    stroke = UiPaint.Color(UiColor(0.94f, 1f, 0.9f, 0.84f)),
+                    stroke = UiPaint.Color(Color(0.94f, 1f, 0.9f, 0.84f)),
                     strokeWidth = 2.px
                 )
         ) {
@@ -206,7 +207,7 @@ internal fun shapesDemo() {
             width = 398,
             height = 88,
             fill = UiPaint.None,
-            stroke = UiPaint.Color(UiColor(1f, 0.86f, 0.42f, 1f)),
+            stroke = UiPaint.Color(Color(1f, 0.86f, 0.42f, 1f)),
             strokeWidth = 5.px,
         )
         SvgDemoCard(
@@ -220,20 +221,20 @@ internal fun shapesDemo() {
                     centerY = 34.percent,
                     radius = 72.percent,
                     stops = listOf(
-                        UiGradientStop(0f, UiColor(1f, 0.72f, 0.28f, 0.96f)),
-                        UiGradientStop(1f, UiColor(0.2f, 0.5f, 0.9f, 0.9f)),
+                        UiGradientStop(0f, Color(1f, 0.72f, 0.28f, 0.96f)),
+                        UiGradientStop(1f, Color(0.2f, 0.5f, 0.9f, 0.9f)),
                     ),
                 )
             ),
-            stroke = UiPaint.Color(UiColor(0.96f, 0.98f, 1f, 0.72f)),
+            stroke = UiPaint.Color(Color(0.96f, 0.98f, 1f, 0.72f)),
         )
         SvgDemoCard(
             label = "Existing text SVG",
             shape = nbtIcon,
             x = 20,
             y = 464,
-            fill = UiPaint.Color(UiColor(0.92f, 1f, 0.78f, 0.95f)),
-            stroke = UiPaint.Color(UiColor(0.12f, 0.16f, 0.22f, 0.72f)),
+            fill = UiPaint.Color(Color(0.92f, 1f, 0.78f, 0.95f)),
+            stroke = UiPaint.Color(Color(0.12f, 0.16f, 0.22f, 0.72f)),
             strokeWidth = 1.px,
         )
         SvgDemoCard(
@@ -244,11 +245,11 @@ internal fun shapesDemo() {
             fill = UiPaint.LinearGradient(
                 220f,
                 listOf(
-                    UiGradientStop(0f, UiColor(0.82f, 0.94f, 1f, 0.96f)),
-                    UiGradientStop(1f, UiColor(0.34f, 0.78f, 0.74f, 0.92f)),
+                    UiGradientStop(0f, Color(0.82f, 0.94f, 1f, 0.96f)),
+                    UiGradientStop(1f, Color(0.34f, 0.78f, 0.74f, 0.92f)),
                 ),
             ),
-            stroke = UiPaint.Color(UiColor(0.96f, 0.98f, 1f, 0.6f)),
+            stroke = UiPaint.Color(Color(0.96f, 0.98f, 1f, 0.6f)),
             strokeWidth = 1.px,
         )
         SvgDocumentDemoCard(
@@ -260,7 +261,7 @@ internal fun shapesDemo() {
                 offset = UiVec3(5f, 6f),
                 blur = 6f,
                 spread = 1f,
-                color = UiColor(0f, 0f, 0f, 0.75f),
+                color = Color(0f, 0f, 0f, 0.75f),
             ),
         )
         SvgDocumentDemoCard(
@@ -312,8 +313,8 @@ private fun SvgDemoCard(
     y: Int,
     width: Int = 188,
     height: Int = 126,
-    fill: UiPaint = UiPaint.Color(UiColor(0.82f, 0.94f, 1f, 0.9f)),
-    stroke: UiPaint? = UiPaint.Color(UiColor(0.96f, 0.98f, 1f, 0.62f)),
+    fill: UiPaint = UiPaint.Color(Color(0.82f, 0.94f, 1f, 0.9f)),
+    stroke: UiPaint? = UiPaint.Color(Color(0.96f, 0.98f, 1f, 0.62f)),
     strokeWidth: UiLength = 1.px,
 ) {
     SvgSample(label, x, y, width, height, Modifier.shape(shape, fill, stroke, strokeWidth))

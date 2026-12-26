@@ -4,6 +4,7 @@ import androidx.compose.runtime.Composable
 import ru.hollowhorizon.hollowengine.client.ui.*
 import ru.hollowhorizon.hollowengine.client.ui.style.DefaultUiFontSize
 import ru.hollowhorizon.hollowengine.client.ui.text.Shadow
+import ru.hollowhorizon.hollowengine.common.utils.Color
 
 /**
  * The editor of a code file: a multi-caret field with line numbers, folds, markers and indent guides, which indents
@@ -58,7 +59,7 @@ fun UiCodeEditor(
 /** The font of code and logs; the rest of the interface keeps the game's own. */
 const val UiCodeFontFamily = "hollowengine:fonts/jetbrains_mono_nl.ttf"
 
-private val CodeEditorCaretColor = UiColor(0.941f, 0.965f, 1f, 1f)
-private val CodeEditorSelectionColor = UiColor(0.373f, 0.549f, 0.804f, 0.46f)
-private val CodeEditorLineNumberColor = UiColor(0.333f, 0.376f, 0.439f, 1f)
-private val CodeEditorIndentGuideColor = UiColor(0.408f, 0.459f, 0.533f, 0.22f)
+private val CodeEditorCaretColor = Color(0.941f, 0.965f, 1f, 1f)
+private val CodeEditorSelectionColor = Color(0.373f, 0.549f, 0.804f, 0.46f)
+private val CodeEditorLineNumberColor = Color(0.333f, 0.376f, 0.439f, 1f)
+private val CodeEditorIndentGuideColor = Color(0.408f, 0.459f, 0.533f, 0.22f)

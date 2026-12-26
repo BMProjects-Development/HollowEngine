@@ -8,13 +8,13 @@ import net.minecraft.resources.ResourceLocation
 import net.minecraft.world.entity.Entity
 import ru.hollowhorizon.hollowengine.api.Registerable
 import ru.hollowhorizon.hollowengine.api.Syncable
-import ru.hollowhorizon.hollowengine.client.ui.UiColor
 import ru.hollowhorizon.hollowengine.client.ui.style.UiImageFit
 import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorNotAnimated
 import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorWidget
 import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorWidgets
 import ru.hollowhorizon.hollowengine.common.scene.*
 import ru.hollowhorizon.hollowengine.common.ui.HudPlacement
+import ru.hollowhorizon.hollowengine.common.utils.Color
 import java.util.UUID
 
 /** A null resolution follows the viewport. Logical dimensions are independent of the world scale. */
@@ -29,7 +29,7 @@ class UiSurface(
     var fit: UiImageFit = UiImageFit.CONTAIN,
     var theme: String? = null,
     var stylesheet: String? = null,
-    var background: UiColor? = null,
+    var background: Color? = null,
     var refreshRate: Float? = null,
 ) : Component(), SceneScope, TextureProvider {
     override fun texture(output: String, context: TextureContext) = if (output in textureOutputs) context.surface(this) else null

@@ -22,7 +22,7 @@ internal class UiPaintBufferEncoder(
             is UiResolvedPaint.Color -> {
                 val color = paint.color
                 paints.add(PaintSolid, 0f, 0f, opacity)
-                paints.add(color.red, color.green, color.blue, color.alpha)
+                paints.add(color.r, color.g, color.b, color.a)
                 paints.add(width, height, 0f, 0f)
                 paints.add(0f, 0f, 0f, 0f)
             }
@@ -69,7 +69,7 @@ internal class UiPaintBufferEncoder(
     private fun appendStops(source: List<UiGradientStop>) {
         for (stop in source) {
             val color = stop.color
-            stops.add(color.red, color.green, color.blue, color.alpha)
+            stops.add(color.r, color.g, color.b, color.a)
             stops.add(stop.offset, 0f, 0f, 0f)
         }
     }

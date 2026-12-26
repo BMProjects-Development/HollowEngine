@@ -8,12 +8,12 @@ import org.lwjgl.opengl.GL15
 import org.lwjgl.opengl.GL20
 import org.lwjgl.opengl.GL30
 import ru.hollowhorizon.hollowengine.bridge.mixins.client.ShaderInstanceAccessor
-import ru.hollowhorizon.hollowengine.client.ui.UiColor
 import ru.hollowhorizon.hollowengine.client.ui.UiVec3
 import ru.hollowhorizon.hollowengine.client.ui.text.GlyphEdgeSoftness
 import ru.hollowhorizon.hollowengine.client.ui.text.UiGlyphAtlasPage
 import ru.hollowhorizon.hollowengine.client.ui.text.UiGlyphSampling
 import ru.hollowhorizon.hollowengine.common.registry.ModShaders
+import ru.hollowhorizon.hollowengine.common.utils.Color
 import java.nio.FloatBuffer
 
 /** Consecutive MSDF glyphs sharing an atlas are uploaded and drawn as one streaming GPU batch. */
@@ -43,7 +43,7 @@ internal class UiMsdfTextBatch : AutoCloseable {
         v0: Float,
         u1: Float,
         v1: Float,
-        color: UiColor,
+        color: Color,
     ) {
         val nextState = State(
             texture = page.textureId,
@@ -140,8 +140,8 @@ internal class UiMsdfTextBatch : AutoCloseable {
         GL20.glEnableVertexAttribArray(location)
     }
 
-    private fun appendVertex(point: UiVec3, u: Float, v: Float, color: UiColor) {
-        vertices.add(point.x, point.y, point.z, u, v, color.red, color.green, color.blue, color.alpha)
+    private fun appendVertex(point: UiVec3, u: Float, v: Float, color: Color) {
+        vertices.add(point.x, point.y, point.z, u, v, color.r, color.g, color.b, color.a)
     }
 
     private fun clear() {

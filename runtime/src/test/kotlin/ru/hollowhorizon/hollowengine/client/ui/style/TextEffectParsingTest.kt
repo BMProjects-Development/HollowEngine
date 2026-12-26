@@ -29,8 +29,8 @@ class TextEffectParsingTest {
         val underline = parseTextEffect("underline(0.09, 0.04, #FF5555)") as Underline
         assertEquals(0.09f, underline.thickness)
         assertEquals(0.04f, underline.offset)
-        assertEquals(1f, underline.color?.red)
-        assertEquals(0.33333334f, underline.color?.green)
+        assertEquals(1f, underline.color?.r)
+        assertEquals(0.33333334f, underline.color?.g)
     }
 
     @Test

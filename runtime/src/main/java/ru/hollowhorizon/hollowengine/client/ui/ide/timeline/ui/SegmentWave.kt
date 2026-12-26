@@ -6,6 +6,7 @@ import ru.hollowhorizon.hollowengine.client.ui.ide.timeline.SegmentWaveform
 import ru.hollowhorizon.hollowengine.client.ui.ide.timeline.TimelineSegment
 import ru.hollowhorizon.hollowengine.client.ui.layout.UiRect
 import ru.hollowhorizon.hollowengine.client.ui.style.UiPaint
+import ru.hollowhorizon.hollowengine.common.utils.Color
 import kotlin.math.ceil
 import kotlin.math.floor
 import kotlin.math.max
@@ -14,7 +15,7 @@ import kotlin.math.sqrt
 @Composable
 internal fun SegmentWave(
     wave: SegmentWaveform, segment: TimelineSegment, width: Float, height: Float, pixels: Float,
-    visibleTimes: ClosedFloatingPointRange<Float>, color: UiColor,
+    visibleTimes: ClosedFloatingPointRange<Float>, color: Color,
 ) {
     // Clip in segment-local pixels so scrolling changes the draw range without shifting the samples.
     val first = max(1, floor((visibleTimes.start - segment.start) * pixels).toInt())

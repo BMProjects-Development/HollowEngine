@@ -10,6 +10,7 @@ import ru.hollowhorizon.hollowengine.client.ui.style.UiPaint
 import ru.hollowhorizon.hollowengine.client.ui.widgets.ColorPicker
 import ru.hollowhorizon.hollowengine.client.ui.widgets.ColorPickerWidth
 import ru.hollowhorizon.hollowengine.client.ui.widgets.NumberField
+import ru.hollowhorizon.hollowengine.common.utils.Color
 import java.util.*
 import kotlin.math.roundToInt
 
@@ -77,7 +78,7 @@ internal fun GraphNumber(
 @Composable
 private fun ColorSwatch(id: String, values: List<Float>, actions: ShaderFieldActions, onChange: (List<Float>) -> Unit) {
     var anchor by remember(id) { mutableStateOf<UiRect?>(null) }
-    val color = UiColor(values[0], values[1], values[2], values.getOrElse(3) { 1f })
+    val color = Color(values[0], values[1], values[2], values.getOrElse(3) { 1f })
     Box(
         id = id,
         tags = listOf("gn-swatch"),
@@ -110,7 +111,7 @@ private fun ColorSwatch(id: String, values: List<Float>, actions: ShaderFieldAct
                 showAlpha = values.size == 4,
                 onValueChange = { picked ->
                     onChange(
-                        listOf(picked.red, picked.green, picked.blue, picked.alpha).take(values.size).map(::rounded)
+                        listOf(picked.r, picked.g, picked.b, picked.a).take(values.size).map(::rounded)
                     )
                 },
             )
@@ -125,8 +126,8 @@ private fun ColorSwatch(id: String, values: List<Float>, actions: ShaderFieldAct
     }
 }
 
-private fun UiColor.clamped() =
-    UiColor(red.coerceIn(0f, 1f), green.coerceIn(0f, 1f), blue.coerceIn(0f, 1f), alpha.coerceIn(0f, 1f))
+private fun Color.clamped() =
+    Color(r.coerceIn(0f, 1f), g.coerceIn(0f, 1f), b.coerceIn(0f, 1f), a.coerceIn(0f, 1f))
 
 internal fun formatValue(value: Float): String =
     if (value == value.toInt().toFloat()) value.toInt().toString() else "%.3f".format(Locale.ROOT, value).trimEnd('0')

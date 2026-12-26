@@ -4,8 +4,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import ru.hollowhorizon.hollowengine.client.history.UndoHistory
-import ru.hollowhorizon.hollowengine.client.ui.UiColor
 import ru.hollowhorizon.hollowengine.client.ui.widgets.UiDropdownItem
+import ru.hollowhorizon.hollowengine.common.utils.Color
 
 /** One pin of a placed node, where it sits in graph units. */
 data class GraphPin(val node: String, val name: String, val output: Boolean, val x: Float, val y: Float)
@@ -60,16 +60,16 @@ data class GraphMenu(val x: Float, val y: Float, val items: List<UiDropdownItem>
  * A link as the canvas draws it. [key] tells it apart in a [GraphSelection] and in [GraphEditorModel]; a [dashed]
  * one carries what may be missing.
  */
-class GraphLinkView(val key: Any, val from: GraphPin, val to: GraphPin, val color: UiColor, val dashed: Boolean = false)
+class GraphLinkView(val key: Any, val from: GraphPin, val to: GraphPin, val color: Color, val dashed: Boolean = false)
 
 /** An open group: the frame around its nodes and what its title bar shows. */
-class GraphFrameView(val id: String, val title: String, val color: UiColor, val rect: GraphRect)
+class GraphFrameView(val id: String, val title: String, val color: Color, val rect: GraphRect)
 
 /** A collapsed group, drawn as one node with a pin for each link that crosses it. */
 class GraphCardView(
     val id: String,
     val title: String,
-    val color: UiColor,
+    val color: Color,
     val rect: GraphRect,
     val inputs: List<GraphPin>,
     val outputs: List<GraphPin>,
@@ -84,7 +84,7 @@ class GraphCardView(
         fun of(
             id: String,
             title: String,
-            color: UiColor,
+            color: Color,
             around: GraphRect,
             entering: List<Pair<String, String>>,
             leaving: List<Pair<String, String>>,
@@ -163,7 +163,7 @@ interface GraphEditorModel {
     fun moveNodes(positions: Map<String, Pair<Float, Float>>)
 
     /** The color of what [pin] carries, for the link drawn from it. */
-    fun pinColor(pin: GraphPin): UiColor
+    fun pinColor(pin: GraphPin): Color
 
     /** What [pin] carries, in words, shown when the pointer is on it. */
     fun pinTooltip(pin: GraphPin): String? = null

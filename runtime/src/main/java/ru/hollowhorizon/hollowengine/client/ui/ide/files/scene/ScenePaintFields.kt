@@ -8,9 +8,10 @@ import ru.hollowhorizon.hollowengine.client.ui.style.*
 import ru.hollowhorizon.hollowengine.client.ui.widgets.*
 import ru.hollowhorizon.hollowengine.common.scene.*
 import ru.hollowhorizon.hollowengine.common.ui.scene.*
+import ru.hollowhorizon.hollowengine.common.utils.Color
 import java.util.UUID
 
-private val defaultStops = listOf(UiGradientStop(0f, UiColor.White), UiGradientStop(1f, UiColor(0f, 0f, 0f)))
+private val defaultStops = listOf(UiGradientStop(0f, Color.WHITE), UiGradientStop(1f, Color.BLACK))
 
 @Composable
 internal fun PaintFields(state: SceneEditorState, node: SceneObject, id: UUID, spec: ComponentConfig) {
@@ -34,7 +35,7 @@ internal fun PaintFields(state: SceneEditorState, node: SceneObject, id: UUID, s
     var open by remember(id) { mutableStateOf(false) }
     UiDropdown("paint-$id", surfaceText(kind), open, { open = it }, listOf(
         "inherit" to null, "no_paint" to UiPaint.None,
-        "color" to UiPaint.Color(stops.firstOrNull()?.color ?: UiColor.White),
+        "color" to UiPaint.Color(stops.firstOrNull()?.color ?: Color.WHITE),
         "linear" to UiPaint.LinearGradient(0f, stops),
         "radial" to UiPaint.RadialGradient(UiRadialGradient(stops = stops)),
         "texture" to UiPaint.Image(""), "graph" to UiPaint.Shader(""),
@@ -107,7 +108,7 @@ private fun ColorStops(id: UUID, stops: List<UiGradientStop>, change: (List<UiGr
     }
 }
 
-internal val defaultShadow = UiShadow(UiVec3(0f, 2f), blur = 4f, color = UiColor(0f, 0f, 0f, 0.4f))
+internal val defaultShadow = UiShadow(UiVec3(0f, 2f), blur = 4f, color = Color(0f, 0f, 0f, 0.4f))
 
 @Composable
 internal fun ShadowFields(state: SceneEditorState, node: SceneObject, id: UUID, spec: ComponentConfig) {

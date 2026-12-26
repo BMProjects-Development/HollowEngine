@@ -1,10 +1,10 @@
 package ru.hollowhorizon.hollowengine.common.utils
 
+import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.JsonNames
 import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorWidget
 import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorWidgets
-import ru.hollowhorizon.hollowengine.common.utils.Color.Companion.GAMMA_LINEAR_TO_sRGB
-import ru.hollowhorizon.hollowengine.common.utils.Color.Companion.GAMMA_sRGB_TO_LINEAR
 import ru.hollowhorizon.hollowengine.common.utils.math.MutableVec4f
 import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
 import ru.hollowhorizon.hollowengine.common.utils.math.Vec4f
@@ -13,13 +13,15 @@ import ru.hollowhorizon.hollowengine.common.utils.math.toDeg
 import ru.hollowhorizon.hollowengine.common.utils.math.toRad
 import kotlin.math.*
 
+/** Straight RGBA components. Use [snapshot] before retaining a reusable [MutableColor]. */
+@OptIn(ExperimentalSerializationApi::class)
 @Serializable
 @EditorWidget(EditorWidgets.COLOR)
 open class Color(
-    open val r: Float = 1f,
-    open val g: Float = 1f,
-    open val b: Float = 1f,
-    open val a: Float = 1f,
+    @JsonNames("red") open val r: Float = 1f,
+    @JsonNames("green") open val g: Float = 1f,
+    @JsonNames("blue") open val b: Float = 1f,
+    @JsonNames("alpha") open val a: Float = 1f,
 ) {
 
     val rgb: Vec3f
@@ -29,6 +31,40 @@ open class Color(
     constructor(rgb: Vec3f, a: Float) : this(rgb.x, rgb.y, rgb.z, a)
 
     fun copy(r: Float = this.r, g: Float = this.g, b: Float = this.b, a: Float = this.a): Color = Color(r, g, b, a)
+
+    internal val isImmutable: Boolean get() = javaClass == Color::class.java
+
+    /** Keeps mutable channel values from changing after publication. */
+    fun snapshot(): Color = if (isImmutable) this else copy()
+
+    fun mulAlpha(factor: Float): Color = if (factor == 1f) snapshot() else copy(a = a * factor)
+
+    fun tintedBy(tint: Color): Color =
+        if (tint == WHITE) snapshot() else Color(r * tint.r, g * tint.g, b * tint.b, a * tint.a)
+
+    /** Interpolates in premultiplied alpha so fading from transparent keeps the target hue. */
+    fun interpolate(to: Color, progress: Float): Color {
+        val alpha = a + (to.a - a) * progress
+        if (alpha <= MIN_PREMULTIPLIED_ALPHA) {
+            return Color(r + (to.r - r) * progress, g + (to.g - g) * progress, b + (to.b - b) * progress, alpha)
+        }
+        fun channel(from: Float, target: Float) = (from * a + (target * to.a - from * a) * progress) / alpha
+        return Color(channel(r, to.r), channel(g, to.g), channel(b, to.b), alpha)
+    }
+
+    /** Composites this foreground over [base] and returns straight RGBA. */
+    fun over(base: Color): Color {
+        val remaining = base.a * (1f - a)
+        val alpha = a + remaining
+        if (alpha <= MIN_PREMULTIPLIED_ALPHA) return TRANSPARENT
+        fun channel(top: Float, bottom: Float) = (top * a + bottom * remaining) / alpha
+        return Color(channel(r, base.r), channel(g, base.g), channel(b, base.b), alpha)
+    }
+
+    fun toArgb(): Int {
+        fun channel(value: Float) = (value.coerceIn(0f, 1f) * 255f + 0.5f).toInt()
+        return (channel(a) shl 24) or (channel(r) shl 16) or (channel(g) shl 8) or channel(b)
+    }
 
     /**
      * Linearly interpolates this and another color and returns the result as an (optionally provided)
@@ -85,37 +121,21 @@ open class Color(
         return result.set(r.pow(gamma), g.pow(gamma), b.pow(gamma), a)
     }
 
-    /**
-     * Translates this color from Srgb into HSV color space.
-     */
-    fun toHsv(): Hsv {
-        val min = min(r, min(g, b)).clamp()
-        val max = max(r, max(g, b)).clamp()
-
-        // value
-        val v = max
-
-        val delta = max - min
-        return if (delta < 0.001f) {
-            // saturation is 0, hue is undefined (we set it to 0)
-            Hsv(0f, 0f, v)
-        } else {
-            // saturation
-            val s = delta / max
-
-            // hue
-            var h = 60f * if (r >= max) {
-                (g.clamp() - b.clamp()) / delta
-            } else if (g >= max) {
-                2f + (b.clamp() - r.clamp()) / delta
-            } else {
-                4f + (r.clamp() - g.clamp()) / delta
-            }
-            if (h < 0f) {
-                h += 360f
-            }
-            Hsv(h, s, v)
+    /** Converts sRGB to HSV, treating chroma below [minChroma] as gray. */
+    @JvmOverloads
+    fun toHsv(minChroma: Float = 0.001f): Hsv {
+        val red = r.clamp()
+        val green = g.clamp()
+        val blue = b.clamp()
+        val value = maxOf(red, green, blue)
+        val delta = value - minOf(red, green, blue)
+        if (delta == 0f || delta < minChroma) return Hsv(0f, 0f, value)
+        val hue = when (value) {
+            red -> ((green - blue) / delta).mod(6f)
+            green -> (blue - red) / delta + 2f
+            else -> (red - green) / delta + 4f
         }
+        return Hsv(hue * 60f, delta / value, value)
     }
 
     /**
@@ -138,15 +158,9 @@ open class Color(
      * "rrggbb" (if inclAlpha is false).
      */
     fun toHexString(inclAlpha: Boolean = true): String {
-        var hr = (r * 255).roundToInt().clamp(0, 255).toString(16)
-        var hg = (g * 255).roundToInt().clamp(0, 255).toString(16)
-        var hb = (b * 255).roundToInt().clamp(0, 255).toString(16)
-        var ha = (a * 255).roundToInt().clamp(0, 255).toString(16)
-        if (hr.length == 1) hr = "0$hr"
-        if (hg.length == 1) hg = "0$hg"
-        if (hb.length == 1) hb = "0$hb"
-        if (ha.length == 1) ha = "0$ha"
-        return if (inclAlpha) "$hr$hg$hb$ha" else "$hr$hg$hb"
+        val argb = toArgb()
+        val packed = if (inclAlpha) argb.rotateLeft(8) else argb and 0xFFFFFF
+        return packed.toUInt().toString(16).padStart(if (inclAlpha) 8 else 6, '0')
     }
 
     fun toVec4f(): Vec4f = Vec4f(r, g, b, a)
@@ -155,10 +169,6 @@ open class Color(
 
     override fun toString(): String = "($r, $g, $b, $a)"
 
-    /**
-     * Checks vector components for equality (using '==' operator). For better numeric stability consider using
-     * [isFuzzyEqual].
-     */
     override fun equals(other: Any?): Boolean {
         if (this === other) return true
         if (other !is Color) return false
@@ -166,18 +176,20 @@ open class Color(
     }
 
     override fun hashCode(): Int {
-        var result = r.hashCode()
-        result = 31 * result + g.hashCode()
-        result = 31 * result + b.hashCode()
-        result = 31 * result + a.hashCode()
-        return result
+        fun channel(value: Float) = if (value == 0f) 0 else value.hashCode()
+        var result = channel(r)
+        result = 31 * result + channel(g)
+        result = 31 * result + channel(b)
+        return 31 * result + channel(a)
     }
 
     companion object {
+        private const val MIN_PREMULTIPLIED_ALPHA = 1e-4f
         const val GAMMA_sRGB_TO_LINEAR = 2.2f
         const val GAMMA_LINEAR_TO_sRGB = 1f / 2.2f
 
-        val ZERO = Color(0.0f, 0.0f, 0.0f, 0.0f)
+        val TRANSPARENT = Color(0f, 0f, 0f, 0f)
+        val ZERO = TRANSPARENT
         val BLACK = Color(0.0f, 0.0f, 0.0f, 1.0f)
         val DARK_GRAY = Color(0.25f, 0.25f, 0.25f, 1.0f)
         val GRAY = Color(0.5f, 0.5f, 0.5f, 1.0f)
@@ -209,92 +221,37 @@ open class Color(
         val DARK_MAGENTA = Color(0.5f, 0.0f, 0.5f, 1.0f)
         val DARK_ORANGE = Color(0.5f, 0.25f, 0.0f, 1.0f)
 
-        /**
-         * Parses the given hex string to a [Color]. Valid hex strings may have an optional leading '#' followed by up
-         * to 8 hex characters, containing the r, g, b, a values.
-         */
+        fun fromArgb(argb: Int): Color = Color(
+            r = (argb ushr 16 and 0xFF) / 255f,
+            g = (argb ushr 8 and 0xFF) / 255f,
+            b = (argb and 0xFF) / 255f,
+            a = (argb ushr 24) / 255f,
+        )
+
+        /** Reads up to eight RGBA digits, optionally prefixed with '#'. Short forms repeat each digit. */
         fun fromHex(hex: String): Color {
-            if (hex.isEmpty()) {
-                return BLACK
+            if (hex.isEmpty()) return BLACK
+            val digits = hex.removePrefix("#").take(8)
+            require(digits.isNotEmpty()) { "Invalid color code: $hex" }
+            val width = if (digits.length <= 4) 1 else 2
+            fun channel(index: Int, default: Float = 0f): Float {
+                val start = index * width
+                if (start >= digits.length) return default
+                val high = digits[start].digitToInt(16)
+                if (width == 1) return (high * 17) / 255f
+                if (start == digits.lastIndex) return high / 255f
+                return (high * 16 + digits[start + 1].digitToInt(16)) / 255f
             }
-
-            var str = hex
-            if (str[0] == '#') {
-                str = str.substring(1)
-            }
-            if (str.length > 8) {
-                str = str.substring(0, 8)
-            }
-
-            val r: Float
-            var g = 0f
-            var b = 0f
-            var a = 1f
-            try {
-                when (str.length) {
-                    1 -> {
-                        val r4 = str.toInt(16)
-                        r = (r4 or (r4 shl 4)) / 255f
-                    }
-                    2 -> {
-                        val r4 = str.substring(0, 1).toInt(16)
-                        val g4 = str.substring(1, 2).toInt(16)
-                        r = (r4 or (r4 shl 4)) / 255f
-                        g = (g4 or (g4 shl 4)) / 255f
-                    }
-                    3 -> {
-                        val r4 = str.substring(0, 1).toInt(16)
-                        val g4 = str.substring(1, 2).toInt(16)
-                        val b4 = str.substring(2, 3).toInt(16)
-                        r = (r4 or (r4 shl 4)) / 255f
-                        g = (g4 or (g4 shl 4)) / 255f
-                        b = (b4 or (b4 shl 4)) / 255f
-
-                    }
-                    4 -> {
-                        val r4 = str.substring(0, 1).toInt(16)
-                        val g4 = str.substring(1, 2).toInt(16)
-                        val b4 = str.substring(2, 3).toInt(16)
-                        val a4 = str.substring(2, 3).toInt(16)
-                        r = (r4 or (r4 shl 4)) / 255f
-                        g = (g4 or (g4 shl 4)) / 255f
-                        b = (b4 or (b4 shl 4)) / 255f
-                        a = (a4 or (a4 shl 4)) / 255f
-
-                    }
-                    5 -> {
-                        r = str.substring(0, 2).toInt(16) / 255f
-                        g = str.substring(2, 4).toInt(16) / 255f
-                        b = str.substring(4, 5).toInt(16) / 255f
-                    }
-                    6 -> {
-                        // parse rgb
-                        r = str.substring(0, 2).toInt(16) / 255f
-                        g = str.substring(2, 4).toInt(16) / 255f
-                        b = str.substring(4, 6).toInt(16) / 255f
-                    }
-                    else -> {
-                        // parse rgba
-                        r = str.substring(0, 2).toInt(16) / 255f
-                        g = str.substring(2, 4).toInt(16) / 255f
-                        b = str.substring(4, 6).toInt(16) / 255f
-                        a = str.substring(6).toInt(16) / 255f
-                    }
-                }
-            } catch (e: NumberFormatException) {
-                throw IllegalArgumentException("Invalid color code: $hex", e)
-            }
-            return Color(r, g, b, a)
+            return Color(channel(0), channel(1), channel(2), channel(3, 1f))
         }
 
-        fun fromHexOrNull(hex: String): Color? {
-            return try {
-                fromHex(hex)
-            } catch (e: Exception) {
-                null
-            }
+        fun fromHexOrNull(hex: String): Color? = try {
+            fromHex(hex)
+        } catch (_: IllegalArgumentException) {
+            null
         }
     }
+
     /**
      * Color in HSV (hue, saturation, value) color space. Hue is in degrees (range: 0..360), saturation and value
      * are normalized (range: 0..1).

@@ -14,6 +14,7 @@ import ru.hollowhorizon.hollowengine.client.ui.layout.invalidateLayout
 import ru.hollowhorizon.hollowengine.client.ui.style.*
 import ru.hollowhorizon.hollowengine.client.ui.text.Shadow
 import ru.hollowhorizon.hollowengine.client.ui.widgets.*
+import ru.hollowhorizon.hollowengine.common.utils.Color
 import kotlin.coroutines.CoroutineContext
 import kotlin.math.roundToInt
 import kotlin.time.Duration.Companion.seconds
@@ -156,7 +157,7 @@ class HollowUiComposition(
                 nextComposition.setContent {
                     Box(
                         modifier = Modifier.size(100.percent, 100.percent)
-                            .background(UiColor(0.08f, 0.08f, 0.1f, 0.92f))
+                            .background(Color(0.08f, 0.08f, 0.1f, 0.92f))
                             .padding(16.px),
                     ) {
                         Column(
@@ -164,13 +165,13 @@ class HollowUiComposition(
                         ) {
                             Text(
                                 error.message ?: error::class.java.simpleName,
-                                modifier = Modifier.fontSize(11f).foreground(UiColor(0.95f, 0.45f, 0.45f, 1f)),
+                                modifier = Modifier.fontSize(11f).foreground(Color(0.95f, 0.45f, 0.45f, 1f)),
                             )
                             if (original != null) {
                                 Box(
                                     modifier = Modifier.input(hoverable = true, clickable = true)
                                         .cursor(UiCursorShape.HAND)
-                                        .background(UiColor(0.24f, 0.37f, 0.56f, 1f))
+                                        .background(Color(0.24f, 0.37f, 0.56f, 1f))
                                         .padding(10.px, 5.px)
                                         .onClick {
                                             failureTimestamps.clear()
@@ -474,7 +475,7 @@ fun Slider(
                 Box(
                     tags = listOf("slider-thumb"),
                     modifier = Modifier.size(SliderThumbSize.px, SliderThumbSize.px).align(vertical = UiAlign.CENTER)
-                        .position((fraction * 100f).percent - SliderThumbRadius.px, 0.px).background(UiColor.White)
+                        .position((fraction * 100f).percent - SliderThumbRadius.px, 0.px).background(Color.WHITE)
                         .border(1.px, WidgetThumbBorderColor, radius = SliderThumbRadius),
                 )
             }
@@ -525,7 +526,7 @@ fun Checkbox(
             Box(
                 tags = listOf("checkbox-mark"),
                 modifier = Modifier.size(12.px, 12.px).align(vertical = UiAlign.CENTER)
-                    .position((2f + 12f * progress).px, 0.px).background(UiColor.White).borderRadius(6f),
+                    .position((2f + 12f * progress).px, 0.px).background(Color.WHITE).borderRadius(6f),
             )
         }
 
@@ -535,7 +536,7 @@ fun Checkbox(
                 id = id,
                 tags = tags + "checkbox",
                 modifier = base.size(16.px, 16.px).borderRadius(if (circle) 8f else 3f)
-                    .background(UiColor.Transparent.interpolate(WidgetAccentColor, progress))
+                    .background(Color.TRANSPARENT.interpolate(WidgetAccentColor, progress))
                     .border(1.px, WidgetCheckboxBorderColor, radius = if (circle) 8f else 3f)
                     .then(modifier ?: Modifier),
             ) {
@@ -543,7 +544,7 @@ fun Checkbox(
                     Box(
                         tags = listOf("checkbox-mark"),
                         modifier = Modifier.size(8.px, 8.px).align(UiAlign.CENTER, UiAlign.CENTER).opacity(progress)
-                            .background(UiColor.White).borderRadius(if (circle) 4f else 2f),
+                            .background(Color.WHITE).borderRadius(if (circle) 4f else 2f),
                     )
                 }
             }
@@ -564,20 +565,20 @@ private fun normalizeSlider(raw: Float, min: Float, max: Float, step: Float): Fl
 private const val PopupAppearMillis = 90L
 private const val PopupAppearRise = 4f
 
-private val SliderTrackColor = UiColor(0.24f, 0.27f, 0.32f, 1f)
+private val SliderTrackColor = Color(0.24f, 0.27f, 0.32f, 1f)
 private const val SliderThumbSize = 12f
 private const val SliderThumbRadius = SliderThumbSize / 2f
 private const val CheckboxToggleMillis = 140L
-private val CheckboxTrackColor = UiColor(0.24f, 0.27f, 0.32f, 1f)
+private val CheckboxTrackColor = Color(0.24f, 0.27f, 0.32f, 1f)
 
 private sealed interface HssShadowResolution {
     data object Inherit : HssShadowResolution
     data class Override(val shadow: Shadow?) : HssShadowResolution
 }
 
-private val WidgetAccentColor = UiColor(0.36f, 0.62f, 0.95f, 1f)
-private val WidgetThumbBorderColor = UiColor(0.06f, 0.07f, 0.08f, 0.45f)
-private val WidgetCheckboxBorderColor = UiColor(0.55f, 0.6f, 0.68f, 1f)
+private val WidgetAccentColor = Color(0.36f, 0.62f, 0.95f, 1f)
+private val WidgetThumbBorderColor = Color(0.06f, 0.07f, 0.08f, 0.45f)
+private val WidgetCheckboxBorderColor = Color(0.55f, 0.6f, 0.68f, 1f)
 
 /**
  * Value/onChange convenience wrapper over [EditableTextField]: owns a [TextFieldState], mirrors
@@ -605,8 +606,8 @@ fun TextField(
     fontSize: Float = DefaultUiFontSize,
     fontFamily: String? = null,
     textShadow: Shadow? = Shadow(offsetX = 1f, offsetY = 1f),
-    caretColor: UiColor? = null,
-    selectionColor: UiColor? = null,
+    caretColor: Color? = null,
+    selectionColor: Color? = null,
     state: TextFieldState? = null,
     id: String? = null,
     tags: Iterable<String> = emptyList(),

@@ -51,7 +51,7 @@ fun VfxColorRow(
                     .tooltipOnHover(vfxText(if (recording) "driven_record_hint" else "driven_hint"))
                     .drawBehind(key = shown) {
                         drawChecker(size.width, size.height)
-                        drawRect(UiPaint.Color(shown.toUi()), radius = 3f)
+                        drawRect(UiPaint.Color(shown), radius = 3f)
                     }.onClick { event ->
                         open = !open
                         focus(property)
@@ -63,12 +63,8 @@ fun VfxColorRow(
         if (open) {
             Popup(anchorBounds = anchor, id = "vfx-color-popup", tags = listOf("vfx-popup"), onDismiss = { open = false }) {
                 ColorPicker(
-                    value = shown.toUi(),
-                    onValueChange = { picked ->
-                        val was = shown.channels()
-                        val now = picked.toColor().channels()
-                        driven.write(now.indices.filter { now[it] != was[it] }.associateWith { now[it] })
-                    },
+                    value = shown,
+                    onValueChange = { picked -> driven.writeColor(shown, picked) },
                 )
             }
         }
@@ -112,8 +108,8 @@ fun VfxColorRow(
     ) {
         when (value) {
             is VfxColorValue.Solid -> ColorPicker(
-                value = value.color.toUi(),
-                onValueChange = { onChange(VfxColorValue.Solid(it.toColor())) },
+                value = value.color.snapshot(),
+                onValueChange = { onChange(VfxColorValue.Solid(it)) },
             )
 
             is VfxColorValue.Gradient -> GradientEditor(value, onChange)
@@ -138,13 +134,14 @@ private fun GradientEditor(value: VfxColorValue.Gradient, onChange: (VfxColorVal
             }
         }
         value.gradient.stops.forEachIndexed { index, stop ->
+            val color = stop.color.snapshot()
             Row(modifier = Modifier.size(100.percent).gap(3.px).alignItems(vertical = UiAlign.CENTER)) {
                 Box(
                     id = "vfx-gradient-stop-$index",
                     modifier = Modifier.size(PaletteWidth.px, CurveCellHeight.px)
                         .input(hoverable = true, clickable = true).cursor(UiCursorShape.HAND)
-                        .drawBehind(key = stop.color to (index == editing)) {
-                            drawRect(UiPaint.Color(stop.color.toUi()), radius = 3f)
+                        .drawBehind(key = color to (index == editing)) {
+                            drawRect(UiPaint.Color(color), radius = 3f)
                             if (index == editing) {
                                 drawRect(UiRect(0f, size.height - 2f, size.width, 2f), UiPaint.Color(Accent))
                             }
@@ -173,12 +170,12 @@ private fun GradientEditor(value: VfxColorValue.Gradient, onChange: (VfxColorVal
         }
         value.gradient.stops.getOrNull(editing)?.let { stop ->
             ColorPicker(
-                value = stop.color.toUi(),
+                value = stop.color.snapshot(),
                 onValueChange = { picked ->
                     onChange(
                         value.copy(
                             gradient = value.gradient.withStop(
-                                editing, stop.copy(color = picked.toColor())
+                                editing, stop.copy(color = picked)
                             )
                         )
                     )
@@ -199,7 +196,7 @@ private fun ColorPalette(value: VfxColorValue, modifier: Modifier, onClick: () -
 
                 drawChecker(width, height)
                 when (value) {
-                    is VfxColorValue.Solid -> drawRect(UiPaint.Color(value.color.toUi()), radius = 3f)
+                    is VfxColorValue.Solid -> drawRect(UiPaint.Color(value.color.snapshot()), radius = 3f)
 
                     is VfxColorValue.Gradient -> {
                         val steps = 32
@@ -208,7 +205,7 @@ private fun ColorPalette(value: VfxColorValue, modifier: Modifier, onClick: () -
                             val stop = value.gradient.colorAt(step.toFloat() / (steps - 1))
                             drawRect(
                                 UiRect(step * columnWidth, 0f, maxOf(columnWidth, 1f), height),
-                                UiPaint.Color(stop.toUi()),
+                                UiPaint.Color(stop.snapshot()),
                             )
                         }
                     }
@@ -280,12 +277,19 @@ private fun ColorGradient.withStop(index: Int, stop: ColorGradientStop): ColorGr
 
 private fun ColorGradient.withoutStop(index: Int): ColorGradient = ColorGradient(stops.filterIndexed { at, _ -> at != index })
 
-private fun Color.channels(): FloatArray = floatArrayOf(r, g, b, a)
+internal fun VfxDrivenValue.writeColor(previous: Color, next: Color) {
+    write(buildMap {
+        if (previous.r != next.r) put(0, next.r)
+        if (previous.g != next.g) put(1, next.g)
+        if (previous.b != next.b) put(2, next.b)
+        if (previous.a != next.a) put(3, next.a)
+    })
+}
 
 private const val PaletteWidth = 26f
 private const val RemoveIcon = "hollowengine:textures/gui/icons/vfx/remove.svg"
 private const val KeyframeIcon = "hollowengine:textures/gui/icons/vfx/key.svg"
 
-private val Accent = UiColor(0.84f, 0.5f, 0.11f, 1f)
-private val CheckerLight = UiColor(0.32f, 0.33f, 0.36f, 1f)
-private val CheckerDark = UiColor(0.2f, 0.21f, 0.23f, 1f)
+private val Accent = Color(0.84f, 0.5f, 0.11f, 1f)
+private val CheckerLight = Color(0.32f, 0.33f, 0.36f, 1f)
+private val CheckerDark = Color(0.2f, 0.21f, 0.23f, 1f)

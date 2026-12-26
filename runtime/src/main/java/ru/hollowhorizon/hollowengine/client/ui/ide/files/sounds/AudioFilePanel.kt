@@ -24,6 +24,7 @@ import ru.hollowhorizon.hollowengine.common.sounds.MediaSource
 import ru.hollowhorizon.hollowengine.common.sounds.SoundMode
 import ru.hollowhorizon.hollowengine.common.sounds.SoundPlayback
 import ru.hollowhorizon.hollowengine.common.sounds.SoundRepeat
+import ru.hollowhorizon.hollowengine.common.utils.Color
 import java.nio.ByteOrder
 import kotlin.math.abs
 import kotlin.math.max
@@ -199,7 +200,7 @@ private fun clock(seconds: Double): String {
 
 private fun text(key: String) = "hollowengine.gui.audio_preview.$key".lang
 
-private val WAVE_COLOR = UiColor(0.44f, 0.74f, 0.85f)
+private val WAVE_COLOR = Color(0.44f, 0.74f, 0.85f)
 private const val BLOCK = 256
 private const val CHUNK = 65_536
 private const val PLAY_ICON = "hollowengine:textures/gui/icons/play.svg"

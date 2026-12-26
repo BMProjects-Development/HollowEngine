@@ -1,6 +1,6 @@
 package ru.hollowhorizon.hollowengine.client.ui.text
 
-import ru.hollowhorizon.hollowengine.client.ui.UiColor
+import ru.hollowhorizon.hollowengine.common.utils.Color
 import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.floor
@@ -14,7 +14,7 @@ object UiTextEffectApplier {
     ): UiTextEffectResult {
         return when (effect) {
             is Shadow, is Outline -> UiTextEffectResult()
-            is Glow -> applyGlow(effect, ctx)
+            is Glow -> applyGlow(effect, ctx.charPos)
             is Gradient -> applyGradient(effect, ctx)
             is Rainbow -> applyRainbow(effect, ctx)
             is Pulse -> applyPulse(effect, ctx)
@@ -54,38 +54,14 @@ object UiTextEffectApplier {
                 }
             }
 
-            is Glow -> {
-                (1..effect.quality).map { ring ->
-                    val t = ring.toFloat() / effect.quality.toFloat()
-                    val alpha = effect.color.alpha * (1f - t) * (1f - t)
-                    UiTextEffectResult(
-                        offsetX = 0f,
-                        offsetY = 0f,
-                        colorOverride = UiColor(
-                            effect.color.red,
-                            effect.color.green,
-                            effect.color.blue,
-                            alpha,
-                        ),
-                    )
-                }
-            }
-
+            is Glow -> (1..effect.quality).map { ring -> applyGlow(effect, ring.toFloat() / effect.quality) }
             else -> emptyList()
         }
     }
 
-    private fun applyGlow(effect: Glow, ctx: UiEffectContext): UiTextEffectResult {
-        val t = ctx.charPos
-        val alpha = effect.color.alpha * (1f - t) * (1f - t)
-        return UiTextEffectResult(
-            colorOverride = UiColor(
-                effect.color.red,
-                effect.color.green,
-                effect.color.blue,
-                alpha,
-            ),
-        )
+    private fun applyGlow(effect: Glow, progress: Float): UiTextEffectResult {
+        val remaining = 1f - progress
+        return UiTextEffectResult(colorOverride = effect.color.mulAlpha(remaining * remaining))
     }
 
     private fun applyGradient(effect: Gradient, ctx: UiEffectContext): UiTextEffectResult {
@@ -100,21 +76,13 @@ object UiTextEffectApplier {
         val segment = (shifted * segmentCount).coerceIn(0f, segmentCount.toFloat())
         val segIndex = segment.toInt().coerceAtMost(segmentCount - 1)
         val localT = segment - segIndex
-        val a = effect.colors[segIndex]
-        val b = effect.colors[segIndex + 1]
-        return UiTextEffectResult(
-            colorOverride = UiColor(
-                a.red + (b.red - a.red) * localT,
-                a.green + (b.green - a.green) * localT,
-                a.blue + (b.blue - a.blue) * localT,
-                a.alpha + (b.alpha - a.alpha) * localT,
-            ),
-        )
+        val start = effect.colors[segIndex]
+        return UiTextEffectResult(colorOverride = start.mix(effect.colors[segIndex + 1], localT))
     }
 
     private fun applyRainbow(effect: Rainbow, ctx: UiEffectContext): UiTextEffectResult {
         val hue = (ctx.charPos * effect.frequency + ctx.time * effect.speed + effect.phaseOffset) % 1f
-        val color = hsvToRgb(hue, effect.saturation, effect.brightness)
+        val color = Color.Hsv(hue * 360f, effect.saturation, effect.brightness).toSrgb()
         return UiTextEffectResult(colorOverride = color)
     }
 
@@ -168,23 +136,5 @@ object UiTextEffectApplier {
         val sliceShift = ctx.seededRandom(effect.frequency + 13f) * effect.intensity
         val offsetY = ctx.seededRandom(effect.frequency + 17f) * effect.intensity * 0.5f
         return UiTextEffectResult(offsetX = sliceShift, offsetY = offsetY)
-    }
-
-    private fun hsvToRgb(h: Float, s: Float, v: Float): UiColor {
-        val hue = h * 6f
-        val sector = hue.toInt()
-        val frac = hue - sector
-        val p = v * (1f - s)
-        val q = v * (1f - s * frac)
-        val t = v * (1f - s * (1f - frac))
-        return when (sector % 6) {
-            0 -> UiColor(v, t, p, 1f)
-            1 -> UiColor(q, v, p, 1f)
-            2 -> UiColor(p, v, t, 1f)
-            3 -> UiColor(p, q, v, 1f)
-            4 -> UiColor(t, p, v, 1f)
-            5 -> UiColor(v, p, q, 1f)
-            else -> UiColor(v, t, p, 1f)
-        }
     }
 }

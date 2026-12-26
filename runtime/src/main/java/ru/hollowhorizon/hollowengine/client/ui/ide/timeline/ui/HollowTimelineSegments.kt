@@ -14,6 +14,7 @@ import ru.hollowhorizon.hollowengine.client.ui.shape.Shape
 import ru.hollowhorizon.hollowengine.client.ui.style.UiPaint
 import ru.hollowhorizon.hollowengine.client.ui.widgets.tooltipOnHover
 import ru.hollowhorizon.hollowengine.common.animation.AnimationClipPlacement
+import ru.hollowhorizon.hollowengine.common.utils.Color
 import java.util.*
 import kotlin.math.abs
 import kotlin.math.max
@@ -142,7 +143,7 @@ private fun Block(
     val x = controller.timeX(segment.start, pxPerSec)
     val width = (segment.length * pxPerSec).coerceAtLeast(2f)
     val height = lane.levelHeight - 4f
-    val color = segment.color.toUiColor(if (row.visible) 1f else 0.4f)
+    val color = segment.color.timelineTint(if (row.visible) 1f else 0.4f)
     val slot = level * lane.levelHeight + 2f
 
     var shownY by remember { mutableStateOf(slot) }
@@ -281,9 +282,9 @@ private fun Block(
     }
 
     val alphaScale = if (row.visible) 1f else 0.45f
-    val bodyFill = color.interpolate(DarkClipBase, if (selected) 0.40f else 0.56f).withAlpha(0.94f * alphaScale)
-    val borderColor = (if (preview) UiColor.White else if (selected) color.interpolate(UiColor.White, 0.55f) else color).withAlpha(0.95f * alphaScale)
-    val stripeColor = color.withAlpha((if (selected) 0.19f else 0.14f) * alphaScale)
+    val bodyFill = color.interpolate(DarkClipBase, if (selected) 0.40f else 0.56f).mulAlpha(0.94f * alphaScale)
+    val borderColor = (if (preview) Color.WHITE else if (selected) color.interpolate(Color.WHITE, 0.55f) else color).mulAlpha(0.95f * alphaScale)
+    val stripeColor = color.mulAlpha((if (selected) 0.19f else 0.14f) * alphaScale)
     val showSubtitle = !lane.compact && width >= 40f
 
     Box(
@@ -301,7 +302,7 @@ private fun Block(
                 if (width > 4f) {
                     drawRect(
                         UiRect(1f, 1f, (width - 2f).coerceAtLeast(0f), 1f),
-                        UiPaint.Color(borderColor.withAlpha(if (selected) 0.35f else 0.16f)),
+                        UiPaint.Color(borderColor.mulAlpha(if (selected) 0.35f else 0.16f)),
                     )
                 }
             }.input(hoverable = true, clickable = true, draggable = true).cursor(UiCursorShape.MOVE)
@@ -432,7 +433,7 @@ private fun formatSegmentRange(segment: TimelineSegment): String {
     return "$startStr-${endStr}s"
 }
 
-private fun UiCanvasDrawScope.drawDiagonalHatching(width: Float, height: Float, color: UiColor) {
+private fun UiCanvasDrawScope.drawDiagonalHatching(width: Float, height: Float, color: Color) {
     val innerW = width - 2f
     val innerH = height - 2f
     if (innerW <= 2f || innerH <= 2f) return
@@ -522,8 +523,8 @@ private fun CycleDots(
         ) {
             val dotY = (height - BottomDotMarginY).coerceAtLeast(2f)
             val dotRadius = BottomDotSize * 0.5f
-            val cyclePaint = UiPaint.Color(CycleDotColor.withAlpha(0.85f * alphaScale))
-            val hairlinePaint = UiPaint.Color(NotchLineColor.withAlpha(0.16f * alphaScale))
+            val cyclePaint = UiPaint.Color(CycleDotColor.mulAlpha(0.85f * alphaScale))
+            val hairlinePaint = UiPaint.Color(NotchLineColor.mulAlpha(0.16f * alphaScale))
 
             var lastX = -MinNotchSpacingPx
             for (offset in cycleOffsets) {
@@ -708,12 +709,12 @@ private fun SegmentLane.gap(segment: TimelineSegment): Pair<Float, Float> {
 
 private const val GapEpsilon = 1e-4f
 
-private val DarkClipBase = UiColor(0.06f, 0.06f, 0.08f, 1f)
-private val FadeShade = UiColor(0f, 0f, 0f, 0.35f)
-private val CrossfadeShade = UiColor(1f, 1f, 1f, 0.16f)
-private val CrossfadeBorderColor = UiColor(1f, 1f, 1f, 0.32f)
-private val NotchLineColor = UiColor(1f, 1f, 1f, 0.24f)
-private val CycleDotColor = UiColor(1f, 1f, 1f, 1f)
+private val DarkClipBase = Color(0.06f, 0.06f, 0.08f, 1f)
+private val FadeShade = Color(0f, 0f, 0f, 0.35f)
+private val CrossfadeShade = Color(1f, 1f, 1f, 0.16f)
+private val CrossfadeBorderColor = Color(1f, 1f, 1f, 0.32f)
+private val NotchLineColor = Color(1f, 1f, 1f, 0.24f)
+private val CycleDotColor = Color.WHITE
 
 /** The shaded half of a fade in: what the block does not yet cover, above the line from its start up to full. */
 private val FadeInShape: Shape = GenericShape { size ->

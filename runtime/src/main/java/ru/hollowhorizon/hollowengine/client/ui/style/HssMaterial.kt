@@ -2,6 +2,7 @@ package ru.hollowhorizon.hollowengine.client.ui.style
 
 import ru.hollowhorizon.hollowengine.client.shadergraph.*
 import ru.hollowhorizon.hollowengine.client.ui.*
+import ru.hollowhorizon.hollowengine.common.utils.Color
 
 internal fun parseMaterial(args: String): UiFilterEffect.Shader {
     val parts = splitValueTokens(args, ',')
@@ -62,7 +63,7 @@ internal fun interpolateMaterial(
     }
     val vectors = from.vectors.toMutableMap()
     val colors = from.colors.toMutableMap()
-    fun List<Float>.color() = UiColor(get(0), get(1), get(2), getOrNull(3) ?: 1f)
+    fun List<Float>.color() = Color(get(0), get(1), get(2), getOrNull(3) ?: 1f)
     for (key in from.colors.keys + to.colors.keys) {
         fun value(effect: UiFilterEffect.Shader) = effect.colors[key] ?:
             (effect.vectors[key] ?: defaults(key))?.takeIf { it.size in 3..4 }?.color()

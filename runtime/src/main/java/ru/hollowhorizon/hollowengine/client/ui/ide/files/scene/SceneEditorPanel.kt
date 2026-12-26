@@ -40,6 +40,7 @@ import ru.hollowhorizon.hollowengine.client.ui.widgets.*
 import ru.hollowhorizon.hollowengine.client.utils.lang
 import ru.hollowhorizon.hollowengine.common.scene.*
 import ru.hollowhorizon.hollowengine.common.ui.scene.UiSurface
+import ru.hollowhorizon.hollowengine.common.utils.Color
 import kotlin.time.Duration.Companion.milliseconds
 
 private const val AutoSaveDelayMillis = 900L
@@ -702,4 +703,4 @@ private fun ParticleCounter(preview: VfxPreviewState) {
     )
 }
 
-private val CounterBackground = UiColor(0.06f, 0.07f, 0.08f, 0.7f)
+private val CounterBackground = Color(0.06f, 0.07f, 0.08f, 0.7f)

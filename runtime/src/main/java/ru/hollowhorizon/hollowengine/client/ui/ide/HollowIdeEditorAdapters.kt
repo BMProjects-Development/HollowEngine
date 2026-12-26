@@ -3,7 +3,6 @@ package ru.hollowhorizon.hollowengine.client.ui.ide
 import kotlinx.coroutines.*
 import net.minecraft.client.Minecraft
 import ru.hollowhorizon.hollowengine.HollowEngine
-import ru.hollowhorizon.hollowengine.client.ui.UiColor
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.EditorLanguageService
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.HollowIdeLanguageService
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.PlainEditorLanguageService
@@ -15,6 +14,7 @@ import ru.hollowhorizon.hollowengine.common.addons.HollowAddonExtension
 import ru.hollowhorizon.hollowengine.common.coroutines.dispatcher
 import ru.hollowhorizon.hollowengine.common.events.client.IdeCompletionEvent
 import ru.hollowhorizon.hollowengine.common.scripting.ide.*
+import ru.hollowhorizon.hollowengine.common.utils.Color
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicLong
 import kotlin.time.Duration.Companion.milliseconds
@@ -743,12 +743,12 @@ internal fun overlayOccurrences(
     return result
 }
 
-private fun occurrenceBackground(style: UiInlineStyle): UiColor {
-    return style.color?.copy(alpha = OccurrenceBackgroundAlpha) ?: OccurrenceFallbackBackground
+private fun occurrenceBackground(style: UiInlineStyle): Color {
+    return style.color?.copy(a = OccurrenceBackgroundAlpha) ?: OccurrenceFallbackBackground
 }
 
 private const val OccurrenceBackgroundAlpha = 0.24f
-private val OccurrenceFallbackBackground = UiColor(0.66f, 0.72f, 0.78f, OccurrenceBackgroundAlpha)
+private val OccurrenceFallbackBackground = Color(0.66f, 0.72f, 0.78f, OccurrenceBackgroundAlpha)
 private val OccurrenceFallbackStyle = UiInlineStyle().withBackground(OccurrenceFallbackBackground)
 
 /**
@@ -929,9 +929,9 @@ private fun Severity.toUi(): UiTextDiagnosticSeverity {
 }
 
 private fun SpanStyle.toUi(): UiInlineStyle {
-    val resolved = colorOverride?.let(UiColor::fromArgb) ?: color.toUiColor()
+    val resolved = colorOverride?.let(Color::fromArgb) ?: color.toColor()
     var style = UiInlineStyle().withColor(resolved)
-    if (highlight) style = style.withBackground(resolved.copy(alpha = 0.24f))
+    if (highlight) style = style.withBackground(resolved.copy(a = 0.24f))
     if (bold) style = style.withBold()
     if (italic) style = style.withItalic()
     return style
@@ -951,10 +951,6 @@ private fun commonSuffixLength(left: String, right: String, prefixLength: Int): 
         if (left[left.lastIndex - offset] != right[right.lastIndex - offset]) return offset
     }
     return limit
-}
-
-internal fun TokenType.toUiColor(): UiColor = toKool().let { color ->
-    UiColor(color.r, color.g, color.b, color.a)
 }
 
 private fun lineStarts(text: String): List<Int> {

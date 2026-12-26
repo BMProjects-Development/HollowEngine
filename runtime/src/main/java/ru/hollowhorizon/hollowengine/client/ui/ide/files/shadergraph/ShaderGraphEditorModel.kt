@@ -2,11 +2,11 @@ package ru.hollowhorizon.hollowengine.client.ui.ide.files.shadergraph
 
 import ru.hollowhorizon.hollowengine.client.history.UndoHistory
 import ru.hollowhorizon.hollowengine.client.shadergraph.*
-import ru.hollowhorizon.hollowengine.client.ui.UiColor
 import ru.hollowhorizon.hollowengine.client.ui.graph.*
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.HollowIdeShaderGraphDocument
 import ru.hollowhorizon.hollowengine.client.ui.widgets.UiDropdownItem
 import ru.hollowhorizon.hollowengine.client.ui.widgets.UiMenuParts
+import ru.hollowhorizon.hollowengine.common.utils.Color
 
 /** A material graph as [GraphEditorController] sees it, made anew for each graph drawn. */
 internal class ShaderGraphEditorModel(
@@ -51,7 +51,7 @@ internal class ShaderGraphEditorModel(
 
     override fun moveNodes(positions: Map<String, Pair<Float, Float>>) = document.edit { it.withNodesAt(positions) }
 
-    override fun pinColor(pin: GraphPin): UiColor = typeOf(pin)?.color() ?: GraphLinkColor
+    override fun pinColor(pin: GraphPin): Color = typeOf(pin)?.color() ?: GraphLinkColor
 
     fun typeOf(pin: GraphPin): ShaderType? = if (pin.output) code.types.output(pin.node, pin.name) else code.types.input(pin.node, pin.name)
 

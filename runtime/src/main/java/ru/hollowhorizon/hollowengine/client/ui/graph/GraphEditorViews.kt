@@ -11,11 +11,12 @@ import ru.hollowhorizon.hollowengine.client.ui.layout.UiRect
 import ru.hollowhorizon.hollowengine.client.ui.widgets.ContextMenu
 import ru.hollowhorizon.hollowengine.client.ui.widgets.tooltipOnHover
 import ru.hollowhorizon.hollowengine.client.utils.lang
+import ru.hollowhorizon.hollowengine.common.utils.Color
 
 const val GraphNodesStylesheet = "hollowengine:ui/styles/graph-nodes.hss"
 
-val GraphLinkColor = UiColor.fromArgb(0xFFA5ABC0.toInt())
-val GraphSelectedColor = UiColor(0.43f, 0.61f, 0.86f)
+val GraphLinkColor = Color.fromArgb(0xFFA5ABC0.toInt())
+val GraphSelectedColor = Color(0.43f, 0.61f, 0.86f)
 
 fun graphEditorText(name: String): String = "hollowengine.gui.graph.editor.$name".lang
 
@@ -255,7 +256,7 @@ fun GraphPinView(
     connected: Boolean,
     tags: List<String> = emptyList(),
     tooltip: String? = null,
-    color: UiColor? = null,
+    color: Color? = null,
 ) {
     val half = GraphNodeMetrics.PIN / 2f
     val held = remember { booleanArrayOf(false) }
@@ -313,7 +314,7 @@ fun GraphNodeHeader(
     width: Float,
     collapsed: Boolean,
     problem: String? = null,
-    color: UiColor? = null,
+    color: Color? = null,
     warning: Boolean = false,
     open: GraphNodeOpen? = null,
     onToggle: () -> Unit,

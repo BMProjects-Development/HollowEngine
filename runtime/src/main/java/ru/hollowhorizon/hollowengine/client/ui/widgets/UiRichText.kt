@@ -1,7 +1,7 @@
 package ru.hollowhorizon.hollowengine.client.ui.widgets
 
-import ru.hollowhorizon.hollowengine.client.ui.UiColor
 import ru.hollowhorizon.hollowengine.client.ui.text.*
+import ru.hollowhorizon.hollowengine.common.utils.Color
 
 data class UiRichText(
     val items: List<UiInlineItem>,
@@ -42,7 +42,7 @@ sealed interface UiInlineItem {
 
 data class UiInlineStyle(
     val effects: List<UiTextEffect> = emptyList(),
-    val background: UiColor? = null,
+    val background: Color? = null,
 ) {
 
     companion object {
@@ -67,7 +67,7 @@ val UiInlineStyle.italicSkewDegrees: Float get() = effects.lastEffect<Italic>()?
 val UiInlineStyle.underlineRule: Underline? get() = effects.lastEffect<Underline>()
 val UiInlineStyle.strikethroughRule: Strikethrough? get() = effects.lastEffect<Strikethrough>()
 val UiInlineStyle.link: String? get() = effects.lastEffect<Link>()?.url
-val UiInlineStyle.color: UiColor? get() = effects.lastEffect<TextColor>()?.value
+val UiInlineStyle.color: Color? get() = effects.lastEffect<TextColor>()?.value
 val UiInlineStyle.fontSize: Float? get() = effects.lastEffect<TextSize>()?.value
 val UiInlineStyle.fontFamily: String? get() = effects.lastEffect<TextFont>()?.name
 
@@ -101,8 +101,8 @@ fun UiInlineStyle.withUnderline(): UiInlineStyle = copy(effects = effects + Unde
 fun UiInlineStyle.withStrikethrough(): UiInlineStyle = copy(effects = effects + Strikethrough())
 fun UiInlineStyle.withCode(): UiInlineStyle = copy(effects = effects + Code)
 fun UiInlineStyle.withLink(url: String): UiInlineStyle = copy(effects = effects + Link(url))
-fun UiInlineStyle.withColor(value: UiColor): UiInlineStyle = copy(effects = effects + TextColor(value))
-fun UiInlineStyle.withBackground(value: UiColor): UiInlineStyle = copy(background = value)
+fun UiInlineStyle.withColor(value: Color): UiInlineStyle = copy(effects = effects + TextColor(value.snapshot()))
+fun UiInlineStyle.withBackground(value: Color): UiInlineStyle = copy(background = value.snapshot())
 fun UiInlineStyle.withFontSize(value: Float): UiInlineStyle = copy(effects = effects + TextSize(value))
 fun UiInlineStyle.withFontFamily(name: String): UiInlineStyle = copy(effects = effects + TextFont(name))
 

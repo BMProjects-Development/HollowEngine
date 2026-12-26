@@ -85,7 +85,7 @@ overlay("mypack:stamina") {
     autoShow = true
     content {
         val value = data[Stamina].coerceIn(0f, 1f)
-        Box(modifier = Modifier.size((182f * value).px, 5.px).background(UiColor(0.3f, 0.8f, 1f)))
+        Box(modifier = Modifier.size((182f * value).px, 5.px).background(Color(0.3f, 0.8f, 1f)))
     }
 }
 ```

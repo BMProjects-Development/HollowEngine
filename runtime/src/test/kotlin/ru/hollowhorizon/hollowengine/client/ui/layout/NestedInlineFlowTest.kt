@@ -5,6 +5,7 @@ import ru.hollowhorizon.hollowengine.client.ui.*
 import ru.hollowhorizon.hollowengine.client.ui.scroll.UiScrollState
 import ru.hollowhorizon.hollowengine.client.ui.style.UiModifierResolver
 import ru.hollowhorizon.hollowengine.client.ui.text.UiTextFonts
+import ru.hollowhorizon.hollowengine.common.utils.Color
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
@@ -30,7 +31,7 @@ class NestedInlineFlowTest {
 
     @Test
     fun paddedWordCarriesBothInsetsWhenItMovesToTheNextLine() {
-        val group = inlineGroup(Modifier.background(UiColor.White).padding(4.px, 1.px))
+        val group = inlineGroup(Modifier.background(Color.WHITE).padding(4.px, 1.px))
             .apply { children.add(span("code")) }
         val (layout, container) = flow(60f) {
             children.add(span("aaa "))
@@ -83,7 +84,7 @@ class NestedInlineFlowTest {
     fun `clone draws a full-radius box per line, slice rounds only the ends`() {
         val innerClone = span("bb cc dd ee")
         val cloneGroup = inlineGroup(
-            Modifier.background(UiColor(0f, 1f, 0f, 0.5f)).borderRadius(4f).boxDecorationBreak(UiBoxDecorationBreak.CLONE),
+            Modifier.background(Color(0f, 1f, 0f, 0.5f)).borderRadius(4f).boxDecorationBreak(UiBoxDecorationBreak.CLONE),
         ).apply { children.add(innerClone) }
         val (cloneLayout, _) = flow(60f) { children.add(cloneGroup) }
         val cloneBoxes = groupBoxes(cloneLayout, cloneGroup)
@@ -92,7 +93,7 @@ class NestedInlineFlowTest {
 
         val innerSlice = span("bb cc dd ee")
         val sliceGroup = inlineGroup(
-            Modifier.background(UiColor(0f, 1f, 0f, 0.5f)).borderRadius(4f).boxDecorationBreak(UiBoxDecorationBreak.SLICE),
+            Modifier.background(Color(0f, 1f, 0f, 0.5f)).borderRadius(4f).boxDecorationBreak(UiBoxDecorationBreak.SLICE),
         ).apply { children.add(innerSlice) }
         val (sliceLayout, _) = flow(60f) { children.add(sliceGroup) }
         val sliceBoxes = groupBoxes(sliceLayout, sliceGroup)
@@ -105,7 +106,7 @@ class NestedInlineFlowTest {
     @Test
     fun `group decoration has no degenerate box from a bare padding piece`() {
         val inner = span("cloned group text that wraps onto more than one line for sure now")
-        val group = inlineGroup(Modifier.background(UiColor(0f, 1f, 0f, 0.5f)).padding(4.px, 1.px))
+        val group = inlineGroup(Modifier.background(Color(0f, 1f, 0f, 0.5f)).padding(4.px, 1.px))
             .apply { children.add(inner) }
         val (layout, _) = flow(120f) {
             children.add(span("Mixed lead words fill the very first line here"))

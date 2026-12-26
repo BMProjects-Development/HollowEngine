@@ -15,6 +15,7 @@ import ru.hollowhorizon.hollowengine.client.ui.widgets.ColorPicker
 import ru.hollowhorizon.hollowengine.client.ui.widgets.NumberField
 import ru.hollowhorizon.hollowengine.client.ui.widgets.checkerboard
 import ru.hollowhorizon.hollowengine.client.utils.lang
+import ru.hollowhorizon.hollowengine.common.utils.Color
 import kotlin.math.ceil
 import kotlin.math.floor
 import kotlin.math.pow
@@ -31,9 +32,9 @@ internal fun HollowIdeImageEditor(
     }
     val canvasScroll = remember(document) { UiScrollHandle() }
     val stroke = remember(document) { ImageStrokeState() }
-    val recentColors = remember(document) { mutableStateListOf<UiColor>() }
+    val recentColors = remember(document) { mutableStateListOf<Color>() }
     var tool by remember(document) { mutableStateOf(ImageTool.BRUSH) }
-    var brushColor by remember(document) { mutableStateOf(UiColor.Black) }
+    var brushColor by remember(document) { mutableStateOf(Color.BLACK) }
     var brushRadius by remember(document) { mutableStateOf(0) }
     var zoom by remember(document) { mutableStateOf(initialZoom(document)) }
     var showCheckerboard by remember(document) { mutableStateOf(true) }
@@ -52,7 +53,7 @@ internal fun HollowIdeImageEditor(
         file.updateDirty(document.isModified)
     }
 
-    fun addRecentColor(color: UiColor) {
+    fun addRecentColor(color: Color) {
         recentColors.remove(color)
         recentColors.add(0, color)
         while (recentColors.size > MaxRecentColors) recentColors.removeAt(recentColors.lastIndex)
@@ -329,7 +330,7 @@ private fun ToolButton(
 ) = Button(label, active = selected, enabled = enabled, tags = listOf("image-editor-tool"), modifier = modifier, onClick = onClick)
 
 @Composable
-private fun RecentColor(color: UiColor, onClick: () -> Unit) {
+private fun RecentColor(color: Color, onClick: () -> Unit) {
     Box(
         tags = listOf("image-editor-recent-color"),
         modifier = Modifier.size(24.px, 24.px).checkerboard(4f).cursor(UiCursorShape.HAND)
@@ -421,6 +422,6 @@ private const val MinGridZoom = 4f
 private const val MaxGridLines = 8192f
 private const val GridLineWidth = 1f
 private val HistoryButtonModifier = Modifier.size(0.px, 24.px).grow(1f)
-private val CanvasBackground = UiColor(0.13f, 0.14f, 0.16f, 1f)
-private val PixelGridColor = UiColor(0f, 0f, 0f, 0.34f)
-private val PaletteBorderColor = UiColor(0.42f, 0.45f, 0.51f, 1f)
+private val CanvasBackground = Color(0.13f, 0.14f, 0.16f, 1f)
+private val PixelGridColor = Color(0f, 0f, 0f, 0.34f)
+private val PaletteBorderColor = Color(0.42f, 0.45f, 0.51f, 1f)

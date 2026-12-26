@@ -6,7 +6,6 @@ import com.mojang.blaze3d.vertex.*
 import net.minecraft.client.renderer.GameRenderer
 import net.minecraft.resources.ResourceLocation
 import org.joml.Matrix4f
-import ru.hollowhorizon.hollowengine.client.ui.UiColor
 import ru.hollowhorizon.hollowengine.client.ui.UiInsets
 import ru.hollowhorizon.hollowengine.client.ui.UiMatrix4
 import ru.hollowhorizon.hollowengine.client.ui.UiTextureAlpha
@@ -14,6 +13,7 @@ import ru.hollowhorizon.hollowengine.client.ui.shape.Shape
 import ru.hollowhorizon.hollowengine.client.ui.shape.UiPathPoint
 import ru.hollowhorizon.hollowengine.client.ui.style.*
 import ru.hollowhorizon.hollowengine.common.registry.ModShaders
+import ru.hollowhorizon.hollowengine.common.utils.Color
 import kotlin.math.abs
 
 internal data class UiTexturedQuad(
@@ -24,7 +24,7 @@ internal data class UiTexturedQuad(
     val flipY: Boolean = false,
     val fit: UiImageFit = UiImageFit.STRETCH,
     val slice: UiInsets = UiInsets.Zero,
-    val tint: UiColor = UiColor.White,
+    val tint: Color = Color.WHITE,
     val region: ImagePlacement? = null,
     val alphaMask: Boolean = false,
     val uv: UiImageUv = UiImageUv.Full,
@@ -40,7 +40,7 @@ internal object UiTextureEffects {
         setTextureShader(width, height, premultiplied = !opaque, straightOutput = true, opaqueSource = opaque)
         RenderSystem.disableBlend()
         val buffer = Tesselator.getInstance().begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_TEX_COLOR)
-        addTexturedQuad(buffer, UiMatrix4.identity(), ImagePlacement(0f, 0f, width, height), false, UiColor.White)
+        addTexturedQuad(buffer, UiMatrix4.identity(), ImagePlacement(0f, 0f, width, height), false, Color.WHITE)
         drawBuffer(buffer)
     }
 
@@ -56,7 +56,7 @@ internal object UiTextureEffects {
         subdivisions: Int = 1,
         maskRadius: Float = 0f,
         maskPadding: Float = 0f,
-        tint: UiColor = UiColor.White,
+        tint: Color = Color.WHITE,
         alpha: UiTextureAlpha = UiTextureAlpha.STRAIGHT,
     ) {
         GlStateManager._bindTexture(texture)
@@ -92,7 +92,7 @@ internal object UiTextureEffects {
         subdivisions: Int = 1,
         maskRadius: Float = 0f,
         maskPadding: Float = 0f,
-        tint: UiColor = UiColor.White,
+        tint: Color = Color.WHITE,
         alphaMask: Boolean = false,
         uv: UiImageUv = UiImageUv.Full,
         opaqueSource: Boolean = false,
@@ -112,7 +112,7 @@ internal object UiTextureEffects {
         val tessellator = Tesselator.getInstance()
         val buffer = tessellator.begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_TEX_COLOR)
         val placement = imagePlacement(width, height, fit, texture, uv)
-        val finalTint = tint.withOpacity(opacity)
+        val finalTint = tint.mulAlpha(opacity)
         val quadTransform = transform.translated(placement.x, placement.y)
         if (fit.isSliced) {
             addSlicedTexturedQuad(buffer, quadTransform, placement, texture, fit, slice, flipY, finalTint)
@@ -136,7 +136,7 @@ internal object UiTextureEffects {
         val buffer = tessellator.begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_TEX_COLOR)
         for (quad in quads) {
             val placement = quad.region ?: imagePlacement(quad.width, quad.height, quad.fit, textureSize, quad.uv)
-            val finalTint = quad.tint.withOpacity(quad.opacity)
+            val finalTint = quad.tint.mulAlpha(quad.opacity)
             val quadTransform = quad.transform.translated(placement.x, placement.y)
             if (quad.fit.isSliced) {
                 addSlicedTexturedQuad(
@@ -192,7 +192,7 @@ internal object UiTextureEffects {
             GlStateManager.SourceFactor.ONE_MINUS_DST_ALPHA, GlStateManager.DestFactor.ONE,
         )
         val buffer = Tesselator.getInstance().begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_TEX_COLOR)
-        addTexturedQuad(buffer, UiMatrix4.identity(), ImagePlacement(0f, 0f, width, height), false, UiColor.White)
+        addTexturedQuad(buffer, UiMatrix4.identity(), ImagePlacement(0f, 0f, width, height), false, Color.WHITE)
         drawBuffer(buffer)
     }
 
@@ -213,7 +213,7 @@ internal object UiTextureEffects {
         maskRadius: Float = 0f,
         maskScale: Float = 0f,
         maskPadding: Float = 0f,
-        tint: UiColor = UiColor.White,
+        tint: Color = Color.WHITE,
         opaqueSource: Boolean = false,
         alphaMask: Boolean = false,
         replaceBackdrop: Boolean = false,
@@ -248,7 +248,7 @@ internal object UiTextureEffects {
         }
         val tessellator = Tesselator.getInstance()
         val buffer = tessellator.begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_TEX_COLOR)
-        val finalTint = tint.withOpacity(opacity)
+        val finalTint = tint.mulAlpha(opacity)
         addTexturedQuad(
             buffer,
             transform,
@@ -274,7 +274,7 @@ internal object UiTextureEffects {
         flipY: Boolean,
         textureWidth: Int,
         textureHeight: Int,
-        tint: UiColor = UiColor.White,
+        tint: Color = Color.WHITE,
         alphaMask: Boolean = false,
     ) {
         val triangles = cachedFillTriangles(shape, width, height)
@@ -297,7 +297,7 @@ internal object UiTextureEffects {
             )
             val buffer =
                 Tesselator.getInstance().begin(VertexFormat.Mode.TRIANGLES, DefaultVertexFormat.POSITION_TEX_COLOR)
-            val finalTint = tint.withOpacity(opacity)
+            val finalTint = tint.mulAlpha(opacity)
             triangles.forEach { triangle ->
                 addShapeVertex(buffer, transform, width, height, triangle.first, u0, v0, u1, v1, flipY, finalTint)
                 addShapeVertex(buffer, transform, width, height, triangle.second, u0, v0, u1, v1, flipY, finalTint)
@@ -385,14 +385,14 @@ internal object UiTextureEffects {
         u1: Float,
         v1: Float,
         flipY: Boolean,
-        tint: UiColor,
+        tint: Color,
     ) {
         val point = transform.transform(width * xProgress, height * yProgress)
         val u = u0 + (u1 - u0) * xProgress
         val baseV = v0 + (v1 - v0) * yProgress
         val flippedV = v1 + (v0 - v1) * yProgress
         val v = if (flipY) flippedV else baseV
-        buffer.addVertex(point.x, point.y, point.z).setUv(u, v).setColor(tint.red, tint.green, tint.blue, tint.alpha)
+        buffer.addVertex(point.x, point.y, point.z).setUv(u, v).setColor(tint.r, tint.g, tint.b, tint.a)
     }
 
     private fun addShapeVertex(
@@ -406,7 +406,7 @@ internal object UiTextureEffects {
         u1: Float,
         v1: Float,
         flipY: Boolean,
-        tint: UiColor,
+        tint: Color,
     ) {
         val position = transform.transform(point.x, point.y)
         val xProgress = point.x / width.coerceAtLeast(0.0001f)
@@ -417,7 +417,7 @@ internal object UiTextureEffects {
         val v = if (flipY) flippedV else baseV
         buffer.addVertex(position.x, position.y, position.z)
             .setUv(u, v)
-            .setColor(tint.red, tint.green, tint.blue, tint.alpha)
+            .setColor(tint.r, tint.g, tint.b, tint.a)
     }
 
     private fun addTexturedQuad(
@@ -425,7 +425,7 @@ internal object UiTextureEffects {
         transform: UiMatrix4,
         placement: ImagePlacement,
         flipY: Boolean,
-        tint: UiColor,
+        tint: Color,
         subdivisions: Int = 1,
     ) {
         val segments = subdivisions.coerceAtLeast(1)
@@ -503,7 +503,7 @@ internal object UiTextureEffects {
         fit: UiImageFit,
         slice: UiInsets,
         flipY: Boolean,
-        tint: UiColor,
+        tint: Color,
     ) {
         val textureSize = texture?.let(::textureSize) ?: (placement.width to placement.height)
         val sourceSize = textureSize.first * abs(placement.u1 - placement.u0) to
@@ -552,7 +552,7 @@ internal object UiTextureEffects {
         u1: Float,
         v1: Float,
         flipY: Boolean,
-        tint: UiColor,
+        tint: Color,
     ) {
         addTexturedPatchVertex(buffer, transform, x0, y0, u0, if (flipY) v1 else v0, tint)
         addTexturedPatchVertex(buffer, transform, x0, y1, u0, if (flipY) v0 else v1, tint)
@@ -567,10 +567,10 @@ internal object UiTextureEffects {
         y: Float,
         u: Float,
         v: Float,
-        tint: UiColor,
+        tint: Color,
     ) {
         val point = transform.transform(x, y)
-        buffer.addVertex(point.x, point.y, point.z).setUv(u, v).setColor(tint.red, tint.green, tint.blue, tint.alpha)
+        buffer.addVertex(point.x, point.y, point.z).setUv(u, v).setColor(tint.r, tint.g, tint.b, tint.a)
     }
 }
 

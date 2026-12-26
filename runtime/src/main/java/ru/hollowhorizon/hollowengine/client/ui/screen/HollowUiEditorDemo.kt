@@ -11,6 +11,7 @@ import ru.hollowhorizon.hollowengine.client.ui.widgets.UiCodeEditing
 import ru.hollowhorizon.hollowengine.client.ui.widgets.UiCodeInsight
 import ru.hollowhorizon.hollowengine.client.ui.widgets.UiInlayHintsProvider
 import ru.hollowhorizon.hollowengine.client.ui.widgets.UiTextFieldMode
+import ru.hollowhorizon.hollowengine.common.utils.Color
 
 @Composable
 internal fun HollowUiEditorDemo(
@@ -122,7 +123,7 @@ internal fun HollowUiEditorDemo(
                     inlayRevision = editableRevision,
                 ),
                 modifier = Modifier.size(500.px, 180.px)
-                    .background(UiColor(0.1f, 0.11f, 0.13f, 1f))
+                    .background(Color(0.1f, 0.11f, 0.13f, 1f))
                     .padding(6.px),
             )
         }

@@ -13,6 +13,7 @@ import ru.hollowhorizon.hollowengine.common.events.LogicalSide
 import ru.hollowhorizon.hollowengine.common.events.factory.EventHandler
 import ru.hollowhorizon.hollowengine.common.scene.*
 import ru.hollowhorizon.hollowengine.common.ui.scene.UiSurface
+import ru.hollowhorizon.hollowengine.common.utils.Color
 import java.util.UUID
 
 /** Local event. The host decides whether it has a server route or an editor preview. */
@@ -43,7 +44,7 @@ class SceneUiHost internal constructor(
     private var content by mutableStateOf<List<SceneUiPresentation>>(emptyList())
     internal var sceneInput by mutableStateOf(true)
     internal var editorPreview = false
-    var backdrop by mutableStateOf<UiColor?>(null)
+    var backdrop by mutableStateOf<Color?>(null)
     private var overlays by mutableStateOf<List<UiOverlaySession>>(emptyList())
     private val dirty = linkedSetOf<SceneUiPresentation>()
     private var closed = false

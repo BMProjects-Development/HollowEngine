@@ -604,7 +604,7 @@ private fun TimelineHeaderRow(
             row.color?.let { swatch ->
                 Box(
                     modifier = Modifier.size(3.px, 10.px).align(vertical = UiAlign.CENTER)
-                        .background(swatch.toUiColor(if (row.visible) 1f else 0.35f)).borderRadius(1.5f)
+                        .background(swatch.timelineTint(if (row.visible) 1f else 0.35f)).borderRadius(1.5f)
                         .margin(0.px, 0.px, 3.px, 0.px),
                 )
             }

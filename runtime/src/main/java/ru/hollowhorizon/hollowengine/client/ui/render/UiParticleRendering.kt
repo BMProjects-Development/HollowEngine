@@ -60,7 +60,7 @@ internal fun appendParticleQuads(
         }
         val sprite = frames[min((frameProgress * frames.size).toInt(), frames.lastIndex)]
         val opacity = emitter.alpha.sample(progress) * command.opacity
-        if (!opacity.isFinite() || opacity <= 0f || particle.color.alpha <= 0f) return@forEachParticle
+        if (!opacity.isFinite() || opacity <= 0f || particle.color.a <= 0f) return@forEachParticle
         val placement = particlePlacement(
             particle.previousX + (particle.x - particle.previousX) * interpolation,
             particle.previousY + (particle.y - particle.previousY) * interpolation,

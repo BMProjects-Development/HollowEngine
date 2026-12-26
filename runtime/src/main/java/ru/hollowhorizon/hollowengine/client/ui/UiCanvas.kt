@@ -8,6 +8,8 @@ import ru.hollowhorizon.hollowengine.client.ui.shape.*
 import ru.hollowhorizon.hollowengine.client.ui.style.UiBackfaceVisibility
 import ru.hollowhorizon.hollowengine.client.ui.style.UiImageFit
 import ru.hollowhorizon.hollowengine.client.ui.style.UiPaint
+import ru.hollowhorizon.hollowengine.client.ui.style.snapshotColors
+import ru.hollowhorizon.hollowengine.common.utils.Color
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
@@ -48,7 +50,7 @@ interface UiCanvasDrawScope {
         paint: UiPaint,
         radius: Float = 0f,
         border: UiBorder = UiBorder(),
-        tint: UiColor = UiColor.White,
+        tint: Color = Color.WHITE,
         fit: UiImageFit = UiImageFit.STRETCH,
         slice: UiInsets = UiInsets.Zero,
     )
@@ -57,7 +59,7 @@ interface UiCanvasDrawScope {
         paint: UiPaint,
         radius: Float = 0f,
         border: UiBorder = UiBorder(),
-        tint: UiColor = UiColor.White,
+        tint: Color = Color.WHITE,
         fit: UiImageFit = UiImageFit.STRETCH,
         slice: UiInsets = UiInsets.Zero,
     ) = drawRect(bounds, paint, radius, border, tint, fit, slice)
@@ -75,7 +77,7 @@ interface UiCanvasDrawScope {
         style: UiDrawStyle = UiDrawStyle.Fill,
     ) = drawShape(shape, bounds, paint, style)
 
-    fun drawSvg(document: UiSvgPathDocument, rect: UiRect, tint: UiColor = UiColor.White)
+    fun drawSvg(document: UiSvgPathDocument, rect: UiRect, tint: Color = Color.WHITE)
 
     fun drawSvg(document: UiSvgPathDocument) = drawSvg(document, bounds)
 
@@ -159,21 +161,21 @@ internal class UiCommandCanvasScope(
         paint: UiPaint,
         radius: Float,
         border: UiBorder,
-        tint: UiColor,
+        tint: Color,
         fit: UiImageFit,
         slice: UiInsets,
     ) {
         if (!rect.isDrawable() || opacity <= 0f) return
-        val resolvedPaint = paint.resolve()
+        val resolvedPaint = paint.snapshotColors().resolve()
         if (!resolvedPaint.hasVisiblePixels() && !border.hasVisiblePixels()) return
         sink += DrawBoxCommand(
             node = node,
             rect = rect.toCommandRect(),
             paint = resolvedPaint,
-            border = border.copy(radius = radius.coerceAtLeast(0f)),
+            border = border.copy(paint = border.paint.snapshotColors(), radius = radius.coerceAtLeast(0f)),
             shadows = emptyList(),
             opacity = opacity,
-            tint = tint,
+            tint = tint.snapshot(),
             transform = layoutNode.worldTransform.translated(rect.x, rect.y),
             renderToFramebuffer = false,
             fit = fit,
@@ -190,7 +192,7 @@ internal class UiCommandCanvasScope(
         style: UiDrawStyle,
     ) {
         if (!rect.isDrawable() || opacity <= 0f || paint == UiPaint.None) return
-        val resolvedPaint = paint.resolve()
+        val resolvedPaint = paint.snapshotColors().resolve()
         if (!resolvedPaint.hasVisiblePixels()) return
         val fill = if (style == UiDrawStyle.Fill) resolvedPaint else UiResolvedPaint.None
         val stroke = if (style is UiDrawStyle.Stroke) resolvedPaint else UiResolvedPaint.None
@@ -264,7 +266,7 @@ internal class UiCommandCanvasScope(
         )
     }
 
-    override fun drawSvg(document: UiSvgPathDocument, rect: UiRect, tint: UiColor) {
+    override fun drawSvg(document: UiSvgPathDocument, rect: UiRect, tint: Color) {
         if (!rect.isDrawable()) return
         val viewBox = document.viewBox
         val scale = min(
@@ -288,7 +290,7 @@ internal class UiCommandCanvasScope(
                 submitSvgShape(
                     shape = shape,
                     rect = contentRect,
-                    fill = UiResolvedPaint.Color(effect.color),
+                    fill = UiResolvedPaint.Color(effect.color.snapshot()),
                     offsetX = effect.offsetX * scaleX,
                     offsetY = effect.offsetY * scaleY,
                     blurRadius = effect.standardDeviation * effectScale,
@@ -305,7 +307,7 @@ internal class UiCommandCanvasScope(
                     bitmap.bounds.width * scaleX, bitmap.bounds.height * scaleY,
                 )
                 sink += DrawRawTextureCommand(
-                    node, destination.toCommandRect(), 0, opacity = opacity * element.style.opacity * tint.alpha,
+                    node, destination.toCommandRect(), 0, opacity = opacity * element.style.opacity * tint.a,
                     flipY = false, alpha = UiTextureAlpha.STRAIGHT,
                     transform = layoutNode.worldTransform.translated(destination.x, destination.y),
                     backfaceVisibility = backfaceVisibility, phase = phase, svgBitmap = bitmap,
@@ -333,13 +335,8 @@ internal class UiCommandCanvasScope(
         }
     }
 
-    private fun UiColor.tintedBy(tint: UiColor): UiColor {
-        if (tint == UiColor.White) return this
-        return UiColor(red * tint.red, green * tint.green, blue * tint.blue, alpha * tint.alpha)
-    }
-
-    private fun UiPaint.tintedBy(tint: UiColor): UiPaint {
-        if (tint == UiColor.White) return this
+    private fun UiPaint.tintedBy(tint: Color): UiPaint {
+        if (tint == Color.WHITE) return snapshotColors()
         return when (this) {
             is UiPaint.Color -> UiPaint.Color(color.tintedBy(tint))
             is UiPaint.LinearGradient -> copy(stops = stops.map { it.copy(color = it.color.tintedBy(tint)) })

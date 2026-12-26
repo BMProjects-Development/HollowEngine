@@ -9,6 +9,7 @@ import ru.hollowhorizon.hollowengine.client.ui.shape.*
 import ru.hollowhorizon.hollowengine.client.ui.style.UiModifierResolver
 import ru.hollowhorizon.hollowengine.client.ui.style.UiPaint
 import ru.hollowhorizon.hollowengine.common.files.EngineAssets
+import ru.hollowhorizon.hollowengine.common.utils.Color
 import java.awt.geom.Area
 import java.nio.file.Files
 import java.nio.file.Path
@@ -95,8 +96,20 @@ class UiSvgDocumentRenderTest {
         assertEquals(document.elements.size, commands.size)
         commands.forEach { command ->
             assertEquals(UiResolvedPaint.None, command.stroke)
-            assertEquals(UiColor.White, assertIs<UiResolvedPaint.Color>(command.fill).color)
+            assertEquals(Color.WHITE, assertIs<UiResolvedPaint.Color>(command.fill).color)
         }
+    }
+
+    @Test
+    fun `short RGBA fill combines its alpha with element and fill opacity`() {
+        val document = SvgFileParser.parse("""
+            <svg viewBox="0 0 10 10">
+              <rect width="10" height="10" fill="#3698" opacity="0.5" fill-opacity="0.5"/>
+            </svg>
+        """.trimIndent())
+
+        val fill = assertIs<UiResolvedPaint.Color>(renderDocument(document, 10f, 10f).single().fill)
+        assertEquals(0x22336699, fill.color.toArgb())
     }
 
     @Test
@@ -129,8 +142,8 @@ class UiSvgDocumentRenderTest {
         val legacyBatch = UiPathTileBatch()
         val combined = commands.first().copy(
             shape = SvgPathShape(document.path, document.viewBox),
-            fill = UiResolvedPaint.Color(UiColor.White),
-            stroke = UiResolvedPaint.Color(UiColor.White),
+            fill = UiResolvedPaint.Color(Color.WHITE),
+            stroke = UiResolvedPaint.Color(Color.WHITE),
             strokeWidth = 1f,
             blurRadius = 0f,
         )
@@ -188,7 +201,7 @@ class UiSvgDocumentRenderTest {
         assertEquals(0f, gradient.stops.first().offset)
         assertEquals(1f, gradient.stops.last().offset)
         assertTrue(gradient.stops.zipWithNext().all { (a, b) -> a.offset <= b.offset }, "stops out of order")
-        assertTrue(gradient.stops.any { it.color.green > it.color.red }, "the green of the authored gradient is gone")
+        assertTrue(gradient.stops.any { it.color.g > it.color.r }, "the green of the authored gradient is gone")
     }
 
     @Test
@@ -198,7 +211,7 @@ class UiSvgDocumentRenderTest {
         // The icon's masks each carry a white rectangle covering everything, which is theirs to cut
         assertTrue(
             document.elements.none { element ->
-                element.paint == UiPaint.Color(UiColor.White) &&
+                element.paint == UiPaint.Color(Color.WHITE) &&
                         (element.path.bounds()?.width ?: 0f) >= document.viewBox.width
             },
             "a mask's own sheet ended up among the drawn elements",
@@ -213,7 +226,7 @@ class UiSvgDocumentRenderTest {
         val shadow = assertIs<UiSvgFilterEffect.DropShadow>(effects.first { it is UiSvgFilterEffect.DropShadow })
         assertEquals(1.6f, shadow.offsetX)
         assertEquals(1.6f, shadow.offsetY)
-        assertTrue(shadow.color.red > 0.9f && shadow.color.blue < 0.3f, "shadow lost its color: ${shadow.color}")
+        assertTrue(shadow.color.r > 0.9f && shadow.color.b < 0.3f, "shadow lost its color: ${shadow.color}")
 
         assertEquals(1, effects.count { it is UiSvgFilterEffect.GaussianBlur })
     }

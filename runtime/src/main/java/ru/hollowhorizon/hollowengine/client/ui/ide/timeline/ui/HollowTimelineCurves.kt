@@ -10,6 +10,7 @@ import ru.hollowhorizon.hollowengine.client.ui.scroll.UiScrollHandle
 import ru.hollowhorizon.hollowengine.client.ui.shape.GenericShape
 import ru.hollowhorizon.hollowengine.client.ui.shape.Shape
 import ru.hollowhorizon.hollowengine.client.ui.style.UiPaint
+import ru.hollowhorizon.hollowengine.common.utils.Color
 import kotlin.math.*
 
 private const val CurvePointSize = 9f
@@ -18,7 +19,7 @@ private const val CurveHandleSize = 7f
 internal data class CurveLane(
     val property: AnimProperty<*>,
     val curve: ChannelCurve,
-    val color: UiColor,
+    val color: Color,
     val locked: Boolean,
     val readOnly: Boolean = false,
 )
@@ -28,7 +29,7 @@ internal fun curveLanes(rows: List<TimelineRow>, controller: TimelineController)
         .mapNotNull { row ->
             val property = row.property ?: return@mapNotNull null
             val curve = row.curve?.takeIf { it.isVisible && it.spec.supportsCurveEditor } ?: return@mapNotNull null
-            CurveLane(property, curve, curve.color.toUiColor(), row.locked, row.readOnly)
+            CurveLane(property, curve, curve.color.timelineTint(), row.locked, row.readOnly)
         }
     if (controller.focusedCurves.isEmpty()) return lanes
     return lanes.filter { controller.isFocused(it.curve) }
@@ -164,7 +165,7 @@ private fun CurveValueLabels(
     val grid = gridValues(center, span, step)
     Box(
         modifier = Modifier.position(scrollX.px, 0.px).size(CurveValueGutter.px, height.coerceAtLeast(1f).px)
-            .background(UiColor(0.07f, 0.08f, 0.1f, 0.72f)).inputTransparent(),
+            .background(Color(0.07f, 0.08f, 0.1f, 0.72f)).inputTransparent(),
     ) {
         for (value in grid) {
             val y = curveValueToY(value, center, span, height)
@@ -226,7 +227,7 @@ private fun CurveKeyPoint(
         },
         modifier = Modifier.position((x - half).px, (y - half).px).size(CurvePointSize.px, CurvePointSize.px)
             .cursor(if (lane.locked) UiCursorShape.DEFAULT else UiCursorShape.MOVE).shape(TimelineDiamondShape)
-            .shapeFill(if (preview) UiColor.White else keyframeColor(lane.color, selected, visible = true)).onPress { event ->
+            .shapeFill(if (preview) Color.WHITE else keyframeColor(lane.color, selected, visible = true)).onPress { event ->
                 if (lane.locked && !lane.readOnly) return@onPress
                 if (event.isRightButton()) {
                     if (!selected) controller.select(listOf(keyframe), additive = false)
@@ -290,13 +291,13 @@ private fun CurveHandle(
     val grabbed = remember { ArrayList<HandleGrab>() }
     if (grabbed.isEmpty() && (x < left - half || x > right + half || !pointInGraph(y, height))) return
     val picked = controller.isSelected(keyframe, side)
-    val color = if (preview) UiColor.White else if (picked) TimelineColors.Accent else TimelineColors.Handle
+    val color = if (preview) Color.WHITE else if (picked) TimelineColors.Accent else TimelineColors.Handle
 
     Box(
         id = "curve-handle-${System.identityHashCode(lane.curve)}-${side.name}-${System.identityHashCode(keyframe)}",
         tags = if (picked) listOf("timeline-curve-handle", "selected") else listOf("timeline-curve-handle"),
         modifier = Modifier.position((x - half).px, (y - half).px).size(CurveHandleSize.px, CurveHandleSize.px)
-            .background(color.withAlpha(if (active || picked) 1f else 0.4f)).borderRadius(half)
+            .background(color.mulAlpha(if (active || picked) 1f else 0.4f)).borderRadius(half)
             .cursor(UiCursorShape.MOVE).onPress { event ->
                 if (!event.isLeftButton()) return@onPress
                 val inSelection = picked || controller.isSelected(keyframe)

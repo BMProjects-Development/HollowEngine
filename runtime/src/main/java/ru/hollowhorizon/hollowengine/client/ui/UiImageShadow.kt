@@ -29,7 +29,7 @@ internal fun imageShadow(style: UiComputedStyle, layout: UiLayoutNode): UiImageS
     return UiImageShadow(
         source, rect,
         if (content != null && source.endsWith(".svg", true)) UiImageFit.CONTAIN else style.imageFit,
-        style.imageSlice, style.tint.alpha,
+        style.imageSlice, style.tint.a,
         clipRect = when {
             style.clip && style.clipShape == null && content != null -> rect
             style.clip || layout.needsFramebuffer && style.border.radius > 0f -> UiRect(0f, 0f, layout.rect.width, layout.rect.height)

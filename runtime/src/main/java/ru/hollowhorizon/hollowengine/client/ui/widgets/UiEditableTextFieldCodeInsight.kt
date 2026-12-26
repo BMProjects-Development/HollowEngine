@@ -3,7 +3,6 @@ package ru.hollowhorizon.hollowengine.client.ui.widgets
 import androidx.compose.runtime.*
 import kotlinx.coroutines.delay
 import ru.hollowhorizon.hollowengine.client.ui.*
-import ru.hollowhorizon.hollowengine.client.ui.ide.toUiColor
 import ru.hollowhorizon.hollowengine.client.ui.layout.UiRect
 import ru.hollowhorizon.hollowengine.client.ui.scroll.UiScrollHandle
 import ru.hollowhorizon.hollowengine.client.ui.style.parseColor
@@ -280,7 +279,7 @@ private fun CodeInsightSpans(text: String, segments: List<CodeInsightSegment>) {
     segments.forEach { segment ->
         Span(
             text.substring(segment.start, segment.end),
-            modifier = Modifier.foreground(segment.tokenType.toUiColor()),
+            modifier = Modifier.foreground(segment.tokenType.toColor()),
         )
     }
 }

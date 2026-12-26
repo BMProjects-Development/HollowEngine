@@ -4,6 +4,7 @@ import ru.hollowhorizon.hollowengine.client.ui.*
 import ru.hollowhorizon.hollowengine.client.ui.render.UiShaderClip.Companion.None
 import ru.hollowhorizon.hollowengine.client.ui.style.UiShadow
 import ru.hollowhorizon.hollowengine.client.ui.text.UiGlyphAtlasPage
+import ru.hollowhorizon.hollowengine.common.utils.Color
 import java.nio.FloatBuffer
 import kotlin.math.PI
 import kotlin.math.abs
@@ -82,8 +83,8 @@ internal class UiAnalyticRectBatch {
             paintEncoder.append(command.paint, command.opacity, width, height)
         }
         val borderColor =
-            (borderPaint as? UiResolvedPaint.Color)?.color?.withOpacity(command.opacity)
-                ?: UiColor.Transparent
+            (borderPaint as? UiResolvedPaint.Color)?.color?.mulAlpha(command.opacity)
+                ?: Color.TRANSPARENT
         val borderPaintIndex = if (borderPaint is UiResolvedPaint.Color || borderPaint == UiResolvedPaint.None) {
             NoPaint
         } else {
@@ -94,7 +95,7 @@ internal class UiAnalyticRectBatch {
             ?.let { borderDashPattern(width, height, radius, borderWidth, it) }
         records.add(width, height, radius, borderWidth)
         records.add(paintIndex.toFloat(), borderPaintIndex.toFloat(), dash?.period ?: 0f, -(dash?.length ?: 0f))
-        records.add(borderColor.red, borderColor.green, borderColor.blue, borderColor.alpha)
+        records.add(borderColor.r, borderColor.g, borderColor.b, borderColor.a)
         records.add(clip.minX, clip.minY, clip.maxX, clip.maxY)
         appendInstance(transform, 0f, 0f, width, height)
     }
@@ -107,7 +108,7 @@ internal class UiAnalyticRectBatch {
     ) {
         val width = command.rect.width
         val height = command.rect.height
-        if (width <= 0f || height <= 0f || command.opacity <= 0f || shadow.color.alpha <= 0f) return
+        if (width <= 0f || height <= 0f || command.opacity <= 0f || shadow.color.a <= 0f) return
         val blurRadius = shadow.blur.coerceAtLeast(0f)
         val spreadRadius = shadow.spread
         val paintIndex = paintEncoder.append(
@@ -156,7 +157,7 @@ internal class UiAnalyticRectBatch {
         v0: Float,
         u1: Float,
         v1: Float,
-        color: UiColor,
+        color: Color,
         clip: UiShaderClip,
         page: UiGlyphAtlasPage,
         sdBias: Float = 0f,
@@ -164,7 +165,7 @@ internal class UiAnalyticRectBatch {
         val slot = slotFor(page)
         records.add(GlyphMarker, sdBias, page.sampling.shaderMode.toFloat(), slot.toFloat())
         records.add(u0, v0, u1, v1)
-        records.add(color.red, color.green, color.blue, color.alpha)
+        records.add(color.r, color.g, color.b, color.a)
         records.add(clip.minX, clip.minY, clip.maxX, clip.maxY)
         appendInstance(transform, minX, minY, maxX, maxY)
     }
@@ -178,10 +179,10 @@ internal class UiAnalyticRectBatch {
         width: Float,
         height: Float,
         radius: Float,
-        color: UiColor,
+        color: Color,
         clip: UiShaderClip,
     ) {
-        if (width <= 0f || height <= 0f || color.alpha <= 0f) return
+        if (width <= 0f || height <= 0f || color.a <= 0f) return
         val paintIndex = paintEncoder.append(UiResolvedPaint.Color(color), 1f, width, height)
         records.add(width, height, radius.coerceIn(0f, min(width, height) * 0.5f), 0f)
         records.add(paintIndex.toFloat(), 0f, 0f, 0f)

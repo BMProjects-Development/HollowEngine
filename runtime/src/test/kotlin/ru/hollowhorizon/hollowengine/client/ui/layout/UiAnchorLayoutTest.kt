@@ -6,6 +6,7 @@ import ru.hollowhorizon.hollowengine.client.ui.scroll.UiScrollHandle
 import ru.hollowhorizon.hollowengine.client.ui.scroll.UiScrollState
 import ru.hollowhorizon.hollowengine.client.ui.style.UiModifierResolver
 import ru.hollowhorizon.hollowengine.common.ui.scene.AnchorPoint
+import ru.hollowhorizon.hollowengine.common.utils.Color
 import kotlin.test.*
 
 class UiAnchorLayoutTest {
@@ -130,7 +131,7 @@ class UiAnchorLayoutTest {
         row.measurePolicy = UiMeasurePolicies.Row
         val linked = row.box("linked", Modifier.size(30.px, 20.px)
             .anchor(UiLayoutAnchor("target", start, start))
-            .background(UiColor(1f, 0f, 0f)).input(clickable = true))
+            .background(Color(1f, 0f, 0f)).input(clickable = true))
         val sibling = row.box("sibling", Modifier.size(30.px, 20.px))
         root.box("target", Modifier.position(220.px, 10.px).size(5.px, 5.px))
         val result = layout()
@@ -150,7 +151,7 @@ class UiAnchorLayoutTest {
     fun `an unclipped offscreen ancestor does not cull an anchored control in the viewport`() {
         root.add(Modifier.clip())
         val group = root.box("outside", Modifier.size(30.px, 20.px).position(500.px, 0.px))
-        val child = group.box("child", Modifier.size(10.px, 10.px).background(UiColor(1f, 0f, 0f))
+        val child = group.box("child", Modifier.size(10.px, 10.px).background(Color(1f, 0f, 0f))
             .anchor(UiLayoutAnchor("root", AnchorPoint(), start)))
         val result = layout()
         result[child].checkPoint(200f, 120f)

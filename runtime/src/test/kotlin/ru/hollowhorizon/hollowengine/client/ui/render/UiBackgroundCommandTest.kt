@@ -7,6 +7,7 @@ import ru.hollowhorizon.hollowengine.client.ui.scroll.UiScrollState
 import ru.hollowhorizon.hollowengine.client.ui.shape.GenericShape
 import ru.hollowhorizon.hollowengine.client.ui.style.UiModifierResolver
 import ru.hollowhorizon.hollowengine.client.ui.style.UiPaint
+import ru.hollowhorizon.hollowengine.common.utils.Color
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
 
@@ -24,8 +25,8 @@ class UiBackgroundCommandTest {
             modifiers = listOf(
                 Modifier.size(32.px, 24.px).shape(
                     shape = shape,
-                    fill = UiPaint.Color(UiColor.White),
-                    stroke = UiPaint.Color(UiColor.Black),
+                    fill = UiPaint.Color(Color.WHITE),
+                    stroke = UiPaint.Color(Color.BLACK),
                     strokeWidth = 2.px,
                 ),
             ),

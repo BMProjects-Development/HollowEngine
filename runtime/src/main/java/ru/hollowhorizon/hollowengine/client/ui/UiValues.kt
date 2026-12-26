@@ -6,6 +6,7 @@ import net.minecraft.world.entity.Entity
 import org.joml.Matrix4f
 import ru.hollowhorizon.hollowengine.client.ui.UiLength.*
 import ru.hollowhorizon.hollowengine.client.ui.style.UiPaint
+import ru.hollowhorizon.hollowengine.common.utils.Color
 import kotlin.math.*
 
 data class UiEntityView(
@@ -288,10 +289,10 @@ data class UiBorder(
     val radius: Float = 0f,
     val dash: UiBorderDash? = null,
 ) {
-    constructor(width: UiInsets, color: UiColor, radius: Float = 0f) : this(width, UiPaint.Color(color), radius)
+    constructor(width: UiInsets, color: Color, radius: Float = 0f) : this(width, UiPaint.Color(color.snapshot()), radius)
 
     /** The flat color of a solid border, and `null` for a gradient one. */
-    val color: UiColor? get() = (paint as? UiPaint.Color)?.color
+    val color: Color? get() = (paint as? UiPaint.Color)?.color
 }
 
 data class UiTransform(

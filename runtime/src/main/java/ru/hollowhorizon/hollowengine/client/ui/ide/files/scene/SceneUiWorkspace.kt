@@ -12,6 +12,7 @@ import ru.hollowhorizon.hollowengine.common.scene.*
 import ru.hollowhorizon.hollowengine.common.ui.scene.*
 import ru.hollowhorizon.hollowengine.client.ui.scene.SceneUiHost
 import ru.hollowhorizon.hollowengine.client.ui.scene.SceneScreen
+import ru.hollowhorizon.hollowengine.common.utils.Color
 import kotlin.math.*
 
 internal enum class SurfaceMode {
@@ -316,7 +317,7 @@ internal class SceneUiWorkspace(private val state: SceneEditorState) {
             }
             val result = checkNotNull(screen)
             result.publish()
-            result.host.backdrop = UiColor.Black.takeUnless { worldBackground }
+            result.host.backdrop = Color.BLACK.takeUnless { worldBackground }
             val mouse = view.local(pointer.x, pointer.y)
             val live = result.host.frame(size.width.toFloat(), size.height.toFloat(), mouse.x, mouse.y, time)
             val frame = state.animations.session?.timeline?.let { live.copy(materialTime = it.currentTime) } ?: live
@@ -325,7 +326,7 @@ internal class SceneUiWorkspace(private val state: SceneEditorState) {
         }
         if (editor == null || root == null || source == null) return
         val preview = host ?: SceneUiHost().also { it.editorPreview = true; host = it }
-        preview.backdrop = UiColor.Black.takeUnless { worldBackground || mode == SurfaceMode.UI && checker }
+        preview.backdrop = Color.BLACK.takeUnless { worldBackground || mode == SurfaceMode.UI && checker }
         val interactive = mode == SurfaceMode.RESULT
         val mount = preview.show("editor", source, interactive = interactive)
         val mouse = if (interactive) view.local(pointer.x, pointer.y) else UiVec3(Float.NaN, Float.NaN)

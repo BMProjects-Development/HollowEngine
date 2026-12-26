@@ -2,6 +2,8 @@ package ru.hollowhorizon.hollowengine.client.ui.style
 
 import org.junit.jupiter.api.Test
 import ru.hollowhorizon.hollowengine.client.ui.*
+import ru.hollowhorizon.hollowengine.common.utils.Color
+import ru.hollowhorizon.hollowengine.common.utils.MutableColor
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
@@ -9,6 +11,21 @@ import kotlin.test.assertTrue
 class StylePropResolutionTest {
     private fun resolve(vararg modifiers: Modifier): UiComputedStyle =
         modifiers.asList().flattenModifiers().toStylePatch().resolve()
+
+    @Test
+    fun `modifiers and materials retain the submitted color when a scratch buffer is reused`() {
+        val original = Color(2f, 0.5f, 0.25f, 0.75f)
+        val buffer = MutableColor(original)
+        val modifier = Modifier.background(buffer).foreground(buffer).tint(buffer)
+        val shader = material("test:color.material") { color("Tint", buffer) }
+        buffer.set(Color.BLACK)
+
+        val style = resolve(modifier)
+        assertEquals(UiPaint.Color(original), style.background)
+        assertEquals(original, style.foreground)
+        assertEquals(original, style.tint)
+        assertEquals(original, shader.colors["Tint"])
+    }
 
     // --- Custom states ---
 
@@ -88,7 +105,7 @@ class StylePropResolutionTest {
     fun `active states stack tint multiplicatively`() {
         val sheet = compileHss(".btn:hover { tint: #808080; } .btn:selected { tint: #808080; }")
         val tint = resolvedStyle(sheet, "btn", UiState.HOVER, UiState.SELECTED).tint
-        assertEquals(0.252f, tint.red, 5e-3f)
+        assertEquals(0.252f, tint.r, 5e-3f)
     }
 
     @Test

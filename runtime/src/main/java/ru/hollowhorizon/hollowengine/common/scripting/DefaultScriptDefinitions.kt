@@ -11,6 +11,7 @@ import ru.hollowhorizon.hollowengine.common.scripting.reload.ReloadScript
 import ru.hollowhorizon.hollowengine.common.scripting.reload.ServerReloadContext
 import ru.hollowhorizon.hollowengine.common.scripting.startup.StartupScript
 import ru.hollowhorizon.hollowengine.common.scripting.ui.UiScript
+import ru.hollowhorizon.hollowengine.common.utils.Color
 import ru.hollowhorizon.hollowengine.common.scripting.ScriptClassProvider as Provider
 
 const val NODE_SCRIPT_EXTENSION = "node.kts"
@@ -120,6 +121,7 @@ object DefaultScriptDefinitions {
                     "androidx.compose.runtime.*",
                     "kotlinx.serialization.*",
                     "ru.hollowhorizon.hollowengine.client.slots.*",
+                    Color::class.qualifiedName!!,
                     "ru.hollowhorizon.hollowengine.client.ui.*",
                     "ru.hollowhorizon.hollowengine.client.ui.widgets.*",
                     "ru.hollowhorizon.hollowengine.client.ui.layout.*",

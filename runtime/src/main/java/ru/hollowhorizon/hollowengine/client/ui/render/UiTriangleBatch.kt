@@ -3,8 +3,8 @@ package ru.hollowhorizon.hollowengine.client.ui.render
 import com.mojang.blaze3d.systems.RenderSystem
 import com.mojang.blaze3d.vertex.*
 import net.minecraft.client.renderer.GameRenderer
-import ru.hollowhorizon.hollowengine.client.ui.UiColor
 import ru.hollowhorizon.hollowengine.client.ui.UiMatrix4
+import ru.hollowhorizon.hollowengine.common.utils.Color
 
 private const val FloatsPerVertex = 7
 private const val VerticesPerTriangle = 3
@@ -25,13 +25,13 @@ internal class UiTriangleBatch(initialTriangleCapacity: Int = 128) {
         transform: UiMatrix4,
         firstX: Float,
         firstY: Float,
-        firstColor: UiColor,
+        firstColor: Color,
         secondX: Float,
         secondY: Float,
-        secondColor: UiColor,
+        secondColor: Color,
         thirdX: Float,
         thirdY: Float,
-        thirdColor: UiColor,
+        thirdColor: Color,
     ) {
         ensureCapacity(size + FloatsPerTriangle)
         appendVertex(transform, firstX, firstY, firstColor)
@@ -48,12 +48,12 @@ internal class UiTriangleBatch(initialTriangleCapacity: Int = 128) {
         }
     }
 
-    private fun appendVertex(transform: UiMatrix4, x: Float, y: Float, color: UiColor) {
+    private fun appendVertex(transform: UiMatrix4, x: Float, y: Float, color: Color) {
         transform.transform(x, y, 0f, vertices, size)
-        vertices[size + 3] = color.red
-        vertices[size + 4] = color.green
-        vertices[size + 5] = color.blue
-        vertices[size + 6] = color.alpha
+        vertices[size + 3] = color.r
+        vertices[size + 4] = color.g
+        vertices[size + 5] = color.b
+        vertices[size + 6] = color.a
         size += FloatsPerVertex
     }
 

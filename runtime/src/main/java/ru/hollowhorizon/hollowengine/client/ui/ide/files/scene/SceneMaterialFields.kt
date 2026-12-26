@@ -5,6 +5,7 @@ import ru.hollowhorizon.hollowengine.client.shadergraph.*
 import ru.hollowhorizon.hollowengine.client.ui.*
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.shadergraph.graphText
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.vfx.VfxTextureExtensions
+import ru.hollowhorizon.hollowengine.client.ui.ide.files.vfx.writeColor
 import ru.hollowhorizon.hollowengine.client.ui.inspector.AssetPathField
 import ru.hollowhorizon.hollowengine.client.ui.style.UiFilterEffect.Shader
 import ru.hollowhorizon.hollowengine.client.ui.style.UiFilterPresets
@@ -18,6 +19,7 @@ import ru.hollowhorizon.hollowengine.common.ui.scene.SceneStyleModifiers
 import ru.hollowhorizon.hollowengine.common.ui.scene.TextureSource
 import ru.hollowhorizon.hollowengine.common.ui.scene.UiBackground
 import ru.hollowhorizon.hollowengine.common.ui.scene.UiFilter
+import ru.hollowhorizon.hollowengine.common.utils.Color
 import java.util.UUID
 
 private fun Shader.without(key: String) = copy(
@@ -34,6 +36,9 @@ private fun Shader.override(property: ShaderGraphProperty): Shader {
         else -> copy(vectors = vectors + (key to defaults))
     }
 }
+
+private fun Shader.parameterSegment(key: String) =
+    ComponentFields.mapSegment(key, arguments[key] ?: vectors[key] ?: colors[key] ?: source(key))
 
 @Composable
 internal fun MaterialPicker(id: UUID, name: String, backdrop: Boolean = false, change: (String) -> Unit) {
@@ -99,7 +104,7 @@ internal fun MaterialFields(
     val unmatched = tracks.filter {
         val field = it.property.removePrefix("$prefix.")
         (ComponentFields.read(effect, field) == null && ComponentFields.readDiscrete(effect, field) == null) || invalid.any { key ->
-            val segment = ComponentFields.mapSegment(key, effect.arguments[key] ?: effect.vectors[key] ?: effect.source(key))
+            val segment = effect.parameterSegment(key)
             field.substringAfter('.').substringBefore('.') == segment
         }
     }
@@ -112,9 +117,10 @@ internal fun MaterialFields(
         if (key in invalid) continue
         val overridden = key in effect.arguments || key in effect.vectors || effect.source(key) != null || key in effect.colors || key in sources
         val vector = effect.vectors[key]
-        val segment = ComponentFields.mapSegment(key, vector ?: effect.arguments[key] ?: effect.source(key))
+        val segment = effect.parameterSegment(key)
         val path = when {
             property.type == ShaderType.TEXTURE -> "$prefix.textures.$segment"
+            key in effect.colors -> "$prefix.colors.$segment"
             vector != null -> "$prefix.vectors.$segment"
             else -> "$prefix.arguments.$segment"
         }
@@ -151,15 +157,21 @@ internal fun MaterialFields(
                     }
                 }
                 effect.colors[key]?.let { color ->
-                    ColorSwatch("material-$id-$key", key, color, showAlpha = property.type.width == 4) {
-                        set(if (it == null) effect.without(key) else effect.copy(colors = effect.colors + (key to it)))
+                    val shown = sampled.colors[key] ?: color
+                    ColorSwatch("material-$id-$key", key, shown, showAlpha = property.type.width == 4) { next ->
+                        val driven = state.animations.drivenValue(node, id, path)
+                        when {
+                            next == null -> set(effect.without(key))
+                            driven != null -> driven.writeColor(shown, next)
+                            else -> set(effect.copy(colors = effect.colors + (key to next)))
+                        }
                     }
                 }
                 if (vector != null && vector.size in 3..4) {
-                    val color = UiColor(vector[0], vector[1], vector[2], vector.getOrElse(3) { 1f })
+                    val color = Color(vector[0], vector[1], vector[2], vector.getOrElse(3) { 1f })
                     ColorSwatch("vector-$id-$key", key, color, clearable = false, showAlpha = vector.size == 4) { next ->
                         if (next != null) {
-                            val channels = listOf(next.red, next.green, next.blue, next.alpha).take(vector.size)
+                            val channels = listOf(next.r, next.g, next.b, next.a).take(vector.size)
                             set(effect.copy(vectors = effect.vectors + (key to channels)))
                         }
                     }

@@ -2,8 +2,8 @@ package ru.hollowhorizon.hollowengine.client.editor
 
 import net.minecraft.world.phys.Vec3
 import org.lwjgl.glfw.GLFW
-import ru.hollowhorizon.hollowengine.client.ui.UiColor
 import ru.hollowhorizon.hollowengine.common.scene.SceneObject
+import ru.hollowhorizon.hollowengine.common.utils.Color
 import ru.hollowhorizon.hollowengine.common.utils.math.Mat4f
 import ru.hollowhorizon.hollowengine.common.utils.math.MutableVec3f
 import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
@@ -30,7 +30,7 @@ fun formatGizmoNumber(value: Double): String {
 /** Non-interactive projected 2D guide line drawn alongside gizmo handles. */
 data class GizmoGuide(
     val points: List<Pt>,
-    val color: UiColor,
+    val color: Color,
     val width: Float = 1.4f,
     val closed: Boolean = false,
 )
@@ -59,7 +59,7 @@ class CustomGizmoHandle(
     val id: String,
     val renderLines: List<GizmoStroke>,
     val fillPolygon: List<Pt>?,
-    val color: UiColor,
+    val color: Color,
     val width: Float,
     val depth: Float,
     val pick: PickPrimitive,
@@ -91,7 +91,7 @@ class GizmoBuilder(
     private val cameraPos: Vec3 = projector.cameraPosition
 
     /** Projects and emits a single 3D segment from [a] to [b]. */
-    fun segment(a: Vec3, b: Vec3, color: UiColor, width: Float = 1.4f) {
+    fun segment(a: Vec3, b: Vec3, color: Color, width: Float = 1.4f) {
         val (start, end) = clipToNear(a, b) ?: return
         val from = projector.project(start)
         val to = projector.project(end)
@@ -101,7 +101,7 @@ class GizmoBuilder(
     }
 
     /** Convenience overload accepting `Vec3f` endpoints. */
-    fun segment(a: Vec3f, b: Vec3f, color: UiColor, width: Float = 1.4f) = segment(
+    fun segment(a: Vec3f, b: Vec3f, color: Color, width: Float = 1.4f) = segment(
         Vec3(a.x.toDouble(), a.y.toDouble(), a.z.toDouble()),
         Vec3(b.x.toDouble(), b.y.toDouble(), b.z.toDouble()),
         color,
@@ -109,7 +109,7 @@ class GizmoBuilder(
     )
 
     /** Projects and emits a 3D polyline as continuous screen-space chains, optionally closing the loop. */
-    fun polyline(points: List<Vec3>, color: UiColor, width: Float = 1.4f, closed: Boolean = false) {
+    fun polyline(points: List<Vec3>, color: Color, width: Float = 1.4f, closed: Boolean = false) {
         if (points.size < 2) return
         val count = if (closed && points.size > 2) points.size else points.size - 1
         var chain = ArrayList<Pt>(count + 1)
@@ -170,7 +170,7 @@ class GizmoBuilder(
         axisU: Vec3,
         axisV: Vec3,
         radius: Double,
-        color: UiColor,
+        color: Color,
         segments: Int = DEFAULT_CIRCLE_SEGMENTS,
         width: Float = 1.4f,
     ) {
@@ -191,7 +191,7 @@ class GizmoBuilder(
     }
 
     /** Emits a wireframe box spanning `[-halfExtents, +halfExtents]` in [matrix] space. */
-    fun box(matrix: Mat4f, halfExtents: Vec3f, color: UiColor, width: Float = 1.4f) {
+    fun box(matrix: Mat4f, halfExtents: Vec3f, color: Color, width: Float = 1.4f) {
         val corners = Array(8) { index ->
             val sx = if (index and 1 == 0) -halfExtents.x else halfExtents.x
             val sy = if (index and 2 == 0) -halfExtents.y else halfExtents.y
@@ -215,7 +215,7 @@ class GizmoBuilder(
         id: String,
         origin: Vec3,
         axis: Vec3,
-        color: UiColor,
+        color: Color,
         knobRadiusPx: Float = DEFAULT_KNOB_RADIUS_PX,
         onBegin: () -> Unit = {},
         onDrag: (delta: Float) -> Unit,

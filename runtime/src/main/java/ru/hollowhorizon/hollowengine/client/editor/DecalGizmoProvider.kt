@@ -6,11 +6,11 @@ import ru.hollowhorizon.hollowengine.client.decals.DecalExtents
 import ru.hollowhorizon.hollowengine.client.decals.DecalGround
 import ru.hollowhorizon.hollowengine.client.decals.DecalGuidePart
 import ru.hollowhorizon.hollowengine.client.decals.DecalShapes
-import ru.hollowhorizon.hollowengine.client.ui.UiColor
 import ru.hollowhorizon.hollowengine.client.utils.math.asMatrix4f
 import ru.hollowhorizon.hollowengine.common.decals.Decal
 import ru.hollowhorizon.hollowengine.common.scene.SceneObject
 import ru.hollowhorizon.hollowengine.common.scene.edited
+import ru.hollowhorizon.hollowengine.common.utils.Color
 import ru.hollowhorizon.hollowengine.common.utils.math.Mat4f
 import ru.hollowhorizon.hollowengine.common.utils.math.MutableMat4f
 import ru.hollowhorizon.hollowengine.common.utils.math.MutableVec3f
@@ -58,7 +58,7 @@ internal object DecalGizmoProvider : ComponentGizmoProvider<Decal> {
             handleId: String,
             origin: Vec3f,
             axis: Vec3f,
-            color: UiColor,
+            color: Color,
             readout: (Float) -> Float,
             mutate: (Float) -> Decal,
         ) {
@@ -113,14 +113,14 @@ internal object DecalGizmoProvider : ComponentGizmoProvider<Decal> {
         }
     }
 
-    private fun colorOf(kind: DecalGuidePart): UiColor = when (kind) {
+    private fun colorOf(kind: DecalGuidePart): Color = when (kind) {
         DecalGuidePart.VOLUME -> VolumeColor
         DecalGuidePart.SOURCE -> SourceColor
         DecalGuidePart.DIRECTION -> DirectionColor
     }
 
     private const val MIN_EXTENT = 0.05f
-    private val VolumeColor = UiColor(1f, 0.64f, 0.2f, 0.8f)
-    private val SourceColor = UiColor(1f, 0.88f, 0.54f, 1f)
-    private val DirectionColor = UiColor(0.5f, 0.83f, 1f, 1f)
+    private val VolumeColor = Color(1f, 0.64f, 0.2f, 0.8f)
+    private val SourceColor = Color(1f, 0.88f, 0.54f, 1f)
+    private val DirectionColor = Color(0.5f, 0.83f, 1f, 1f)
 }

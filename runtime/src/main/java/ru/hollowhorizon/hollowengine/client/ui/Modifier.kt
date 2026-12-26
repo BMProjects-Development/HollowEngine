@@ -14,6 +14,7 @@ import ru.hollowhorizon.hollowengine.client.ui.style.*
 import ru.hollowhorizon.hollowengine.client.ui.text.UiTextEffect
 import ru.hollowhorizon.hollowengine.client.ui.text.UiTextLayout
 import ru.hollowhorizon.hollowengine.client.ui.widgets.UiKeyInput
+import ru.hollowhorizon.hollowengine.common.utils.Color
 
 interface Modifier {
     infix fun then(other: Modifier): Modifier {
@@ -310,19 +311,19 @@ fun Modifier.grow(value: Float = 1f) = prop(UiProps.Grow, value)
 
 fun Modifier.position(x: UiLength, y: UiLength, z: Float = 0f) = prop(UiProps.Position, UiPosition(x, y, z))
 
-fun Modifier.background(color: UiColor) = prop(UiProps.Background, UiPaint.Color(color))
+fun Modifier.background(color: Color) = prop(UiProps.Background, UiPaint.Color(color.snapshot()))
 
 /** Linear gradient with CSS angles: 0° up, 90° right, 180° down, 270° left. */
 fun Modifier.background(angleDegrees: Float, stops: List<UiGradientStop>) =
-    prop(UiProps.Background, UiPaint.LinearGradient(angleDegrees, stops))
+    background(UiPaint.LinearGradient(angleDegrees, stops))
 
-fun Modifier.background(gradient: UiRadialGradient) = prop(UiProps.Background, UiPaint.RadialGradient(gradient))
+fun Modifier.background(gradient: UiRadialGradient) = background(UiPaint.RadialGradient(gradient))
 
-fun Modifier.background(paint: UiPaint) = prop(UiProps.Background, paint)
+fun Modifier.background(paint: UiPaint) = prop(UiProps.Background, paint.snapshotColors())
 
 fun Modifier.background(source: String) = prop(UiProps.Background, UiPaint.Image(source))
 
-fun Modifier.foreground(color: UiColor) = prop(UiProps.Foreground, color)
+fun Modifier.foreground(color: Color) = prop(UiProps.Foreground, color.snapshot())
 
 fun Modifier.image(source: String) = prop(UiProps.Image, source)
 
@@ -349,12 +350,14 @@ fun Modifier.entity(networkId: Int, view: UiEntityView = UiEntityView.Portrait) 
 
 fun Modifier.shader(name: String) = filter(material(name))
 
-fun Modifier.border(width: UiLength, color: UiColor, radius: Float = 0f) =
-    border(width, UiPaint.Color(color), radius)
+fun Modifier.border(width: UiLength, color: Color, radius: Float = 0f) =
+    border(width, UiPaint.Color(color.snapshot()), radius)
 
 /** A border stroked with a full paint, so the ring can carry a gradient. */
 fun Modifier.border(width: UiLength, paint: UiPaint, radius: Float = 0f) =
-    prop(UiProps.BorderWidth, UiInsets.all(width)).prop(UiProps.BorderPaint, paint).prop(UiProps.BorderRadius, radius)
+    prop(UiProps.BorderWidth, UiInsets.all(width))
+        .prop(UiProps.BorderPaint, paint.snapshotColors())
+        .prop(UiProps.BorderRadius, radius)
 
 /** Linear border gradient using the same CSS angles as [background]. */
 fun Modifier.border(width: UiLength, angleDegrees: Float, stops: List<UiGradientStop>, radius: Float = 0f) =
@@ -363,12 +366,12 @@ fun Modifier.border(width: UiLength, angleDegrees: Float, stops: List<UiGradient
 fun Modifier.borderRadius(radius: Float) = prop(UiProps.BorderRadius, radius)
 
 /** Paints the border the style gives in [color], keeping its width and radius. */
-fun Modifier.borderColor(color: UiColor) = prop(UiProps.BorderPaint, UiPaint.Color(color))
+fun Modifier.borderColor(color: Color) = prop(UiProps.BorderPaint, UiPaint.Color(color.snapshot()))
 
 /** How this inline group's decoration is drawn when wrapped across lines (slice vs clone). */
 fun Modifier.boxDecorationBreak(value: UiBoxDecorationBreak) = prop(UiProps.BoxDecorationBreak, value)
 
-fun Modifier.shadow(vararg shadows: UiShadow) = prop(UiProps.Shadows, shadows.toList())
+fun Modifier.shadow(vararg shadows: UiShadow) = prop(UiProps.Shadows, shadows.map { it.snapshotColors() })
 
 fun Modifier.opacity(value: Float) = prop(UiProps.Opacity, value)
 
@@ -384,7 +387,7 @@ fun Modifier.animation(
     listOf(UiAnimation(name, durationMillis, easing, delayMillis, iterationCount)),
 )
 
-fun Modifier.tint(color: UiColor) = prop(UiProps.Tint, color)
+fun Modifier.tint(color: Color) = prop(UiProps.Tint, color.snapshot())
 
 fun Modifier.translate(x: Float = 0f, y: Float = 0f, z: Float = 0f) = prop(UiProps.Translate, UiVec3(x, y, z))
 
@@ -401,16 +404,16 @@ fun Modifier.pivot(value: UiTransformPivot) = prop(UiProps.Pivot, value)
 
 fun Modifier.pivot(x: UiLength, y: UiLength, z: UiLength = 0.px) = prop(UiProps.Pivot, UiTransformPivot(x, y, z))
 
-fun Modifier.filter(chain: UiFilterChain) = prop(UiProps.Filter, chain)
-fun Modifier.backdropFilter(chain: UiFilterChain) = prop(UiProps.BackdropFilter, chain)
+fun Modifier.filter(chain: UiFilterChain) = prop(UiProps.Filter, chain.snapshotColors())
+fun Modifier.backdropFilter(chain: UiFilterChain) = prop(UiProps.BackdropFilter, chain.snapshotColors())
 fun Modifier.filter(effect: UiFilterEffect, mask: UiFilterMask) = filter(UiFilterChain(listOf(effect), listOf(mask)))
 fun Modifier.backdropFilter(effect: UiFilterEffect, mask: UiFilterMask) =
     backdropFilter(UiFilterChain(listOf(effect), listOf(mask)))
 
-fun Modifier.filter(vararg effects: UiFilterEffect) = prop(UiProps.Filter, UiFilterChain(effects.toList()))
+fun Modifier.filter(vararg effects: UiFilterEffect) = filter(UiFilterChain(effects.toList()))
 
 fun Modifier.backdropFilter(vararg effects: UiFilterEffect) =
-    prop(UiProps.BackdropFilter, UiFilterChain(effects.toList()))
+    backdropFilter(UiFilterChain(effects.toList()))
 
 fun Modifier.backfaceVisibility(value: UiBackfaceVisibility) = prop(UiProps.BackfaceVisibility, value)
 
@@ -508,18 +511,18 @@ fun Modifier.shape(shape: Shape) = prop(UiProps.NodeShape, shape)
 
 fun Modifier.shape(shape: Shape, fill: UiPaint?, stroke: UiPaint? = null, strokeWidth: UiLength = 0.px) =
     prop(UiProps.NodeShape, shape)
-        .prop(UiProps.ShapeFill, fill)
-        .prop(UiProps.ShapeStroke, stroke)
+        .prop(UiProps.ShapeFill, fill?.snapshotColors())
+        .prop(UiProps.ShapeStroke, stroke?.snapshotColors())
         .prop(UiProps.ShapeStrokeWidth, strokeWidth)
 
-fun Modifier.shapeFill(paint: UiPaint) = prop(UiProps.ShapeFill, paint)
+fun Modifier.shapeFill(paint: UiPaint) = prop(UiProps.ShapeFill, paint.snapshotColors())
 
-fun Modifier.shapeFill(color: UiColor) = shapeFill(UiPaint.Color(color))
+fun Modifier.shapeFill(color: Color) = shapeFill(UiPaint.Color(color.snapshot()))
 
 fun Modifier.shapeStroke(paint: UiPaint, width: UiLength = 1.px) =
-    prop(UiProps.ShapeStroke, paint).prop(UiProps.ShapeStrokeWidth, width)
+    prop(UiProps.ShapeStroke, paint.snapshotColors()).prop(UiProps.ShapeStrokeWidth, width)
 
-fun Modifier.shapeStroke(color: UiColor, width: UiLength = 1.px) = shapeStroke(UiPaint.Color(color), width)
+fun Modifier.shapeStroke(color: Color, width: UiLength = 1.px) = shapeStroke(UiPaint.Color(color.snapshot()), width)
 
 fun Modifier.layer(value: Int) = prop(UiProps.Layer, value)
 
@@ -542,7 +545,7 @@ fun Modifier.fontScale(scale: Float) = prop(UiProps.FontSize, UiFontSize.scaled(
 
 fun Modifier.fontFamily(name: String) = prop(UiProps.FontFamily, name)
 
-fun Modifier.textEffects(vararg effects: UiTextEffect) = prop(UiProps.TextEffects, effects.toList())
+fun Modifier.textEffects(vararg effects: UiTextEffect) = prop(UiProps.TextEffects, effects.map { it.snapshotColors() })
 
 fun Modifier.transition(vararg transitions: UiTransition) = prop(UiProps.Transitions, transitions.toList())
 

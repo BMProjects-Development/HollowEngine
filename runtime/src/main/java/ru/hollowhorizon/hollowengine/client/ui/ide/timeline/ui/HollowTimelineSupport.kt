@@ -1,6 +1,5 @@
 package ru.hollowhorizon.hollowengine.client.ui.ide.timeline.ui
 
-import ru.hollowhorizon.hollowengine.client.ui.UiColor
 import ru.hollowhorizon.hollowengine.client.ui.ide.timeline.*
 import ru.hollowhorizon.hollowengine.client.ui.layout.UiRect
 import ru.hollowhorizon.hollowengine.client.ui.scroll.UiScrollHandle
@@ -330,33 +329,32 @@ internal fun timelineMaxKeyTime(controller: TimelineController): Float {
 internal fun timelineMinKeyTime(controller: TimelineController): Float =
     controller.allCurves().flatMap { it.keyframes }.minOfOrNull { it.time } ?: 0f
 
-internal fun Color.toUiColor(alphaMultiplier: Float = 1f): UiColor {
-    return UiColor(r, g, b, (a * alphaMultiplier).coerceIn(0f, 1f))
+internal fun Color.timelineTint(alphaMultiplier: Float = 1f): Color {
+    val alpha = (a * alphaMultiplier).coerceIn(0f, 1f)
+    return if (alpha == a) snapshot() else copy(a = alpha)
 }
-
-internal fun UiColor.withAlpha(multiplier: Float) = UiColor(red, green, blue, (alpha * multiplier).coerceIn(0f, 1f))
 
 /**
  * What the lanes, keys and curves are drawn with: the IDE palette of docking.hss, so the timeline
  * reads as part of the IDE. The chrome around them takes the same colors from timeline.hss.
  */
 object TimelineColors {
-    val Background = UiColor(0.110f, 0.118f, 0.133f, 1f)
-    val Panel = UiColor(0.110f, 0.118f, 0.133f, 1f)
-    val Row = UiColor(0.118f, 0.125f, 0.141f, 1f)
-    val Group = UiColor(0.129f, 0.137f, 0.157f, 1f)
-    val Muted = UiColor(0.561f, 0.608f, 0.678f, 1f)
-    val Text = UiColor(0.769f, 0.796f, 0.855f, 1f)
-    val Accent = UiColor(0.431f, 0.608f, 0.863f, 1f)
-    val Blue = UiColor(0.682f, 0.722f, 0.792f, 1f)
-    val Border = UiColor(0.149f, 0.157f, 0.180f, 1f)
-    val Recording = UiColor(0.878f, 0.478f, 0.478f, 1f)
-    val Grid = UiColor(0.176f, 0.188f, 0.216f, 1f)
-    val Handle = UiColor(0.72f, 0.74f, 0.8f, 1f)
+    val Background = Color(0.110f, 0.118f, 0.133f, 1f)
+    val Panel = Color(0.110f, 0.118f, 0.133f, 1f)
+    val Row = Color(0.118f, 0.125f, 0.141f, 1f)
+    val Group = Color(0.129f, 0.137f, 0.157f, 1f)
+    val Muted = Color(0.561f, 0.608f, 0.678f, 1f)
+    val Text = Color(0.769f, 0.796f, 0.855f, 1f)
+    val Accent = Color(0.431f, 0.608f, 0.863f, 1f)
+    val Blue = Color(0.682f, 0.722f, 0.792f, 1f)
+    val Border = Color(0.149f, 0.157f, 0.180f, 1f)
+    val Recording = Color(0.878f, 0.478f, 0.478f, 1f)
+    val Grid = Color(0.176f, 0.188f, 0.216f, 1f)
+    val Handle = Color(0.72f, 0.74f, 0.8f, 1f)
 }
 
 /** The playhead turns red while auto-keying is on, so it is clear that edits land on it as keys. */
-internal val TimelineController.playheadColor: UiColor
+internal val TimelineController.playheadColor: Color
     get() = if (isRecording) TimelineColors.Recording else TimelineColors.Accent
 
 /** How close, in pixels, the playhead comes to a key or the edge of a segment before it sticks there. */

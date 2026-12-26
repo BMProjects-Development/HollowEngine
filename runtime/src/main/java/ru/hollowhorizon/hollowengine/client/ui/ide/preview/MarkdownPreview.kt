@@ -120,7 +120,7 @@ private data class MarkdownScrollSnapshot(
 internal val MarkdownSyntaxHighlighter = UiSyntaxHighlighter { text ->
     val styles = MarkdownTokenKind.entries.associateWith { kind ->
         val color = SyntaxPalette["markdown-source-${kind.name.lowercase()}"]
-        UiInlineStyle().withColor(UiColor(color.r, color.g, color.b, color.a))
+        UiInlineStyle().withColor(color)
     }
     MarkdownDocuments.parse(text).tokens.map { token ->
         UiTextHighlight(token.range.start, token.range.end, styles.getValue(token.kind))

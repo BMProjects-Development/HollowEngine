@@ -165,6 +165,8 @@ object AnimationValueTypes {
     fun of(value: Any?): AnimationValueType<*>? =
         if (value == null) null else index.byClass.get(value.javaClass)
 
+    internal fun byClass(type: KClass<*>) = index.byClass.get(type.javaObjectType)
+
     fun byId(id: String) = index.byId[id]
 
     fun discrete(value: Any, field: SchemaField? = null) =

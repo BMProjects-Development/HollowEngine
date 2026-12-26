@@ -16,6 +16,7 @@ import ru.hollowhorizon.hollowengine.client.ui.UiAlign
 import org.lwjgl.glfw.GLFW
 import ru.hollowhorizon.hollowengine.client.ui.widgets.*
 import ru.hollowhorizon.hollowengine.client.utils.lang
+import ru.hollowhorizon.hollowengine.common.utils.Color
 import kotlin.math.*
 
 internal fun surfaceText(key: String) = "hollowengine.gui.scene_ui.$key".lang
@@ -235,13 +236,13 @@ internal fun SceneUiCanvas(state: SceneEditorState, world: SceneWorldPreview? = 
     }
 }
 
-private val gridLight = UiColor(0.22f, 0.23f, 0.25f, 1f)
-private val gridDark = UiColor(0.16f, 0.17f, 0.19f, 1f)
-private val hoverPaint = UiPaint.Color(UiColor(0.61f, 0.82f, 1f, 0.8f))
-private val selectedPaint = UiPaint.Color(UiColor(0.24f, 0.78f, 1f, 1f))
-private val anchorPaint = UiPaint.Color(UiColor(1f, 0.71f, 0.23f, 1f))
-private val pivotPaint = UiPaint.Color(UiColor(0.43f, 0.95f, 0.57f, 1f))
-private val spacingPaint = UiPaint.Color(UiColor(1f, 0.46f, 0.78f, 1f))
+private val gridLight = Color(0.22f, 0.23f, 0.25f, 1f)
+private val gridDark = Color(0.16f, 0.17f, 0.19f, 1f)
+private val hoverPaint = UiPaint.Color(Color(0.61f, 0.82f, 1f, 0.8f))
+private val selectedPaint = UiPaint.Color(Color(0.24f, 0.78f, 1f, 1f))
+private val anchorPaint = UiPaint.Color(Color(1f, 0.71f, 0.23f, 1f))
+private val pivotPaint = UiPaint.Color(Color(0.43f, 0.95f, 0.57f, 1f))
+private val spacingPaint = UiPaint.Color(Color(1f, 0.46f, 0.78f, 1f))
 
 private fun UiCanvasDrawScope.snapGuide(view: SurfaceView, snap: AxisSnap, horizontal: Boolean) {
     val origin = if (horizontal) view.x else view.y
@@ -289,9 +290,9 @@ private fun UiCanvasDrawScope.outline(
     }
 }
 
-internal val marginTint = UiColor(1f, 0.62f, 0.25f, 1f)
-internal val borderTint = UiColor(1f, 0.86f, 0.31f, 1f)
-internal val paddingTint = UiColor(0.35f, 0.92f, 0.52f, 1f)
+internal val marginTint = Color(1f, 0.62f, 0.25f, 1f)
+internal val borderTint = Color(1f, 0.86f, 0.31f, 1f)
+internal val paddingTint = Color(0.35f, 0.92f, 0.52f, 1f)
 
 private fun UiCanvasDrawScope.boxModel(item: UiLayoutNode, parent: UiRect, view: SurfaceView) {
     val rect = item.rect
@@ -299,7 +300,7 @@ private fun UiCanvasDrawScope.boxModel(item: UiLayoutNode, parent: UiRect, view:
     val margin = item.marginIn(parent)
     val border = style.border.width.resolve(rect.width, rect.height)
     val frame = UiRect(0f, 0f, rect.width, rect.height)
-    fun band(outer: UiRect, inner: UiRect, color: UiColor) {
+    fun band(outer: UiRect, inner: UiRect, color: Color) {
         if (outer == inner) return
         fun strip(x: Float, y: Float, w: Float, h: Float) {
             if (w <= 0f || h <= 0f) return
@@ -324,7 +325,7 @@ private fun UiCanvasDrawScope.boxModel(item: UiLayoutNode, parent: UiRect, view:
     val inside = UiRect(border.left, border.top, rect.width - border.horizontal, rect.height - border.vertical)
     val content = item.content.copy(x = item.content.x - rect.x, y = item.content.y - rect.y)
     band(UiRect(-margin.left, -margin.top, rect.width + margin.horizontal, rect.height + margin.vertical),
-        frame, marginTint.copy(alpha = 0.36f))
-    band(frame, inside, borderTint.copy(alpha = 0.42f))
-    band(inside, content, paddingTint.copy(alpha = 0.32f))
+        frame, marginTint.copy(a = 0.36f))
+    band(frame, inside, borderTint.copy(a = 0.42f))
+    band(inside, content, paddingTint.copy(a = 0.32f))
 }

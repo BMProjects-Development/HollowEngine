@@ -7,6 +7,7 @@ import ru.hollowhorizon.hollowengine.client.ui.text.UiTextEffect
 import ru.hollowhorizon.hollowengine.client.ui.widgets.UiCheckboxStyle
 import ru.hollowhorizon.hollowengine.client.ui.widgets.UiSliderStyle
 import ru.hollowhorizon.hollowengine.client.ui.widgets.UiTextFieldStyle
+import ru.hollowhorizon.hollowengine.common.utils.Color
 
 /**
  * Declarations of every style property. A property is fully described by its single
@@ -98,8 +99,8 @@ object UiProps {
         interpolate = ::interpolatePaint,
     )
     val Foreground = inheritedProp(
-        "foreground", UiColor.White,
-        interpolate = UiColor::interpolate,
+        "foreground", Color.WHITE,
+        interpolate = Color::interpolate,
     )
     val Image = prop<String?>("image", null)
     val Item = prop<UiItem?>("item", null)
@@ -112,7 +113,7 @@ object UiProps {
         "opacity", 1f,
         interpolate = ::lerp, sanitize = { it.coerceIn(0f, 1f) },
     )
-    val Tint = prop("tint", UiColor.White, combine = ::mulColor, interpolate = UiColor::interpolate)
+    val Tint = prop("tint", Color.WHITE, combine = Color::tintedBy, interpolate = Color::interpolate)
     val Filter = prop("filter", UiFilterChain.Empty, interpolate = UiFilterChain::interpolate)
     val BackdropFilter = prop("backdrop-filter", UiFilterChain.Empty, interpolate = UiFilterChain::interpolate)
     val BackfaceVisibility = prop("backface-visibility", UiBackfaceVisibility.VISIBLE)

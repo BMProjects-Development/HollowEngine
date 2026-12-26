@@ -7,6 +7,7 @@ import org.lwjgl.glfw.GLFW
 import ru.hollowhorizon.hollowengine.client.ui.*
 import ru.hollowhorizon.hollowengine.client.ui.layout.UiRect
 import ru.hollowhorizon.hollowengine.client.ui.scroll.rememberScrollState
+import ru.hollowhorizon.hollowengine.common.utils.Color
 
 data class UiDropdownSlider(
     val value: Float,
@@ -50,7 +51,7 @@ data class UiDropdownItem(
 
 /** The usual parts of a line of a menu; those of a value that may be missing are missing with it. */
 object UiMenuParts {
-    fun icon(path: String?, tint: UiColor? = null): UiMenuPart? = path?.let {
+    fun icon(path: String?, tint: Color? = null): UiMenuPart? = path?.let {
         { Image(it, tags = listOf("dropdown-item-icon"), modifier = tint?.let { color -> Modifier.tint(color) }) }
     }
 

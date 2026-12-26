@@ -8,6 +8,7 @@ import ru.hollowhorizon.hollowengine.client.ui.layout.UiRect
 import ru.hollowhorizon.hollowengine.client.ui.style.UiPaint
 import ru.hollowhorizon.hollowengine.client.ui.widgets.UiKeyInput
 import ru.hollowhorizon.hollowengine.client.ui.widgets.tooltipOnHover
+import ru.hollowhorizon.hollowengine.common.utils.Color
 import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.hypot
@@ -17,11 +18,11 @@ const val GraphStylesheet = "hollowengine:ui/styles/graph.hss"
 
 /** The colors the canvas draws itself; everything built out of nodes takes its look from [GraphStylesheet]. */
 object GraphColors {
-    val Grid = UiColor(1f, 1f, 1f, 0.04f)
-    val Edge = UiColor(0.60f, 0.64f, 0.72f)
-    val EdgeHover = UiColor(0.82f, 0.86f, 0.94f)
-    val EdgeSelected = UiColor(0.37f, 0.62f, 0.98f)
-    val Link = UiColor(0.37f, 0.62f, 0.98f)
+    val Grid = Color(1f, 1f, 1f, 0.04f)
+    val Edge = Color(0.60f, 0.64f, 0.72f)
+    val EdgeHover = Color(0.82f, 0.86f, 0.94f)
+    val EdgeSelected = Color(0.37f, 0.62f, 0.98f)
+    val Link = Color(0.37f, 0.62f, 0.98f)
 }
 
 /** Where the pointer is, in every space a handler of the graph may want it in. */
@@ -42,7 +43,7 @@ data class GraphPointer(
 data class GraphEdge(
     val key: Any,
     val curve: GraphCurve,
-    val color: UiColor = GraphColors.Edge,
+    val color: Color = GraphColors.Edge,
     val arrow: Boolean = false,
     val selected: Boolean = false,
     val dashed: Boolean = false,
@@ -57,7 +58,7 @@ data class GraphLinkPreview(
     val fromY: Float,
     val toX: Float,
     val toY: Float,
-    val color: UiColor = GraphColors.Link,
+    val color: Color = GraphColors.Link,
     val curve: GraphCurve? = null,
 )
 
@@ -65,12 +66,12 @@ data class GraphLinkPreview(
  * The backdrop of a group of nodes, in graph space: drawn under the links, so they stay readable over
  * it. Its title bar is a node of its own ([GraphGroupHeader]), since only that bar takes the pointer.
  */
-data class GraphFrame(val rect: GraphRect, val color: UiColor)
+data class GraphFrame(val rect: GraphRect, val color: Color)
 
 /** A node as the minimap marks it, in graph space. */
 data class GraphMiniMapItem(
     val rect: GraphRect,
-    val color: UiColor,
+    val color: Color,
     val tooltip: String? = null,
 )
 
@@ -352,7 +353,7 @@ private fun UiCanvasDrawScope.drawGrid(zoom: Float, panX: Float, panY: Float) {
 }
 
 /** Draws a curve as one stroke, with an arrowhead at its end when asked to. */
-private fun UiCanvasDrawScope.drawCurve(curve: GraphCurve, zoom: Float, color: UiColor, arrow: Boolean, dashed: Boolean = false) {
+private fun UiCanvasDrawScope.drawCurve(curve: GraphCurve, zoom: Float, color: Color, arrow: Boolean, dashed: Boolean = false) {
     if (curve.pointCount < 2) return
     val paint = UiPaint.Color(color)
     val stroke = UiDrawStyle.Stroke((1.5f * zoom).coerceIn(1f, 3f))
@@ -383,9 +384,9 @@ private fun UiCanvasDrawScope.drawFrame(frame: GraphFrame, zoom: Float) {
     val radius = FRAME_RADIUS * zoom
     drawRect(
         UiRect(onCanvas.x, onCanvas.y, onCanvas.width, onCanvas.height),
-        UiPaint.Color(frame.color.copy(alpha = frame.color.alpha * FRAME_FILL)),
+        UiPaint.Color(frame.color.mulAlpha(FRAME_FILL)),
         radius = radius,
-        border = UiBorder(UiInsets.all(1.px), frame.color.copy(alpha = frame.color.alpha * FRAME_OUTLINE), radius),
+        border = UiBorder(UiInsets.all(1.px), frame.color.mulAlpha(FRAME_OUTLINE), radius),
     )
 }
 

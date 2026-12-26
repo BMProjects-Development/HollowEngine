@@ -13,6 +13,7 @@ import ru.hollowhorizon.hollowengine.client.ui.layout.UiRect
 import ru.hollowhorizon.hollowengine.client.ui.scroll.UiScrollHandle
 import ru.hollowhorizon.hollowengine.client.ui.scroll.rememberScrollState
 import ru.hollowhorizon.hollowengine.client.ui.style.UiPaint
+import ru.hollowhorizon.hollowengine.common.utils.Color
 import kotlin.math.ceil
 import kotlin.math.floor
 import kotlin.math.round
@@ -456,7 +457,7 @@ private fun rulerMajorStep(pxPerSec: Float): Float = when {
 @Composable
 private fun WorkAreaHandle(controller: TimelineController, pxPerSec: Float, refresh: () -> Unit) {
     val x = controller.timeX(controller.workAreaEnd, pxPerSec)
-    val color = if (controller.isWorkAreaSelected) UiColor.White else TimelineColors.Accent
+    val color = if (controller.isWorkAreaSelected) Color.WHITE else TimelineColors.Accent
     // work-area end captured at grab, so total-offset dragging stays in sync past the min bound.
     var dragStartEnd by remember { mutableStateOf(0f) }
     // A ']' bracket capping the usable area: spine on the work-area line, ticks pointing back into it.

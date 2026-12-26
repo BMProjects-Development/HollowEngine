@@ -210,8 +210,8 @@ internal class UiPostProcessor(private val pool: UiFramebufferPool) : AutoClosea
                     val vector = ((binding as? MaterialBinding.Vector)?.read?.invoke(time) ?: material.vectors[name])
                         ?.takeIf { it.size == property.type.width && it.all(Float::isFinite) } ?: property.defaults()
                     shader.safeGetUniform(glsl).setSafe(
-                        color?.red ?: vector[0], color?.green ?: vector[1],
-                        color?.blue ?: vector.getOrElse(2) { 0f }, color?.alpha ?: vector.getOrElse(3) { 0f },
+                        color?.r ?: vector[0], color?.g ?: vector[1],
+                        color?.b ?: vector.getOrElse(2) { 0f }, color?.a ?: vector.getOrElse(3) { 0f },
                     )
                 }
             }

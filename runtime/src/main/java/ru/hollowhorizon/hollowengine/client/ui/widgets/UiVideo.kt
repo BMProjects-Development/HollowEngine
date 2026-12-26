@@ -11,6 +11,7 @@ import ru.hollowhorizon.hollowengine.client.ui.style.UiGradientStop
 import ru.hollowhorizon.hollowengine.client.ui.style.UiImageFit
 import ru.hollowhorizon.hollowengine.client.ui.style.UiShadow
 import ru.hollowhorizon.hollowengine.client.utils.lang
+import ru.hollowhorizon.hollowengine.common.utils.Color
 import kotlin.math.abs
 
 /**
@@ -270,7 +271,7 @@ private fun VideoBarSlider(
                 tags = listOf("video-slider-thumb"),
                 modifier = Modifier.size(9.px, 9.px).align(vertical = UiAlign.CENTER)
                     .position((clamped * 100f).percent - 4.px, 0.px).background(ThumbColor).borderRadius(4.5f)
-                    .shadow(UiShadow(offset = UiVec3(0f, 1f, 0f), blur = 1.2f, color = UiColor(0f, 0f, 0f, 0.5f))),
+                    .shadow(UiShadow(offset = UiVec3(0f, 1f, 0f), blur = 1.2f, color = Color(0f, 0f, 0f, 0.5f))),
             )
         }
     }
@@ -354,17 +355,17 @@ private fun formatTime(seconds: Double): String {
     }
 }
 
-private val VideoBackgroundColor = UiColor(0f, 0f, 0f, 1f)
+private val VideoBackgroundColor = Color(0f, 0f, 0f, 1f)
 
-private val AccentColor = UiColor(1f, 1f, 1f, 0.92f)
-private val SliderTrackColor = UiColor(1f, 1f, 1f, 0.25f)
-private val ThumbColor = UiColor(1f, 1f, 1f, 1f)
-private val TimeTextColor = UiColor(1f, 1f, 1f, 0.85f)
+private val AccentColor = Color(1f, 1f, 1f, 0.92f)
+private val SliderTrackColor = Color(1f, 1f, 1f, 0.25f)
+private val ThumbColor = Color(1f, 1f, 1f, 1f)
+private val TimeTextColor = Color(1f, 1f, 1f, 0.85f)
 
 private const val ScrimAngleDegrees = 180f
 private val ScrimStops = listOf(
-    UiGradientStop(0f, UiColor(0f, 0f, 0f, 0f)),
-    UiGradientStop(1f, UiColor(0f, 0f, 0f, 0.8f)),
+    UiGradientStop(0f, Color(0f, 0f, 0f, 0f)),
+    UiGradientStop(1f, Color(0f, 0f, 0f, 0.8f)),
 )
 
 private const val PlayIcon = "hollowengine:textures/gui/icons/play.svg"

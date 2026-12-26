@@ -1,10 +1,10 @@
 package ru.hollowhorizon.hollowengine.client.ui.ide.files.shadergraph
 
 import ru.hollowhorizon.hollowengine.client.shadergraph.*
-import ru.hollowhorizon.hollowengine.client.ui.UiColor
 import ru.hollowhorizon.hollowengine.client.ui.graph.GraphNodeMetrics
 import ru.hollowhorizon.hollowengine.client.ui.graph.GraphPin
 import ru.hollowhorizon.hollowengine.client.ui.graph.GraphRect
+import ru.hollowhorizon.hollowengine.common.utils.Color
 
 /** What a row of a node shows. */
 internal sealed interface ShaderNodeRow {
@@ -133,7 +133,7 @@ internal object ShaderNodeLayout {
 }
 
 /** The colors of the pins and of the links between them; the pin rules of `graph-nodes.hss` use the same. */
-internal fun ShaderType.color(): UiColor = when (this) {
+internal fun ShaderType.color(): Color = when (this) {
     ShaderType.FLOAT -> rgb(0xA5ABC0)
     ShaderType.VEC2 -> rgb(0x44BC74)
     ShaderType.VEC3 -> rgb(0xF0CF60)
@@ -141,7 +141,7 @@ internal fun ShaderType.color(): UiColor = when (this) {
     ShaderType.TEXTURE -> rgb(0xC9874A)
 }
 
-private fun rgb(value: Int) = UiColor.fromArgb(OPAQUE or value)
+private fun rgb(value: Int) = Color.fromArgb(OPAQUE or value)
 
 private const val OPAQUE = 0xFF shl 24
 

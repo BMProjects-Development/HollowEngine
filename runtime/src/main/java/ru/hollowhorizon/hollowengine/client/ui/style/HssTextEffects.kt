@@ -1,7 +1,7 @@
 package ru.hollowhorizon.hollowengine.client.ui.style
 
-import ru.hollowhorizon.hollowengine.client.ui.UiColor
 import ru.hollowhorizon.hollowengine.client.ui.text.*
+import ru.hollowhorizon.hollowengine.common.utils.Color
 
 /** Named inline text effects, in the order the completion popup offers them. */
 internal val UiTextEffectNames = listOf(
@@ -46,7 +46,7 @@ internal fun parseTextEffect(entry: String): UiTextEffect {
         "strikethrough" -> parseHssRule(args, ::Strikethrough)
         "code" -> Code
         "link" -> Link(args.firstOrNull() ?: "")
-        "color" -> TextColor(if (args.isNotEmpty()) parseColor(args.first()) else UiColor.White)
+        "color" -> TextColor(if (args.isNotEmpty()) parseColor(args.first()) else Color.WHITE)
         "font-size", "size" -> TextSize(args.firstOrNull()?.let(::parseScalar) ?: DefaultUiFontSize)
         "font-family", "font" -> TextFont(args.firstOrNull() ?: "")
         "shadow" -> parseHssShadow(args)
@@ -69,7 +69,7 @@ internal fun parseTextEffect(entry: String): UiTextEffect {
 /** `underline(thickness, offset, color)` / `strikethrough(...)`; every argument is optional. */
 private fun <T : UiTextEffect> parseHssRule(
     args: List<String>,
-    create: (thickness: Float, offset: Float, color: UiColor?) -> T,
+    create: (thickness: Float, offset: Float, color: Color?) -> T,
 ): T = create(
     args.getOrNull(0)?.let(::parseScalar) ?: 0f,
     args.getOrNull(1)?.let(::parseScalar) ?: 0f,
@@ -81,21 +81,21 @@ private fun parseHssShadow(args: List<String>): Shadow {
         offsetX = args.getOrNull(0)?.let(::parseScalar) ?: 1.5f,
         offsetY = args.getOrNull(1)?.let(::parseScalar) ?: 1.5f,
         blur = args.getOrNull(2)?.let(::parseScalar) ?: 0f,
-        color = args.getOrNull(3)?.let(::parseColor) ?: UiColor(0f, 0f, 0f, 0.7f),
+        color = args.getOrNull(3)?.let(::parseColor) ?: Color(0f, 0f, 0f, 0.7f),
     )
 }
 
 private fun parseHssOutline(args: List<String>): Outline {
     return Outline(
         width = args.getOrNull(0)?.let(::parseScalar) ?: 1.5f,
-        color = args.getOrNull(1)?.let(::parseColor) ?: UiColor(0f, 0f, 0f, 1f),
+        color = args.getOrNull(1)?.let(::parseColor) ?: Color(0f, 0f, 0f, 1f),
     )
 }
 
 private fun parseHssGlow(args: List<String>): Glow {
     return Glow(
         radius = args.getOrNull(0)?.let(::parseScalar) ?: 3f,
-        color = args.getOrNull(1)?.let(::parseColor) ?: UiColor(1f, 1f, 1f, 0.8f),
+        color = args.getOrNull(1)?.let(::parseColor) ?: Color(1f, 1f, 1f, 0.8f),
         quality = args.getOrNull(2)?.toIntOrNull() ?: 4,
     )
 }

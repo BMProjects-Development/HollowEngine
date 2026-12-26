@@ -129,7 +129,7 @@ internal fun MarqueeOverlay(marquee: TimelineMarquee?) {
     Box(
         modifier = Modifier.position(marquee.x.px, marquee.y.px)
             .size(max(marquee.width, 1f).px, max(marquee.height, 1f).px)
-            .background(TimelineColors.Accent.withAlpha(0.14f)).border(1.px, TimelineColors.Accent.withAlpha(0.7f))
+            .background(TimelineColors.Accent.mulAlpha(0.14f)).border(1.px, TimelineColors.Accent.mulAlpha(0.7f))
             .inputTransparent(),
     )
 }
