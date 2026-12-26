@@ -158,7 +158,7 @@ internal class MarkdownHtml(
             }
             val range = MarkdownRange(node.start(), node.end())
             fun children() = blocks(node.childNodes(), align, depth + 1)
-            // Да, реализовано весьма всрато, для для уровня MarkDown с поддержкой пары тегов на, как на том же GitHub думаю сойдёт
+            // Да, реализовано весьма всрато, для для уровня MarkDown с поддержкой пары тегов, как на том же GitHub думаю сойдёт
             when (name) {
                 "h1", "h2", "h3", "h4", "h5", "h6" -> add(MarkdownBlock(
                     MarkdownBlockKind.HEADING, range, node.contents(), level = name.last().digitToInt(), alignment = align,
