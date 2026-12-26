@@ -21,6 +21,7 @@ HollowEngine is a content creation engine for Minecraft. It combines Kotlin scri
 
 ### Contact & Links
 
+- [CurseForge](https://www.curseforge.com/minecraft/mc-mods/hollowengine) - Published builds grouped by Minecraft version and loader
 - [Telegram Channel (Ru Only)](https://t.me/hollowengine) - Devlogs and announcements
 - [Discord Community](https://discord.gg/qKpPhkwGCY) - Help and updates
 - [Documentation](https://0mods.team/) - Guides and API reference
