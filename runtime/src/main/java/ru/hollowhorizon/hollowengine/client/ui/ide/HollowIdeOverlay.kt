@@ -295,6 +295,10 @@ object HollowIdeOverlay {
             multiline = true,
             pasteTransformer = KotlinStringPasteTransformer.takeIf { (file.remoteLanguagePath ?: file.path).isKotlinSource() },
         ).also { state ->
+            if (!file.virtual && !file.isRemote && file.remoteLanguagePath == null) {
+                state.folding.restoreChoices(HollowIdeFoldingStore.load(file.path))
+                state.folding.onChoicesChanged = { HollowIdeFoldingStore.save(file.path, it) }
+            }
             // An undo made away from the text editor, from a preview or the history window, still reaches the file.
             state.onHistoryRestored = { text ->
                 model.updateText(file.path, text)

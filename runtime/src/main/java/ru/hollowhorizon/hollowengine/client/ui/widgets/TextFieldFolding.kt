@@ -11,6 +11,25 @@ class TextFieldFolding {
     private var regions: List<CodeFold> = emptyList()
     private var sourceRegions: List<CodeFold> = emptyList()
     private var defaultsApplied = false
+    private var choices: Map<String, Boolean> = emptyMap()
+    internal var onChoicesChanged: ((Map<String, Boolean>) -> Unit)? = null
+
+    /** Call before the first analysis result. Explicit false remembers expanded default folds. */
+    internal fun restoreChoices(saved: Map<String, Boolean>) {
+        choices = saved.toMap()
+    }
+
+    private fun uniqueIdentities(): Set<String> = regions.mapNotNull { it.identity }
+        .groupingBy { it }.eachCount().filterValues { it == 1 }.keys
+
+    private fun rememberChoice(fold: CodeFold, expanded: Boolean, unique: Set<String>) {
+        val key = fold.identity?.takeIf { it in unique } ?: return
+        val next = choices + (key to !expanded)
+        if (next != choices) {
+            choices = next
+            onChoicesChanged?.invoke(choices)
+        }
+    }
     private var collapsed by mutableStateOf<Set<Int>>(emptySet())
     private data class ProjectionKey(val text: String, val regions: List<CodeFold>, val collapsed: Set<Int>)
     private var cachedProjection: Pair<ProjectionKey, EditableFieldFoldProjection>? = null
@@ -18,14 +37,16 @@ class TextFieldFolding {
     fun update(document: String, next: List<CodeFold>) {
         synchronizeText(document)
         if (next == sourceRegions) return
+        val previous = regions.filter(::isCollapsed).associateBy { it.start }
         regions = next.filter { it.start >= 0 && it.end > it.start && it.end <= document.length &&
             it.prefixLength >= 0 && it.prefixLength < it.end - it.start }
             .sortedWith(compareBy<CodeFold> { it.start }.thenByDescending { it.end })
-        collapsed = collapsed.intersect(regions.mapTo(HashSet()) { it.start })
-        if (!defaultsApplied && regions.any { it.collapsedByDefault }) {
-            collapsed = collapsed + regions.filter { it.collapsedByDefault }.map { it.start }
-            defaultsApplied = true
-        }
+        val unique = uniqueIdentities()
+        collapsed = regions.filter { fold ->
+            val saved = fold.identity?.takeIf { it in unique }?.let(choices::get)
+            saved ?: (previous[fold.start]?.let { it.identity == fold.identity } == true || (!defaultsApplied && fold.collapsedByDefault))
+        }.mapTo(HashSet()) { it.start }
+        if (regions.any { it.collapsedByDefault }) defaultsApplied = true
         sourceRegions = next
     }
 
@@ -34,6 +55,7 @@ class TextFieldFolding {
     fun toggle(fold: CodeFold) {
         if (fold !in regions) return
         collapsed = if (fold.start in collapsed) collapsed - fold.start else collapsed + fold.start
+        rememberChoice(fold, !isCollapsed(fold), uniqueIdentities())
     }
 
     internal fun synchronizeText(document: String) {
@@ -47,9 +69,13 @@ class TextFieldFolding {
 
     /** Navigation into a hidden section opens every enclosing fold, including nested ones. */
     fun reveal(offset: Int) {
-        collapsed = collapsed - regions.filter { fold ->
-            offset > fold.start + fold.prefixLength && offset < fold.end
-        }.map { it.start }.toSet()
+        val revealed = regions.filter { fold ->
+            isCollapsed(fold) && offset > fold.start + fold.prefixLength && offset < fold.end
+        }
+        if (revealed.isEmpty()) return
+        collapsed = collapsed - revealed.map { it.start }.toSet()
+        val unique = uniqueIdentities()
+        revealed.forEach { rememberChoice(it, true, unique) }
     }
 
     internal fun projection(): EditableFieldFoldProjection {

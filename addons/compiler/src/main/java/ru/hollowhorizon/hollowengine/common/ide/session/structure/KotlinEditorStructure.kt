@@ -23,6 +23,8 @@ import ru.hollowhorizon.hollowengine.common.ide.session.ScriptingAnalyzerImpl
 import ru.hollowhorizon.hollowengine.common.ide.session.definition.definitionForSymbol
 import ru.hollowhorizon.hollowengine.common.scripting.ide.*
 import ru.hollowhorizon.hollowengine.common.scripting.nodes.NodeScript
+import java.security.MessageDigest
+import java.util.HexFormat
 import kotlin.script.experimental.api.ScriptCompilationConfiguration
 import kotlin.script.experimental.api.baseClass
 
@@ -35,7 +37,7 @@ internal fun ScriptingAnalyzerImpl.editorStructure(file: KtFile): EditorStructur
             is PsiComment, is KDoc -> element.fold(if (element.text.startsWith("/**")) "/**…*/" else "/*…*/")
             is KtStringTemplateExpression -> element.takeIf { it.text.startsWith("\"\"\"") }?.fold("\"\"\"…\"\"\"")
             is KtWhenExpression -> element.openBrace?.takeIf { '\n' in element.text }?.let {
-                CodeFold(it.textOffset, element.textRange.endOffset)
+                CodeFold(it.textOffset, element.textRange.endOffset, identity = element.foldIdentity())
             }
 
             else -> null
@@ -49,7 +51,8 @@ internal fun ScriptingAnalyzerImpl.editorStructure(file: KtFile): EditorStructur
                 imports.imports.last().textRange.endOffset,
                 "…",
                 prefixLength = reference.textRange.startOffset - first.textOffset,
-                collapsedByDefault = true
+                collapsedByDefault = true,
+                identity = "imports"
             )
         }
     }
@@ -162,7 +165,37 @@ private fun KtDeclaration.markerSymbol(): KaDeclarationSymbol? = with(session) {
 }
 
 internal fun PsiElement.fold(placeholder: String): CodeFold? =
-    textRange.takeIf { '\n' in text }?.let { CodeFold(it.startOffset, it.endOffset, placeholder) }
+    textRange.takeIf { '\n' in text }?.let { CodeFold(it.startOffset, it.endOffset, placeholder, identity = foldIdentity()) }
+
+/**
+ * Bodies of declarations use the actual PSI signature; anonymous folds use their exact content.
+ * Duplicate identities are deliberately not persisted by the editor.
+ */
+internal fun PsiElement.foldIdentity(): String {
+    fun declarationKey(element: PsiElement): String? = when (element) {
+        is KtNamedFunction -> element.name?.let { name ->
+            "fun:$name:${element.receiverTypeReference?.text.orEmpty()}:${element.valueParameters.joinToString(",") { it.typeReference?.text.orEmpty() }}"
+        }
+        is KtClassOrObject -> element.name?.let { "class:$it" }
+        is KtProperty -> element.name?.let { "property:$it" }
+        is com.intellij.psi.PsiMethod -> "method:${element.name}:${element.parameterList.parameters.joinToString(",") { it.type.canonicalText }}"
+        is com.intellij.psi.PsiClass -> element.name?.let { "class:$it" }
+        else -> null
+    }
+    val owner = parent
+    val isDeclarationBody = when (owner) {
+        is KtNamedFunction -> owner.bodyExpression == this
+        is KtClassOrObject -> owner.body == this
+        is com.intellij.psi.PsiMethod -> owner.body == this
+        else -> false
+    }
+    val scope = parentsWithSelf.mapNotNull(::declarationKey).toList().asReversed().joinToString("/")
+    val local = if (isDeclarationBody) "body" else "content:${javaClass.simpleName}:${text}"
+    return stableFoldHash("$scope/$local")
+}
+
+internal fun stableFoldHash(value: String): String =
+    HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(value.toByteArray()))
 
 private val ClientSideClassId =
     ClassId.topLevel(FqName("ru.hollowhorizon.hollowengine.common.scripting.annotations.ClientSide"))

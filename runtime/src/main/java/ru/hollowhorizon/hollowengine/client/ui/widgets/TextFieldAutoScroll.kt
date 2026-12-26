@@ -13,6 +13,9 @@ internal class TextFieldAutoScroll {
     private var followedViewport = UiRect.Zero
     private var followedContentWidth = Float.NaN
     private var followedContentHeight = Float.NaN
+    private var previousLayout: EditableFieldLayout? = null
+    private var previousText: String? = null
+    private var previousScrollState: UiScrollHandle? = null
 
     fun follow(state: TextFieldState, layout: EditableFieldLayout, scrollState: UiScrollHandle, gutterWidth: Float) {
         val revision = state.caretVisibilityRevision
@@ -23,6 +26,16 @@ internal class TextFieldAutoScroll {
         }
         if (caretRevision != revision) caretMovePending = true
         caretRevision = revision
+        if (!caretMovePending && !settling && drop == null && previousText == state.text && previousScrollState === scrollState) {
+            previousLayout?.takeIf { it.hiddenLines != layout.hiddenLines }?.let { previous ->
+                val anchor = previous.documentOffsetAtY(scrollState.offsetY)
+                val delta = layout.caretAt(anchor).y - previous.caretAt(anchor).y
+                if (delta != 0f) scrollState.shiftContent(deltaY = delta)
+            }
+        }
+        previousLayout = layout
+        previousText = state.text
+        previousScrollState = scrollState
 
         val viewport = scrollState.viewport
         if (!caretMovePending) {

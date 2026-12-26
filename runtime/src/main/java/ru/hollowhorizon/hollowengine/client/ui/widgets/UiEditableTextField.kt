@@ -77,6 +77,8 @@ internal class EditableFieldLayout(
         return result.coerceIn(0, lines.size - 1)
     }
 
+    internal fun documentOffsetAtY(y: Float): Int = lines.getOrNull(lineAtY(y))?.start ?: 0
+
     /**
      * The inclusive index band whose rows fall within the scrolled viewport (plus overscan),
      * snapped outwards to a block boundary.

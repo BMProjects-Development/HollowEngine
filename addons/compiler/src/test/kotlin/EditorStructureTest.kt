@@ -84,6 +84,18 @@ class EditorStructureTest {
     }
 
     @Test
+    fun `PSI fold identities distinguish adjacent overloads and survive declaration offset changes`() {
+        val source = "fun call(i: Int) {\n println(i)\n}\nfun call(s: String) {\n println(s)\n}"
+        val before = analyzer.structure("Overloads.kt", source).folds
+        val after = analyzer.structure("Overloads.kt", "// header\n$source").folds
+        assertEquals(2, before.size)
+        assertEquals(2, before.map { assertNotNull(it.identity) }.distinct().size)
+        assertEquals(before.map { it.identity }, after.map { it.identity })
+        val swapped = source.substringAfter("}\n") + "\n" + source.substringBefore("}\n") + "}"
+        assertEquals(before.map { it.identity }.reversed(), analyzer.structure("Overloads.kt", swapped).folds.map { it.identity })
+    }
+
+    @Test
     fun `override navigation selects the real overload and property getter`() {
         val text =
             "open class Base {\n open fun call(value: String) {}\n open fun call(value: Int) {}\n" + " open val value: Int\n  get() = 1\n}\nclass Child: Base() {\n override fun call(value: Int) {}\n" + " override val value: Int\n  get() = 2\n}"

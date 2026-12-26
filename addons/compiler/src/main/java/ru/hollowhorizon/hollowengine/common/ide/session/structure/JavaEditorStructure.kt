@@ -19,7 +19,7 @@ internal fun javaEditorStructure(file: PsiJavaFile): EditorStructure {
         when (element) {
             is PsiCodeBlock -> element.fold("{ … }")?.let(folds::add)
             is PsiClass -> element.lBrace?.let { brace ->
-                if ('\n' in element.text) folds += CodeFold(brace.textOffset, element.textRange.endOffset)
+                if ('\n' in element.text) folds += CodeFold(brace.textOffset, element.textRange.endOffset, identity = stableFoldHash("class-body:" + (element.qualifiedName ?: element.foldIdentity())))
             }
             is PsiComment -> element.fold(if (element.text.startsWith("/**")) "/**…*/" else "/*…*/")?.let(folds::add)
         }
@@ -29,7 +29,7 @@ internal fun javaEditorStructure(file: PsiJavaFile): EditorStructure {
         val first = imports.allImportStatements.first()
         first.importReference?.let { reference ->
             folds += CodeFold(first.textOffset, imports.allImportStatements.last().textRange.endOffset, "…",
-                prefixLength = reference.textRange.startOffset - first.textOffset, collapsedByDefault = true)
+                prefixLength = reference.textRange.startOffset - first.textOffset, collapsedByDefault = true, identity = "imports")
         }
     }
     val markers = PsiTreeUtil.collectElementsOfType(file, PsiMethod::class.java).flatMap { method ->

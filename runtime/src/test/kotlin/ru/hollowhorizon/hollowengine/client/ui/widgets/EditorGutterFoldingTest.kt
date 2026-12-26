@@ -2,6 +2,8 @@ package ru.hollowhorizon.hollowengine.client.ui.widgets
 
 import org.lwjgl.glfw.GLFW
 import ru.hollowhorizon.hollowengine.client.ui.*
+import ru.hollowhorizon.hollowengine.client.ui.layout.UiRect
+import ru.hollowhorizon.hollowengine.client.ui.scroll.UiScrollHandle
 import ru.hollowhorizon.hollowengine.client.ui.style.compileHss
 import ru.hollowhorizon.hollowengine.client.ui.style.fontSize
 import ru.hollowhorizon.hollowengine.client.ui.style.opacity
@@ -222,6 +224,78 @@ class EditorGutterFoldingTest {
             update(edited, next)
             assertTrue(isCollapsed(next.single()))
         }
+    }
+
+    @Test
+    fun `remembered choices survive reopening after offset shift and explicit expanded imports`() {
+        val source = "import java.io.File\nfun call(i: Int) {\n println(i)\n}\nfun call(s: String) {\n println(s)\n}"
+        val first = source.indexOf('{')
+        val second = source.indexOf('{', first + 1)
+        val regions = listOf(
+            CodeFold(0, source.indexOf('\n'), "…", 7, true, "imports"),
+            CodeFold(first, source.indexOf('}', first) + 1, identity = "call:Int"),
+            CodeFold(second, source.indexOf('}', second) + 1, identity = "call:String"),
+        )
+        var choices = emptyMap<String, Boolean>()
+        val folding = TextFieldFolding().apply { onChoicesChanged = { choices = it } }
+        folding.update(source, regions)
+        folding.toggle(regions[0])
+        folding.toggle(regions[2])
+        val edited = "// header\n$source"
+        val shifted = shiftCodeFoldsThroughEdit(source, edited, regions)
+        folding.update(edited, shifted)
+        assertFalse(folding.isCollapsed(shifted[1]))
+        assertTrue(folding.isCollapsed(shifted[2]))
+        val reopened = TextFieldFolding()
+        reopened.restoreChoices(choices)
+        reopened.update(edited, shifted)
+        assertFalse(reopened.isCollapsed(shifted[0]))
+        assertFalse(reopened.isCollapsed(shifted[1]))
+        assertTrue(reopened.isCollapsed(shifted[2]))
+    }
+
+    @Test
+    fun `duplicate identities never restore a choice onto another declaration`() {
+        val source = "a {\n x\n}\na {\n x\n}"
+        val first = source.indexOf('{')
+        val second = source.lastIndexOf('{')
+        val regions = listOf(CodeFold(first, source.indexOf('}') + 1, identity = "same"),
+            CodeFold(second, source.length, identity = "same"))
+        val folding = TextFieldFolding()
+        folding.restoreChoices(mapOf("same" to true))
+        folding.update(source, regions)
+        assertTrue(regions.none(folding::isCollapsed))
+        folding.toggle(regions.last())
+        assertFalse(folding.isCollapsed(regions.first()))
+        assertTrue(folding.isCollapsed(regions.last()))
+    }
+
+    @Test
+    fun `folding above viewport preserves anchored row and expanding reverses adjustment`() {
+        val source = "fun outer() {\n" + (1..18).joinToString("\n") { "    call$it()" } + "\n}\n" +
+            (1..18).joinToString("\n") { "after$it()" }
+        val state = TextFieldState(source, multiline = true)
+        val fold = CodeFold(source.indexOf('{'), source.indexOf('}') + 1)
+        state.folding.update(source, listOf(fold))
+        fun layout(): EditableFieldLayout {
+            val projection = state.folding.projection()
+            return computeEditableFieldLayout(source, 12f, null, false, 400f, hiddenLines = projection.hiddenLines,
+                projectedLines = projection.lines, inlayHints = projection.placeholders)
+        }
+        val scroll = UiScrollHandle().apply { viewport = UiRect(0f, 0f, 400f, 80f) }
+        val previous = layout()
+        val anchor = source.indexOf("after10")
+        val screenY = -3f
+        scroll.jumpTo(y = previous.caretAt(anchor).y - screenY)
+        state.autoScroll.follow(state, previous, scroll, 0f)
+        state.folding.toggle(fold)
+        val folded = layout()
+        state.autoScroll.follow(state, folded, scroll, 0f)
+        assertEquals(screenY, folded.caretAt(anchor).y - scroll.offsetY, 0.01f)
+        state.folding.toggle(fold)
+        val expanded = layout()
+        state.autoScroll.follow(state, expanded, scroll, 0f)
+        assertEquals(screenY, expanded.caretAt(anchor).y - scroll.offsetY, 0.01f)
     }
 
     @Test
