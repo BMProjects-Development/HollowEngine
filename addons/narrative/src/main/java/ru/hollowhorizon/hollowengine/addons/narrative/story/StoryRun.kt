@@ -10,7 +10,10 @@ import net.minecraft.nbt.Tag
 import net.minecraft.world.entity.Entity
 import ru.hollowhorizon.hollowengine.HollowEngine
 import ru.hollowhorizon.hollowengine.addons.narrative.story.StoryRun.Companion.current
+import ru.hollowhorizon.hollowengine.common.npcs.actions.NpcActionOwner
+import ru.hollowhorizon.hollowengine.common.npcs.actions.NpcActionPriority
 import kotlin.coroutines.CoroutineContext
+import java.util.UUID
 
 /**
  * A running story: the stack of stage frames plus the branches it started with [async].
@@ -35,10 +38,13 @@ class StoryRun internal constructor(
     private val ownRecords = CompoundTag()
     private val ownJournal = StoryJournal()
     private val ownHistory: StoryHistory? = if (parent == null) StoryHistory(this) else null
-    private var moving = false
+    internal val transitions = StoryTransitions(this)
     private val status = MutableStateFlow(Status.SLEEPING)
     private var job: Job? = null
     private val watched = HashMap<String, DisposableHandle>()
+    internal var teamProvider: String? = null
+    internal var branchMember: UUID? = null
+    internal val member: UUID? get() = branchMember ?: parent?.member
     internal var tail: Tail? = null
     internal var lastResult: Tag? = null
     internal var enterTrampolined = false
@@ -49,7 +55,7 @@ class StoryRun internal constructor(
     /** Where the run is kept: its key under the owner, or `parent/name` for a branch. */
     val path: String get() = parent?.let { "${it.path}/$name" } ?: name
 
-    val context: StoryContext get() = runs.owner.context(path)
+    val context: StoryContext get() = member?.let { StoryContext(runs.owner, path, it) } ?: runs.owner.context(path)
 
     /** Variables declared with [saved], shared by the whole tree of runs. */
     internal val vars: CompoundTag get() = parent?.vars ?: ownVars
@@ -73,7 +79,11 @@ class StoryRun internal constructor(
 
     /** Starts or wakes the run; does nothing while it runs or once it ended. */
     internal fun start() {
-        if (state.done || job?.isActive == true || !isAttached || lineage.any { it.moving }) return
+        if (state.done || job?.isActive == true || !isAttached || lineage.any { it.transitions.blocksStart } || !runs.owner.available) return
+        if (member?.let { it !in runs.owner.members } == true && runs.owner.team != null) {
+            stopTeamTree()
+            return
+        }
         val previous = job
         if (previous != null && !previous.isCompleted) {
             previous.invokeOnCompletion { start() }
@@ -90,7 +100,9 @@ class StoryRun internal constructor(
         frames.clear()
         status.value = Status.RUNNING
         val parentJob = parent?.job ?: runs.owner.scope.coroutineContext.job
-        val running = runs.owner.scope.launch(Element(this) + parentJob, start = CoroutineStart.LAZY) { drive() }
+        val running = runs.owner.scope.launch(Element(this) + parentJob, start = CoroutineStart.LAZY) {
+            withContext(NpcActionOwner(NpcActionPriority.STORY, currentCoroutineContext().job)) { drive() }
+        }
         job = running
         running.invokeOnCompletion {
             if (job === running && state == Status.RUNNING) {
@@ -162,11 +174,18 @@ class StoryRun internal constructor(
     }
 
     /** The branch [name] that the frame on top of the stack starts, or the one it started before a restart. */
-    internal suspend fun branch(name: String, lambda: StageLambda): StoryRun {
+    internal suspend fun branch(name: String, lambda: StageLambda, member: UUID? = null): StoryRun {
         require('/' !in name && name.isNotBlank()) { "A branch name must be non-blank and contain no '/': '$name'" }
+        if (member != null) {
+            require(runs.owner.team != null && runs.owner.available && member in runs.owner.members) {
+                "Player $member does not belong to this story's team"
+            }
+            require(this.member == null || this.member == member) { "A member branch cannot start a branch for another member" }
+        }
         val frame = frames.lastOrNull() ?: throw StoryException("async(\"$name\") must be called from a stage")
         children[name]?.let { previous ->
             if (!previous.isStopped) {
+                require(previous.branchMember == member) { "Branch '$path/$name' belongs to another member" }
                 if (name !in frame.children) throw StoryException(
                     "Branch '$path/$name' belongs to another active stage; use a distinct branch name"
                 )
@@ -175,7 +194,7 @@ class StoryRun internal constructor(
             previous.job?.join()
             frames.forEach { it.children.remove(name) }
         }
-        val child = StoryRun(runs, name, this)
+        val child = StoryRun(runs, name, this).apply { branchMember = member }
         child.pending += lambda.entry(child)
         children[name] = child
         frame.children += name
@@ -197,6 +216,7 @@ class StoryRun internal constructor(
 
     /** Stops the run for good, along with its branches, and takes back their temporary actions at once. */
     internal fun stop() {
+        transitions.cancel()
         if (state.done) {
             stopping = true
             return
@@ -207,6 +227,10 @@ class StoryRun internal constructor(
         if (running?.isActive == true) running.cancel(CancellationException("Story '$path' was stopped"))
         else finish(Status.STOPPED, null, null)
     }
+
+    /** Active stage identities are also protected from journal pruning until their frames have left. */
+    internal fun activeJournalStages(): Set<UUID> =
+        tree().flatMap { run -> (run.frames + run.pending).asSequence().map { it.journalStage } + run.transitions.activeStages.asSequence() }.toSet()
 
     /** Puts the run to sleep, keeping where it is; [start] wakes it. */
     internal fun sleep(reason: String) {
@@ -220,15 +244,20 @@ class StoryRun internal constructor(
     /** This run and every branch under it. */
     internal fun tree(): Sequence<StoryRun> = sequenceOf(this) + children.values.asSequence().flatMap { it.tree() }
 
-    /**
-     * Takes the story back: with [name], the whole tree to the latest checkpoint so named; without it, this run and
-     * its branches to the latest checkpoint this run passed itself. The runs stop, the journal undoes what they
-     * performed since, and they start again from there.
-     */
-    internal fun rewind(name: String?) {
-        if (name != null && !history.has(name)) throw StoryException("Story '${root.path}' has no checkpoint '$name'")
-        if (name == null && !history.hasOwn(this)) throw StoryException("Story '$path' has no checkpoint left to rewind to")
-        if (name == null) move(this) { history.rewindOwn(this) } else move(root) { history.rewind(name) }
+    /** Install a prepared frame only after every required transition effect succeeded. */
+    internal fun installJumpTarget(frame: StoryFrame) {
+        boxes.release(tree().flatMap { (it.frames + it.pending).asSequence() }.flatMap { it.boxes.asSequence() }.toList())
+        children.clear()
+        frames.clear()
+        pending.clear()
+        tail = null
+        lastResult = null
+        result = null
+        failure = null
+        pending += frame.apply {
+            entryMark = journal.next
+            segmentMark = entryMark
+        }
     }
 
     /** Stops the run with its branches and waits until they have; [start] brings it back. */
@@ -245,24 +274,6 @@ class StoryRun internal constructor(
         children.clear()
         tail = null
         readTree(tag)
-    }
-
-    /** Runs [change] on the stopped story outside of it, then starts [restart] again. */
-    private fun move(restart: StoryRun, change: suspend () -> Unit) {
-        val root = root
-        if (root.tree().any { it.moving }) throw StoryException("Story '${root.path}' is already being rewound")
-        restart.moving = true
-        runs.owner.scope.launch {
-            try {
-                change()
-            } catch (failure: Exception) {
-                if (failure is CancellationException) throw failure
-                HollowEngine.LOGGER.error("Story '{}' failed to rewind", root.path, failure)
-            } finally {
-                restart.moving = false
-                restart.start()
-            }
-        }
     }
 
     private fun pause() {
@@ -305,12 +316,15 @@ class StoryRun internal constructor(
      * Whether the run is still part of its story. A rewind replaces the branches it restores, and a run that ended
      * leaves its owner, so a wait that wakes such a run afterwards does nothing.
      */
-    private val isAttached: Boolean get() = if (parent == null) runs.holds(this) else parent.children[name] === this && parent.isAttached
+    internal val isAttached: Boolean get() = if (parent == null) runs.holds(this) else parent.children[name] === this && parent.isAttached
 
     /** Everything to save; the root adds what the tree shares over time: records, journal, checkpoints. */
     internal fun save(): CompoundTag = saveTree().apply {
         if (parent != null) return@apply
-        journal.prune(history.floor(tree().flatMap { (it.frames + it.pending).asSequence() }.map { it.segmentMark }))
+        journal.prune(
+            history.floor(tree().flatMap { (it.frames + it.pending).asSequence() }.map { it.segmentMark }),
+            if (teamProvider != null) activeJournalStages() else emptySet()
+        )
         if (!ownRecords.isEmpty) put("records", ownRecords.copy())
         put("journal", journal.save())
         put("history", history.save())
@@ -319,7 +333,10 @@ class StoryRun internal constructor(
     /** The runs as they are: stacks, branches, variables. A checkpoint keeps this. */
     internal fun saveTree(): CompoundTag = CompoundTag().apply {
         putString("status", (if (state == Status.RUNNING) Status.SLEEPING else state).name)
+        transitions.save(this)
         if (stopping) putBoolean("stopping", true)
+        branchMember?.let { putUUID("teamMember", it) }
+        teamProvider?.let { putString("teamProvider", it) }
         put("frames", ListTag().apply { (frames + pending).forEach { add(it.save()) } })
         if (children.isNotEmpty()) {
             put("children", CompoundTag().apply { children.forEach { (name, run) -> put(name, run.saveTree()) } })
@@ -334,6 +351,9 @@ class StoryRun internal constructor(
     private fun readTree(tag: CompoundTag) {
         status.value = runCatching { Status.valueOf(tag.getString("status")) }.getOrDefault(Status.SLEEPING)
         stopping = tag.getBoolean("stopping")
+        branchMember = if (tag.hasUUID("teamMember")) tag.getUUID("teamMember") else null
+        teamProvider = tag.getString("teamProvider").takeIf { tag.contains("teamProvider") }
+        transitions.load(tag)
         tag.getList("frames", Tag.TAG_COMPOUND.toInt()).forEach { pending += StoryFrame.load(this, it as CompoundTag) }
         val saved = tag.getCompound("children")
         val order = tag.getList("order", Tag.TAG_STRING.toInt()).map { it.asString }.filter(saved::contains)
@@ -348,7 +368,7 @@ class StoryRun internal constructor(
     }
 
     /** What the run is doing, for logs and the inspector. */
-    fun describe(): String = (frames + pending).joinToString(" > ") { frame ->
+    fun describe(): String = transitions.failureMessage ?: (frames + pending).joinToString(" > ") { frame ->
         frame.position?.let { "${frame.stage}@$it" } ?: frame.stage
     }.ifEmpty { state.name.lowercase() }
 

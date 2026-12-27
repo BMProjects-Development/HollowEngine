@@ -7,6 +7,7 @@ import net.minecraft.nbt.ListTag
 import net.minecraft.nbt.StringTag
 import net.minecraft.nbt.Tag
 import ru.hollowhorizon.hollowengine.HollowEngine
+import java.util.UUID
 
 /**
  * One call of a stage on a story's stack.
@@ -23,6 +24,7 @@ class StoryFrame internal constructor(
     val instance: String,
     val stage: String,
 ) {
+    internal var journalStage = UUID.randomUUID()
     internal var hash = 0
     internal var position: String? = null
     internal var args = CompoundTag()
@@ -359,6 +361,7 @@ class StoryFrame internal constructor(
     }
 
     internal fun save(): CompoundTag = CompoundTag().apply {
+        putUUID("journalStage", journalStage)
         putString("instance", instance)
         putString("stage", stage)
         putInt("hash", hash)
@@ -383,6 +386,7 @@ class StoryFrame internal constructor(
 
         fun load(run: StoryRun, tag: CompoundTag) =
             StoryFrame(run, tag.getString("instance"), tag.getString("stage")).apply {
+                if (tag.hasUUID("journalStage")) journalStage = tag.getUUID("journalStage")
                 hash = tag.getInt("hash")
                 position = tag.getString("position").takeIf { tag.contains("position") }
                 args = tag.getCompound("args").copy()
@@ -403,7 +407,11 @@ class StoryFrame internal constructor(
 object StoryFrames {
     /** Enters [stage] of [receiver], resuming the saved frame when the story is being restored. */
     suspend fun enter(receiver: Any, stage: String, hash: Int, sites: Array<String>): StoryFrame {
-        val run = currentCoroutineContext()[StoryRun.Element]?.run
+        val context = currentCoroutineContext()
+        if (context[JumpTransition] != null) {
+            throw StoryException("Stage '$stage' cannot run during jump preparation")
+        }
+        val run = context[StoryRun.Element]?.run
             ?: throw StoryException("Stage '$stage' was called outside a story; start one with launchStory")
         return run.enter(receiver, stage, hash, sites)
     }

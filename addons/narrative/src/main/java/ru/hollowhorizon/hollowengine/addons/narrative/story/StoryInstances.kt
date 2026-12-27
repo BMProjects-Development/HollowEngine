@@ -157,6 +157,42 @@ object StoryInstances {
         return stage in stagesOf(instance.javaClass).entries
     }
 
+    /** Only explicit plans for named, parameterless stages may be selected by author tools. */
+    internal fun jumpTargets(key: String): List<StoryJumpTarget> {
+        val instance = find(key) ?: return emptyList()
+        return instance.javaClass.declaredMethods
+            .mapNotNull { it.getAnnotation(PrepareStage::class.java)?.stage }
+            .distinct().filter { stage ->
+                runCatching { jumpPreparation(key, stage) }.isSuccess
+            }.sorted().map { StoryJumpTarget(key, it) }
+    }
+
+    internal fun prepareJump(target: StoryJumpTarget): StoryJumpScope {
+        val (instance, method) = jumpPreparation(target.instance, target.stage)
+        return StoryJumpScope().also { plan ->
+            try {
+                method.isAccessible = true
+                method.invoke(instance, plan)
+            } catch (failure: InvocationTargetException) {
+                throw failure.targetException
+            }
+        }
+    }
+
+    private fun jumpPreparation(key: String, stage: String): Pair<Any, Method> {
+        val instance = find(key) ?: throw StoryException("No running script is registered as '$key'")
+        val function = stageFunction(key, stage)
+        if (function.parameters.any { it.kind != kotlin.reflect.KParameter.Kind.INSTANCE }) {
+            throw StoryException("Jump stage '$stage' must take no arguments")
+        }
+        val candidates = instance.javaClass.declaredMethods.filter { it.getAnnotation(PrepareStage::class.java)?.stage == stage }
+        val method = candidates.singleOrNull() ?: throw StoryException("Stage '$stage' needs exactly one @PrepareStage plan")
+        if (method.parameterTypes.toList() != listOf(StoryJumpScope::class.java) || method.returnType != Void.TYPE) {
+            throw StoryException("@PrepareStage('$stage') must be a non-suspend function taking StoryJumpScope and returning Unit")
+        }
+        return instance to method
+    }
+
     private suspend fun invoke(
         key: String,
         stage: String,

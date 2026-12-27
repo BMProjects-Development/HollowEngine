@@ -5,6 +5,7 @@ import kotlinx.coroutines.job
 import net.minecraft.nbt.CompoundTag
 import net.minecraft.nbt.Tag
 import net.minecraft.server.MinecraftServer
+import net.minecraft.server.level.ServerPlayer
 import net.minecraft.world.entity.Entity
 import net.minecraft.world.entity.player.Player
 import net.minecraft.world.level.Level
@@ -19,6 +20,7 @@ import ru.hollowhorizon.hollowengine.common.events.entity.EntityEvent
 import ru.hollowhorizon.hollowengine.common.events.entity.EntityLoadedEvent
 import ru.hollowhorizon.hollowengine.common.events.level.LevelEvent
 import ru.hollowhorizon.hollowengine.common.events.server.ServerEvent
+import ru.hollowhorizon.hollowengine.common.events.tick.TickEvent
 import ru.hollowhorizon.hollowengine.common.scripting.ScriptFailedEvent
 import ru.hollowhorizon.hollowengine.common.scripting.ScriptStartedEvent
 import ru.hollowhorizon.hollowengine.common.events.LogicalSide
@@ -27,10 +29,11 @@ import ru.hollowhorizon.hollowengine.common.scripting.nodes.NodeScript
 import ru.hollowhorizon.hollowengine.common.scripting.nodes.NodeSection
 import ru.hollowhorizon.hollowengine.common.utils.nbt.ForCompoundNBT
 import java.nio.file.Path
+import java.util.UUID
 
 /**
  * The owners stories run for, and how each keeps its runs: the server in a file of the world, an entity in its
- * own data, a node in its save.
+ * own data, a node in its save, a team by its provider-qualified ID in a world file.
  */
 object StoryOwners {
     private val servers = HashMap<MinecraftServer, StoryRuns>()
@@ -38,12 +41,100 @@ object StoryOwners {
     private val nodes = HashMap<NodeScript, StoryRuns>()
 
     private val ENTITY_STORIES = DataKey("hollowengine-narrative:stories", ForCompoundNBT, null)
+    private val PERSONAL_TEAMS = DataKey("hollowengine-narrative:personal-teams", ForCompoundNBT, null)
 
     fun server(server: MinecraftServer): StoryRuns = servers.getOrPut(server) { StoryRuns(ServerOwner(server)) }
 
     fun entity(entity: Entity): StoryRuns {
         check(!entity.level().isClientSide) { "Stories run on the server" }
-        return entities.getOrPut(entity) { StoryRuns(EntityOwner(entity)) }
+        return entities.getOrPut(entity) { StoryRuns(EntityOwner(entity)) }.also {
+            if (entity is ServerPlayer) refreshPersonal(entity, it)
+        }
+    }
+
+    /** Explicit provider selection: do not merge FTB Teams with Open Parties if both are installed. */
+    fun team(player: ServerPlayer, provider: TeamProvider): StoryRuns? {
+        val server = player.server ?: return null
+        check(server.isSameThread) { "Team stories are accessed on the server thread" }
+        val result = TeamProviders.byMember(server, provider, player.uuid) as? TeamLookup.Found ?: return null
+        entities[player]?.let { refreshPersonal(player, it) }
+        return StoryTeamOwners.acquire(server, result.team)
+    }
+
+    /** Starts a provider-qualified story in the party, or an explicitly marked personal fallback if solo. */
+    internal fun launchTeamStory(
+        player: ServerPlayer, provider: TeamProvider, key: String, block: @State suspend () -> Unit,
+    ): StoryHandle<Unit>? {
+        val server = player.server ?: return null
+        check(server.isSameThread) { "Team stories are accessed on the server thread" }
+        return when (val result = TeamProviders.byMember(server, provider, player.uuid)) {
+            TeamLookup.Unavailable -> null
+            TeamLookup.Missing -> {
+                val personal = entity(player)
+                updatePersonal(player, personal, provider.id, null)
+                personal.launchTeamCompatible(provider.id, key, block)
+            }
+            is TeamLookup.Found -> {
+                entities[player]?.let {
+                    updatePersonal(player, it, provider.id, result.team.id.id, explicitJoin = true)
+                    it.stopForTeam(provider.id)
+                }
+                StoryTeamOwners.acquire(server, result.team).launch(key, block)
+            }
+        }
+    }
+
+    fun team(server: MinecraftServer, id: StoryTeamId): StoryRuns? {
+        check(server.isSameThread) { "Team stories are accessed on the server thread" }
+        val result = TeamProviders.byId(server, id) as? TeamLookup.Found ?: return null
+        return StoryTeamOwners.acquire(server, result.team)
+    }
+
+    /** Only loaded personal story owners and existing team story owners are reconciled. */
+    @SubscribeEvent
+    fun onTeamTick(event: TickEvent.Server) {
+        if (event.server.tickCount % 10 != 0) return
+        entities.entries.toList().forEach { (entity, runs) ->
+            if (entity is ServerPlayer && entity.server === event.server && runs.personalTeamProviders.isNotEmpty()) refreshPersonal(entity, runs)
+        }
+        StoryTeamOwners.reconcile(event.server)
+    }
+
+    internal fun ftbJoined(server: MinecraftServer, player: ServerPlayer, team: StoryTeamId) {
+        if (player.server !== server) return
+        entities[player]?.let { runs ->
+            if (team.provider in runs.personalTeamProviders) updatePersonal(player, runs, team.provider, team.id, explicitJoin = true)
+        }
+        StoryTeamOwners.reconcile(server)
+    }
+
+    internal fun ftbLeft(server: MinecraftServer, team: StoryTeamId, member: UUID, deleted: Boolean) {
+        StoryTeamOwners.leave(server, team, member, deleted)
+        server.playerList.getPlayer(member)?.let { player ->
+            entities[player]?.let { if (team.provider in it.personalTeamProviders) updatePersonal(player, it, team.provider, null) }
+        }
+    }
+
+    private fun refreshPersonal(player: ServerPlayer, runs: StoryRuns) {
+        val server = player.server ?: return
+        if (!server.isSameThread) return
+        runs.personalTeamProviders.mapNotNull(TeamProviders::find).forEach { provider ->
+            when (val membership = TeamProviders.byMember(server, provider, player.uuid)) {
+                TeamLookup.Unavailable -> Unit
+                TeamLookup.Missing -> updatePersonal(player, runs, provider.id, null)
+                is TeamLookup.Found -> updatePersonal(player, runs, provider.id, membership.team.id.id)
+            }
+        }
+    }
+
+    private fun updatePersonal(player: ServerPlayer, runs: StoryRuns, provider: String, team: UUID?, explicitJoin: Boolean = false) {
+        val saved = player.data[PERSONAL_TEAMS]?.copy() ?: CompoundTag()
+        val previous = saved.getString(provider).takeIf { saved.contains(provider) }
+        val next = team?.toString().orEmpty()
+        if (previous == next) return
+        if (joinedPersonalTeam(previous, next, explicitJoin)) runs.stopForTeam(provider)
+        saved.putString(provider, next)
+        player.data[PERSONAL_TEAMS] = saved
     }
 
     fun node(node: NodeScript): StoryRuns = nodes[node] ?: throw StoryException("Node '${node.path}' is not running")
@@ -87,6 +178,7 @@ object StoryOwners {
         if (event.level.dimension() != Level.OVERWORLD) return
         StoryDeferredReplays.load(StoryStore(deferredFile(server)).read() ?: CompoundTag())
         StoryStore(serverFile(server)).read()?.let(server(server)::load)
+        StoryTeamOwners.load(server)
     }
 
     @SubscribeEvent
@@ -99,6 +191,7 @@ object StoryOwners {
     fun onServerStopping(event: ServerEvent.Stoping) {
         saveServer(event.server)
         servers.remove(event.server)
+        StoryTeamOwners.close(event.server, writeSave = false)
         StoryWaits.clear()
         StoryDeferredReplays.clear()
     }
@@ -107,10 +200,21 @@ object StoryOwners {
     fun onEntityLoaded(event: EntityLoadedEvent) {
         val entity = event.entity
         if (entity.level().isClientSide) return
+        if (entity is ServerPlayer) entity.server?.let(StoryTeamOwners::reconcile)
         StoryWaits.entityLoaded(entity.uuid)
         StoryDeferredReplays.entityLoaded(entity)
-        entities[entity]?.let { it.wake(); return }
-        entity.data[ENTITY_STORIES]?.let(entity(entity)::load)
+        entities[entity]?.let {
+            if (entity is ServerPlayer) refreshPersonal(entity, it)
+            it.wake()
+            return
+        }
+        entity.data[ENTITY_STORIES]?.let { saved ->
+            val runs = StoryRuns(EntityOwner(entity))
+            entities[entity] = runs
+            runs.loadSuspended(saved)
+            if (entity is ServerPlayer) refreshPersonal(entity, runs)
+            runs.wake()
+        }
     }
 
     /** An entity keeps its runs in its own data, written as the entity is saved, so the save has them as they are. */
@@ -135,6 +239,7 @@ object StoryOwners {
     }
 
     private fun saveServer(server: MinecraftServer) {
+        StoryTeamOwners.save(server)
         if (StoryDeferredReplays.changed) StoryStore(deferredFile(server)).write(StoryDeferredReplays.save())
         val runs = servers[server] ?: return
         StoryStore(serverFile(server)).write(runs.save())
@@ -160,6 +265,7 @@ object StoryOwners {
     private class NodeOwner(private val node: NodeScript, override val scope: CoroutineScope) : StoryOwner {
         override val server: MinecraftServer get() = node.server
         override val entity: Entity? get() = node.entity
+        override val description: String get() = "Node ${node.path}"
     }
 
     private const val NODE_SECTION = "hollowengine-narrative:stories"

@@ -2,7 +2,29 @@ base {
     archivesName.set("HollowEngineNarrative")
 }
 
+repositories {
+    exclusiveContent {
+        forRepository { maven("https://maven.ftb.dev/releases") }
+        filter { includeGroup("dev.ftb.mods") }
+    }
+    exclusiveContent {
+        forRepository { maven("https://api.modrinth.com/maven") }
+        filter {
+            includeModule("maven.modrinth", "open-parties-and-claims")
+            includeModule("maven.modrinth", "forge-config-api-port")
+        }
+    }
+}
+
 dependencies {
+    listOf(
+        "dev.ftb.mods:ftb-teams-fabric:2101.1.12",
+        "dev.architectury:architectury-fabric:${rootProject.property("architecturyApiVersion")}",
+        "maven.modrinth:open-parties-and-claims:fabric-1.21.1-0.34.1",
+        "maven.modrinth:forge-config-api-port:v21.1.6-1.21.1-Fabric",
+    ).forEach { api -> add("modCompileOnly", api) { isTransitive = false } }
+
+    compileOnly(project(path = ":bridge", configuration = "namedElements")) { isTransitive = false }
     testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.11.0")
     testImplementation("org.junit.jupiter:junit-jupiter:5.10.1")
     testRuntimeOnly("org.junit.platform:junit-platform-launcher")

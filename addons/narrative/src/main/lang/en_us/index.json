@@ -22,5 +22,8 @@
   "hollowengine.gui.history.story.edit": "Edit card",
   "hollowengine.gui.history.story.link": "Link change",
   "hollowengine.gui.history.story.move": "Move card",
-  "hollowengine.gui.history.story.remove": "Remove card"
+  "hollowengine.gui.history.story.remove": "Remove card",
+  "hollowengine.commands.story.rewind_requires_force": "Known effects cannot be restored. Rewind was not started. To accept the risk, repeat with rewind-force instead of rewind.",
+  "hollowengine.commands.story.rewind_forced_warning": "Proceeding with rewind despite effects which cannot be restored.",
+  "hollowengine.commands.story.rewind_more_warnings": "%s more warnings not shown."
 }

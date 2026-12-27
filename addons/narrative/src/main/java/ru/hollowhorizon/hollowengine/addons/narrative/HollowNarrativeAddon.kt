@@ -7,6 +7,8 @@ import ru.hollowhorizon.hollowengine.addons.narrative.cutscene.registerCutsceneC
 import ru.hollowhorizon.hollowengine.addons.narrative.scene.DialogueCommands
 import ru.hollowhorizon.hollowengine.addons.narrative.story.StoryCommands
 import ru.hollowhorizon.hollowengine.addons.narrative.story.StoryScripts
+import ru.hollowhorizon.hollowengine.addons.narrative.story.TeamProviders
+import ru.hollowhorizon.hollowengine.addons.narrative.story.StoryTeamOwners
 import ru.hollowhorizon.hollowengine.common.addons.HollowAddonContext
 import ru.hollowhorizon.hollowengine.common.addons.HollowAddonEntrypoint
 import ru.hollowhorizon.hollowengine.common.addons.extensions
@@ -26,10 +28,15 @@ import ru.hollowhorizon.hollowengine.common.utils.isPhysicalClient
 class HollowNarrativeAddon : HollowAddonEntrypoint {
     override suspend fun load(context: HollowAddonContext, scope: CoroutineScope) {
         ScriptTranslators.register(StoryScripts.EXTENSION, StoryScripts)
+        val teamEvents = TeamProviders.listenFtb()
         context.extensions.onUnload {
+            teamEvents.close()
             ScriptTranslators.unregister(StoryScripts.EXTENSION)
             StoryScripts.stop()
-            currentServerOrNull()?.let { server -> server.execute { CutsceneStreams.close(server) } }
+            currentServerOrNull()?.let { server -> server.execute {
+                StoryTeamOwners.close(server)
+                CutsceneStreams.close(server)
+            } }
         }
         if (isPhysicalClient) NarrativeClient.register(context.extensions)
     }

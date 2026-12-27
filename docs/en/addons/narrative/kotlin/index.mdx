@@ -46,6 +46,10 @@ A checkpoint marks a resume point and a target for rewind. Call `checkpoint("nam
 | `remember("key") { ... }` | Reuses the first serializable result when the segment repeats. |
 | `forget("key")` | Removes entries from `once` and `remember` for that key in the current segment. |
 
+An ordinary stage `var` captured by a `@State` lambda is different. The declaring stage and its branch share one cell while that stage lives. Resuming **past** the declaration reads the saved value. If segment replay executes the declaration again, it evaluates and assigns the initializer again (the same cell does not mean the same value).
+
+A named `rewind("name")` restores the whole run tree's snapshot, including its shared `by saved` values and captured variables. Rewinding an individual child branch without a checkpoint name does not load an older snapshot of those shared values: sibling branches continue and repeated code can still write to the shared cell. `once` and `remember` records are outside the tree snapshot and survive either rewind.
+
 Use a distinct key for each repetition in a loop, for example `"reward-$index"`. Keep data about the node or entity itself in [node persistence](/docs/hollowengine/scripting/node) or [entity data](/docs/hollowengine/scripting/npc/data).
 
 ## Wait across restarts
@@ -55,3 +59,33 @@ Use a distinct key for each repetition in a loop, for example `"reward-$index"`.
 - `wait(instant, "gate")` waits for a `java.time.Instant`.
 
 Each of these calls remembers its deadline while waiting. Give each distinct wait within a segment its own name. Use [asynchronous actions](/docs/hollowengine/addons/narrative/kotlin/async) to run several story branches at once.
+
+## Team stories
+
+Select an existing team provider explicitly: `player.launchTeamStory(TeamProviders.ftbTeams, "quest") { ... }` (or `TeamProviders.openParties`). The run belongs to the player's current team, or, if the available provider confirms there is no party, it belongs to the player and is marked as a personal fallback. An unavailable provider returns `null`. To start only within a team, use `player.teamStories(TeamProviders.ftbTeams)?.launch("quest") { ... }`. The story belongs to the provider and team UUID, not to the team's display name or current leader.
+
+Addons can implement `TeamProvider` using their own party data and register the instance with the scope supplied to `HollowAddonEntrypoint.load`:
+
+```kotlin
+object MyTeams : TeamProvider {
+    override val id = "myaddon:teams"
+
+    override fun byId(server: MinecraftServer, id: UUID): TeamLookup =
+        lookupTeam(server, id) // Your addon looks up the party and all member UUIDs.
+
+    override fun byMember(server: MinecraftServer, member: UUID): TeamLookup =
+        lookupMemberTeam(server, member) // Your addon looks up the member's party.
+}
+
+// In load(context, scope):
+TeamProviders.register(MyTeams, scope)
+
+// In a story:
+player.launchTeamStory(MyTeams, "quest") { /* ... */ }
+```
+
+Return `TeamLookup.Found(StoryTeam(StoryTeamId(id, partyUuid), memberUuids))` for a known party, `Missing` only for confirmed absence and `Unavailable` while the data source is not ready. Keep the provider ID stable; the registration disappears when its scope ends, but the saved team data does not.
+
+Inside a team stage, `context.teamMembers` contains member UUIDs. An ordinary `async` starts a shared branch; `asyncFor(member, "dialogue") { println(context.player.name.string) }` scopes the branch (and its nested branches) to that member. Leaving cancels that member's branches, not the shared run. Disbanding stops the shared run. An unavailable provider leaves the saved run waiting rather than deleting it. Joining reverses active-stage effects only in marked personal fallback runs for that provider. Ordinary personal stories, other providers and completed personal permanent effects are unaffected; older records without a stage identity are not guessed to be reversible.
+
+The `rewind` command refuses to proceed when known effects cannot be restored. Inspect its warnings, then use `rewind-force` with the same arguments only if that loss is acceptable.

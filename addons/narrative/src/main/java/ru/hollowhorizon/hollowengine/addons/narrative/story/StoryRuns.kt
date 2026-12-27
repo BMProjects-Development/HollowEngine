@@ -22,15 +22,29 @@ interface StoryOwner {
     /** The entity the stories are about, if the owner has one. */
     val entity: Entity?
 
+    /** A team owner has a provider-qualified ID, independent of any online player. */
+    val team: StoryTeamId? get() = null
+    val members: Set<UUID> get() = emptySet()
+
+    /** False while a provider is unavailable, rather than a signal that its team has been disbanded. */
+    val available: Boolean get() = true
+
+    val description: String get() = entity?.let { "${it.name.string} (${it.uuid})" } ?: "Server"
+
     /** The context a stage of the run [path] sees. */
     fun context(path: String): StoryContext = StoryContext(this, path)
 }
 
 /** What a stage knows about the run it is part of; see [context]. */
-class StoryContext internal constructor(val owner: StoryOwner, val run: String) {
+class StoryContext internal constructor(val owner: StoryOwner, val run: String, val member: UUID? = null) {
     val server: MinecraftServer get() = owner.server
 
-    val entity: Entity get() = owner.entity ?: throw StoryException("Story '$run' does not belong to an entity")
+    /** The team ID and its current confirmed membership; empty for ordinary story owners. */
+    val team: StoryTeamId? get() = owner.team
+    val teamMembers: Set<UUID> get() = owner.members
+
+    val entity: Entity get() = member?.let { server.playerList.getPlayer(it) ?: throw StoryEntityMissing(it) }
+        ?: owner.entity ?: throw StoryException("Story '$run' does not belong to an entity")
 
     val player: ServerPlayer get() = entity as? ServerPlayer ?: throw StoryException("Story '$run' does not belong to a player")
 }
@@ -38,6 +52,7 @@ class StoryContext internal constructor(val owner: StoryOwner, val run: String) 
 /** The runs of one [owner], by key. */
 class StoryRuns(val owner: StoryOwner) {
     private val runs = LinkedHashMap<String, StoryRun>()
+    private val restored = LinkedHashSet<StoryRun>()
 
     /**
      * Starts [block] as the run [key] and returns its handle; a run already going under [key] is returned as it
@@ -49,8 +64,21 @@ class StoryRuns(val owner: StoryOwner) {
         return start(key) { run -> lambda.entry(run) }
     }
 
+    /** Personal fallback of an explicitly provider-qualified story. A normal personal run is never silently adopted. */
+    internal fun launchTeamCompatible(provider: String, key: String, block: @State suspend () -> Unit): StoryHandle<Unit> {
+        val lambda = block as? StageLambda
+            ?: throw StoryException("launchTeamStory(\"$key\") takes a lambda written in place")
+        runs[key]?.let { previous ->
+            if (previous.teamProvider != provider) throw StoryException("Story '$key' already has another ownership policy")
+        }
+        return start(key, provider) { run -> lambda.entry(run) }
+    }
+
+    internal val personalTeamProviders: Set<String> get() = runs.values.mapNotNull { it.teamProvider }.toSet()
+
     /** Starts [stage] of the running script [instance] as the run [key], replacing a run already under [key]. */
     fun launch(key: String, instance: String, stage: String): StoryHandle<Unit> {
+        checkAvailableForLaunch()
         if (!StoryInstances.hasStage(instance, stage)) throw StoryException("Script '$instance' has no stage '$stage'")
         stop(key)
         return start(key) { run -> StoryFrame(run, instance, stage) }
@@ -58,6 +86,7 @@ class StoryRuns(val owner: StoryOwner) {
 
     /** Starts the `.story` [address] played to [with] as the run [key], replacing a run already under [key]. */
     fun launchScene(key: String, address: String, with: List<ServerPlayer>): StoryHandle<Unit> {
+        checkAvailableForLaunch()
         stop(key)
         return start(key) { run -> SceneStage.lambda(address, with).entry(run) }
     }
@@ -65,7 +94,8 @@ class StoryRuns(val owner: StoryOwner) {
     /** Stops the run [key]; returns whether there was one. */
     fun stop(key: String): Boolean {
         val run = runs.remove(key) ?: return false
-        run.stop()
+        restored.remove(run)
+        if (owner.team != null) run.stopTeamTree() else run.stop()
         return true
     }
 
@@ -81,21 +111,57 @@ class StoryRuns(val owner: StoryOwner) {
      * nothing would ever wake it.
      */
     fun load(tag: CompoundTag) {
+        loadSuspended(tag)
+        wake()
+    }
+
+    /** Read a team's saved runs before checking its membership. Do not start a possibly deleted team. */
+    internal fun loadSuspended(tag: CompoundTag) {
         tag.allKeys.filter { it !in runs }.forEach { key ->
             val run = StoryRun.load(this, key, null, tag.getCompound(key))
             if (run.state.done) return@forEach
             runs[key] = run
-            val gone = run.tree().flatMap { (it.frames + it.pending).asSequence() }.map { it.instance }.firstOrNull(StoryInstances::isGone)
-            when {
-                gone != null -> run.discard("its script '$gone' no longer exists")
-                run.history.restartPoint != null -> run.rewind(run.history.restartPoint)
-                else -> run.start()
-            }
+            restored += run
         }
     }
 
-    /** Wakes every sleeping run. */
-    fun wake() = runs.values.toList().forEach(StoryRun::start)
+    /** Wakes every sleeping run once its owner is available. */
+    fun wake() {
+        if (!owner.available) return
+        restored.toList().forEach { run ->
+            restored.remove(run)
+            val gone = run.tree().flatMap { (it.frames + it.pending).asSequence() }.map { it.instance }.firstOrNull(StoryInstances::isGone)
+            when {
+                gone != null -> run.discard("its script '$gone' no longer exists")
+                run.transitions.failureMessage != null -> Unit // Interrupted jumps need explicit recovery, not an automatic restart.
+                run.history.restartPoint != null -> run.transitions.rewind(run.history.restartPoint)
+                else -> run.start()
+            }
+        }
+        runs.values.toList().forEach(StoryRun::start)
+    }
+
+    internal fun sleepAll(reason: String) = runs.values.toList().forEach { it.transitions.cancel(); it.sleep(reason) }
+
+    internal fun cancelMember(member: UUID) = runs.values.toList().forEach { it.cancelMember(member) }
+
+    /** Joining FTB Teams must not stop arbitrary personal stories or those associated with OPAC. */
+    internal fun stopForTeam(provider: String) {
+        runs.values.filter { it.teamProvider == provider }.forEach { run ->
+            runs.remove(run.name, run)
+            restored.remove(run)
+            run.stopForTeam()
+        }
+    }
+
+    internal fun stopTeam() = endAll(StoryRun::stopTeamTree)
+
+    private fun endAll(stop: (StoryRun) -> Unit) {
+        val active = runs.values.toList()
+        runs.clear()
+        restored.clear()
+        active.forEach(stop)
+    }
 
     internal fun holds(run: StoryRun): Boolean = runs[run.name] === run
 
@@ -107,16 +173,25 @@ class StoryRuns(val owner: StoryOwner) {
 
     internal fun ended(run: StoryRun) {
         if (runs[run.name] === run) runs.remove(run.name)
+        restored.remove(run)
     }
 
     internal fun waitFor(instance: String, run: StoryRun) = StoryWaits.instance(instance, run)
 
     internal fun waitFor(entity: UUID, run: StoryRun) = StoryWaits.entity(entity, run)
 
-    private fun start(key: String, entry: (StoryRun) -> StoryFrame): StoryHandle<Unit> {
+    private fun checkAvailableForLaunch() {
+        if (owner.team != null && !owner.available) throw StoryException("Story owner '${owner.description}' is unavailable")
+    }
+
+    private fun start(key: String, provider: String? = null, entry: (StoryRun) -> StoryFrame): StoryHandle<Unit> {
         require('/' !in key && key.isNotBlank()) { "A story key must be non-blank and contain no '/': '$key'" }
-        runs[key]?.let { return StoryHandle(it, null) }
-        val run = StoryRun(this, key, null)
+        runs[key]?.let {
+            if (it.teamProvider != provider) throw StoryException("Story '$key' already has another ownership policy")
+            return StoryHandle(it, null)
+        }
+        checkAvailableForLaunch()
+        val run = StoryRun(this, key, null).apply { teamProvider = provider }
         run.pending += entry(run)
         run.history.add(key, run, emptyList())
         runs[key] = run
@@ -151,6 +226,11 @@ internal object StoryWaits {
 
     fun entityLoaded(uuid: UUID) {
         entities.remove(uuid)?.forEach(StoryRun::start)
+    }
+
+    internal fun forget(run: StoryRun) {
+        instances.values.removeIf { it.remove(run); it.isEmpty() }
+        entities.values.removeIf { it.remove(run); it.isEmpty() }
     }
 
     fun clear() {

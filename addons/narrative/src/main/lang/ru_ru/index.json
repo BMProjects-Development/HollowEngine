@@ -22,5 +22,8 @@
   "hollowengine.gui.history.story.edit": "Правка карточки",
   "hollowengine.gui.history.story.link": "Изменение связи",
   "hollowengine.gui.history.story.move": "Перемещение карточки",
-  "hollowengine.gui.history.story.remove": "Удаление карточки"
+  "hollowengine.gui.history.story.remove": "Удаление карточки",
+  "hollowengine.commands.story.rewind_requires_force": "Есть эффекты, которые нельзя восстановить. Откат не начат. Чтобы принять риск, повторите команду с rewind-force вместо rewind.",
+  "hollowengine.commands.story.rewind_forced_warning": "Откат выполняется несмотря на эффекты, которые нельзя восстановить.",
+  "hollowengine.commands.story.rewind_more_warnings": "Не показано ещё %s предупреждений."
 }

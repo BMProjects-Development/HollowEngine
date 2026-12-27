@@ -11,7 +11,7 @@ import kotlin.coroutines.CoroutineContext
  * [Preempted], and while the higher owner holds the channel a lower one is refused with [Preempted] at once.
  *
  * The suspending calls ([act], [perform], [queue]) take their owner from the coroutine context (see
- * [actingAs]); the others take it as an argument and default to [NpcActionOwner.SCRIPT].
+ * [actingAs]); non-suspending starts accept an explicit owner and default to [NpcActionOwner.SCRIPT].
  */
 class NpcActionController(private val scope: CoroutineScope, private val onControl: () -> Unit = {}) {
     private val channels = mutableMapOf<NpcActionKey, NpcChannel>()
@@ -114,6 +114,19 @@ class NpcActionController(private val scope: CoroutineScope, private val onContr
         channels[key]?.let { channel -> (channel.running + channel.waiting).forEach { effects.cancel(it, null) } }
     }
 
+    /** A script's stop command competes like a start; it must not clear a higher-priority lease or its path. */
+    fun cancel(key: NpcActionKey, owner: NpcActionOwner): Boolean {
+        if (owner.job?.isActive == false) return false
+        val channel = channels[key] ?: return true
+        val holder = channel.holder
+        if (holder?.exclusive == true || holder != null && holder.priority > owner.priority) return false
+        change { effects ->
+            (channel.running + channel.waiting).filter { it.lease.priority <= owner.priority }
+                .forEach { effects.cancel(it, null) }
+        }
+        return true
+    }
+
     fun cancelAll() = change { effects ->
         channels.values.forEach { channel ->
             (channel.running + channel.waiting).forEach { effects.cancel(it, null) }
@@ -132,8 +145,9 @@ class NpcActionController(private val scope: CoroutineScope, private val onContr
             action.gate?.await()
             block()
         })
-        var rejection: Preempted? = null
-        change { effects ->
+        var rejection: CancellationException? = if (lease.root.owner?.job?.isActive == false)
+            CancellationException("NPC action owner is no longer active") else null
+        if (rejection == null) change { effects ->
             val channel = channels.getOrPut(key) { NpcChannel(key) }
             rejection = admit(channel, action, effects)
             if (rejection != null) effects.dirty += channel
@@ -284,7 +298,8 @@ class NpcActionController(private val scope: CoroutineScope, private val onContr
         context[NpcActionLeases]?.get(this) ?: leaseFor(context[NpcActionOwner] ?: NpcActionOwner.SCRIPT)
 
     private fun leaseFor(owner: NpcActionOwner): NpcActionLease {
-        val job = owner.job?.takeIf { it.isActive } ?: return NpcActionLease.of(owner, null)
+        val job = owner.job ?: return NpcActionLease.of(owner, null)
+        if (!job.isActive) return NpcActionLease.of(owner, job).also { it.active = false }
         ownerLeases[owner]?.let { return it }
         val lease = NpcActionLease.of(owner, job)
         ownerLeases[owner] = lease

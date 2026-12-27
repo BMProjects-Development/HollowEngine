@@ -10,6 +10,7 @@ import net.minecraft.world.entity.Entity
 import kotlin.coroutines.AbstractCoroutineContextElement
 import kotlin.coroutines.CoroutineContext
 import kotlin.reflect.KClass
+import java.util.UUID
 
 /**
  * A reversible action. Its body is `action { }`: within a story every call is written to the journal, which can undo
@@ -108,7 +109,7 @@ suspend fun <R> action(vararg call: Any?, block: suspend ActionScope<R>.() -> Pe
     val site = run?.frames?.lastOrNull()?.takeIf { context[ActiveAction] == null && it.claimsAction() }
     val record = run?.let {
         val temporary = context[Temporary]
-        ActionRecord(it, action, args, if (temporary != null) Lifetime.TEMPORARY else Lifetime.RUN, temporary?.until, context[ActiveAction]?.seq, site)
+        ActionRecord(it, action, args, if (temporary != null) Lifetime.TEMPORARY else Lifetime.RUN, temporary?.until, context[ActiveAction]?.seq, site, context[JumpJournalStage]?.id)
     }
     return try {
         ActionScope<R>(record, null).block().value
@@ -142,7 +143,7 @@ suspend fun label(vararg call: Any?, block: suspend LabelScope.() -> Unit) {
     val checkpoint = call.firstNotNullOfOrNull { it as? CheckpointScope }
         ?: throw StoryException("A label is only placed inside checkpoint(name) { }")
     val scope = LabelScope(null).also { it.block() }
-    checkpoint.add(action, action.encode(call), scope.snapshots)
+    checkpoint.add(action, action.encode(call), scope.snapshots, scope.undo != null)
 }
 
 /**
@@ -198,6 +199,14 @@ class ActionScope<R> internal constructor(
 ) : CaptureScope(replay) {
     internal var fastForward: (suspend () -> R)? = null
     internal var perform: (suspend () -> R)? = null
+    internal var reconcile: (suspend () -> ActionRecovery<R>)? = null
+
+    /** Checks the actual named world effect after an interrupted record. Do not mutate the world in this block.
+     * Return Completed when the effect is already present, or Repeat to finish it under the same journal record. */
+    fun reconcile(block: suspend () -> ActionRecovery<R>) {
+        check(!closed) { "reconcile { } must come before perform { }" }
+        reconcile = block
+    }
 
     /** Brings the world to where the action ends, at once; without it the action is performed again. */
     fun fastForward(block: suspend () -> R) {
@@ -212,11 +221,21 @@ class ActionScope<R> internal constructor(
         perform = block
         @Suppress("UNCHECKED_CAST")
         if (replay != null) return Performed(null as R)
-        val entry = record?.begin(snapshots) ?: return Performed(block())
-        val value = withContext(ActiveAction(entry.seq)) { block() }
+        val selected = if (currentCoroutineContext()[JumpFastForward] != null) {
+            fastForward ?: throw StoryException("A skipped action has no explicit fastForward block")
+        } else block
+        val entry = record?.begin(snapshots) ?: return Performed(selected())
+        entry.undoDeclared = undo != null
+        val value = withContext(ActiveAction(entry.seq)) { selected() }
         record.done(entry)
         return Performed(value)
     }
+}
+
+/** An author's assessment of a specific journaled effect after the server stopped during it. */
+sealed interface ActionRecovery<out R> {
+    data class Completed<T>(val result: T) : ActionRecovery<T>
+    data object Repeat : ActionRecovery<Nothing>
 }
 
 /** The blocks of a [label]. */
@@ -246,9 +265,11 @@ internal class ActionRecord(
     private val until: String?,
     private val outer: Long?,
     private val site: StoryFrame?,
+    private val transitionStage: UUID? = null,
 ) {
     fun begin(snapshots: CompoundTag): JournalEntry =
-        run.journal.record(action.id, run.path, lifetime, until, args, snapshots, outer).also { site?.action = it.seq }
+        run.journal.record(action.id, run.path, lifetime, until, args, snapshots, outer, transitionStage ?: run.frames.lastOrNull()?.journalStage)
+            .also { site?.action = it.seq }
 
     fun done(entry: JournalEntry) {
         entry.done = true

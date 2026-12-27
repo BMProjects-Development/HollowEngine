@@ -1,6 +1,9 @@
 package ru.hollowhorizon.hollowengine.addons.narrative.npcs
 
 import ru.hollowhorizon.hollowengine.addons.narrative.story.StoryCategory
+import ru.hollowhorizon.hollowengine.addons.narrative.story.JumpFastForward
+import ru.hollowhorizon.hollowengine.addons.narrative.story.StoryException
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.serialization.Serializable
 import net.minecraft.server.level.ServerLevel
 import net.minecraft.world.entity.Entity
@@ -15,6 +18,7 @@ import ru.hollowhorizon.hollowengine.common.coroutines.entityRef
 import ru.hollowhorizon.hollowengine.common.entities.NpcEntity
 import ru.hollowhorizon.hollowengine.common.npcs.actions.NpcAction
 import ru.hollowhorizon.hollowengine.common.npcs.actions.NpcActionKeys
+import ru.hollowhorizon.hollowengine.common.npcs.actions.NpcActionOwner
 import ru.hollowhorizon.hollowengine.common.npcs.actions.Preempted
 import ru.hollowhorizon.hollowengine.common.npcs.navigation.*
 import ru.hollowhorizon.hollowengine.common.npcs.registry.ref
@@ -34,7 +38,7 @@ suspend fun NpcEntity.move(target: Entity, options: MoveOptions = MoveOptions())
     action(this, target, options) {
         val start = capture { NpcPlacement.of(this@move) }
         undo { start.applyTo(this@move) }
-        fastForward { arriveAt(target.position()) }
+        fastForward { jumpArrival(target.position(), target.level()) }
         perform {
             val reference = with(server ?: currentServer) { target.entityRef }
             actions.act(NpcActionKeys.MOVEMENT) { moveToEntity(reference, options) }
@@ -77,7 +81,7 @@ suspend fun NpcEntity.move(pos: Vec3, options: MoveOptions = MoveOptions()): Mov
     action(this, pos, options) {
         val start = capture { NpcPlacement.of(this@move) }
         undo { start.applyTo(this@move) }
-        fastForward { arriveAt(pos) }
+        fastForward { jumpArrival(pos) }
         perform { actions.act(NpcActionKeys.MOVEMENT) { moveToPosition({ pos }, options) } }
     }
 
@@ -114,7 +118,7 @@ suspend fun NpcEntity.move(points: List<Vec3>, options: MoveOptions = MoveOption
         require(points.isNotEmpty()) { "A move needs at least one point" }
         val start = capture { NpcPlacement.of(this@move) }
         undo { start.applyTo(this@move) }
-        fastForward { arriveAt(points.last()) }
+        fastForward { jumpArrival(points.last()) }
         perform { actions.act(NpcActionKeys.MOVEMENT) { moveThrough(points.map { point -> { point } }, options) } }
     }
 
@@ -127,8 +131,7 @@ fun NpcEntity.startMove(points: List<Vec3>, options: MoveOptions = MoveOptions()
 @SimpleAction("stop-moving")
 fun NpcEntity.stopMoving() {
     if (isControlled) return
-    actions.cancel(NpcActionKeys.MOVEMENT)
-    navigation.stop()
+    if (actions.cancel(NpcActionKeys.MOVEMENT, NpcActionOwner.SCRIPT)) navigation.stop()
 }
 
 /**
@@ -192,7 +195,7 @@ suspend fun NpcEntity.lookAt(
 ) = action(this, position, duration, maxAngularSpeed) {
     val before = capture { NpcRotation.of(this@lookAt) }
     undo { before.applyTo(this@lookAt) }
-    fastForward { faceAt(position) }
+    fastForward { jumpLook(position) }
     perform {
         actions.act(NpcActionKeys.LOOK) {
             rotate(
@@ -234,7 +237,7 @@ suspend fun NpcEntity.lookAt(
 ) = action(this, target, duration, maxAngularSpeed) {
     val before = capture { NpcRotation.of(this@lookAt) }
     undo { before.applyTo(this@lookAt) }
-    fastForward { faceAt(target.eyePosition) }
+    fastForward { jumpLook(target.eyePosition, target.level()) }
     perform {
         actions.act(NpcActionKeys.LOOK) {
             rotate({ target.eyePosition }, duration.inWholeMilliseconds, maxAngularSpeed = maxAngularSpeed)
@@ -255,7 +258,35 @@ suspend infix fun NpcEntity.lookAt(entity: Entity) {
 @SimpleAction("stop-looking")
 fun NpcEntity.clearLookTarget() {
     if (isControlled) return
-    actions.cancel(NpcActionKeys.LOOK)
+    actions.cancel(NpcActionKeys.LOOK, NpcActionOwner.SCRIPT)
+}
+
+/** A required jump effect must not silently report an unreachable move or lose to exclusive cutscene control. */
+private suspend fun NpcEntity.jumpArrival(position: Vec3, targetLevel: net.minecraft.world.level.Level = level()): MoveResult {
+    if (currentCoroutineContext()[JumpFastForward] == null) return arriveAt(position)
+    if (!position.x.isFinite() || !position.y.isFinite() || !position.z.isFinite()) throw StoryException("NPC $uuid jump target is not finite")
+    if (targetLevel !== level()) throw StoryException("NPC $uuid cannot fast-forward to another dimension")
+    fun apply(): MoveResult {
+        val result = arriveAt(position)
+        if (result != MoveResult.Arrived) throw StoryException("NPC $uuid could not reach required jump position: $result")
+        val actual = ref.resolve() ?: throw StoryException("NPC $uuid disappeared during jump")
+        if (actual.level() !== targetLevel || !(actual.position().distanceToSqr(position) <= 1e-6)) {
+            throw StoryException("NPC $uuid did not reach required jump position")
+        }
+        return result
+    }
+    return if (ref.isLoaded) actions.act(NpcActionKeys.MOVEMENT) { apply() } else apply()
+}
+
+private suspend fun NpcEntity.jumpLook(position: Vec3, targetLevel: net.minecraft.world.level.Level = level()) {
+    if (currentCoroutineContext()[JumpFastForward] == null) return faceAt(position)
+    if (!position.x.isFinite() || !position.y.isFinite() || !position.z.isFinite()) throw StoryException("NPC $uuid jump look target is not finite")
+    if (targetLevel !== level()) throw StoryException("NPC $uuid cannot face another dimension")
+    fun apply() {
+        if (isControlled) throw StoryException("NPC $uuid is controlled; required jump rotation cannot be applied")
+        faceAt(position)
+    }
+    if (ref.isLoaded) actions.act(NpcActionKeys.LOOK) { apply() } else apply()
 }
 
 /** Puts the NPC at [position] at once, as a fast-forwarded move ends. */

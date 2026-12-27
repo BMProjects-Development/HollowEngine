@@ -57,7 +57,7 @@ fun NodeScript.rewindStory(key: String, checkpoint: String? = null): Boolean =
  * [remember] kept stays as it is.
  */
 suspend fun rewind(checkpoint: String? = null): Nothing {
-    currentRun("rewind()").rewind(checkpoint)
+    currentRun("rewind()").transitions.rewind(checkpoint)
     awaitCancellation()
 }
 
@@ -111,8 +111,20 @@ class StoryHandle<T> internal constructor(
     fun cancel() = run.stop()
 
     /** Rewinds the run from outside, see [rewind]. */
-    fun rewind(checkpoint: String? = null) = run.rewind(checkpoint)
+    fun rewind(checkpoint: String? = null) = run.transitions.rewind(checkpoint)
 
+    /** Known irreversible or unavailable recorded actions; arbitrary unjournaled code is not inspected. */
+    fun rewindWarnings(checkpoint: String? = null): List<String> = run.history.rewindWarnings(run, checkpoint)
+
+
+    /** Stages with explicit preparation plans available to an author of this root run. */
+    val jumpTargets: List<StoryJumpTarget> get() = run.transitions.targets
+
+    /** Jumps to a declared target; the actual result becomes available after preparation and fact checks. */
+    fun jump(target: StoryJumpTarget): kotlinx.coroutines.Deferred<StoryJumpResult> = run.transitions.jump(target)
+
+    /** Why an interrupted/failed jump is paused. Rewind to recover, or stop the run. */
+    val jumpFailure: String? get() = run.transitions.failureMessage
 
     /** The checkpoints the story can be rewound to, oldest first, with the run that passed each. */
     val checkpoints: List<Pair<String, String>> get() = run.history.all.map { it.name to it.run }

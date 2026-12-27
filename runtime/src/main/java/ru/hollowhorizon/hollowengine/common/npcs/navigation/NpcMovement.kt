@@ -2,6 +2,7 @@ package ru.hollowhorizon.hollowengine.common.npcs.navigation
 
 import kotlinx.coroutines.delay
 import kotlinx.serialization.Serializable
+import net.minecraft.server.level.ServerLevel
 import net.minecraft.util.Mth
 import net.minecraft.world.entity.Entity
 import net.minecraft.world.level.pathfinder.Path
@@ -10,6 +11,7 @@ import ru.hollowhorizon.hollowengine.common.coroutines.Ref
 import ru.hollowhorizon.hollowengine.common.entities.NpcEntity
 import ru.hollowhorizon.hollowengine.common.npcs.actions.NpcActionKeys
 import ru.hollowhorizon.hollowengine.common.npcs.actions.Preempted
+import ru.hollowhorizon.hollowengine.common.npcs.registry.npcs
 import ru.hollowhorizon.hollowengine.common.scripting.story.functions.npcs.forceLoad
 import kotlin.math.abs
 import kotlin.time.Duration.Companion.milliseconds
@@ -90,6 +92,7 @@ suspend fun NpcEntity.moveToPosition(target: () -> Vec3?, options: MoveOptions):
  */
 suspend fun NpcEntity.moveThrough(targets: List<() -> Vec3?>, options: MoveOptions): MoveResult = forceLoad {
     checkMovementControl()
+    if (!awaitBody()) return@forceLoad MoveResult.Unreachable
     npcNavigation.facing.setMove(options.facing)
     npcNavigation.moveZones = options.avoid
     try {
@@ -249,6 +252,17 @@ private suspend fun NpcEntity.follow(target: Ref<out Entity>, options: MoveOptio
         }
 
         if (options.unavailableTarget == UnavailableTargetPolicy.FAIL) return MoveResult.TargetUnavailable
+    }
+}
+
+/** Wait for the registry instance to acquire a live body, not for another NPC with the same UUID. */
+private suspend fun NpcEntity.awaitBody(): Boolean {
+    val npcs = server?.npcs ?: return false
+    while (true) {
+        checkMovementControl()
+        if (isRemoved || !isAlive || npcs.record(uuid) == null || npcs.resolve(uuid) !== this) return false
+        if (npcs.isLoaded(uuid) && (level() as? ServerLevel)?.isPositionEntityTicking(blockPosition()) == true) return true
+        delay(TICK_DURATION)
     }
 }
 

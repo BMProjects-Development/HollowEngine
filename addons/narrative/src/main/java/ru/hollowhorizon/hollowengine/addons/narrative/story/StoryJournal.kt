@@ -3,6 +3,8 @@ package ru.hollowhorizon.hollowengine.addons.narrative.story
 import net.minecraft.nbt.CompoundTag
 import net.minecraft.nbt.ListTag
 import net.minecraft.nbt.Tag
+import ru.hollowhorizon.hollowengine.HollowEngine
+import java.util.UUID
 
 /**
  * One call of an action a story made: what to call again to undo or fast-forward it.
@@ -20,8 +22,10 @@ internal class JournalEntry(
     val args: CompoundTag,
     val snapshots: CompoundTag,
     val outer: Long?,
+    val stage: UUID? = null,
 ) {
     var done = false
+    var undoDeclared: Boolean? = null
 
     /** When a temporary effect was taken back, by its checkpoint or its run ending. Null while it stands. */
     var undoneAt: Long? = null
@@ -37,8 +41,17 @@ internal class JournalEntry(
         put("args", args.copy())
         put("snapshots", snapshots.copy())
         outer?.let { putLong("outer", it) }
+        stage?.let { putUUID("stage", it) }
         putBoolean("done", done)
+        undoDeclared?.let { putBoolean("undoDeclared", it) }
         undoneAt?.let { putLong("undone", it) }
+    }
+
+    /** Known missing undo capability (for retained effects and checkpoint labels). */
+    fun undoWarning(): String? = when {
+        undoDeclared == false -> "'$action' in '$run' has no undo"
+        StoryActions.find(action) == null -> "'$action' in '$run' is no longer registered"
+        else -> null
     }
 
     companion object {
@@ -51,8 +64,10 @@ internal class JournalEntry(
             tag.getCompound("args").copy(),
             tag.getCompound("snapshots").copy(),
             tag.getLong("outer").takeIf { tag.contains("outer") },
+            if (tag.hasUUID("stage")) tag.getUUID("stage") else null,
         ).apply {
             done = tag.getBoolean("done")
+            undoDeclared = tag.getBoolean("undoDeclared").takeIf { tag.contains("undoDeclared") }
             undoneAt = tag.getLong("undone").takeIf { tag.contains("undone") }
         }
     }
@@ -74,6 +89,19 @@ internal class StoryJournal {
 
     val isEmpty: Boolean get() = entries.isEmpty()
 
+    val all: List<JournalEntry> get() = entries.toList()
+
+    /** Known effects a rewind cannot undo. Unjournaled Kotlin and legacy unknown records cannot be inferred. */
+    fun rewindWarnings(mark: Long, scope: (JournalEntry) -> Boolean = { true }): List<String> {
+        val covered = entries.filter(scope)
+        val undo = covered.filter { it.active && it.seq >= mark }.mapNotNull(JournalEntry::undoWarning)
+        val restore = covered.filter { !it.active && it.seq < mark && it.undoneAt!! >= mark }
+        val restored = restore.map { it.seq }.toSet()
+        val unavailable = restore.filter { it.outer !in restored && StoryActions.find(it.action) == null }
+            .map { "'${it.action}' in '${it.run}' is no longer registered; its temporary effect cannot be restored" }
+        return (undo + unavailable).distinct()
+    }
+
     fun record(
         action: String,
         run: String,
@@ -82,7 +110,8 @@ internal class StoryJournal {
         args: CompoundTag,
         snapshots: CompoundTag,
         outer: Long?,
-    ) = JournalEntry(next++, action, run, lifetime, until, args, snapshots, outer).also { entries += it }
+        stage: UUID? = null,
+    ) = JournalEntry(next++, action, run, lifetime, until, args, snapshots, outer, stage).also { entries += it }
 
     /**
      * Takes back the temporary actions [run] performed since [from], in reverse: the segment that performed them
@@ -124,6 +153,16 @@ internal class StoryJournal {
         entries.removeAll { scope(it) && it.seq >= mark }
     }
 
+    fun undoActiveStages(stages: Set<UUID>) {
+        entries.filter { it.active && it.stage != null && it.stage in stages }.asReversed().forEach { entry ->
+            entry.undoWarning()?.let { warning ->
+                HollowEngine.LOGGER.warn("Personal story '{}' joins a team but cannot restore: {}", entry.run, warning)
+            }
+            StoryActions.undo(entry)
+            entry.undoneAt = next++
+        }
+    }
+
     /** Takes back every temporary action left, for a run that ends; permanent ones stay in the world. */
     fun close(run: String) = undoTemporary(run, 0, branches = true)
 
@@ -131,10 +170,10 @@ internal class StoryJournal {
      * Forgets what no rewind can reach any more: nothing marks the journal before [floor], so an action taken back
      * before it stays so and a permanent one performed before it stays performed.
      */
-    fun prune(floor: Long) {
+    fun prune(floor: Long, activeStages: Set<UUID> = emptySet()) {
         entries.removeAll { entry ->
             val undoneAt = entry.undoneAt
-            if (undoneAt != null) undoneAt < floor else entry.lifetime == Lifetime.RUN && entry.seq < floor
+            if (undoneAt != null) undoneAt < floor else entry.lifetime == Lifetime.RUN && entry.seq < floor && (entry.stage == null || entry.stage !in activeStages)
         }
     }
 

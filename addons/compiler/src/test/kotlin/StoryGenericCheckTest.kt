@@ -315,6 +315,30 @@ class StoryGenericCheckTest {
     }
 
     @Test
+    fun `nested map values constrain downstream list pins without conflating the two parameters`() {
+        val opened = Opened(StoryGraph(
+            variables = listOf(StoryVariable("entries", "emptyMap()", "Map<String, List<Int?>>")),
+            nodes = listOf(
+                StoryNode.Expression("key", "\"key\""),
+                StoryNode.Pure("value", "list", mapOf("a" to "1", "b" to "null"), count = 2),
+                StoryNode.Pure("put", "map-put", mapOf("map" to "emptyMap()")),
+                StoryNode.Assign("set", "entries"),
+            ),
+            links = listOf(
+                StoryLink("key", StoryPins.VALUE, "put", "key"),
+                StoryLink("value", "list", "put", "value"),
+                StoryLink("put", "map", "set", StoryPins.VALUE),
+            ),
+        ))
+        assertEquals("kotlin.String", opened.fixed("put", "key"))
+        assertEquals("kotlin.collections.List<kotlin.Int?>", opened.fixed("put", "value"))
+        assertEquals("kotlin.Int?", opened.input("value", "a"))
+        assertEquals("kotlin.Int?", opened.input("value", "b"))
+        assertEquals(emptyList(), opened.ofBlock("put") + opened.ofBlock("value") +
+            opened.inField("value", "a") + opened.inField("value", "b"))
+    }
+
+    @Test
     fun `nullable map results take their type from the place after link unwrapping`() {
         val opened = Opened(StoryGraph(
             variables = listOf(StoryVariable("number", "0", "Int")),
