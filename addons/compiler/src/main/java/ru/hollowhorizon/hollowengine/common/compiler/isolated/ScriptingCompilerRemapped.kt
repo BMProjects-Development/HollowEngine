@@ -16,6 +16,8 @@ import org.jetbrains.kotlin.scripting.configuration.ScriptingConfigurationKeys
 import org.jetbrains.kotlin.scripting.definitions.ScriptDefinition
 import ru.hollowhorizon.hollowengine.HollowEngine
 import ru.hollowhorizon.hollowengine.common.compiler.createHollowEngineCompilerPluginRegistrars
+import ru.hollowhorizon.hollowengine.common.compiler.disposeKotlinProject
+import ru.hollowhorizon.hollowengine.common.compiler.registerApplicationAwtDrain
 import ru.hollowhorizon.hollowengine.common.config.HollowEngineConfig
 import ru.hollowhorizon.hollowengine.common.files.DirectoryManager
 import ru.hollowhorizon.hollowengine.common.scripting.compiling.SharedScriptClasses
@@ -35,6 +37,7 @@ import ru.hollowhorizon.hollowengine.common.plugin.mixins.MixinSpecWriter
 import ru.hollowhorizon.hollowengine.common.scripting.compiling.isClientSideScript
 import ru.hollowhorizon.hollowengine.common.scripting.deobf.mappings.Mappings
 import ru.hollowhorizon.hollowengine.common.utils.RuntimeFlags
+import ru.hollowhorizon.hollowengine.logW
 import java.io.File
 import java.io.Serializable
 import kotlin.script.experimental.api.*
@@ -242,13 +245,16 @@ private fun <T> withConfiguredK2ScriptCompilerWithLightTree(
                     scriptCompilationConfiguration[ScriptCompilationConfiguration.hostConfiguration]
                         ?: defaultJvmScriptingHostConfiguration,
                     configureCompiler
-                ),
+                ).also { registerApplicationAwtDrain() },
                 SourceCode::convertToFirViaLightTree,
                 definitions,
             )
         )
     } finally {
-        Disposer.dispose(disposable)
+        registerApplicationAwtDrain()
+        disposeKotlinProject(disposable).whenComplete { _, failure ->
+            if (failure != null) logW("Failed to dispose the isolated scripting compiler: $failure")
+        }
     }
 }
 

@@ -268,10 +268,15 @@ class ScriptingEnvironmentImpl(
     }
 
     private fun disposeAnalysisEnvironment(environment: AnalysisEnvironment) {
-        environment.analyzer.fileCache.forEach { file ->
-            environment.analyzer.cleanupFile(file.value.file)
+        try {
+            environment.analyzer.fileCache.forEach { file ->
+                environment.analyzer.cleanupFile(file.value.file)
+            }
+            environment.analyzer.fileCache.clear()
+        } finally {
+            environment.dispose().whenComplete { _, failure ->
+                if (failure != null) logW("Failed to dispose the scripting analysis environment: $failure")
+            }
         }
-        environment.analyzer.fileCache.clear()
-        environment.dispose()
     }
 }

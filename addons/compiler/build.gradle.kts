@@ -48,6 +48,30 @@ val patchedLightTreeJar = tasks.register<ShadowJar>("patchedLightTreeJar") {
     relocate("org.jetbrains.kotlin.com.google", "com.google")
 }
 
+val standaloneDecompilerPath = "com/intellij/openapi/fileTypes/BinaryFileTypeDecompilers.class"
+val compilerCliCompatibility = configurations.create("compilerCliCompatibility") {
+    isCanBeConsumed = false
+    isCanBeResolved = true
+    isTransitive = false
+}
+dependencies {
+    add(compilerCliCompatibility.name, "org.jetbrains.kotlin:kotlin-compiler-cli-for-ide:$kotlinVersion")
+}
+val standaloneDecompilerOutput = layout.buildDirectory.dir("generated/standalone-decompiler")
+val selectStandaloneDecompiler = tasks.register<Sync>("selectStandaloneDecompiler") {
+    inputs.files(compilerCliCompatibility)
+    from({ zipTree(compilerCliCompatibility.singleFile) }) { include(standaloneDecompilerPath) }
+    into(standaloneDecompilerOutput)
+    doLast {
+        check(standaloneDecompilerOutput.get().file(standaloneDecompilerPath).asFile.isFile) {
+            "The pinned Kotlin CLI no longer supplies its standalone decompiler; review KT-81715"
+        }
+    }
+}
+sourceSets.named("main") {
+    output.dir(mapOf("builtBy" to selectStandaloneDecompiler), standaloneDecompilerOutput)
+}
+
 val compilerPlugins = configurations.create("compilerPlugins") {
     isCanBeConsumed = false
     isCanBeResolved = true

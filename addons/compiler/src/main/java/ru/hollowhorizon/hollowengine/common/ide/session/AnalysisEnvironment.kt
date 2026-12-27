@@ -63,16 +63,18 @@ import org.jetbrains.kotlin.scripting.definitions.ScriptDefinition
 import org.jetbrains.kotlin.scripting.definitions.ScriptDefinitionProvider
 import org.jetbrains.kotlin.serialization.deserialization.METADATA_FILE_EXTENSION
 import org.jetbrains.kotlin.serialization.deserialization.builtins.BuiltInSerializerProtocol
+import ru.hollowhorizon.hollowengine.common.compiler.disposeKotlinProject
+import ru.hollowhorizon.hollowengine.common.compiler.registerApplicationAwtDrain
 import ru.hollowhorizon.hollowengine.common.ide.session.definition.LibraryNavigation
 import ru.hollowhorizon.hollowengine.common.ide.session.index.JavaClassNameIndex
 import ru.hollowhorizon.hollowengine.common.ide.session.modules.KaJarLibraryModuleImpl
 import ru.hollowhorizon.hollowengine.common.ide.session.modules.KaJdkLibraryModuleImpl
 import ru.hollowhorizon.hollowengine.common.ide.session.modules.KaRekotLibraryModule
 import ru.hollowhorizon.hollowengine.common.scripting.ide.ScriptingAnalyzer
-import java.awt.EventQueue
 import java.nio.file.Path
 import java.util.*
 import java.util.concurrent.CompletableFuture
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.io.path.absolutePathString
 import kotlin.io.path.createDirectory
 import kotlin.io.path.exists
@@ -86,6 +88,8 @@ class AnalysisEnvironment(
     val javaHome: Path? = null,
 ) {
     private val projectDisposable = Disposer.newDisposable("AnalysisEnvironment")
+    private val disposalStarted = AtomicBoolean()
+    private val disposal = CompletableFuture<Void>()
     private val compilerPluginSupport = AnalysisCompilerPluginSupport.create()
     private var scriptConfigurationsProvider: ClassLiteralScriptConfigurationsProvider? = null
     private val resolvedJavaHome = javaHome ?: Path.of(System.getProperty("java.home"))
@@ -309,7 +313,7 @@ class AnalysisEnvironment(
         if (application.getUserData(DecompilersRegistered) == true) return@underApplicationLock
         application.putUserData(DecompilersRegistered, true)
         val registrationDisposable = applicationEnvironment.parentDisposable
-        Disposer.register(registrationDisposable, ::runPendingAwtEvents)
+        registerApplicationAwtDrain()
 
         applicationEnvironment.registerFileType(
             KotlinBuiltInFileType,
@@ -665,11 +669,21 @@ class AnalysisEnvironment(
      * @return completes when the disposal is done.
      */
     fun dispose(): CompletableFuture<Void> {
-        if (Disposer.isDisposed(projectDisposable)) return CompletableFuture.completedFuture(null)
-        scriptConfigurationsProvider?.close()
-        if (EventQueue.isDispatchThread()) return CompletableFuture.runAsync { Disposer.dispose(projectDisposable) }
-        Disposer.dispose(projectDisposable)
-        return CompletableFuture.completedFuture(null)
+        if (!disposalStarted.compareAndSet(false, true)) return disposal
+        val cleanupFailure = runCatching { scriptConfigurationsProvider?.close() }.exceptionOrNull()
+        fun complete(failure: Throwable?) {
+            if (cleanupFailure != null && failure != cleanupFailure) {
+                if (failure != null) cleanupFailure.addSuppressed(failure)
+                disposal.completeExceptionally(cleanupFailure)
+            } else if (failure != null) disposal.completeExceptionally(failure)
+            else disposal.complete(null)
+        }
+        try {
+            disposeKotlinProject(projectDisposable).whenComplete { _, failure -> complete(failure) }
+        } catch (failure: Throwable) {
+            complete(failure)
+        }
+        return disposal
     }
 
     fun warmUpClassIndex() {
@@ -678,11 +692,6 @@ class AnalysisEnvironment(
 }
 
 private val DecompilersRegistered = Key.create<Boolean>("hollowengine.decompilers")
-
-/** Waits until the AWT thread has run what is queued so far; on the AWT thread itself there is no one to wait for. */
-private fun runPendingAwtEvents() {
-    if (!EventQueue.isDispatchThread()) EventQueue.invokeAndWait {}
-}
 
 private fun SourceCode.matchesExtension(extension: String): Boolean {
     return sequenceOf(locationId, name)

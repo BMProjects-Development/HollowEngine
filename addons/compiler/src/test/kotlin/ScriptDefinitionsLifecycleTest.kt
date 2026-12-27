@@ -1,7 +1,10 @@
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.job
 import kotlinx.coroutines.runBlocking
+import org.junit.jupiter.api.AfterEach
+import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.io.TempDir
 import org.koin.core.Koin
 import ru.hollowhorizon.hollowengine.common.ScriptingEnvironmentInitializerImpl
@@ -15,7 +18,9 @@ import ru.hollowhorizon.hollowengine.common.scripting.ScriptDefinitionsEvent
 import ru.hollowhorizon.hollowengine.common.scripting.ScriptingEnvironment
 import ru.hollowhorizon.hollowengine.common.scripting.ScriptingEnvironmentInitializer
 import ru.hollowhorizon.hollowengine.common.scripting.deobf.mappings.Mappings
+import java.awt.EventQueue
 import java.io.File
+import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.jar.JarOutputStream
 import javax.tools.ToolProvider
 import kotlin.reflect.KClass
@@ -28,6 +33,29 @@ import kotlin.test.assertTrue
 abstract class LifecycleScript
 
 class ScriptDefinitionsLifecycleTest {
+    private val awtFailures = ConcurrentLinkedQueue<Throwable>()
+    private var previousUncaughtHandler: Thread.UncaughtExceptionHandler? = null
+
+    @BeforeEach
+    fun trackAwtFailures() {
+        awtFailures.clear()
+        previousUncaughtHandler = Thread.getDefaultUncaughtExceptionHandler()
+        Thread.setDefaultUncaughtExceptionHandler { thread, failure ->
+            if (thread.name.startsWith("AWT-EventQueue")) awtFailures += failure
+            else previousUncaughtHandler?.uncaughtException(thread, failure)
+        }
+    }
+
+    @AfterEach
+    fun checkAwtFailures() {
+        try {
+            EventQueue.invokeAndWait {}
+            assertTrue(awtFailures.isEmpty(), awtFailures.joinToString("\n") { it.stackTraceToString() })
+        } finally {
+            Thread.setDefaultUncaughtExceptionHandler(previousUncaughtHandler)
+        }
+    }
+
     @Test
     fun `compiler starts on load and refreshes late definitions without remapping`(@TempDir directory: File) = runBlocking {
         val scope = CoroutineScope(Job())
@@ -85,6 +113,7 @@ class ScriptDefinitionsLifecycleTest {
             scope.cancel()
             addonScope.cancel()
             initializer.unload(context)
+            scope.coroutineContext.job.join()
             File("hollowengine").deleteRecursively()
         }
     }
@@ -128,6 +157,7 @@ class ScriptDefinitionsLifecycleTest {
         } finally {
             scope.cancel()
             initializer.unload(context)
+            scope.coroutineContext.job.join()
         }
     }
 
