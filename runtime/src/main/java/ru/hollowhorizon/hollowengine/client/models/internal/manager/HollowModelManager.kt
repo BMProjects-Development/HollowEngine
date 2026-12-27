@@ -17,6 +17,7 @@ import org.lwjgl.opengl.GL11
 import org.lwjgl.opengl.GL12
 import org.lwjgl.opengl.GL20
 import org.lwjgl.opengl.GL30
+import org.lwjgl.system.MemoryStack
 import ru.hollowhorizon.hollowengine.HollowEngine
 import ru.hollowhorizon.hollowengine.HollowEngine.MODID
 import ru.hollowhorizon.hollowengine.client.models.bedrock.BedrockModelLoader
@@ -24,8 +25,10 @@ import ru.hollowhorizon.hollowengine.client.models.bbmodel.BlockBenchModelLoader
 import ru.hollowhorizon.hollowengine.client.models.fbx.FbxModelLoader
 import ru.hollowhorizon.hollowengine.client.models.gltf.GltfModelLoader
 import ru.hollowhorizon.hollowengine.client.models.internal.Model
+import ru.hollowhorizon.hollowengine.client.models.internal.PbrMaterial
 import ru.hollowhorizon.hollowengine.client.models.internal.extrusion.MaterialTexelMasks
 import ru.hollowhorizon.hollowengine.client.models.obj.ObjModelLoader
+import ru.hollowhorizon.hollowengine.client.render.plainUnpack
 import ru.hollowhorizon.hollowengine.client.scene.ClientModelMount
 import ru.hollowhorizon.hollowengine.client.textures.GlTexture
 import ru.hollowhorizon.hollowengine.client.ui.PipelinedUiFrameBuilder
@@ -41,8 +44,6 @@ import ru.hollowhorizon.hollowengine.common.models.ModelMetadata
 import ru.hollowhorizon.hollowengine.common.models.ModelPrefabImporter
 import ru.hollowhorizon.hollowengine.common.scene.Scene
 import ru.hollowhorizon.hollowengine.common.utils.rl
-import java.nio.ByteBuffer
-import java.nio.ByteOrder
 import java.util.concurrent.ConcurrentHashMap
 
 
@@ -119,6 +120,7 @@ object HollowModelManager : SimplePreparableReloadListener<HollowModelManager.Re
         PipelinedUiFrameBuilder.awaitPendingBuilds()
         catalog = prepared.catalog
         MaterialTexelMasks.invalidate()
+        MaterialSources.invalidate()
         ModelPrefabImporter.invalidate(LogicalSide.CLIENT)
         prepared.updates.forEach { (location, update) ->
             publish(location, models.computeIfAbsent(location) { MutableStateFlow(Model.EMPTY) }, update)
@@ -249,50 +251,26 @@ object HollowModelManager : SimplePreparableReloadListener<HollowModelManager.Re
 
         val currentTexture = GL11.glGetInteger(GL11.GL_TEXTURE_BINDING_2D)
 
-        val defaultColorMap = GL11.glGenTextures()
-        GL11.glBindTexture(GL11.GL_TEXTURE_2D, defaultColorMap)
-        GL11.glTexImage2D(
-            GL11.GL_TEXTURE_2D, 0, GL11.GL_RGBA, 2, 2, 0, GL11.GL_RGBA, GL11.GL_UNSIGNED_BYTE, create(
-                byteArrayOf(-1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1)
-            )
-        )
-        GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL12.GL_TEXTURE_BASE_LEVEL, 0)
-        GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL12.GL_TEXTURE_MAX_LEVEL, 0)
-
-        val defaultNormalMap = GL11.glGenTextures()
-        GL11.glBindTexture(GL11.GL_TEXTURE_2D, defaultNormalMap)
-        GL11.glTexImage2D(
-            GL11.GL_TEXTURE_2D, 0, GL11.GL_RGBA, 2, 2, 0, GL11.GL_RGBA, GL11.GL_UNSIGNED_BYTE, create(
-                byteArrayOf(-128, -128, -1, -1, -128, -128, -1, -1, -128, -128, -1, -1, -128, -128, -1, -1)
-            )
-        )
-        GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL12.GL_TEXTURE_BASE_LEVEL, 0)
-        GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL12.GL_TEXTURE_MAX_LEVEL, 0)
-
-        val defaultSpecularMap = GL11.glGenTextures()
-        GL11.glBindTexture(GL11.GL_TEXTURE_2D, defaultSpecularMap)
-        GL11.glTexImage2D(
-            GL11.GL_TEXTURE_2D, 0, GL11.GL_RGBA, 2, 2, 0, GL11.GL_RGBA, GL11.GL_UNSIGNED_BYTE, create(
-                byteArrayOf(
-                    0, 0, 0, 0, // Pixel 1: Black color, Max Roughness
-                    0, 0, 0, 0, // Pixel 2
-                    0, 0, 0, 0, // Pixel 3
-                    0, 0, 0, 0  // Pixel 4
-                )
-            )
-        )
-        Minecraft.getInstance().player?.random
-
-        GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL12.GL_TEXTURE_BASE_LEVEL, 0)
-        GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL12.GL_TEXTURE_MAX_LEVEL, 0)
-
-
-
-        textureManager.register("${MODID}:default_color_map".rl, GlTexture(defaultColorMap))
-        textureManager.register("${MODID}:default_normal_map".rl, GlTexture(defaultNormalMap))
-        textureManager.register("${MODID}:default_specular_map".rl, GlTexture(defaultSpecularMap))
-
-        GL11.glBindTexture(GL11.GL_TEXTURE_2D, currentTexture)
+        try {
+            plainUnpack {
+                MemoryStack.stackPush().use { stack ->
+                    fun register(location: ResourceLocation, rgba: Int) {
+                        val pixel = stack.malloc(4)
+                        for (shift in 24 downTo 0 step 8) pixel.put((rgba ushr shift).toByte())
+                        val texture = GL11.glGenTextures()
+                        GL11.glBindTexture(GL11.GL_TEXTURE_2D, texture)
+                        GL11.glTexImage2D(GL11.GL_TEXTURE_2D, 0, GL11.GL_RGBA8, 1, 1, 0, GL11.GL_RGBA, GL11.GL_UNSIGNED_BYTE, pixel.flip())
+                        GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL12.GL_TEXTURE_MAX_LEVEL, 0)
+                        textureManager.register(location, GlTexture(texture))
+                    }
+                    register(PbrMaterial.MISSING_TEXTURE, 0xFFFFFFFF.toInt())
+                    register(PbrMaterial.MISSING_NORMAL, 0x8080FFFF.toInt())
+                    register(PbrMaterial.MISSING_SPECULAR, 0)
+                }
+            }
+        } finally {
+            GL11.glBindTexture(GL11.GL_TEXTURE_2D, currentTexture)
+        }
 
         createSkinningProgramGL33()
     }
@@ -344,16 +322,6 @@ fun registerModelLoaders(event: RegisterModelLoaderEvent) {
     event.register(FbxModelLoader)
     event.register(BedrockModelLoader)
     event.register(BlockBenchModelLoader)
-}
-
-fun create(data: ByteArray) = create(data, 0, data.size)
-
-fun create(data: ByteArray?, offset: Int, length: Int): ByteBuffer {
-    val byteBuffer = ByteBuffer.allocateDirect(length)
-    byteBuffer.order(ByteOrder.LITTLE_ENDIAN)
-    byteBuffer.put(data, offset, length)
-    byteBuffer.position(0)
-    return byteBuffer
 }
 
 

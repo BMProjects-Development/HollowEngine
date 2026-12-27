@@ -220,7 +220,8 @@ object VfxPostProcessor {
             var opaque = main
             posts.forEach { post ->
                 val shader = VfxShaders.post(post.shader, target.depthTextureId > 0) ?: return@forEach
-                VfxSceneTextures.capture(target)
+                val graph = VfxGraphMaterials.isGraph(post.shader)
+                if (!VfxSceneTextures.preparePost(target, shader, graph)) return@forEach
 
                 if (post.weight < 1f) {
                     RenderSystem.enableBlend()
@@ -230,11 +231,10 @@ object VfxPostProcessor {
                 } else RenderSystem.disableBlend()
                 VfxScreenQuad.draw(shader) { bound ->
                     VfxSceneTextures.bind(bound)
-                    if (ShaderMaterials.isGraph(post.shader)) {
+                    if (graph) {
                         bound.bindSource(VfxSceneTextures.colorTexture, target.width, target.height,
                             PostRegion(target.width.toFloat(), target.height.toFloat()), opaque, !main, Matrix4f())
                     }
-                    bound.safeGetUniform("ScreenSize").set(target.width.toFloat(), target.height.toFloat())
                     bound.safeGetUniform("SceneProjMat").set(view.projection)
                     bound.safeGetUniform("InvViewProjMat").set(toView)
                     bound.safeGetUniform("ViewProjMat").set(toScreen)
@@ -244,7 +244,7 @@ object VfxPostProcessor {
                     bound.safeGetUniform("ShaderTime").set(post.time)
                     post.uniforms.apply(bound)
                 }
-                opaque = main && !ShaderMaterials.isGraph(post.shader)
+                opaque = main && !graph
             }
         } finally {
             GL33.glBlendColor(0f, 0f, 0f, 0f)

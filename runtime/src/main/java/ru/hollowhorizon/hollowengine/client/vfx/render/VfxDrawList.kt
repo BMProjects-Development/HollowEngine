@@ -4,6 +4,7 @@ import org.joml.Matrix4f
 import org.joml.Vector3f
 import ru.hollowhorizon.hollowengine.client.decals.DecalDraw
 import ru.hollowhorizon.hollowengine.client.decals.DecalGround
+import ru.hollowhorizon.hollowengine.client.render.SceneTextureCopy
 import ru.hollowhorizon.hollowengine.client.scene.ClientModelMount
 import ru.hollowhorizon.hollowengine.client.vfx.VfxParticleLook
 import ru.hollowhorizon.hollowengine.client.vfx.VfxParticles
@@ -147,20 +148,29 @@ class VfxDrawList {
         get() = quads.isEmpty() && meshes.isEmpty() && models.isEmpty() && ribbons.isEmpty() && posts.isEmpty() &&
                 skies.isEmpty() && decals.isEmpty()
 
-    /**
-     * Whether anything reads the scene textures: a surface with a shader of the author, which may,
-     * or one with softness, which reads the depth.
-     */
-    val readsScene: Boolean
-        get() = materials().any { it.shader != null || it.softness > 0f }
+    val readsScene: Boolean get() = requiredSceneMask() != 0
+
+    internal fun requiredSceneMask(): Int {
+        var mask = 0
+        forEachMaterial {
+            mask = mask or it.sceneMask()
+            if (mask == SceneTextureCopy.BOTH) return mask
+        }
+        return mask
+    }
 
     /** Whether any surface glows, which is what the glow pass is drawn for. */
     val glows: Boolean
-        get() = materials().any { it.effectiveGlow() > 0f }
+        get() {
+            forEachMaterial { if (it.effectiveGlow() > 0f) return true }
+            return false
+        }
 
-    private fun materials(): Sequence<VfxMaterialSpec> =
-        quads.asSequence().map { it.material } + meshes.asSequence().map { it.material } +
-                ribbons.asSequence().map { it.material }
+    private inline fun forEachMaterial(visit: (VfxMaterialSpec) -> Unit) {
+        for (i in quads.indices) visit(quads[i].material)
+        for (i in meshes.indices) visit(meshes[i].material)
+        for (i in ribbons.indices) visit(ribbons[i].material)
+    }
 
     fun clear() {
         quads.clear()

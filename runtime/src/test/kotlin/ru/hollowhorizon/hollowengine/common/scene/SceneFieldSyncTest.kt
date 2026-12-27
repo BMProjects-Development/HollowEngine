@@ -90,6 +90,32 @@ class SceneFieldSyncTest {
     }
 
     @Test
+    fun deferredCompoundUpdatesRemoveOldKeysAndPreserveUnchangedFields() {
+        Scene(SceneContext.SERVER).use { server ->
+            val root = server.create("model")
+            val child = root.create("body")
+            val fields = child.addComponent<MutableFields> {
+                tag.putString("obsolete", "old")
+                offset.set(1f, 2f, 3f)
+            }
+            val initial = assertNotNull(SceneComponentData.network(child, fields.componentId))
+            val queue = SceneFieldSync()
+            server.onChanged.register { queue.record(it) }
+            Scene(SceneContext.CLIENT_DATA).use { client ->
+                val mirror = client.create(root.name)
+                mirror.unresolvedOps = listOf(PrefabOp.SetComponent(listOf(child.name), fields.componentId, initial))
+                fields.tag = CompoundTag().apply { putString("current", "new") }
+                assertNotNull(queue.drain(root)).applyTo(mirror)
+                val target = mirror.create(child.name)
+                PrefabOverrides.applyDeferredOverrides(mirror, syncOnly = true)
+                val replica = assertIs<MutableFields>(target.component(fields.componentId))
+                assertEquals(fields.tag, replica.tag)
+                assertEquals(fields.offset, replica.offset)
+            }
+        }
+    }
+
+    @Test
     fun localWriteNotifiesObserversAndOnlyAppearsInFullState() {
         Scene(SceneContext.SERVER).use { server ->
             val owner = server.create("seller")

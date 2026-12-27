@@ -131,7 +131,8 @@ data class SceneSyncUpdate(
             it.id == delta.id && it.path == path && it.component.getString("type") == delta.type
         } ?: return
         val updated = op.component.copy()
-        updated.getCompound("data").merge(delta.fields)
+        val data = updated.getCompound("data")
+        for (key in delta.fields.allKeys) data.put(key, checkNotNull(delta.fields.get(key)).copy())
         mount.unresolvedOps = pending.map { if (it === op) op.copy(component = updated) else it }
     }
 

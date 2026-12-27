@@ -1,7 +1,6 @@
 package ru.hollowhorizon.hollowengine.client.vfx.render
 
 import com.mojang.blaze3d.pipeline.RenderTarget
-import com.mojang.blaze3d.pipeline.TextureTarget
 import com.mojang.blaze3d.platform.GlStateManager
 import com.mojang.blaze3d.systems.RenderSystem
 import com.mojang.blaze3d.vertex.DefaultVertexFormat
@@ -14,10 +13,13 @@ import net.minecraft.resources.ResourceLocation
 import net.minecraft.server.packs.resources.ResourceProvider
 import org.lwjgl.opengl.GL33
 import ru.hollowhorizon.hollowengine.HollowEngine
-import ru.hollowhorizon.hollowengine.client.render.WorldViews
+import ru.hollowhorizon.hollowengine.bridge.mixins.client.ShaderInstanceAccessor
 import ru.hollowhorizon.hollowengine.client.models.internal.manager.HollowModelManager
 import ru.hollowhorizon.hollowengine.client.models.internal.ModelTexture
+import ru.hollowhorizon.hollowengine.client.render.SceneTextureCopy
+import ru.hollowhorizon.hollowengine.client.render.WorldViews
 import ru.hollowhorizon.hollowengine.client.shadergraph.ShaderGraphsChangedEvent
+import ru.hollowhorizon.hollowengine.client.shadergraph.ShaderInput
 import ru.hollowhorizon.hollowengine.client.shadergraph.ShaderMaterials
 import ru.hollowhorizon.hollowengine.client.shadergraph.ShaderTarget
 import ru.hollowhorizon.hollowengine.client.shadergraph.postInputs
@@ -131,8 +133,10 @@ internal fun VfxMaterialSpec.effectiveGlow(): Float = when {
 object VfxShaders {
     private val loaded = HashMap<Pair<String, VertexFormat>, ShaderInstance?>()
 
-    fun get(location: String, format: VertexFormat): ShaderInstance? = loaded.getOrPut(location to format) {
-        load(location, format)
+    fun get(location: String, format: VertexFormat): ShaderInstance? {
+        val key = location to format
+        if (key !in loaded) loaded[key] = load(location, format)
+        return loaded[key]
     }
 
     /** What [surface] draws with when its material names [location]: a core shader, or a material graph. */
@@ -165,6 +169,7 @@ object VfxShaders {
     fun clear() {
         loaded.values.filterNotNull().forEach(ShaderInstance::close)
         loaded.clear()
+        VfxGlow.clear()
         VfxShaderDeclarations.clear()
         VfxQuadRenderer.invalidate()
         VfxMeshRenderer.invalidate()
@@ -197,54 +202,51 @@ object VfxShaders {
     private const val ALIAS_FOLDER = "hollowengine_vfx"
 }
 
-/**
- * Copies of the color and depth of the frame being drawn into, for shaders that read the scene:
- * `SceneColor` for distortion and post effects, `SceneDepth` for soft intersections.
- */
-object VfxSceneTextures {
-    fun capture(source: RenderTarget) = WorldViews.current.sceneTextures.capture(source)
-    internal val colorTexture: Int get() = WorldViews.current.sceneTextures.colorTexture
-    fun bind(shader: ShaderInstance) = WorldViews.current.sceneTextures.bind(shader)
+internal fun sceneSamplerMask(names: List<String>, graphSource: Boolean = false): Int {
+    var mask = 0
+    if ("SceneColor" in names || graphSource && "Source" in names) mask = GL33.GL_COLOR_BUFFER_BIT
+    if ("SceneDepth" in names) mask = mask or GL33.GL_DEPTH_BUFFER_BIT
+    return mask
 }
 
-internal class SceneTextureCopy : AutoCloseable {
-    private var copy: TextureTarget? = null
+/** Surface positions come from geometry. Only explicit depth nodes and softness read scene depth. */
+internal fun surfaceSceneMask(inputs: Set<ShaderInput>, softness: Float): Int {
+    var mask = if (ShaderInput.SCENE_COLOR in inputs) GL33.GL_COLOR_BUFFER_BIT else 0
+    if (softness > 0f || ShaderInput.SCENE_DEPTH in inputs) mask = mask or GL33.GL_DEPTH_BUFFER_BIT
+    return mask
+}
 
-    override fun close() {
-        copy?.destroyBuffers()
-        copy = null
+internal fun VfxMaterialSpec.sceneMask(): Int {
+    val location = shader
+    if (location == null) return surfaceSceneMask(emptySet(), softness)
+    if (VfxGraphMaterials.isGraph(location)) return surfaceSceneMask(ShaderMaterials.code(location)?.inputs.orEmpty(), softness)
+    return (VfxShaderDeclarations.of(location)?.sceneMask ?: 0) or surfaceSceneMask(emptySet(), softness)
+}
+
+/** Scene attachments are shared by all surfaces. Each post reads the result of the previous pass. */
+object VfxSceneTextures {
+    private val snapshot get() = WorldViews.current.sceneTextures
+    internal val colorTexture: Int get() = snapshot.colorTexture
+
+    internal fun prepare(source: RenderTarget, mask: Int) {
+        val available = if (source.depthTextureId > 0) mask else mask and GL33.GL_COLOR_BUFFER_BIT
+        snapshot.capture(source, available)
     }
 
-    /** Copies what [source] holds right now; everything drawn afterwards is not in the copy. */
+    internal fun preparePost(source: RenderTarget, shader: ShaderInstance, graph: Boolean): Boolean {
+        val mask = sceneSamplerMask((shader as ShaderInstanceAccessor).samplerNames(), graph)
+        return snapshot.capture(source, mask)
+    }
+
     fun capture(source: RenderTarget) {
-        val width = source.width
-        val height = source.height
-        val target = copy?.takeIf { it.width == width && it.height == height }
-            ?: TextureTarget(width, height, true, Minecraft.ON_OSX).also {
-                copy?.destroyBuffers()
-                copy = it
-            }
-
-        val scissor = GL33.glIsEnabled(GL33.GL_SCISSOR_TEST)
-        if (scissor) GL33.glDisable(GL33.GL_SCISSOR_TEST)
-        GlStateManager._glBindFramebuffer(GL33.GL_READ_FRAMEBUFFER, source.frameBufferId)
-        GlStateManager._glBindFramebuffer(GL33.GL_DRAW_FRAMEBUFFER, target.frameBufferId)
-        GL33.glBlitFramebuffer(
-            0, 0, width, height, 0, 0, width, height,
-            GL33.GL_COLOR_BUFFER_BIT or (if (source.depthTextureId > 0) GL33.GL_DEPTH_BUFFER_BIT else 0), GL33.GL_NEAREST,
-        )
-        if (scissor) GL33.glEnable(GL33.GL_SCISSOR_TEST)
-        source.bindWrite(false)
+        prepare(source, SceneTextureCopy.BOTH)
     }
 
-    internal val colorTexture: Int get() = checkNotNull(copy).colorTextureId
-
-    /** Binds the copies, and sets `ScreenSize` to their size: the preview draws into less than the window. */
     fun bind(shader: ShaderInstance) {
-        val target = copy ?: return
-        shader.setSampler("SceneColor", target.colorTextureId)
-        shader.setSampler("SceneDepth", target.depthTextureId)
-        shader.safeGetUniform("ScreenSize").set(target.width.toFloat(), target.height.toFloat())
+        val copy = snapshot
+        shader.setSampler("SceneColor", copy.colorTexture)
+        shader.setSampler("SceneDepth", copy.depthTexture)
+        if (copy.width > 0) shader.safeGetUniform("ScreenSize").set(copy.width.toFloat(), copy.height.toFloat())
     }
 }
 

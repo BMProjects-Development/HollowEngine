@@ -66,7 +66,10 @@ data class GraphMenu(val x: Float, val y: Float, val items: List<UiDropdownItem>
  * A link as the canvas draws it. [key] tells it apart in a [GraphSelection] and in [GraphEditorModel]; a [dashed]
  * one carries what may be missing.
  */
-class GraphLinkView(val key: Any, val from: GraphPin, val to: GraphPin, val color: Color, val dashed: Boolean = false)
+class GraphLinkView(
+    val key: Any, val from: GraphPin, val to: GraphPin, val color: Color, val dashed: Boolean = false,
+    val style: GraphLinkStyle = GraphLinkStyle.WIRE,
+)
 
 /** An open group: the frame around its nodes and what its title bar shows. */
 class GraphFrameView(val id: String, val title: String, val color: Color, val rect: GraphRect)
@@ -173,6 +176,8 @@ interface GraphEditorModel {
 
     /** What [pin] carries, in words, shown when the pointer is on it. */
     fun pinTooltip(pin: GraphPin): String? = null
+
+    fun linkStyle(pin: GraphPin): GraphLinkStyle = GraphLinkStyle.WIRE
 
     /** Links [from] to [to], an output and an input in either order. */
     fun connect(from: GraphPin, to: GraphPin)

@@ -29,6 +29,8 @@ internal class GlslEdits(private val source: String, val preserveLineDirectives:
     private val beforeMain = mutableListOf<ExternalDeclaration>()
     private val declarations = mutableListOf<ExternalDeclaration>()
     private val replacements = linkedMapOf<Expression, Expression>()
+    private val removals = linkedSetOf<ASTNode>()
+    private val retiredNames = mutableMapOf<String, MutableSet<ASTNode>>()
     private val bodies = linkedMapOf<CompoundStatement, CompoundStatement>()
     private val wrapped = linkedMapOf<Statement, CompoundStatement>()
     private val insertions = linkedMapOf<CompoundStatement, MutableMap<Int, MutableList<Statement>>>()
@@ -78,6 +80,17 @@ internal class GlslEdits(private val source: String, val preserveLineDirectives:
         replacements[node] = parser.expression(source)
     }
 
+    fun remove(node: ASTNode) {
+        checkOpen()
+        require(removals.none { it.hasAncestor(node) || node.hasAncestor(it) }) { "Overlapping removals" }
+        removals += node
+    }
+
+    fun retire(scope: ASTNode, names: Collection<String>) {
+        checkOpen()
+        for (name in names) retiredNames.getOrPut(name) { mutableSetOf() }.add(scope)
+    }
+
     fun body(function: FunctionDefinition, code: String) {
         checkOpen()
         require(bodies.putIfAbsent(function.body, parser.block(code)) == null) { "Conflicting function bodies" }
@@ -115,10 +128,17 @@ internal class GlslEdits(private val source: String, val preserveLineDirectives:
     fun print(): String {
         printed?.let { return it }
         if (beforeMain.isEmpty() && bodies.isEmpty() && extensions.isEmpty() && earlyDeclarations.isEmpty() && declarations.isEmpty() &&
-            replacements.isEmpty() && insertions.isEmpty()
+            replacements.isEmpty() && insertions.isEmpty() && removals.isEmpty()
         ) {
             printed = source
             return source
+        }
+        for (removed in removals) {
+            require(replacements.keys.none { it.hasAncestor(removed) } &&
+                    insertions.keys.none { it.hasAncestor(removed) } &&
+                    bodies.keys.none { it.hasAncestor(removed) || removed.hasAncestor(it) }) {
+                "Edits inside a removed statement"
+            }
         }
         if (beforeMain.isNotEmpty()) {
             val index = unit.children.indexOfFirst { it is FunctionDefinition && it.functionPrototype.name.name == "main" }
@@ -142,6 +162,16 @@ internal class GlslEdits(private val source: String, val preserveLineDirectives:
             for (index in boundaries.keys.sortedDescending()) {
                 body.statements.addAll(index, boundaries.getValue(index))
             }
+        }
+        for (node in removals) check(node.detachAndDelete())
+        if (retiredNames.isNotEmpty()) {
+            object : ASTVoidVisitor() {
+                override fun visitVoid(node: ASTNode) {
+                    if (node !is ReferenceExpression) return
+                    val scopes = retiredNames[node.identifier.name] ?: return
+                    require(scopes.none { node.hasAncestor(it) }) { "Removed declaration still in use: ${node.identifier.name}" }
+                }
+            }.visit(unit)
         }
         val output =
             if (preserveLineDirectives) ASTPrinter.printIndentedAnnotated(unit) else ASTPrinter.printIndented(unit)

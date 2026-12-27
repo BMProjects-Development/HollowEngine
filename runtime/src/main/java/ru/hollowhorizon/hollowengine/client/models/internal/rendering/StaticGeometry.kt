@@ -246,9 +246,16 @@ class StaticGeometry private constructor(model: Model) {
         /** Forgets the vertex arrays made for shader programs, after the programs were replaced. */
         fun invalidateBindings(shaders: Collection<ShaderInstance>) {
             if (shaders.isEmpty()) return
-            GEOMETRIES.toList().forEach { geometry ->
-                shaders.forEach { shader ->
-                    geometry.bindings.remove(shader)?.let { GL33.glDeleteVertexArrays(it.vao) }
+            val retired = Collections.newSetFromMap(IdentityHashMap<ShaderInstance, Boolean>())
+            retired.addAll(shaders)
+            for (geometry in GEOMETRIES) {
+                if (geometry.bindings.isEmpty()) continue
+                val iterator = geometry.bindings.entries.iterator()
+                while (iterator.hasNext()) {
+                    val binding = iterator.next()
+                    if (binding.key !in retired) continue
+                    GL33.glDeleteVertexArrays(binding.value.vao)
+                    iterator.remove()
                 }
             }
         }

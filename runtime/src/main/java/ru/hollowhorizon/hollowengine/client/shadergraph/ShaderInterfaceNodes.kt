@@ -8,30 +8,11 @@ import ru.hollowhorizon.hollowengine.client.shadergraph.ShaderNodeLibrary.FUNCTI
 import ru.hollowhorizon.hollowengine.client.shadergraph.ShaderNodeLibrary.FUNCTION_OUTPUT
 import ru.hollowhorizon.hollowengine.client.shadergraph.ShaderNodeLibrary.FUNCTION_CALL
 import ru.hollowhorizon.hollowengine.client.shadergraph.ShaderNodeLibrary.MATERIAL_OUTPUT
-import ru.hollowhorizon.hollowengine.client.shadergraph.ShaderNodeLibrary.PRINCIPLED
-import ru.hollowhorizon.hollowengine.client.shadergraph.ShaderNodeLibrary.UNLIT
-import ru.hollowhorizon.hollowengine.client.shadergraph.ShaderNodeLibrary.BASE_SURFACE
 
 /** A placed node owns its signature, including links that need repairing while a dependency is edited. */
 internal object ShaderInterfaceNodes {
     private val interfaces = setOf(COMBINE_BUNDLE, SEPARATE_BUNDLE, JOIN_BUNDLE, FUNCTION_INPUT, FUNCTION_OUTPUT, FUNCTION_CALL, MATERIAL_OUTPUT)
-    private val fixed by lazy {
-        listOf(PRINCIPLED, UNLIT, BASE_SURFACE).associateWith { type ->
-            shaderNode(type, if (type == BASE_SURFACE) INPUT else SHADING) {
-                noPreview()
-                if (type == BASE_SURFACE) {
-                    port("Surface", ShaderType.BUNDLE)
-                } else {
-                    if (type == UNLIT) option("color_space", "linear", "srgb")
-                    input("Surface", type = ShaderPinType.BUNDLE)
-                    for (socket in if (type == PRINCIPLED) principledFields else unlitFields) field(socket)
-                    port("BSDF", ShaderType.BSDF)
-                }
-            }
-        }
-    }
-
-    val all get() = interfaces.mapNotNull { kind(ShaderGraphNode("", it)) } + fixed.values
+    val all get() = interfaces.mapNotNull { kind(ShaderGraphNode("", it)) }
 
     fun kind(node: ShaderGraphNode): ShaderNodeType? {
         val category = when (node.type) {
@@ -79,27 +60,10 @@ internal object ShaderInterfaceNodes {
 
     private fun ShaderNodeBuilder.field(socket: ShaderSocket) {
         input(socket.name, *socket.default.toFloatArray(), type = ShaderPinType.of(socket.type),
-            color = socket.type == ShaderType.COLOR || socket.name in colorInputs)
+            color = socket.type == ShaderType.COLOR)
     }
 
-    private val colorInputs = setOf("BaseColor", "Emission")
     private val joinInputs = listOf(ShaderSocket("A", ShaderType.BUNDLE), ShaderSocket("B", ShaderType.BUNDLE))
-    val unlitFields = listOf(
-        ShaderSocket("BaseColor", ShaderType.VEC3, listOf(1f, 1f, 1f)),
-        ShaderSocket("Alpha", ShaderType.FLOAT, listOf(1f)),
-        ShaderSocket("Emission", ShaderType.VEC3, listOf(0f, 0f, 0f)),
-        ShaderSocket("AlphaCutoff", ShaderType.FLOAT, listOf(0f)),
-    )
-    val principledFields = unlitFields + listOf(
-        ShaderSocket("Roughness", ShaderType.FLOAT, listOf(0.5f)),
-        ShaderSocket("Metallic", ShaderType.FLOAT, listOf(0f)),
-        ShaderSocket("Normal", ShaderType.VEC3, listOf(0f, 0f, 1f)),
-        ShaderSocket("Occlusion", ShaderType.FLOAT, listOf(1f)),
-        ShaderSocket("IOR", ShaderType.FLOAT, listOf(1.5f)),
-        ShaderSocket("Coat", ShaderType.FLOAT, listOf(0f)),
-        ShaderSocket("CoatRoughness", ShaderType.FLOAT, listOf(0.1f)),
-    )
-
     fun defaultFunction() = ShaderGraph(
         target = ShaderTarget.FUNCTION,
         nodes = listOf(

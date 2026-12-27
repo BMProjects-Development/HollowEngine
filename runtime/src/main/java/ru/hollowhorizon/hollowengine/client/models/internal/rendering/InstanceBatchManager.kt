@@ -103,9 +103,7 @@ object InstanceBatchManager {
 }
 
 class StaticSubmissions(geometry: StaticGeometry) {
-    internal val byPart: Array<ArrayList<KeptSlots>> = Array(geometry.parts.size) { ArrayList(1) }
-
-    internal val drawn = ArrayList<Pair<StaticPart, KeptSlots>>()
+    internal val byPart = Array(geometry.parts.size) { PartSubmissions(geometry.parts[it].slots.size) }
     internal var poseVersion = Int.MIN_VALUE
     internal var appearanceVersion = Int.MIN_VALUE
     internal var catalog: Any? = null
@@ -116,7 +114,54 @@ internal class KeptSlots(var material: PbrMaterial, slotCount: Int) {
     var readers = 0
     val drawn = BooleanArray(slotCount)
     val matrices = FloatArray(slotCount * StaticInstance.MATRIX_FLOATS)
-    var poseVersion = Int.MIN_VALUE
+}
+
+/** Reuse matrix storage across material animation. A queued view keeps its snapshot until flush. */
+internal class PartSubmissions(slotCount: Int) {
+    val groups = ArrayList<KeptSlots>(1)
+    private val owners = arrayOfNulls<KeptSlots>(slotCount)
+    private val additional = HashMap<PbrMaterial, KeptSlots>()
+    private var used = 0
+
+    private fun acquire(material: PbrMaterial): KeptSlots {
+        val index = used++
+        val old = groups.getOrNull(index)
+        if (old != null && old.readers == 0) {
+            old.material = material
+            return old
+        }
+        val next = KeptSlots(material, owners.size)
+        if (old == null) groups.add(next) else groups[index] = next
+        return next
+    }
+
+    private fun group(material: PbrMaterial): KeptSlots {
+        if (used == 0) return acquire(material)
+        val first = groups[0]
+        if (first.material == material) return first
+        return additional.getOrPut(material) { acquire(material) }
+    }
+
+    inline fun update(poseChanged: Boolean, materialAt: (Int) -> PbrMaterial?, matrixAt: (Int) -> Mat4f) {
+        used = 0
+        for (index in owners.indices) {
+            val old = owners[index]
+            val next = materialAt(index)?.let { group(it) }
+            if (old === next && !poseChanged) continue
+            val offset = index * StaticInstance.MATRIX_FLOATS
+            if (old !== next && old != null && old.readers == 0) {
+                old.drawn[index] = false
+                old.matrices.fill(0f, offset, offset + StaticInstance.MATRIX_FLOATS)
+            }
+            if (next != null) {
+                next.drawn[index] = true
+                matrixAt(index).putColumns(next.matrices, offset)
+            }
+            owners[index] = next
+        }
+        additional.clear()
+        while (groups.size > used) groups.removeAt(groups.lastIndex)
+    }
 }
 
 internal fun submitStatic(
@@ -148,63 +193,23 @@ internal fun submitStatic(
         queue.submit(instance, slots)
     }
 
-    if (!kept.externalMaterials && kept.catalog === ShaderMaterials.version &&
-        kept.poseVersion == poseVersion && kept.appearanceVersion == appearanceVersion
-    ) {
-        kept.drawn.forEach { (part, slots) -> hand(part, slots) }
-        return
+    val catalog = ShaderMaterials.programVersion
+    val moved = kept.poseVersion != poseVersion
+    val refresh = moved || kept.externalMaterials || kept.catalog !== catalog || kept.appearanceVersion != appearanceVersion
+    if (refresh) kept.externalMaterials = false
+    geometry.parts.forEachIndexed { index, part ->
+        val batches = kept.byPart[index]
+        if (refresh) batches.update(moved, materialAt = { local ->
+            val mesh = meshes[part.slots[local].index]
+            if (mesh == null || !mesh.isVisible) return@update null
+            if (mesh.externalMaterial) kept.externalMaterials = true
+            mesh.material
+        }, matrixAt = { local -> checkNotNull(meshes[part.slots[local].index]).matrix })
+        for (i in batches.groups.indices) hand(part, batches.groups[i])
     }
-    kept.drawn.clear()
-    kept.catalog = ShaderMaterials.version
-    kept.externalMaterials = false
+    kept.catalog = catalog
     kept.poseVersion = poseVersion
     kept.appearanceVersion = appearanceVersion
-
-    val materials = ArrayList<PbrMaterial>(1)
-    geometry.parts.forEachIndexed { index, part ->
-        materials.clear()
-        part.slots.forEach { slot ->
-            val mesh = meshes[slot.index]?.takeIf { it.isVisible } ?: return@forEach
-            if (mesh.externalMaterial) kept.externalMaterials = true
-            val material = mesh.material
-            if (material !in materials) materials += material
-        }
-        val partKept = kept.byPart[index]
-        partKept.retainAll { it.readers == 0 && it.material in materials }
-
-        for (material in materials) {
-            val slots = partKept.firstOrNull { it.material == material }
-                ?: KeptSlots(material, part.slots.size).also(partKept::add)
-            slots.material = material
-            fillSlots(part, meshes, material, slots, poseVersion)
-            kept.drawn += part to slots
-            hand(part, slots)
-        }
-    }
-}
-
-/** Brings [slots] up to date: which slots of [part] draw in [material], and their matrices after a new pose. */
-private fun fillSlots(part: StaticPart, meshes: Array<MeshSurface?>, material: PbrMaterial, slots: KeptSlots, poseVersion: Int) {
-    var changed = slots.poseVersion != poseVersion
-    part.slots.forEach { slot ->
-        val shown = meshes[slot.index]?.let { it.isVisible && it.material == material } == true
-        if (slots.drawn[slot.local] != shown) {
-            slots.drawn[slot.local] = shown
-            changed = true
-        }
-    }
-    if (!changed) return
-
-    slots.poseVersion = poseVersion
-    part.slots.forEach { slot ->
-        val at = slot.local * StaticInstance.MATRIX_FLOATS
-        val mesh = meshes[slot.index]
-        if (slots.drawn[slot.local] && mesh != null) {
-            mesh.matrix.putColumns(slots.matrices, at)
-        } else {
-            slots.matrices.fill(0f, at, at + StaticInstance.MATRIX_FLOATS)
-        }
-    }
 }
 
 private fun Mat4f.putColumns(into: FloatArray, at: Int) {

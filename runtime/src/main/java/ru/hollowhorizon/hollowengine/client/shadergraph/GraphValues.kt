@@ -1,5 +1,12 @@
 package ru.hollowhorizon.hollowengine.client.shadergraph
 
+/** Direct scalar sources survive reroutes, bundles and function calls. Computed expressions stay unknown. */
+sealed interface ShaderScalar {
+    class Literal(val value: Float) : ShaderScalar
+    class Input(val input: ShaderInput) : ShaderScalar
+    class Property(val property: ShaderGraphProperty) : ShaderScalar
+}
+
 /** Only leaf expressions reach GLSL. Bundles share their fields, including across nested calls. */
 internal class GraphValue(
     val type: ShaderType,
@@ -8,6 +15,7 @@ internal class GraphValue(
     val shading: String? = null,
     val implicitFields: Set<String> = emptySet(),
     val labels: Map<String, String> = emptyMap(),
+    val scalar: ShaderScalar? = null,
     private val emit: ((GraphStage) -> String)? = null,
 ) {
     val explicitFields: Set<String> get() = fields.keys - implicitFields
@@ -26,8 +34,15 @@ internal class GraphValue(
             labels: Map<String, String> = emptyMap(),
         ) = GraphValue(ShaderType.BUNDLE, fields, open, implicitFields = implicitFields, labels = labels)
 
-        fun engine(input: ShaderInput, node: String, displayTint: Boolean = false) =
-            GraphValue(input.type) { stage -> stage.read(input, node, displayTint) }
+        fun engine(input: ShaderInput, node: String, displayTint: Boolean = false): GraphValue {
+            val scalar = if (input.type == ShaderType.FLOAT) ShaderScalar.Input(input) else null
+            return GraphValue(input.type, scalar = scalar) { stage -> stage.read(input, node, displayTint) }
+        }
+
+        fun literal(type: ShaderType, values: List<Float>, preview: (GraphStage) -> String? = { null }): GraphValue {
+            val scalar = if (type == ShaderType.FLOAT) ShaderScalar.Literal(values.firstOrNull()?.takeIf { it.isFinite() } ?: 0f) else null
+            return GraphValue(type, scalar = scalar) { stage -> preview(stage) ?: shaderLiteral(type, values) }
+        }
     }
 }
 
@@ -76,29 +91,6 @@ internal class GraphStage(
         owners += owner
         return name
     }
-}
-
-internal val baseSurfaceInputs = mapOf(
-    "BaseColor" to ShaderInput.BASE_COLOR,
-    "Alpha" to ShaderInput.BASE_ALPHA,
-    "Normal" to ShaderInput.BASE_NORMAL,
-    "Roughness" to ShaderInput.BASE_ROUGHNESS,
-    "Metallic" to ShaderInput.BASE_METALLIC,
-    "Occlusion" to ShaderInput.BASE_OCCLUSION,
-    "Emission" to ShaderInput.BASE_EMISSION,
-    "AlphaCutoff" to ShaderInput.BASE_CUTOFF,
-)
-
-internal fun surfaceOutputKey(key: String) = when (key) {
-    "BaseColor" -> SurfaceOutputs.COLOR
-    "AlphaCutoff" -> SurfaceOutputs.ALPHA_CLIP
-    else -> key
-}
-
-internal fun surfaceFieldKey(key: String) = when (key) {
-    SurfaceOutputs.COLOR -> "BaseColor"
-    SurfaceOutputs.ALPHA_CLIP -> "AlphaCutoff"
-    else -> key
 }
 
 internal class PreviewValues {

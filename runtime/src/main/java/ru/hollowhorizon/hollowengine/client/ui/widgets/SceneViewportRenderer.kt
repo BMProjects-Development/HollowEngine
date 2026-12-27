@@ -47,7 +47,6 @@ import ru.hollowhorizon.hollowengine.common.scene.calculateBounds
 import ru.hollowhorizon.hollowengine.common.utils.Color
 import ru.hollowhorizon.hollowengine.common.utils.math.Mat4f
 import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
-import java.util.UUID
 
 /**
  * Shared offscreen 3D viewport renderer for scenes, VFX, models, and animations: renders a scene
@@ -61,7 +60,7 @@ internal class SceneViewportRenderer {
     private val vfxFrame = VfxDrawList()
     private val started = System.nanoTime()
 
-    private val viewId = UUID.randomUUID()
+    private val localView = WorldView(WorldViewContext())
     var texture = 0
         private set
 
@@ -79,7 +78,7 @@ internal class SceneViewportRenderer {
         val size = camera?.size?.let { it.width to it.height } ?: canvasPixelSize(rect, stack, MAX_SIZE) ?: return
         if (local == null) viewport.tickAutoRotate()
 
-        withOwnRenderTarget {
+        withLocalTarget {
             val offscreen = targetOf(size.first, size.second)
             texture = offscreen.colorTextureId
             RenderSystem.colorMask(true, true, true, true)
@@ -107,7 +106,7 @@ internal class SceneViewportRenderer {
                         if (effects != null && !effects.timelineDriven) effects.updateFrame()
                     } else effects?.updatePreview(viewport.effectClock?.invoke(), source.eye)
                 }
-                val context = CameraContext(viewId, source, null, Minecraft.getInstance().player,
+                val context = CameraContext(localView.id, source, null, Minecraft.getInstance().player,
                     sceneRoot.scene.presentationTime ?: effects?.time ?: time, TickHandler.partialTick,
                     size.first.toFloat() / size.second, camera?.camera)
                 CameraEffects(context, vfxFrame.posts).local(effects, sceneRoot).takeUnless { it == source }
@@ -150,7 +149,7 @@ internal class SceneViewportRenderer {
                     if (worldProjection != null) {
                         (sceneRoot.scene.context as? ClientSceneContext)?.sounds?.updateAudition(viewport.playsSounds)
                         if (guides) drawDebugOverlays(viewport, sceneRoot, buffers)
-                        return@withOwnRenderTarget
+                        return@withLocalTarget
                     }
                     if (local == null) {
                         (sceneRoot.scene.context as? ClientSceneContext)?.sounds?.updateAudition(viewport.playsSounds)
@@ -226,6 +225,9 @@ internal class SceneViewportRenderer {
         }
     }
 
+    /** A panel and the main camera may render different sizes in the same frame. */
+    private fun withLocalTarget(draw: () -> Unit) = WorldViews.withView(localView) { withOwnRenderTarget(draw) }
+
     private fun drawDebugOverlays(
         viewport: SceneViewportState,
         sceneRoot: SceneObject,
@@ -280,6 +282,8 @@ internal class SceneViewportRenderer {
     }
 
     fun close() {
+        localView.close()
+        localView.context.close()
         viewportBuffers?.close()
         viewportBuffers = null
         target?.destroyBuffers()
@@ -290,6 +294,7 @@ internal class SceneViewportRenderer {
     private fun targetOf(width: Int, height: Int): TextureTarget {
         val current = target
         if (current != null && current.width == width && current.height == height) return current
+        if (current != null) localView.releaseSnapshots()
         current?.destroyBuffers()
         return TextureTarget(width, height, true, Minecraft.ON_OSX).also { target = it }
     }

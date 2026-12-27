@@ -13,6 +13,8 @@ import ru.hollowhorizon.hollowengine.client.ui.widgets.UiMenuParts
 import ru.hollowhorizon.hollowengine.client.ui.widgets.UiDropdownSlider
 import ru.hollowhorizon.hollowengine.client.utils.lang
 import ru.hollowhorizon.hollowengine.common.addons.ClientResources
+import ru.hollowhorizon.hollowengine.common.config.HollowEngineConfig
+import ru.hollowhorizon.hollowengine.common.config.ScreenReflectionQuality
 import ru.hollowhorizon.hollowengine.common.files.DirectoryManager
 import ru.hollowhorizon.hollowengine.common.network.ReloadServerResourcesPacket
 import ru.hollowhorizon.hollowengine.common.utils.DesktopUtil
@@ -154,6 +156,16 @@ internal fun hollowIdeToolMenuItems(
         gizmoMode("hollowengine.gui.ide.gizmo.scale", GizmoEditMode.SCALE),
     )
     return editor + gizmo + listOf(
+        UiDropdownItem(
+            label = "hollowengine.gui.ide.reflections".lang,
+            children = ScreenReflectionQuality.entries.map { quality ->
+                UiDropdownItem(
+                    label = "hollowengine.gui.ide.reflections.${quality.name.lowercase()}".lang,
+                    mark = UiMenuParts.radio(HollowEngineConfig.screenSpaceReflections == quality),
+                ) { HollowEngineConfig.screenSpaceReflections = quality }
+            },
+            separatorBefore = true,
+        ),
         UiDropdownItem(
             label = HollowIdeToolWindows.UiProfiler.title,
             mark = UiMenuParts.check(dock.contains(UiProfilerId)),

@@ -38,8 +38,7 @@ internal object VanillaPipelinePrograms {
             parents[key.program]?.changes?.get(key) ?: inputs.getValue(key.program)[key]
         }
         val plan = ShaderPatches.pipeline(ShaderBackend.VANILLA, sources, parents = parents)
-        val materials = MaterialPipeline(ShaderBackend.VANILLA, sources, sources.programs.associateWith { it }, parents)
-        ShaderVariants.install(renderer, plan, materials, ShaderInstance::close) { variant ->
+        ShaderVariants.install(renderer, plan, ShaderInstance::close) { variant ->
             val shader = compile(resources, variant, sources, programs.getValue(variant.source).vertexFormat)
             val required = variant.plan.resourcesByProgram[variant.source].orEmpty()
             ShaderVariants.link(shader, required, ShaderInstance::close) {

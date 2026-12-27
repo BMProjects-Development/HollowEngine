@@ -83,6 +83,7 @@ fun GraphEditorCanvas(
                     curve = curve,
                     color = each.color,
                     dashed = each.dashed,
+                    style = each.style,
                     selected = selection.link == each.key || controller.insertInto == each.key,
                 )
             },
@@ -141,7 +142,7 @@ private fun GraphEditorController.preview(): GraphLinkPreview? {
     val fromY = view.toCanvasY(pin.y)
     val curve = if (pending.fromOutput) GraphCurves.betweenPins(fromX, fromY, pending.x, pending.y, view.zoom)
     else GraphCurves.betweenPins(pending.x, pending.y, fromX, fromY, view.zoom)
-    return GraphLinkPreview(fromX, fromY, pending.x, pending.y, model.pinColor(pin), curve)
+    return GraphLinkPreview(fromX, fromY, pending.x, pending.y, model.pinColor(pin), curve, model.linkStyle(pin))
 }
 
 /** The title bars of the open groups. */
@@ -255,6 +256,7 @@ fun GraphPinView(
     tags: List<String> = emptyList(),
     tooltip: String? = null,
     color: Color? = null,
+    onContextMenu: ((screenX: Float, screenY: Float) -> Boolean)? = null,
 ) {
     val half = GraphNodeMetrics.PIN / 2f
     val held = remember { booleanArrayOf(false) }
@@ -270,6 +272,10 @@ fun GraphPinView(
             .let { if (color == null) it else it.borderColor(color).let { ring -> if (connected) ring.background(color) else ring } }
             .let { if (tooltip != null) it.tooltipOnHover(tooltip) else it }
             .input(hoverable = true, clickable = true, draggable = true).onPress { event ->
+                if (event.button == GLFW.GLFW_MOUSE_BUTTON_RIGHT && onContextMenu?.invoke(event.x, event.y) == true) {
+                    event.consume()
+                    return@onPress
+                }
                 if (event.button != GLFW.GLFW_MOUSE_BUTTON_LEFT) return@onPress
                 held[0] = true
                 controller.pressPin(pin, event.x, event.y)

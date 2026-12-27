@@ -53,6 +53,7 @@ class ShaderGraphCode(
     val shading: String? = null,
     /** Authored BSDF inputs, including values inherited from a connected surface. */
     val explicitFields: Set<String> = emptySet(),
+    val scalarOutputs: Map<String, ShaderScalar> = emptyMap(),
 ) {
     val inheritsCutoff: Boolean get() = "AlphaCutoff" !in explicitFields
 }
@@ -78,7 +79,7 @@ class ShaderPreviewCode(
     val spatial: Set<String>,
     val values: List<ShaderValueSlot>,
     val selection: String,
-    val principled: Boolean,
+    val shading: SurfaceShading?,
     val diagnostics: List<ShaderDiagnostic>,
 )
 
@@ -116,6 +117,7 @@ object ShaderGraphCompiler {
         val fragment = GraphStage(false, errors, linearColor = linearColor, glslVersion = glsl.fragment)
         val links = linkedSetOf<String>()
         val vertexPins = master?.let { resolved.kind(it).master?.vertexInputs }.orEmpty()
+        val scalars = linkedMapOf<String, ShaderScalar>()
         val outputs = buildMap {
             for ((key, value) in resolved.results()) {
                 if (requested != null && key !in requested) continue
@@ -125,6 +127,7 @@ object ShaderGraphCompiler {
                 if (authored) links.add(key)
                 if (value.type == ShaderType.BUNDLE || value.type == ShaderType.BSDF) continue
                 val stage = if (key in vertexPins) vertex else fragment
+                value.scalar?.let { scalars[key] = it }
                 put(key, value.code(stage))
             }
         }
@@ -134,7 +137,7 @@ object ShaderGraphCompiler {
             ShaderLibrary.ordered(vertex.libraries), ShaderLibrary.ordered(fragment.libraries),
             resolved.properties(vertex, fragment),
             ShaderStageCode(vertex.statements), ShaderStageCode(fragment.statements), outputs, links, used,
-            errors.distinct(), resolved.types(), shader?.shading, explicitFields,
+            errors.distinct(), resolved.types(), shader?.shading, explicitFields, scalars,
         )
     }
 
@@ -187,6 +190,7 @@ object ShaderGraphCompiler {
             show(node, preview)
             if (kind.previewStyle == ShaderPreviewStyle.DISPLACEMENT) offset(node, value)
         }
+        val shading = resolved.master?.let { resolved.input(it, "Surface")?.shading }?.let { ShaderNodeTypes.of(it)?.shading }
         val output = resolved.master
         if (output != null && resolved.kind(output).showsPreview(output)) {
             val result = resolved.results()
@@ -198,16 +202,7 @@ object ShaderGraphCompiler {
                         if (key == SurfaceOutputs.ALPHA_CLIP && "AlphaCutoff" !in explicitFields) {
                             ShaderInput.BASE_CUTOFF.glsl
                         } else code(key, fallback)
-                    if (graph.isPrincipled) {
-                        val surface = MaterialShading.construct(::surfaceValue)
-                        show(output, "sg_principled($surface, sg_normal, sg_position, sg_view_direction, sg_uv)")
-                    } else {
-                        val color = code(SurfaceOutputs.COLOR, "vec3(1.0)")
-                        val alpha = code(SurfaceOutputs.ALPHA, "1.0")
-                        val emission = code(SurfaceOutputs.EMISSION, "vec3(0.0)")
-                        val cutoff = surfaceValue(SurfaceOutputs.ALPHA_CLIP, "0.0")
-                        show(output, "sg_surface($color, $alpha, $emission, $cutoff)")
-                    }
+                    shading?.let { show(output, it.preview(::surfaceValue)) }
                     if (resolved.authored(output, SurfaceOutputs.VERTEX_OFFSET)) {
                         result[SurfaceOutputs.VERTEX_OFFSET]?.let { offset(output, it) }
                     }
@@ -227,7 +222,7 @@ object ShaderGraphCompiler {
             ShaderStageCode(vertex.statements), offsets.joinToString("\n"), displaced, resolved.properties(vertex, fragment),
             ShaderStageCode(fragment.statements), fragment.owners, fragment.inputs + vertex.inputs, indices,
             resolved.spatial(), values.slots, "fragColor = vec4(0.0);\n" + branches.joinToString("\n"),
-            graph.isPrincipled, resolved.diagnostics.distinct(),
+            shading, resolved.diagnostics.distinct(),
         )
     }
 }

@@ -13,6 +13,10 @@ import ru.hollowhorizon.hollowengine.common.attachments.editor.*
 import ru.hollowhorizon.hollowengine.common.scene.AllowMultiple
 import ru.hollowhorizon.hollowengine.common.scene.Component
 import ru.hollowhorizon.hollowengine.common.scene.ComponentAddress
+import ru.hollowhorizon.hollowengine.common.scene.ComponentConfig
+import ru.hollowhorizon.hollowengine.common.scene.cloneConfig
+import ru.hollowhorizon.hollowengine.common.scene.createDefaultComponent
+import ru.hollowhorizon.hollowengine.common.scene.hasDefaultComponent
 import ru.hollowhorizon.hollowengine.common.utils.Color
 
 const val DEFAULT_MODEL_MATERIAL = "hollowengine:materials/pbr.material"
@@ -35,6 +39,7 @@ data class MaterialState(
 /** Only overrides live in the scene. Their keys and types are available to animation on both sides. */
 @Serializable
 @SchemaType
+@EditorWidget(EditorWidgets.MATERIAL)
 data class MaterialSpec(
     @EditorName("hollowengine.gui.material_ref.graph") @EditorNotAnimated @EditorAsset("material")
     val graph: String = DEFAULT_MODEL_MATERIAL,
@@ -43,7 +48,11 @@ data class MaterialSpec(
     val vectors: Map<String, List<Float>> = emptyMap(),
     val textures: Map<String, String> = emptyMap(),
     @EditorName("hollowengine.gui.material_ref.state") val state: MaterialState = MaterialState(),
-)
+) {
+    companion object {
+        const val ALBEDO = "Albedo"
+    }
+}
 
 /** One instance can supply several primitives. Tracks bind to its component address, independent of [name]. */
 @Registerable
@@ -59,6 +68,26 @@ class MaterialInstance(
     @Local
     internal var revision = 0
         private set
+
+    /** Directly attached instances have no prefab to supply their original value. */
+    @Local
+    private var beforeOverride: MaterialSpec? = null
+
+    internal fun overrideMaterial(value: MaterialSpec) {
+        if (value == material) return
+        if (beforeOverride == null && !owner.hasDefaultComponent(componentId)) beforeOverride = cloneConfig().material
+        material = value
+    }
+
+    internal fun resetMaterial() {
+        val original = when (val source = owner.createDefaultComponent(componentId)?.data) {
+            is MaterialInstance -> source.material
+            is ComponentConfig if source.isType<MaterialInstance>() -> source[MaterialInstance::material]
+            else -> beforeOverride
+        } ?: return
+        beforeOverride = null
+        material = original
+    }
 
     override fun onEnable() { revision++ }
 

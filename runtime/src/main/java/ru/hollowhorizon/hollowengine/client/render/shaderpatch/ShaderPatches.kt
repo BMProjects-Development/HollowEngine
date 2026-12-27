@@ -2,6 +2,9 @@ package ru.hollowhorizon.hollowengine.client.render.shaderpatch
 
 import ru.hollowhorizon.hollowengine.LOGGER
 import ru.hollowhorizon.hollowengine.client.render.lighting.patches.*
+import ru.hollowhorizon.hollowengine.client.render.shaderpatch.pbr.*
+import ru.hollowhorizon.hollowengine.client.shadergraph.ShaderNodeLibrary.PRINCIPLED
+import ru.hollowhorizon.hollowengine.client.shadergraph.ShaderNodeLibrary.UNLIT
 import ru.hollowhorizon.hollowengine.common.events.ClientEvent
 import ru.hollowhorizon.hollowengine.common.events.ClientOnly
 import ru.hollowhorizon.hollowengine.common.events.factory.EventHandler
@@ -62,12 +65,29 @@ object ShaderPatches {
         when (event.backend) {
             ShaderBackend.VANILLA -> if (GLTF_ENTITY in shaders) {
                 shaders[INSTANCED_OPAQUE] = shaders[GLTF_ENTITY].patch(vanillaInstancing)
+                val hosts = mapOf(ModelPass.OPAQUE to GLTF_ENTITY)
+                shaders.material(PRINCIPLED, hosts, vanillaInstancing) { program, code, _ ->
+                    vanillaMaterial(program, code, lit = true)
+                }
+                shaders.material(UNLIT, hosts, vanillaInstancing, replaces = setOf(vanillaLighting)) { program, code, _ ->
+                    vanillaMaterial(program, code, lit = false)
+                }
             }
-            ShaderBackend.IRIS -> if ("gbuffers_entities" in shaders) shaders.group {
-                this[INSTANCED_OPAQUE] = this["gbuffers_entities"].patch(irisInstancing)
-                this[INSTANCED_TRANSLUCENT] = this["gbuffers_entities_translucent"].patch(irisInstancing)
-                if ("shadow_entities" in this) {
-                    this[INSTANCED_SHADOW] = this["shadow_entities"].patch(irisInstancing)
+            ShaderBackend.IRIS -> if (ModelPass.OPAQUE.program in shaders && ModelPass.TRANSLUCENT.program in shaders) {
+                val hosts = ModelPass.entries.filter { it != ModelPass.SHADOW || it.program in shaders }
+                    .associateWith { it.program }
+                for (adapter in listOf(bslMaterials, complementaryMaterials, complementaryIntegrated)) {
+                    for (model in listOf(PRINCIPLED, UNLIT)) {
+                        shaders.material(model, hosts, irisInstancing, id = adapter.id, accepts = adapter.accepts) { program, code, pass ->
+                            materialModule(program, code)
+                            irisMaterial(program, code, pass == ModelPass.SHADOW, adapter)
+                        }
+                    }
+                }
+                shaders.group {
+                    this[INSTANCED_OPAQUE] = this[ModelPass.OPAQUE.program].patch(irisInstancing)
+                    this[INSTANCED_TRANSLUCENT] = this[ModelPass.TRANSLUCENT.program].patch(irisInstancing)
+                    if (ModelPass.SHADOW in hosts) this[INSTANCED_SHADOW] = this[ModelPass.SHADOW.program].patch(irisInstancing)
                 }
             }
             ShaderBackend.SODIUM -> Unit

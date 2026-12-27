@@ -21,9 +21,17 @@ class ShaderGraphsChangedEvent(val paths: Set<String>?) : ClientEvent {
     companion object : EventHandler<ShaderGraphsChangedEvent>()
 }
 
-internal class ShaderGraphCatalog(val graphs: Map<String, ShaderGraph>) {
-    private val analyses = graphs.mapValues { (_, graph) ->
-        lazy { runCatching { ShaderGraphCompiler.compile(graph, lookup = ::read) } }
+internal class ShaderGraphCatalog(
+    val graphs: Map<String, ShaderGraph>,
+    previous: ShaderGraphCatalog? = null,
+    invalidated: Set<String> = graphs.keys,
+    val programVersion: Any = Any(),
+) {
+    val version = Any()
+
+    private val analyses: Map<String, Lazy<Result<ShaderGraphCode>>> = graphs.mapValues { (path, graph) ->
+        previous?.analyses?.get(path)?.takeIf { path !in invalidated && it.isInitialized() }
+            ?: lazy { runCatching { ShaderGraphCompiler.compile(graph, lookup = ::read) } }
     }
 
     val displaced = graphs.filterValues { it.hasVertexOffset() }.keys
@@ -65,7 +73,8 @@ object ShaderMaterials {
 
     private var catalog by mutableStateOf(ShaderGraphCatalog(emptyMap()))
     private val projectPaths = mutableSetOf<ResourceLocation>()
-    internal val version: Any get() = catalog
+    internal val version: Any get() = catalog.version
+    internal val programVersion: Any get() = catalog.programVersion
     val graphs get() = catalog.graphs
     internal val displaced get() = catalog.displaced
     private val cache = mutableMapOf<String, Compiled?>()
@@ -141,17 +150,19 @@ object ShaderMaterials {
     }
 
     private fun publish(changes: Map<String, ShaderGraph?>) {
-        val changed = changes.filter { (path, graph) -> graph != graphs[path] }
+        val previous = catalog
+        val changed = changes.filter { (path, graph) -> graph != previous.graphs[path] }
         if (changed.isEmpty()) return
-        val codeChanges = changed.filter { (path, next) -> next == null || !next.sameProgram(graphs[path]) }
-        val affected = catalog.affected(codeChanges.keys)
-        val updated = graphs.toMutableMap()
+        val codeChanges = changed.filter { (path, next) -> next == null || !next.sameProgram(previous.graphs[path]) }
+        val affected = previous.affected(codeChanges.keys)
+        val invalidated = if (codeChanges.size == changed.size) affected else previous.affected(changed.keys)
+        val updated = previous.graphs.toMutableMap()
         for ((path, graph) in changed) {
             if (graph == null) updated.remove(path) else updated[path] = graph
         }
         for (path in affected) cache.remove(path)?.close()
         reported.removeAll { it.first in affected }
-        catalog = ShaderGraphCatalog(updated)
+        catalog = ShaderGraphCatalog(updated, previous, invalidated, if (affected.isEmpty()) previous.programVersion else Any())
         if (affected.isNotEmpty()) ShaderGraphsChangedEvent.post(ShaderGraphsChangedEvent(affected))
     }
 
@@ -264,19 +275,31 @@ internal fun ShaderGraphProperty.defaults(): List<Float> =
     List(type.width) { default.getOrElse(it) { default.lastOrNull() ?: 0f } }
 
 /** Canvas layout, labels and preview controls never participate in a linked program. */
-internal fun ShaderGraph.sameProgram(previous: ShaderGraph?): Boolean {
+internal fun ShaderGraph.sameProgram(previous: ShaderGraph?, forPreview: Boolean = false): Boolean {
     if (previous == null || target != previous.target || state != previous.state || links != previous.links ||
         properties.size != previous.properties.size || nodes.size != previous.nodes.size) return false
+    if (forPreview && preview != previous.preview) return false
     for (i in properties.indices) {
         val old = previous.properties[i]
         val next = properties[i]
-        if (old != next && old.copy(label = next.label) != next) return false
+        if (old === next) continue
+        if (old.name != next.name || old.type != next.type || old.default != next.default ||
+            old.texture != next.texture || old.conditions != next.conditions) return false
     }
-    fun List<ShaderSocket>.signature(): List<ShaderSocket> = map { it.copy(label = "", fields = it.fields.signature()) }
+    fun List<ShaderSocket>.matches(other: List<ShaderSocket>): Boolean {
+        if (this === other) return true
+        if (size != other.size) return false
+        return indices.all { i ->
+            val a = this[i]
+            val b = other[i]
+            a === b || (a.name == b.name && a.type == b.type && a.default == b.default && a.optional == b.optional &&
+                (!forPreview || a.label == b.label) && a.fields.matches(b.fields))
+        }
+    }
     return nodes.indices.all { i ->
         val old = previous.nodes[i]
         val next = nodes[i]
-        old.id == next.id && old.type == next.type && old.values == next.values && old.options == next.options &&
-                old.fields.signature() == next.fields.signature() && old.results.signature() == next.results.signature()
+        old === next || (old.id == next.id && old.type == next.type && old.values == next.values && old.options == next.options &&
+            (!forPreview || old.preview == next.preview) && old.fields.matches(next.fields) && old.results.matches(next.results))
     }
 }

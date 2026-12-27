@@ -34,6 +34,20 @@ class PipelineShaders internal constructor(
     private val inherited: Map<String, ShaderRecipe> = emptyMap(),
 ) {
     private val variants = linkedMapOf<String, ShaderRecipe>()
+    internal val materials = linkedMapOf<Pair<String, String>, MaterialRecipe>()
+
+    /** [accepts] narrows candidates by the opaque fragment entry point's calls. All passes still have to match. */
+    fun material(
+        shading: String, hosts: Map<ModelPass, String>, instancing: ShaderPatch,
+        replaces: Set<ShaderPatch> = emptySet(), id: String = shading,
+        accepts: ((Set<String>) -> Boolean)? = null, patch: MaterialPatch,
+    ) {
+        val key = shading to id
+        require(shading.isNotBlank() && id.isNotBlank() && key !in materials) { "Duplicate or invalid material: $key" }
+        require(ModelPass.OPAQUE in hosts && hosts.values.all { it in sources }) { "Missing host for $shading: $hosts" }
+        materials[key] = MaterialRecipe(shading, id, hosts.toMap(), instancing, replaces.toSet(), accepts, patch)
+    }
+
     internal val groups = mutableListOf<Map<String, ShaderRecipe>>()
     internal val rejected = linkedMapOf<String, String>()
 
@@ -41,6 +55,8 @@ class PipelineShaders internal constructor(
         val child = PipelineShaders(sources, inherited + variants)
         try {
             register(child)
+            require(child.materials.keys.none { it in materials }) { "Duplicate material registration: ${child.materials.keys}" }
+            materials.putAll(child.materials)
             variants.putAll(child.variants)
             groups.addAll(child.groups)
             rejected.putAll(child.rejected)
@@ -68,6 +84,7 @@ class PipelineShaders internal constructor(
     /** Publish the whole group only if every recipe matches and all programs link. */
     fun group(declare: PipelineShaders.() -> Unit) {
         val group = PipelineShaders(sources, inherited + variants).apply(declare)
+        require(group.materials.isEmpty()) { "Register materials outside a program group" }
         if (group.rejected.isNotEmpty()) {
             rejected.putAll(group.rejected)
             for (name in group.variants.keys) rejected[name] = "Invalid group: ${group.rejected.values.first()}"
@@ -89,6 +106,7 @@ class ShaderVariant internal constructor(
 class ShaderPipelinePlan internal constructor(
     val groups: List<Map<String, ShaderVariant>>,
     val rejected: Map<String, String>,
+    internal val materials: MaterialPipeline? = null,
 ) {
     /** Failed links roll back only the unpublished group. Successful programs belong to the host. */
     internal fun <T : Any> link(discard: (T) -> Unit, compile: (ShaderVariant) -> T): Map<String, T> = buildMap {
@@ -158,5 +176,8 @@ internal fun PipelineShaders.plan(
             null
         }
     }
-    return ShaderPipelinePlan(accepted, rejected)
+    val pipeline = if (materials.isEmpty()) null else MaterialPipeline(
+        backend, inputs, aliases, parents, materials.values.groupBy { it.shading }, selections, disabled,
+    )
+    return ShaderPipelinePlan(accepted, rejected, pipeline)
 }

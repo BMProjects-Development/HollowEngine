@@ -10,6 +10,7 @@ import ru.hollowhorizon.hollowengine.client.models.internal.Scene as AssetScene
 import ru.hollowhorizon.hollowengine.client.models.internal.ModelTexture
 import ru.hollowhorizon.hollowengine.client.models.internal.PbrMaterial
 import ru.hollowhorizon.hollowengine.client.models.internal.Primitive
+import ru.hollowhorizon.hollowengine.client.models.internal.specification
 import ru.hollowhorizon.hollowengine.client.models.internal.rendering.DeformationBatch
 import ru.hollowhorizon.hollowengine.client.models.internal.rendering.MeshPose
 import ru.hollowhorizon.hollowengine.client.models.internal.rendering.drawBackToFront
@@ -34,6 +35,7 @@ import ru.hollowhorizon.hollowengine.common.utils.math.TrsTransformF
 import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
 import ru.hollowhorizon.hollowengine.common.utils.math.Vec4f
 import ru.hollowhorizon.hollowengine.common.utils.math.Vec4i
+import ru.hollowhorizon.hollowengine.common.scripting.story.functions.entities.setMaterial
 import ru.hollowhorizon.hollowengine.common.utils.rl
 import java.nio.file.Path
 import java.util.UUID
@@ -294,7 +296,7 @@ class ModelSurfaceTest {
         assertEquals(MaterialBlend.OPAQUE, material.blend)
         assertEquals(0.42f, material.alphaCutoff)
         assertFalse(material.emissive)
-        val spec = model.materialSlots.slots.single().create(ModelMetadata.EMPTY).material
+        val spec = material.specification()
         assertEquals(0.35f, spec.arguments["Metallic"])
         assertEquals(0.7f, spec.arguments["Roughness"])
         assertEquals(Color(1f, 0f, 0f), spec.colors["Emission"])
@@ -340,21 +342,21 @@ class ModelSurfaceTest {
             types.register(MaterialInstance::class)
             Scene(SceneContext.SERVER).use { server ->
                 val root = server.create("model")
-                val slot = MaterialInstance("body", MaterialSpec(arguments = mapOf("Heat" to 0f)))
-                val id = root.attach(slot)
+                val instance = MaterialInstance("body", MaterialSpec(arguments = mapOf("Heat" to 0f)))
+                val id = root.attach(instance)
                 val queue = SceneFieldSync()
                 server.onChanged.register { queue.record(it) }
                 Scene(SceneContext.CLIENT_DATA).use { client ->
                     val mirror = client.create("model")
                     queue.baseline(root).applyTo(mirror)
                     val replica = assertIs<MaterialInstance>(mirror.component(id))
-                    slot.material = slot.material.copy(colors = mapOf("Tint" to Color.BLACK))
+                    root.setMaterial("body", instance.material.copy(colors = mapOf("Tint" to Color.BLACK)))
                     val track = PropertyAnimationTrack(componentId = id, property = "material.arguments.Heat",
                         curves = listOf(TrackCurve(channel = 0, keys = listOf(CurveKey(value = 2f)))))
                     val clip = AnimationAsset(duration = 4f, properties = listOf(track))
                     val player = AnimationScenePlayer()
                     player.apply(root, null, listOf(AnimationMoment(clip, 2f, 1f)))
-                    assertEquals(2f, slot.material.arguments["Heat"])
+                    assertEquals(2f, instance.material.arguments["Heat"])
                     assertNotNull(queue.drain(root)).applyTo(mirror)
                     assertEquals(0f, replica.material.arguments["Heat"])
                     assertEquals(Color.BLACK, replica.material.colors["Tint"])

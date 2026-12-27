@@ -11,6 +11,7 @@ import ru.hollowhorizon.hollowengine.client.history.UndoOwner
 import ru.hollowhorizon.hollowengine.client.shadergraph.ShaderGraph
 import ru.hollowhorizon.hollowengine.client.shadergraph.ShaderGraphFormat
 import ru.hollowhorizon.hollowengine.client.shadergraph.ShaderTarget
+import ru.hollowhorizon.hollowengine.client.shadergraph.sameProgram
 import ru.hollowhorizon.hollowengine.client.ui.ChangeSignal
 import ru.hollowhorizon.hollowengine.client.ui.ide.HollowIdeFileDocument
 
@@ -36,6 +37,8 @@ class HollowIdeShaderGraphDocument(
 
     private val changes = ChangeSignal()
     val revision: Int get() = changes.version
+    private val previewChanges = ChangeSignal()
+    internal val previewRevision: Int get() = previewChanges.version
 
     override val history = UndoHistory()
 
@@ -68,6 +71,7 @@ class HollowIdeShaderGraphDocument(
     fun cancelGesture() = history.rollback()
 
     private fun apply(next: ShaderGraph) {
+        if (!next.sameProgram(graph, forPreview = true)) previewChanges.markChanged()
         graph = next
         isModified = true
         changes.markChanged()
@@ -80,6 +84,7 @@ class HollowIdeShaderGraphDocument(
         if (!readOnly && bytes.toString(Charsets.UTF_8) == ShaderGraphFormat.write(graph)) return
         history.clear()
         load(bytes)
+        previewChanges.markChanged()
         isModified = false
         changes.markChanged()
     }

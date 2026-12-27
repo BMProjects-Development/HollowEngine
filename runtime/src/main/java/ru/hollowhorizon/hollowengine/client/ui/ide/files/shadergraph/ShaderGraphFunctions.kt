@@ -29,6 +29,18 @@ internal fun ShaderGraphNode.withCallee(path: String, graph: ShaderGraph): Shade
     return copy(fields = call.fields, results = call.results, options = call.options)
 }
 
+/** Callers keep their saved pins until a manual sync. Unedited values follow the callee immediately. */
+internal fun ShaderGraphNode.withCurrentDefaults(
+    lookup: (String) -> ShaderGraph? = ShaderMaterials::read,
+): ShaderGraphNode {
+    if (type != ShaderNodeLibrary.FUNCTION_CALL) return this
+    val path = options["path"] ?: return this
+    val graph = lookup(path)?.takeIf { it.target != ShaderTarget.POST } ?: return this
+    val current = ShaderNodeLibrary.call(path, graph).fields.associateBy { it.name }
+    val refreshed = fields.map { pin -> current[pin.name]?.takeIf { it.type == pin.type } ?: pin }
+    return if (refreshed == fields) this else copy(fields = refreshed)
+}
+
 /** External connections keep their keys and fan-out when a subgraph is replaced with one call. */
 internal class ExtractedFunction(
     val function: ShaderGraph,

@@ -51,11 +51,11 @@ object VfxGraphMaterials {
     }
 
     internal fun accepts(code: ShaderGraphCode): Boolean = code.diagnostics.isEmpty() &&
-        code.shading != ShaderNodeLibrary.PRINCIPLED && ShaderGraphTemplates.particleInputs.containsAll(code.inputs)
+        code.shading == ShaderNodeLibrary.UNLIT && ShaderGraphTemplates.particleInputs.containsAll(code.inputs)
 
     fun program(location: String, surface: VfxSurface): ShaderInstance? =
         ShaderMaterials.program(location, ShaderTarget.SURFACE, surface.name) { _, code ->
-            require(code.shading != ShaderNodeLibrary.PRINCIPLED) { "Particle surfaces require an unlit material" }
+            require(code.shading == ShaderNodeLibrary.UNLIT) { "Particle surfaces require an unlit material" }
             val unavailable = code.inputs - surface.template.available
             require(unavailable.isEmpty()) { "Unavailable particle inputs: ${unavailable.joinToString()}" }
             build(location, code, surface)

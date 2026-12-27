@@ -6,6 +6,10 @@ import ru.hollowhorizon.hollowengine.client.shadergraph.ShaderPinType.FLOAT
 import ru.hollowhorizon.hollowengine.client.shadergraph.ShaderPinType.VEC2
 import ru.hollowhorizon.hollowengine.client.shadergraph.ShaderPinType.VEC3
 import ru.hollowhorizon.hollowengine.client.shadergraph.ShaderPinType.VEC4
+import net.minecraft.resources.ResourceLocation
+import ru.hollowhorizon.hollowengine.client.render.shaderpatch.pbr.Principled
+import ru.hollowhorizon.hollowengine.common.events.LogicalSide
+import ru.hollowhorizon.hollowengine.common.files.EngineAssets
 import ru.hollowhorizon.hollowengine.common.models.DEFAULT_MODEL_MATERIAL
 
 /** The kinds of node the engine ships, in the order the add menu lists them. */
@@ -30,7 +34,7 @@ object ShaderNodeLibrary {
 
     val all: List<ShaderNodeType> by lazy {
         inputs() + uv() + texture() + labPbr + postNodes + output() + ShaderMathNodes.all + ShaderNormalNodes.all + ShaderRayNodes.all + reroute() +
-            ShaderInterfaceNodes.all
+            ShaderInterfaceNodes.all + listOf(Principled.node, unlitNode, baseSurfaceNode)
     }
 
     /** What a new graph of [target] starts as. */
@@ -42,13 +46,11 @@ object ShaderNodeLibrary {
 
     fun call(path: String, graph: ShaderGraph) = ShaderInterfaceNodes.call(path, graph)
 
-    private val bundledPbr by lazy {
-        val asset = "/assets/" + DEFAULT_MODEL_MATERIAL.replace(':', '/')
-        val source = checkNotNull(javaClass.getResourceAsStream(asset)).bufferedReader().use { it.readText() }
-        ShaderGraphFormat.read(source, DEFAULT_MODEL_MATERIAL)
+    fun defaultPbr(): ShaderGraph {
+        val path = ResourceLocation.parse(DEFAULT_MODEL_MATERIAL)
+        val source = EngineAssets.readBytesOrThrow(path, LogicalSide.CLIENT).decodeToString()
+        return ShaderGraphFormat.read(source, DEFAULT_MODEL_MATERIAL)
     }
-
-    fun defaultPbr(): ShaderGraph = bundledPbr
 
     /** What a new post effect starts as: the frame passed through untouched. */
     fun defaultPost() = ShaderGraph(
@@ -266,7 +268,7 @@ object ShaderNodeLibrary {
             group("value")
             noPreview()
             val value = input("Value", *default, type = type)
-            output("Out", type) { value.code }
+            output("Out", value)
         }
 }
 

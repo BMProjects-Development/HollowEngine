@@ -11,10 +11,12 @@ import net.minecraft.client.player.LocalPlayer
 import net.minecraft.world.entity.Entity
 import net.minecraft.world.entity.player.Player
 import net.minecraft.world.level.Level
+import ru.hollowhorizon.hollowengine.client.decals.DecalDepth
 import ru.hollowhorizon.hollowengine.client.models.internal.rendering.ModelDrawQueue
 import ru.hollowhorizon.hollowengine.client.render.lighting.SceneLightFrame
 import ru.hollowhorizon.hollowengine.client.scene.ensureModelsReady
-import ru.hollowhorizon.hollowengine.client.vfx.render.SceneTextureCopy
+import ru.hollowhorizon.hollowengine.client.shadergraph.WorldPostInputs
+import ru.hollowhorizon.hollowengine.client.vfx.render.VfxGlow
 import ru.hollowhorizon.hollowengine.client.vfx.render.WorldEffects
 import ru.hollowhorizon.hollowengine.common.entities.NpcEntity
 import ru.hollowhorizon.hollowengine.common.events.LogicalSide
@@ -181,6 +183,8 @@ internal class WorldView(val context: WorldViewContext) : AutoCloseable {
     val batches = ModelDrawQueue()
     val effects = WorldEffects(this)
     val sceneTextures = SceneTextureCopy()
+    val reflections = ScreenReflections()
+    val decalDepth = DecalDepth()
     val lightmap = WorldSceneLighting()
     var cameraScenes: List<PlacedWorldScene>? = null
     var sceneLights: SceneLightFrame? = null
@@ -190,6 +194,7 @@ internal class WorldView(val context: WorldViewContext) : AutoCloseable {
             if (!value) {
                 cameraScenes = null
                 sceneLights = null
+                reflections.invalidate()
             }
         }
     internal var frameVisibility: WorldViewVisibility? = null
@@ -220,7 +225,13 @@ internal class WorldView(val context: WorldViewContext) : AutoCloseable {
         localFrame.clear()
         batches.clear()
         effects.close()
+        releaseSnapshots()
+    }
+
+    fun releaseSnapshots() {
         sceneTextures.close()
+        reflections.close()
+        decalDepth.close()
     }
 }
 
@@ -252,6 +263,8 @@ object WorldViews {
             auxiliary = previous
             view.frameVisibility = previousVisibility
             view.inLevel = false
+            view.sceneTextures.invalidate()
+            view.decalDepth.blocks.invalidate()
             view.batches.clear()
             view.frame.clear()
         }
@@ -261,6 +274,8 @@ object WorldViews {
         if (unloaded != null && level != null && unloaded !== level) return
         primary.context.close()
         primary.close()
+        WorldPostInputs.clear()
+        VfxGlow.clear()
         primary = WorldView(WorldViewContext())
         level = null
     }

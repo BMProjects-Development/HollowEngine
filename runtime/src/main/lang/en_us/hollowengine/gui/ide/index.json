@@ -21,5 +21,10 @@
   "ui_preview": "UI Preview",
   "tools": "Tools",
   "help": "Help",
+  "reflections": "Vanilla screen-space reflections",
+  "reflections.off": "Off",
+  "reflections.low": "Low",
+  "reflections.medium": "Medium",
+  "reflections.high": "High",
   "gui_scale": "IDE Gui Scale"
 }

@@ -41,7 +41,7 @@ internal val vanillaLighting = shaderPatch(
             declare("out vec3 he_ViewPosition; out vec3 he_ViewNormal;")
             val name = id.substringAfter(':')
             val main = function("main")
-            require(hasDeclaration("mat4", "ModelViewMat"))
+            require(hasDeclaration("mat4", "ModelViewMat") && hasDeclaration("mat4", "ProjMat"))
             val viewPosition = when {
                 id == GLTF_ENTITY -> {
                     val position = main.localInitializers("viewPosition").unique("model view position")
@@ -64,6 +64,7 @@ internal val vanillaLighting = shaderPatch(
                     cross(he_Linear[2], he_Linear[0]),
                     cross(he_Linear[0], he_Linear[1])
                 ) * Normal;
+                if (determinant(mat2(ProjMat)) < 0.0) he_ViewNormal = -he_ViewNormal;
             """.trimIndent())
             passTint("Color")
         }

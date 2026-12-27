@@ -25,7 +25,9 @@ internal fun VfxAssetRow(
     hint: String? = null,
     id: String = "vfx-asset-$label",
     onChange: (String) -> Unit,
-) = VfxAssetRow(label, value, hint, id, candidates = { host -> host.assets(extensions) }, onChange = onChange)
+) = VfxAssetRow(label, value, hint, id, candidates = { host -> host.assets(extensions) },
+    exists = if (extensions == VfxTextureExtensions) textureValidator(value, presets = true) else ::resourceExists,
+    onChange = onChange)
 
 /**
  * Something named by a path: typed with completions, underlined when the packs have nothing by that

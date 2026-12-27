@@ -118,7 +118,7 @@ internal fun ModelMetadataSection(
             "hollowengine.gui.model_editor.material_renames_hint".lang,
         )
         val materialNames = remember(loaded, metadata.materials) {
-            (loaded?.materialSlots?.slots?.map { it.name }.orEmpty() + metadata.materials.values).filter { it.isNotBlank() }
+            (loaded?.materialNames.orEmpty() + metadata.materials.values).filter { it.isNotBlank() }
                 .distinct().sorted()
         }
         if (materialNames.isEmpty()) {

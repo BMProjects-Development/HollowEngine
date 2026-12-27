@@ -21,5 +21,10 @@
   "tools": "Инструменты",
   "help": "Помощь",
   "ui_preview": "Предпросмотр UI",
+  "reflections": "Экранные отражения без шейдерпака",
+  "reflections.off": "Выкл.",
+  "reflections.low": "Низкое качество",
+  "reflections.medium": "Среднее качество",
+  "reflections.high": "Высокое качество",
   "gui_scale": "Размер интерфейса IDE"
 }

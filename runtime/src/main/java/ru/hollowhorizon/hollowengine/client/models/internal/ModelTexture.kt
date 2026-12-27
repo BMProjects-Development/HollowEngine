@@ -26,10 +26,12 @@ interface ModelTexture : AutoCloseable {
     }
 
     data class Preset(val preset: String) : ModelTexture {
+        internal val source = TexturePresets.parse(preset)
+
         override fun textureId(): Int = Minecraft.getInstance().textureManager.getTexture(resourceLocation()).id
 
         override fun resourceLocation(): ResourceLocation =
-            MaterialSources.resolveTexture(preset) ?: PbrMaterial.MISSING_TEXTURE
+            source?.let { MaterialSources.resolveTexture(it) } ?: PbrMaterial.MISSING_TEXTURE
 
         override val reference: String get() = preset
 
@@ -44,7 +46,7 @@ interface ModelTexture : AutoCloseable {
 
         fun parse(raw: String?): ModelTexture? {
             val trimmed = raw?.trim()?.takeIf(String::isNotEmpty) ?: return null
-            if (TexturePresets.isPreset(trimmed)) return Preset(trimmed)
+            if (trimmed.startsWith('#')) return Preset(trimmed).takeIf { it.source != null }
             return ResourceLocation.tryParse(trimmed)?.let(::of)
         }
     }

@@ -58,8 +58,21 @@
     text-overflow: dots;
 }
 
-.material-property { size: 100% fit; }
-.material-fields { size: 100% fit; gap: 3px; }
+.material-editor { size: 100% fit; gap: 4px; }
+.material-icon-space, .material-property .insp-icon-button.insp-inline-icon { size: 18px 18px; }
+.material-property .insp-icon-button.insp-inline-icon .button-icon { tint: $text; size: 13px 13px; }
+.material-property .insp-icon-button.insp-inline-icon:hover { background: $bg-hover; }
+.material-property .insp-icon-button.insp-inline-icon:hover .button-icon { tint: $text-strong; }
+.material-property .number-field.slider .number-field-label { foreground: $text-strong; }
+.material-texture-preview { size: 18px 18px; }
+
+.material-property {
+    size: 100% fit;
+    align-items: start center;
+    gap: 3px;
+}
+
+.material-fields { size: 0px fit; grow: 1; gap: 3px; }
 .material-fields.inactive { opacity: 0.45; }
 
 .dropdown-button.condition, .dropdown-button.socket-picker {
@@ -290,30 +303,43 @@
     text-overflow: dots;
 }
 
-.insp-shader-name {
+.material-state-label {
     size: 0px fit;
-    grow: 2;
-    foreground: #9dc9fc;
-    wrap: false;
+    grow: 1;
+    foreground: $text;
+    text-wrap: false;
     text-overflow: dots;
 }
 
-.insp-shader-type {
-    size: 34px fit;
-    foreground: #c8a4ed;
+.material-state-count {
+    padding: 1px 5px;
+    foreground: $accent;
+    background: $accent-fill;
+    border-radius: $radius-small;
     font-size: $font-size-small;
-    wrap: false;
-    text-overflow: dots;
 }
 
-.insp-shader-type.with-samplers { size: 52px fit; }
+.dropdown-button.material-state-picker,
+.button.material-state-edit {
+    size: 100px 21px;
+    padding: 0px 5px;
+    background: $bg-field;
+}
 
-.insp-shader-value {
+.dropdown-button.material-state-picker:hover,
+.button.material-state-edit:hover { background: $bg-hover; }
+
+.dropdown-button.material-add {
+    size: 100% 22px;
+    padding: 0px 6px;
+    foreground: $accent;
+}
+
+.dropdown-button.material-state-picker .dropdown-button-label,
+.dropdown-button.material-add .dropdown-button-label {
     size: 0px fit;
-    grow: 3;
-    foreground: $text-faint;
-    font-size: $font-size-small;
-    wrap: false;
+    grow: 1;
+    text-wrap: false;
     text-overflow: dots;
 }
 

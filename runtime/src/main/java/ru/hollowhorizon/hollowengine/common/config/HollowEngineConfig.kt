@@ -63,6 +63,10 @@ object HollowEngineConfig : Config() {
     @PropertyName("graph_snap_to_grid")
     var graphSnapToGrid by property(false)
 
+    @PropertyComment("Screen-space reflections on models without a shader pack (OFF, LOW, MEDIUM, HIGH)")
+    @PropertyName("screen_space_reflections")
+    var screenSpaceReflections by property(ScreenReflectionQuality.MEDIUM)
+
     @PropertyComment(
         "Characters kept ready before a TrueType font is first drawn. Anything outside this still " +
                 "renders, it just appears a frame or two after it is first met, so widen it only for " +
@@ -80,4 +84,8 @@ object HollowEngineConfig : Config() {
 
 enum class EditMode {
     DISABLED, ENABLED, CHAT_ONLY
+}
+
+enum class ScreenReflectionQuality(val steps: Int, val roughnessLimit: Float) {
+    OFF(0, 0f), LOW(12, 0.45f), MEDIUM(24, 0.65f), HIGH(48, 0.75f)
 }

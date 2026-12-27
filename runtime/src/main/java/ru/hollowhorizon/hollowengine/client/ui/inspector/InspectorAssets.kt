@@ -2,6 +2,7 @@ package ru.hollowhorizon.hollowengine.client.ui.inspector
 
 import androidx.compose.runtime.*
 import net.minecraft.client.Minecraft
+import net.minecraft.client.renderer.texture.MissingTextureAtlasSprite
 import net.minecraft.resources.ResourceLocation
 import org.lwjgl.glfw.GLFW
 import ru.hollowhorizon.hollowengine.client.ui.*
@@ -132,15 +133,23 @@ fun AssetPathField(
     canOpen: Boolean = false,
     createExtensions: List<String> = emptyList(),
     picker: HollowUiContent? = null,
+    previewTexture: Boolean = false,
     onChange: (String) -> Unit,
 ) {
     val host = LocalInspectorHost.current
     val listed = remember(host) { host?.let(candidates).orEmpty() }
-    val diagnostics = remember(value, listed) { assetDiagnostics(value, listed, exists) }
+    val diagnostics = remember(value, listed, exists) { assetDiagnostics(value, listed, exists) }
+    val state = if (previewTexture) remember(id) { TextFieldState(value) } else null
+    if (state != null && !state.focused) {
+        val end = state.scroll.range.x
+        LaunchedEffect(state, value, end) { state.scroll.scrollTo(x = end) }
+    }
 
     Row(tags = listOf("insp-input-row")) {
+        if (previewTexture) RegisteredTexture(value)
         TextField(
             value = value,
+            state = state,
             id = id,
             fontSize = 9f,
             placeholder = placeholder,
@@ -150,7 +159,9 @@ fun AssetPathField(
             ),
             onChange = onChange,
             tags = listOf("insp-input", "insp-inline-input"),
-            modifier = Modifier.size(0.px, UiLength.Fit).grow(1f),
+            modifier = Modifier.size(0.px, UiLength.Fit).grow(1f).then(
+                if (state != null && !state.focused && diagnostics.isEmpty()) Modifier.tooltipOnHover(value) else Modifier,
+            ),
         )
         if (picker == null) AssetPickerButton(label, value, candidates, onChange) else picker()
         if (canOpen || createExtensions.isNotEmpty()) {
@@ -163,6 +174,19 @@ fun AssetPathField(
             )
         }
     }
+}
+
+/** A model may own a virtual texture. Only consult the registry when the command executes on the render thread. */
+@Composable
+private fun RegisteredTexture(value: String) {
+    val location = remember(value) { value.trim().takeIf(String::isNotEmpty)?.let(ResourceLocation::tryParse) } ?: return
+    Box(tags = listOf("material-texture-preview"), modifier = Modifier.checkerboard(3f).drawBehind(location) {
+        drawTexture(bounds, {
+            val missing = MissingTextureAtlasSprite.getTexture()
+            val texture = Minecraft.getInstance().textureManager.getTexture(location, missing)
+            if (texture === missing) 0 else texture.id
+        })
+    }.tooltipOnHover(value))
 }
 
 /**

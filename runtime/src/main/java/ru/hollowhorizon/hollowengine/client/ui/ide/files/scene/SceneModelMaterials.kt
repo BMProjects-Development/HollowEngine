@@ -3,9 +3,11 @@ package ru.hollowhorizon.hollowengine.client.ui.ide.files.scene
 import androidx.compose.runtime.*
 import ru.hollowhorizon.hollowengine.client.shadergraph.ShaderTarget
 import ru.hollowhorizon.hollowengine.client.ui.entity.ComponentEditors
-import ru.hollowhorizon.hollowengine.client.ui.ide.files.shadergraph.ShaderRenderSettings
-import ru.hollowhorizon.hollowengine.client.ui.ide.materialSlotName
+import ru.hollowhorizon.hollowengine.client.ui.ide.materialInstanceName
 import ru.hollowhorizon.hollowengine.client.ui.inspector.FieldLabel
+import ru.hollowhorizon.hollowengine.client.ui.inspector.MaterialSpecEditor
+import ru.hollowhorizon.hollowengine.client.ui.inspector.materialDefaults
+import ru.hollowhorizon.hollowengine.client.ui.inspector.materialSpecOrNull
 import ru.hollowhorizon.hollowengine.client.ui.style.UiFilterEffect.Shader
 import ru.hollowhorizon.hollowengine.client.ui.widgets.*
 import ru.hollowhorizon.hollowengine.client.utils.lang
@@ -26,7 +28,7 @@ internal fun ComponentEditors.registerMaterialEditors() {
         FieldLabel("hollowengine.gui.material_ref.material".lang, null)
         ReferencePicker(ref, ::select)
         when (ref) {
-            is MaterialRef.Resource -> GraphPicker(id, ref.id, ShaderTarget.SURFACE) {
+            is MaterialRef.Resource -> GraphPicker(id.toString(), ref.id, ShaderTarget.SURFACE) {
                 change(current.with(Mesh::material, MaterialRef.Resource(it)))
             }
             is MaterialRef.Inline -> SurfaceFields(ref.material, "material.material") {
@@ -38,7 +40,7 @@ internal fun ComponentEditors.registerMaterialEditors() {
 }
 
 private fun ComponentAddress.label(from: SceneObject): String {
-    val name = resolveComponent(from)?.materialSlotName() ?: return surfaceText("missing_target")
+    val name = resolveComponent(from)?.materialInstanceName() ?: return surfaceText("missing_target")
     val path = node.path.joinToString("/").ifBlank { from.enclosingSourceRoot().name }
     return listOf(path, name.ifBlank { "hollowengine.gui.material_ref.instance".lang }).joinToString(" / ")
 }
@@ -92,9 +94,9 @@ internal fun MaterialSpec.editorValues() = Shader(graph, arguments, vectors, tex
 
 @Composable
 private fun SceneComponentScope<*>.SurfaceFields(value: MaterialSpec, prefix: String, edit: (MaterialSpec) -> Unit) {
-    GraphFields(state, node, id, value.editorValues(), prefix, ShaderTarget.SURFACE) {
-        edit(value.copy(graph = it.name, arguments = it.arguments, colors = it.colors,
-            vectors = it.vectors, textures = it.textures))
-    }
-    ShaderRenderSettings("material-state-$id", value.state) { edit(value.copy(state = it)) }
+    MaterialSpecEditor(
+        id.toString(), value, materialDefaults(node, id), prefix,
+        tracks = state.materialTracks(node, id, prefix),
+        sampled = state.sampledMaterialComponent(node, id)?.materialSpecOrNull(), edit = edit,
+    )
 }

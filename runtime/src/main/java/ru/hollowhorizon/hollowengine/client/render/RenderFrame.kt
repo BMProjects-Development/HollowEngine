@@ -77,24 +77,31 @@ class RenderFrame(
         filter: (RenderPass) -> Boolean = { true },
     ): List<RenderPass> {
         val result = LinkedHashSet<RenderPass>()
+        forEachActivePass(isPreview) { if (filter(it)) result += it }
+        return result.sorted()
+    }
+
+    private inline fun forEachActivePass(isPreview: Boolean, visit: (RenderPass) -> Unit) {
         for (bucket in buckets.values) {
             if (bucket.isEmpty) continue
             for (pass in bucket.passes) {
-                if ((!isPreview || pass.allowInPreview) && filter(pass)) result += pass
+                if (!isPreview || pass.allowInPreview) visit(pass)
             }
         }
         for ((pass, list) in commands) {
             if (list.isEmpty()) continue
-            if ((!isPreview || pass.allowInPreview) && filter(pass)) result += pass
+            if (!isPreview || pass.allowInPreview) visit(pass)
         }
-        return result.sorted()
     }
 
     /** Whether any pending pass matching [filter] requires a scene texture copy before execution. */
     fun requiresSceneCopy(
         isPreview: Boolean = this.isPreview,
         filter: (RenderPass) -> Boolean = { true },
-    ): Boolean = activePasses(isPreview, filter).any(RenderPass::requiresSceneCopy)
+    ): Boolean {
+        forEachActivePass(isPreview) { if (it.requiresSceneCopy && filter(it)) return true }
+        return false
+    }
 
     /**
      * Executes all active passes matching [filter] in ascending [RenderPass] order,
@@ -103,7 +110,12 @@ class RenderFrame(
     fun execute(view: RenderView, filter: (RenderPass) -> Boolean = { true }) {
         val executed = HashSet<RenderPass>()
         while (true) {
-            val next = activePasses(view.isPreview) { it !in executed && filter(it) }.firstOrNull() ?: break
+            var candidate: RenderPass? = null
+            forEachActivePass(view.isPreview) { pass ->
+                val best = candidate
+                if ((best == null || pass < best) && pass !in executed && filter(pass)) candidate = pass
+            }
+            val next = candidate ?: break
             executed += next
             if (next.order > executedThroughOrder) executedThroughOrder = next.order
             for (bucket in buckets.values) {

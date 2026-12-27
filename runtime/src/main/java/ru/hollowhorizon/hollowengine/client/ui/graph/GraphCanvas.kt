@@ -39,6 +39,8 @@ data class GraphPointer(
     val shift: Boolean get() = modifiers and GLFW.GLFW_MOD_SHIFT != 0
 }
 
+enum class GraphLinkStyle { WIRE, RIBBON }
+
 /** A link of the graph as the canvas draws it under the nodes. [key] is what a click on it reports. */
 data class GraphEdge(
     val key: Any,
@@ -47,6 +49,7 @@ data class GraphEdge(
     val arrow: Boolean = false,
     val selected: Boolean = false,
     val dashed: Boolean = false,
+    val style: GraphLinkStyle = GraphLinkStyle.WIRE,
 )
 
 /**
@@ -60,6 +63,7 @@ data class GraphLinkPreview(
     val toY: Float,
     val color: Color = GraphColors.Link,
     val curve: GraphCurve? = null,
+    val style: GraphLinkStyle = GraphLinkStyle.WIRE,
 )
 
 /**
@@ -255,13 +259,13 @@ fun GraphCanvas(
                             edge.key == hovered -> GraphColors.EdgeHover
                             else -> edge.color
                         }
-                        drawCurve(edge.curve, zoom, color, edge.arrow, edge.dashed)
+                        drawCurve(edge.curve, zoom, color, edge.style, edge.arrow, edge.dashed)
                     }
                     link?.let { pending ->
                         val curve = pending.curve ?: GraphCurve(
                             floatArrayOf(pending.fromX, pending.fromY, pending.toX, pending.toY),
                         )
-                        drawCurve(curve, zoom, pending.color, arrow = false)
+                        drawCurve(curve, zoom, pending.color, pending.style, arrow = false)
                     }
                 },
         )
@@ -359,16 +363,25 @@ private fun UiCanvasDrawScope.drawGrid(zoom: Float, panX: Float, panY: Float) {
     }
 }
 
-/** Draws a curve as one stroke, with an arrowhead at its end when asked to. */
-private fun UiCanvasDrawScope.drawCurve(curve: GraphCurve, zoom: Float, color: Color, arrow: Boolean, dashed: Boolean = false) {
+/** Ribbons keep an outline at crossings and while selected. */
+private fun UiCanvasDrawScope.drawCurve(
+    curve: GraphCurve, zoom: Float, color: Color, style: GraphLinkStyle, arrow: Boolean, dashed: Boolean = false,
+) {
     if (curve.pointCount < 2) return
     val paint = UiPaint.Color(color)
-    val stroke = UiDrawStyle.Stroke((1.5f * zoom).coerceIn(1f, 3f))
-    if (dashed) {
-        curve.dashes(DASH * zoom, GAP * zoom).forEach { drawShape(it.shape, it.bounds, paint, stroke) }
-    } else {
-        drawShape(curve.shape, curve.bounds, paint, stroke)
+    val width = when (style) {
+        GraphLinkStyle.WIRE -> (1.5f * zoom).coerceIn(1f, 3f)
+        GraphLinkStyle.RIBBON -> (5.5f * zoom).coerceIn(3f, 10f)
     }
+    val stroke = UiDrawStyle.Stroke(width)
+    fun drawPart(part: GraphCurve) {
+        if (style == GraphLinkStyle.RIBBON) {
+            val border = UiPaint.Color(color.interpolate(Color.BLACK, 0.65f))
+            drawShape(part.shape, part.bounds, border, UiDrawStyle.Stroke(width + 2f))
+        }
+        drawShape(part.shape, part.bounds, paint, stroke)
+    }
+    if (dashed) curve.dashes(DASH * zoom, GAP * zoom).forEach(::drawPart) else drawPart(curve)
     if (!arrow) return
 
     val points = curve.points

@@ -353,9 +353,9 @@ class SceneUiPresentation internal constructor(
             }
             fun cameraRequest(camera: SceneCamera?, consumer: CameraConsumer) =
                 CameraImageRequest(camera, nodeId, contentId, host.editorPreview, context, consumer)
-            var changed = catalog !== ShaderMaterials.version
+            var changed = catalog !== ShaderMaterials.programVersion
             if (changed) {
-                catalog = ShaderMaterials.version
+                catalog = ShaderMaterials.programVersion
                 textures.clear()
                 legacy.clear()
                 collectInputs()

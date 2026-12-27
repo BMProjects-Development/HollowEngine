@@ -94,6 +94,9 @@ internal class ModelDrawQueue {
     private val node = Matrix4f()
     private val transform = Matrix4f()
 
+    fun anyOpaqueMaterial(accept: (PbrMaterial) -> Boolean): Boolean =
+        opaque.keys.any { accept(it.material) } || standalone.any { accept(it.material) }
+
     fun submit(instance: StaticInstance, slots: KeptSlots) {
         if (retained.add(slots)) slots.readers++
         if (instance.material.isTranslucent) {
@@ -175,7 +178,7 @@ internal class ModelDrawQueue {
         var start = 0
         while (start < draws.size) {
             val first = draws[start].material
-            val shader = ShaderVariants.model(first, instanced = false)?.shader
+            val shader = ShaderVariants.model(first)?.single?.shader
                 ?: if (translucent && shouldOverrideShaders() && !IrisHelper.isShadowRendering()) {
                     GameRenderer.getRendertypeEntityTranslucentShader() ?: SHADER
                 } else SHADER

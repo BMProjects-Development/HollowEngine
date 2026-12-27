@@ -6,6 +6,7 @@ import ru.hollowhorizon.hollowengine.client.ui.widgets.*
 import java.util.UUID
 import ru.hollowhorizon.hollowengine.client.ui.inspector.AnimatedField
 import ru.hollowhorizon.hollowengine.client.ui.inspector.LocalAnimatedFields
+import ru.hollowhorizon.hollowengine.client.ui.inspector.textureValidator
 import ru.hollowhorizon.hollowengine.common.scene.*
 import ru.hollowhorizon.hollowengine.common.ui.scene.*
 
@@ -115,7 +116,8 @@ internal fun TextureSourceField(
     UiDropdown("source-$id", output?.title() ?: legacy?.label() ?: asset, open, { open = it }, items,
         tags = listOf("texture-source"))
     if (output == null && legacy == null) {
-        VfxAssetRow(label, (source as? TextureSource.Asset)?.location.orEmpty(), extensions, id = id) {
+        val path = (source as? TextureSource.Asset)?.location.orEmpty()
+        VfxAssetRow(label, path, id = id, candidates = { it.assets(extensions) }, exists = textureValidator(path)) {
             set(TextureSource.Asset(it))
         }
     }

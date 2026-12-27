@@ -12,6 +12,7 @@ import ru.hollowhorizon.hollowengine.client.models.internal.manager.HollowModelM
 import ru.hollowhorizon.hollowengine.client.models.internal.manager.ModelLoader
 import ru.hollowhorizon.hollowengine.client.models.internal.rendering.StaticGeometry
 import ru.hollowhorizon.hollowengine.client.models.internal.rendering.StaticSubmissions
+import ru.hollowhorizon.hollowengine.client.models.internal.v2.MeshMaterialBinding
 import ru.hollowhorizon.hollowengine.client.models.internal.v2.MeshSurface
 import ru.hollowhorizon.hollowengine.client.models.internal.v2.meshSurfaces
 import ru.hollowhorizon.hollowengine.client.models.internal.v2.walkPoseNodes
@@ -62,6 +63,7 @@ class ClientModelMount : AutoCloseable {
 
     private var cachedSubmissionsGeometry: StaticGeometry? = null
     private var cachedSubmissions: StaticSubmissions? = null
+    internal val materialBindings = HashMap<UUID, MeshMaterialBinding>()
     internal val posePipeline: PosePipeline
         get() = sceneRoot.posePipeline()
     internal val poseDriver: NodePoseDriver
@@ -247,6 +249,7 @@ class ClientModelMount : AutoCloseable {
         nodesByIndex = emptyMap()
         directAssetComponents = emptyMap()
         builtFor = null
+        materialBindings.clear()
         cachedSubmissionsGeometry = null
         cachedSubmissions = null
         if (currentInstance != null && root != null && !root.isRemoved && !root.scene.isClosed) {
@@ -277,6 +280,7 @@ class ClientModelMount : AutoCloseable {
 
         clearObservers()
         builtFor = nextModel
+        materialBindings.clear()
         cachedSubmissionsGeometry = null
         cachedSubmissions = null
         rootNodes = currentInstance.poseNodesByIndex.values.filter { it.poseParent == null }

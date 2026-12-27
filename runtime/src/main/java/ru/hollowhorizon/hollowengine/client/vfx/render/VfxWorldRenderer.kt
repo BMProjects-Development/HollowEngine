@@ -65,39 +65,50 @@ internal class WorldEffects(private val worldView: WorldView) : AutoCloseable {
     override fun close() {
         buffers?.close()
         buffers = null
-        deferred = null
+        deferred = false
         frameView = null
         activePasses.clear()
         frame.clear()
         posts.clear()
     }
 
-    /** The view of the frame, while its surfaces wait for the shader pack to finish. */
-    private var deferred: RenderView? = null
+    private var deferred = false
 
     /** The view the effects of the frame were drawn with, which its post effects read the depth back with. */
     private var frameView: RenderView? = null
 
     /** Before the overlays of the level, so that a gizmo or a selection outline stays readable. */
     fun finish() {
-        if (deferred != null) return
+        if (deferred) return
         val view = frameView ?: return
-        if (activePasses.activePasses(isPreview = false) { it.order >= RenderPasses.POST.order }.isEmpty()) return
-        activePasses.execute(view) { it.order >= RenderPasses.POST.order }
-        activePasses.clear()
-        frame.posts.clear()
+        frameView = null
+        val target = checkNotNull(view.target)
+        val post: (RenderPass) -> Boolean = { it.order >= RenderPasses.POST.order }
+        try {
+            if (activePasses.requiresSceneCopy(filter = post)) VfxSceneTextures.capture(target)
+            VfxFrameRenderer.submitPosts(activePasses, frame, target)
+            activePasses.execute(view, post)
+        } finally {
+            activePasses.clear()
+            frame.posts.clear()
+            worldView.sceneTextures.invalidate()
+        }
+    }
+
+    private fun drawSurfaces(view: RenderView) {
+        val surfaces: (RenderPass) -> Boolean = { it.order < RenderPasses.POST.order }
+        val mask = if (activePasses.requiresSceneCopy(filter = surfaces)) SceneTextureCopy.BOTH else frame.requiredSceneMask()
+        VfxSceneTextures.prepare(checkNotNull(view.target), mask)
+        activePasses.execute(view, surfaces)
     }
 
     /** The shader pack has written its final image; the surfaces that waited for it go on top. */
     fun onShaderPackFrameFinished() {
-        val view = deferred ?: return
-        deferred = null
+        if (!deferred) return
+        val view = frameView ?: return
+        deferred = false
 
-        val main = Minecraft.getInstance().mainRenderTarget
-        main.bindWrite(true)
-        if (frame.readsScene || activePasses.requiresSceneCopy(isPreview = false)) {
-            VfxSceneTextures.capture(main)
-        }
+        checkNotNull(view.target).bindWrite(true)
         val stack = RenderSystem.getModelViewStack()
         val projection = Matrix4f(RenderSystem.getProjectionMatrix())
         val sorting = RenderSystem.getVertexSorting()
@@ -107,14 +118,13 @@ internal class WorldEffects(private val worldView: WorldView) : AutoCloseable {
             stack.set(view.modelView)
             RenderSystem.applyModelViewMatrix()
             RenderSystem.setProjectionMatrix(Matrix4f(view.projection), sorting)
-            activePasses.execute(view)
+            drawSurfaces(view)
+            finish()
         } finally {
             stack.popMatrix()
             RenderSystem.applyModelViewMatrix()
             RenderSystem.setProjectionMatrix(projection, sorting)
             RenderSystem.depthMask(depthWrite)
-            activePasses.clear()
-            frame.posts.clear()
         }
     }
 
@@ -135,7 +145,7 @@ internal class WorldEffects(private val worldView: WorldView) : AutoCloseable {
         val boundEntries = world.vfxOrNull()?.entries?.takeIf { it.isNotEmpty() }?.let(::ArrayList).orEmpty()
         activePasses.absorbCommandsFrom(world)
         world.clear()
-        deferred = null
+        deferred = false
         frameView = null
         scene?.forEachPlayback { playback ->
             if (!worldView.visibility.shows(playback.entity)) return@forEachPlayback
@@ -157,21 +167,13 @@ internal class WorldEffects(private val worldView: WorldView) : AutoCloseable {
             isPreview = false,
             target = main,
         ).with(VFX_VIEW_KEY, vfxView).with(VIEW_BUFFERS, immediate.source)
-        VfxFrameRenderer.submitPasses(activePasses, frame, main)
+        VfxFrameRenderer.submitPasses(activePasses, frame, main, includePost = false)
         frameView = view
         val depthWrite = GL33.glGetBoolean(GL33.GL_DEPTH_WRITEMASK)
         try {
-            if (shouldOverrideShaders()) {
-                VfxFrameRenderer.renderModels(frame.models)
-                deferred = view
-            } else {
-                VfxFrameRenderer.renderModels(frame.models)
-                val nonPost: (RenderPass) -> Boolean = { it.order < RenderPasses.POST.order }
-                if (frame.readsScene || activePasses.requiresSceneCopy(isPreview = false, filter = nonPost)) {
-                    VfxSceneTextures.capture(main)
-                }
-                activePasses.execute(view, nonPost)
-            }
+            deferred = worldView.visibility.world && shouldOverrideShaders()
+            VfxFrameRenderer.renderModels(frame.models)
+            if (!deferred) drawSurfaces(view)
         } finally {
             RenderSystem.depthMask(depthWrite)
         }

@@ -69,12 +69,15 @@ object VfxFrameRenderer {
                 }
             }
         }
-        if (includePost && list.posts.isNotEmpty() && target != null) {
-            frame.submit(RenderPasses.POST) { view ->
-                val vfxView = view[VFX_VIEW_KEY] ?: return@submit
-                VfxPostProcessor.apply(list.posts, target, vfxView)
-                list.posts.clear()
-            }
+        if (includePost && target != null) submitPosts(frame, list, target)
+    }
+
+    internal fun submitPosts(frame: RenderFrame, list: VfxDrawList, target: RenderTarget) {
+        if (list.posts.isEmpty()) return
+        frame.submit(RenderPasses.POST) { view ->
+            val vfxView = view[VFX_VIEW_KEY] ?: return@submit
+            VfxPostProcessor.apply(list.posts, target, vfxView)
+            list.posts.clear()
         }
     }
 
@@ -83,7 +86,7 @@ object VfxFrameRenderer {
      * of whatever glows, over all of them.
      */
     fun renderSurfaces(list: VfxDrawList, view: VfxView, target: RenderTarget) {
-        if (list.readsScene) VfxSceneTextures.capture(target)
+        VfxSceneTextures.prepare(target, list.requiredSceneMask())
 
         VfxSkyRenderer.render(list.skies, view)
         DecalRenderer.render(list.decals, view)

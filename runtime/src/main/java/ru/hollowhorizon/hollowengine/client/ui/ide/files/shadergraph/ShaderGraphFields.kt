@@ -4,12 +4,16 @@ import androidx.compose.runtime.Composable
 import org.lwjgl.glfw.GLFW
 import ru.hollowhorizon.hollowengine.client.shadergraph.ShaderGraph
 import ru.hollowhorizon.hollowengine.client.shadergraph.ShaderGraphNode
+import ru.hollowhorizon.hollowengine.client.shadergraph.ShaderGraphProperty
 import ru.hollowhorizon.hollowengine.client.shadergraph.ShaderOptionKind
 import ru.hollowhorizon.hollowengine.client.shadergraph.ShaderOptionSpec
 import ru.hollowhorizon.hollowengine.client.ui.*
 import ru.hollowhorizon.hollowengine.client.ui.widgets.UiCodeInsight
 import ru.hollowhorizon.hollowengine.client.ui.widgets.UiDropdownItem
 import ru.hollowhorizon.hollowengine.client.ui.widgets.UiMenuParts
+import ru.hollowhorizon.hollowengine.client.utils.lang
+
+internal fun ShaderGraphProperty.displayName() = label.ifBlank { name }.lang
 
 /** What the fields of a node change, and the menus they open; the editor answers them. */
 internal interface ShaderFieldActions {
@@ -66,13 +70,13 @@ internal fun OptionField(
 
         ShaderOptionKind.PROPERTY -> {
             val names = graph.properties.map { it.name }
-            val label = graph.property(current)?.label?.ifBlank { current } ?: current.ifEmpty { graphText("pick_property") }
+            val label = graph.property(current)?.displayName() ?: current.ifEmpty { graphText("pick_property") }
             Chip(id, label) { x, y ->
                 val items = if (names.isEmpty()) {
                     listOf(UiDropdownItem(graphText("no_properties"), enabled = false))
                 } else {
                     names.map { name ->
-                        UiDropdownItem(graph.property(name)?.label?.ifBlank { name } ?: name, mark = UiMenuParts.radio(name == current)) {
+                        UiDropdownItem(graph.property(name)?.displayName() ?: name, mark = UiMenuParts.radio(name == current)) {
                             actions.setOption(node.id, option.name, name)
                         }
                     }

@@ -29,9 +29,9 @@ internal fun showModelInfo(source: CommandSourceStack, model: String): Int {
     }
     source.sendSuccess({ "hollowengine.commands.model_materials".mcTranslate(model) }, false)
     val metadata = ModelMetadata.read(model.rl, LogicalSide.SERVER)
-    loaded.materialSlots.slots.sortedBy { it.name }.forEach { slot ->
-        val label = metadata.renameOf(slot.name) ?: slot.name
-        source.sendSuccess({ entry(label, " -> ${slot.source.texture}") }, false)
+    loaded.materialNames.zip(loaded.importedMaterials.values).sortedBy { it.first }.forEach { (name, material) ->
+        val label = metadata.renameOf(name) ?: name
+        source.sendSuccess({ entry(label, " -> ${material.texture}") }, false)
     }
     return names.size
 }

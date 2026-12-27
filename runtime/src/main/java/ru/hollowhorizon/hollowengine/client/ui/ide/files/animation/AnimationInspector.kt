@@ -300,6 +300,7 @@ internal fun AnimationComponentFields(
     }
     CompositionLocalProvider(
         LocalAnimatedFields provides animated,
+        LocalMaterialComponent provides key.id,
         LocalInspectorSceneOwner provides (if (key.isScene) host?.scene else host),
     ) {
         val node = host

@@ -11,6 +11,27 @@ import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 class RenderFrameAndPassesTest {
+    @Test
+    fun sceneRequestsFollowPendingBucketsAndNewlySubmittedPasses() {
+        val frame = RenderFrame()
+        val log = mutableListOf<String>()
+        val custom = RenderPasses.after(RenderPasses.SURFACE, "addon:refract".rl, requiresSceneCopy = true)
+        val bucket = frame.bucket(RenderBucketKey("refract") { RecordingBucket(setOf(custom), log) })
+        frame.submit(RenderPasses.POST) { log += "post" }
+        val beforePost: (RenderPass) -> Boolean = { it.order < RenderPasses.POST.order }
+        assertFalse(frame.requiresSceneCopy(filter = beforePost))
+        bucket.items += "water"
+        assertTrue(frame.requiresSceneCopy(isPreview = true, filter = beforePost))
+        frame.submit(RenderPasses.SURFACE) {
+            frame.submit(custom) { log += "custom" }
+            frame.submit(RenderPasses.OVERLAY) { log += "overlay" }
+        }
+        frame.execute(RenderView(Matrix4f(), Matrix4f()), beforePost)
+        assertEquals(listOf("bucket:refract:water", "custom", "overlay"), log)
+        frame.clear()
+        assertFalse(frame.requiresSceneCopy())
+    }
+
     private class RecordingBucket(
         override val passes: Set<RenderPass>,
         private val log: MutableList<String>,

@@ -1,9 +1,14 @@
 package ru.hollowhorizon.hollowengine.client.shadergraph
 
-/** Model channels are supplied by the mesh even when the graph declares no custom parameters. */
+import ru.hollowhorizon.hollowengine.client.models.internal.ModelTexture
+import ru.hollowhorizon.hollowengine.client.models.internal.hasNormalMap
+import ru.hollowhorizon.hollowengine.common.models.MaterialSpec
+
+/** Keys shared by model importers, draw bindings and material instances. */
 internal object ModelProperties {
-    const val ALBEDO = "Albedo"
+    const val ALBEDO = MaterialSpec.ALBEDO
     const val TINT = "Tint"
+    const val ENVIRONMENT_MAP = "EnvironmentMap"
     const val NORMAL_MAP = "NormalMap"
     const val SPECULAR_MAP = "SpecularMap"
     const val METALLIC_ROUGHNESS_MAP = "MetallicRoughnessMap"
@@ -22,31 +27,75 @@ internal object ModelProperties {
     const val DEFAULT_OCCLUSION_STRENGTH = 1f
     const val DEFAULT_EMISSION_STRENGTH = 1f
 
-    private fun channel(key: String, type: ShaderType, vararg values: Float) =
-        ShaderGraphProperty(key, type, values.toList(), label = "hollowengine.gui.material_ref.$key")
+    val albedo = channel(ALBEDO, "base", ShaderType.TEXTURE)
+    val tint = channel(TINT, "base", ShaderType.COLOR, 1f, 1f, 1f, 1f)
 
-    val channels = listOf(
-        channel(ALBEDO, ShaderType.TEXTURE),
-        channel(TINT, ShaderType.COLOR, 1f, 1f, 1f, 1f),
-        channel(NORMAL_MAP, ShaderType.TEXTURE),
-        channel(NORMAL_SCALE, ShaderType.FLOAT, DEFAULT_NORMAL_SCALE),
-        channel(SPECULAR_MAP, ShaderType.TEXTURE),
-        channel(METALLIC_ROUGHNESS_MAP, ShaderType.TEXTURE),
-        channel(METALLIC, ShaderType.FLOAT, DEFAULT_METALLIC),
-        channel(ROUGHNESS, ShaderType.FLOAT, DEFAULT_ROUGHNESS),
-        channel(OCCLUSION_MAP, ShaderType.TEXTURE),
-        channel(OCCLUSION_STRENGTH, ShaderType.FLOAT, DEFAULT_OCCLUSION_STRENGTH),
-        channel(EMISSION_MAP, ShaderType.TEXTURE),
-        channel(EMISSION, ShaderType.COLOR, 0f, 0f, 0f, 1f),
-        channel(EMISSION_STRENGTH, ShaderType.FLOAT, DEFAULT_EMISSION_STRENGTH),
+    fun channel(
+        name: String, group: String, type: ShaderType, vararg values: Float,
+        min: Float? = null, max: Float? = null, step: Float? = null, requiredTexture: String? = null,
+    ) = ShaderGraphProperty(
+        name, type, values.toList(), label = "hollowengine.gui.material_ref.$name",
+        group = "hollowengine.gui.shadergraph.material_group.$group", min = min, max = max, step = step,
+        requiredTexture = requiredTexture,
     )
+}
 
-    /** Only the inspector needs a combined view. Shader inputs still come from the compiled graph. */
-    fun forInspector(graph: ShaderGraph): ShaderGraph {
-        require(graph.target == ShaderTarget.SURFACE)
-        val declared = graph.properties.mapTo(hashSetOf()) { it.name }
-        return graph.copy(properties = graph.properties + channels.filterNot { it.name in declared })
+/** A blank override suppresses a sampler except when the mesh itself provides its fallback. */
+internal fun ShaderGraph.missingModelTexture(
+    parameter: ShaderGraphProperty, textures: Map<String, String>, defaults: MaterialSpec?,
+): ShaderGraphProperty? {
+    val sampler = parameter.requiredTexture?.let(::property) ?: return null
+    val image = ModelTexture.parse(textures[sampler.name] ?: sampler.texture)
+    val available = when (sampler.name) {
+        ModelProperties.NORMAL_MAP -> (image ?: ModelTexture.parse(defaults?.textures?.get(sampler.name))).hasNormalMap()
+        else -> image != null && image != ModelTexture.MISSING
     }
+    return sampler.takeUnless { available }
+}
+
+internal fun ShaderMaterials.modelParameters(path: String, defaults: MaterialSpec?): List<ShaderGraphProperty> =
+    read(path)?.takeIf { it.target == ShaderTarget.SURFACE }?.modelParameters(inspect(path), defaults).orEmpty()
+
+/** Published properties own their keys. Imported channels only follow inputs read by a live branch. */
+internal fun ShaderGraph.modelParameters(code: ShaderGraphCode?, defaults: MaterialSpec?): List<ShaderGraphProperty> {
+    if (code == null) return properties
+    val parameters = linkedMapOf<String, ShaderGraphProperty>()
+    for (property in properties) {
+        parameters[property.name] = if (property.type == ShaderType.TEXTURE && property.texture.isBlank())
+            property.inherited(defaults) else property
+    }
+    fun include(property: ShaderGraphProperty) {
+        parameters.getOrPut(property.name) { property.inherited(defaults) }
+    }
+    if (ShaderInput.MAIN_TEXTURE in code.inputs) include(ModelProperties.albedo)
+    if (ShaderInput.COLOR in code.inputs) include(ModelProperties.tint)
+    val active = code.shading?.let { ShaderNodeTypes.of(it)?.shading }
+    val channels = linkedMapOf<ShaderInput, SurfaceField>()
+    fun collect(shading: SurfaceShading) {
+        for (field in shading.fields) {
+            val source = field.source ?: continue
+            if (source in code.inputs && field.parameters.isNotEmpty()) channels.putIfAbsent(source, field)
+        }
+    }
+    active?.let(::collect)
+    for (node in ShaderNodeTypes.all) node.shading?.let(::collect)
+    val fields = channels.values.flatMap { it.parameters }
+    fields.asReversed().distinctBy { it.name }.asReversed().forEach(::include)
+    active?.parameters?.forEach(::include)
+    return parameters.values.toList()
+}
+
+private fun ShaderGraphProperty.inherited(source: MaterialSpec?): ShaderGraphProperty {
+    if (source == null) return this
+    if (type == ShaderType.TEXTURE) return source.textures[name]?.let { copy(texture = it) } ?: this
+    val color = source.colors[name]
+    val values = when {
+        color != null -> listOf(color.r, color.g, color.b, color.a)
+        name in source.vectors -> source.vectors.getValue(name)
+        name in source.arguments -> listOf(source.arguments.getValue(name))
+        else -> return this
+    }
+    return copy(default = values)
 }
 
 internal fun ShaderGraph.hasVertexOffset(): Boolean {

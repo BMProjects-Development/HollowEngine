@@ -31,9 +31,8 @@ internal object IrisPipelinePrograms {
         val aliases = sources.mapValues { it.value.name }
         val parents = if (parent == null) emptyMap() else stages.programs.associateWith { parent }
         val plan = ShaderPatches.pipeline(ShaderBackend.IRIS, stages, Iris.getCurrentPackName(), aliases, parents)
-        val materials = MaterialPipeline(ShaderBackend.IRIS, stages, aliases, parents)
         val discard = host::`hollowengine$discardVariant`
-        ShaderVariants.install(pipeline, plan, materials, discard) { variant ->
+        ShaderVariants.install(pipeline, plan, discard) { variant ->
             val key = keys.getValue(variant.source)
             val original = sources.getValue(variant.source)
             val required = variant.plan.resourcesByProgram[original.name].orEmpty()

@@ -9,9 +9,9 @@ import net.minecraft.client.renderer.LightTexture
 import org.joml.Matrix4f
 import org.joml.Vector3f
 import org.lwjgl.opengl.GL33
-import ru.hollowhorizon.hollowengine.client.handlers.TickHandler
 import ru.hollowhorizon.hollowengine.client.models.internal.manager.HollowModelManager
 import ru.hollowhorizon.hollowengine.client.render.RenderManager
+import ru.hollowhorizon.hollowengine.client.render.WorldViews
 import ru.hollowhorizon.hollowengine.client.vfx.render.VfxMaterialStates
 import ru.hollowhorizon.hollowengine.client.vfx.render.VfxShaders
 import ru.hollowhorizon.hollowengine.client.vfx.render.VfxView
@@ -51,10 +51,11 @@ object DecalRenderer {
         if (draws.isEmpty()) return
         val shader = VfxShaders.get(SHADER, DefaultVertexFormat.POSITION) ?: return
         GL33.glGetIntegerv(GL33.GL_VIEWPORT, viewport)
-        if (!DecalDepth.scene.capture(viewport)) return
+        val depth = WorldViews.current.decalDepth
+        if (!depth.scene.captureBound(viewport, GL33.GL_DEPTH_BUFFER_BIT)) return
         val inWorld = view.decalGround is DecalGround.World
-        if (inWorld) DecalDepth.drawnFrame = TickHandler.renderFrame
-        val blocks = inWorld && DecalDepth.blocksReady
+        if (inWorld && WorldViews.current.visibility.world) depth.requestBlocks()
+        val blocks = inWorld && depth.blocksReady
         val toView = Matrix4f(view.projection).mul(view.modelView).invert()
 
         RenderSystem.disableDepthTest()
@@ -80,7 +81,7 @@ object DecalRenderer {
                 view.drawImmediate(mesh, shader) { bound ->
                     bound.setSampler("Sampler0", texture)
                     bound.setSampler("Sampler2", HollowModelManager.lightTexture.id)
-                    bound.setSampler("SceneDepth", DecalDepth.scene.textureId)
+                    bound.setSampler("SceneDepth", depth.scene.depthTexture)
                     bound.safeGetUniform("InvViewProjMat").set(toView)
                     bound.safeGetUniform("DecalInverse").set(inverse)
                     bound.safeGetUniform("DecalUp").set(up.x, up.y, up.z)
@@ -95,13 +96,12 @@ object DecalRenderer {
                     )
                     bound.safeGetUniform("Multiply").set(if (!draw.overlay && draw.spec.blend == DecalBlend.MULTIPLY) 1f else 0f)
                     bound.safeGetUniform("Overlay").set(if (draw.overlay) 1f else 0f)
-                    bound.safeGetUniform("ScreenSize").set(DecalDepth.scene.copyWidth.toFloat(), DecalDepth.scene.copyHeight.toFloat())
                     bound.safeGetUniform("Viewport").set(
                         viewport[0].toFloat(), viewport[1].toFloat(), viewport[2].toFloat(), viewport[3].toFloat(),
                     )
                     val projector = draw.spec.projection == DecalProjection.PROJECTOR
                     bound.safeGetUniform("CastFrom").set(origin.x, origin.y, origin.z, if (projector) 1f else 0f)
-                    bound.setSampler("BlockDepth", if (blocks) DecalDepth.blocks.textureId else 0)
+                    bound.setSampler("BlockDepth", if (blocks) depth.blocks.depthTexture else 0)
                     bound.safeGetUniform("Blocks").set(if (blocks) 1f else 0f)
                     bound.safeGetUniform("Carrier").set(if (carrier != null) 1f else 0f)
                     if (carrier != null) {

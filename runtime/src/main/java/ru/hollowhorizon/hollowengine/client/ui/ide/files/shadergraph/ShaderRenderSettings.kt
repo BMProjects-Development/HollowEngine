@@ -1,6 +1,8 @@
 package ru.hollowhorizon.hollowengine.client.ui.ide.files.shadergraph
 
-import androidx.compose.runtime.Composable
+import androidx.compose.runtime.*
+import ru.hollowhorizon.hollowengine.client.ui.*
+import ru.hollowhorizon.hollowengine.client.ui.widgets.*
 import ru.hollowhorizon.hollowengine.client.ui.inspector.*
 import ru.hollowhorizon.hollowengine.client.utils.lang
 import ru.hollowhorizon.hollowengine.common.models.MaterialBlend
@@ -23,40 +25,103 @@ internal fun ReadOnlyRenderSettings(state: MaterialState) {
     }
 }
 
-/** Unset fields follow the settings of the primitive, particle or ribbon using this graph. */
+/** Absent values keep following the material graph or the original mesh. */
 @Composable
-internal fun ShaderRenderSettings(id: String, state: MaterialState, update: (MaterialState) -> Unit) {
-    Section(stateLabel("state")) {
-        Label(stateLabel("blend"))
-        PillFlow {
-            Pill(graphText("render.inherit"), state.blend == null, "$id-blend-default") { update(state.copy(blend = null)) }
-            for (mode in MaterialBlend.entries) {
-                Pill(graphText("render.${mode.name.lowercase()}"), state.blend == mode, "$id-blend-$mode") {
-                    update(state.copy(blend = mode))
+internal fun ShaderRenderSettings(
+    id: String, state: MaterialState, inheritedCutoff: Float? = null,
+    sampled: MaterialState? = null, statePath: String? = null, update: (MaterialState) -> Unit,
+) {
+    var expanded by remember(id) { mutableStateOf(false) }
+    val count = listOf(state.blend, state.cull, state.depthTest, state.depthWrite, state.castShadow, state.alphaCutoff)
+        .count { it != null }
+    CollapsibleSection(
+        stateLabel("state"), expanded, id, onToggle = { expanded = !expanded },
+        trailing = {
+            if (count > 0) Text(count.toString(), tags = listOf("material-state-count"),
+                modifier = Modifier.tooltipOnHover(stateLabel("state_count")))
+        },
+    ) {
+        val shown = sampled ?: state
+        val animated = if (statePath == null) null else LocalAnimatedFields.current
+        @Composable
+        fun field(name: String, editor: @Composable () -> Unit) {
+            if (statePath == null) editor() else AnimatedField(animated, "$statePath.$name", editor)
+        }
+        field(MaterialState::blend.name) {
+            StateChoice("$id-blend", "blend", shown.blend, MaterialBlend.entries, { graphText("render.${it.name.lowercase()}") }) {
+                update(state.copy(blend = it))
+            }
+        }
+        field(MaterialState::cull.name) {
+            StateFlag(id, "cull", shown.cull) { update(state.copy(cull = it)) }
+        }
+        field(MaterialState::depthTest.name) {
+            StateFlag(id, "depth_test", shown.depthTest) { update(state.copy(depthTest = it)) }
+        }
+        field(MaterialState::depthWrite.name) {
+            StateFlag(id, "depth_write", shown.depthWrite) { update(state.copy(depthWrite = it)) }
+        }
+        field(MaterialState::castShadow.name) {
+            StateFlag(id, "cast_shadow", shown.castShadow) { update(state.copy(castShadow = it)) }
+        }
+        field(MaterialState::alphaCutoff.name) {
+            val threshold = shown.alphaCutoff
+            Row(tags = listOf("insp-input-row")) {
+                if (threshold == null) {
+                    StateLabel("alpha_cutoff")
+                    InspectorButton(stateLabel("override"), id = "$id-cutoff-enable", tags = listOf("material-state-edit")) {
+                        update(state.copy(alphaCutoff = inheritedCutoff ?: 0.1f))
+                    }
+                } else {
+                    MaterialNumberField(threshold, "$id-alpha-cutoff", stateLabel("alpha_cutoff"), min = 0f, max = 1f,
+                        modifier = Modifier.size(0.px).grow(1f)) { update(state.copy(alphaCutoff = it)) }
+                    MaterialReset("$id-cutoff-reset") { update(state.copy(alphaCutoff = null)) }
                 }
             }
         }
-        StateFlag(id, "cull", state.cull) { update(state.copy(cull = it)) }
-        StateFlag(id, "depth_test", state.depthTest) { update(state.copy(depthTest = it)) }
-        StateFlag(id, "depth_write", state.depthWrite) { update(state.copy(depthWrite = it)) }
-        StateFlag(id, "cast_shadow", state.castShadow) { update(state.copy(castShadow = it)) }
-        ToggleRow(stateLabel("alpha_cutoff"), state.alphaCutoff != null) {
-            update(state.copy(alphaCutoff = if (it) 0.1f else null))
-        }
-        state.alphaCutoff?.let { threshold ->
-            NumberRow("", threshold, id = "$id-alpha-cutoff", min = 0f, max = 1f, slider = true) {
-                update(state.copy(alphaCutoff = it))
-            }
-        }
+        if (count > 0) InspectorButton(stateLabel("reset_state"), id = "$id-reset") { update(MaterialState()) }
     }
 }
 
 @Composable
+internal fun MaterialReset(id: String, reset: () -> Unit) {
+    InspectorIconButton("hollowengine:textures/gui/icons/undo.svg", stateLabel("reset"), id,
+        tags = listOf("insp-inline-icon"), onClick = reset)
+}
+
+@Composable
+internal fun MaterialParameterMenu(id: String, choices: MutableList<UiDropdownItem>.() -> Unit) {
+    var open by remember(id) { mutableStateOf(false) }
+    val title = stateLabel("add_parameter")
+    val items = if (open) buildList(choices) else emptyList()
+    UiDropdown(id, title, open, { open = it }, items,
+        icon = "hollowengine:textures/gui/icons/add.svg", tags = listOf("material-add"), search = title)
+}
+
+@Composable
+private fun StateLabel(key: String) {
+    val label = stateLabel(key)
+    Text(label, tags = listOf("material-state-label"), modifier = Modifier.tooltipOnHover(label))
+}
+
+@Composable
 private fun StateFlag(id: String, key: String, current: Boolean?, change: (Boolean?) -> Unit) {
-    Label(stateLabel(key))
-    PillFlow {
-        Pill(graphText("render.inherit"), current == null, "$id-$key-default") { change(null) }
-        Pill(graphText("render.yes"), current == true, "$id-$key-yes") { change(true) }
-        Pill(graphText("render.no"), current == false, "$id-$key-no") { change(false) }
+    StateChoice("$id-$key", key, current, listOf(true, false),
+        { graphText(if (it) "render.yes" else "render.no") }, change)
+}
+
+@Composable
+private fun <T : Any> StateChoice(
+    id: String, key: String, current: T?, values: List<T>, label: (T) -> String, change: (T?) -> Unit,
+) {
+    var open by remember(id) { mutableStateOf(false) }
+    val inherit = graphText("render.inherit")
+    val options = if (!open) emptyList() else buildList {
+        add(UiDropdownItem(inherit, mark = UiMenuParts.radio(current == null)) { change(null) })
+        for (value in values) add(UiDropdownItem(label(value), mark = UiMenuParts.radio(current == value)) { change(value) })
+    }
+    Row(tags = listOf("insp-input-row")) {
+        StateLabel(key)
+        UiDropdown(id, current?.let(label) ?: inherit, open, { open = it }, options, tags = listOf("material-state-picker"))
     }
 }

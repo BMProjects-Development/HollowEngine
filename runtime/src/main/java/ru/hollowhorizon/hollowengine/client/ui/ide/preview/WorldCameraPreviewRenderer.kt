@@ -74,7 +74,10 @@ internal object WorldCameraPreviewRenderer {
     }
 
     fun invalidateShaderPipelines() {
-        resources.values.forEach { it.shader.close() }
+        resources.values.forEach {
+            it.world.releaseSnapshots()
+            it.shader.close()
+        }
     }
 
     fun markSectionDirty(x: Int, y: Int, z: Int, immediate: Boolean) {
@@ -179,7 +182,7 @@ internal object WorldCameraPreviewRenderer {
                 val resources = resources.getOrPut(view) { ViewResources(view, width, height) }
                 val targets = resources.targets
                 val shader = resources.shader
-                targets.resize(width, height)
+                resources.resize(width, height)
                 if (view.prepareOnly) {
                     if (editor && view.editorChunks) frame.worldEye?.let {
                         centers.add(ChunkPos(BlockPos.containing(it.x, it.y, it.z)))
@@ -279,6 +282,14 @@ internal object WorldCameraPreviewRenderer {
         var image: Image? = null
         private var isolated: IsolatedCameraPass? = null
         fun isolated() = isolated ?: IsolatedCameraPass(world).also { isolated = it }
+
+        fun resize(width: Int, height: Int) {
+            val target = targets.target()
+            if (target.width == width && target.height == height) return
+            image = null
+            world.releaseSnapshots()
+            targets.resize(width, height)
+        }
 
         override fun close() {
             isolated?.close()

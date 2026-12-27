@@ -1,5 +1,7 @@
 package ru.hollowhorizon.hollowengine.client.shadergraph
 
+import ru.hollowhorizon.hollowengine.client.render.shaderpatch.shaderSource
+
 /** The two stages of a compiled graph, ready for a shader program. */
 class ShaderGraphSources(val vertex: String, val fragment: String)
 
@@ -13,8 +15,8 @@ class ShaderGraphTemplate(
     private val fragmentPath: String,
     val available: Set<ShaderInput>,
 ) {
-    val vertexSource: String? by lazy { vertexPath?.let(::readTemplate) }
-    val fragmentSource: String by lazy { readTemplate(fragmentPath) }
+    val vertexSource: String? get() = vertexPath?.let(::shaderSource)
+    val fragmentSource: String get() = shaderSource(fragmentPath)
 }
 
 /**
@@ -25,7 +27,7 @@ class ShaderGraphTemplate(
  * `sg_out_*`, and `//#preview` for the preview program.
  */
 object ShaderGraphTemplates {
-    private const val ROOT = "/assets/hollowengine/shaders/graph/"
+    private const val ROOT = "graph/"
     private val particleBase = setOf(ShaderInput.BASE_COLOR, ShaderInput.BASE_ALPHA)
     internal val particleInputs = ShaderTarget.SURFACE.inputs - baseSurfaceInputs.values.toSet() + particleBase + ShaderInput.BASE_CUTOFF
 
@@ -61,9 +63,8 @@ object ShaderGraphTemplates {
         available = ShaderTarget.POST.inputs,
     )
 
-    internal val filterMaskFragment by lazy {
-        readTemplate(ROOT + "filter_mask.fsh").replace("//#profile", ShaderLibrary.LINEAR_PROFILE.code.trimIndent())
-    }
+    internal val filterMaskFragment: String get() =
+        shaderSource(ROOT + "filter_mask.fsh").replace("//#profile", ShaderLibrary.LINEAR_PROFILE.code.trimIndent())
 
     /** The previews of the editor: a quad over a small target per node. */
     val PREVIEW = ShaderGraphTemplate(
@@ -118,14 +119,14 @@ object ShaderGraphTemplates {
 
     /** The fragment stage of the preview program of a graph. */
     fun preview(code: ShaderPreviewCode): String = fill(
-        PREVIEW.fragmentSource.replace("//#baseColor", if (code.principled) {
+        PREVIEW.fragmentSource.replace("//#baseColor", if (code.shading?.linear == true) {
             "vec3 sg_baseColor = pow(sg_sample.rgb, vec3(2.2));"
         } else "vec3 sg_baseColor = sg_sample.rgb;"),
         code.properties,
         code.libraries,
         "//#preview" to code.statements.text + "\n" + code.selection,
         extraUniforms = previewValues(code),
-        module = if (code.principled) MaterialShading.preview else "",
+        module = code.shading?.module?.invoke().orEmpty(),
     )
 
     /** The vertex stage of the preview program of a graph: the offsets of the previews that move the mesh. */
@@ -171,7 +172,3 @@ object ShaderGraphTemplates {
         .replace("//#functions", module + "\n" + libraries.joinToString("\n") { it.code.trimIndent() })
         .replace(body.first, body.second.prependIndent("    "))
 }
-
-private fun readTemplate(path: String): String =
-    ShaderGraphTemplates::class.java.getResourceAsStream(path)?.use { it.reader().readText() }
-        ?: error("The shader graph template is missing: $path")

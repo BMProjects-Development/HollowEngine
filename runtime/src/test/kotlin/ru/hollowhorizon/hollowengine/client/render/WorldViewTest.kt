@@ -12,6 +12,26 @@ import java.util.UUID
 
 class WorldViewTest {
     @Test
+    fun skippedCameraFramesKeepOneDepthRequestForThatCamera() {
+        val context = WorldViewContext()
+        WorldView(context).use { game ->
+            WorldView(context).use { preview ->
+                WorldViews.withView(preview) {
+                    WorldViews.current.decalDepth.requestBlocks()
+                    WorldViews.current.decalDepth.requestBlocks()
+                }
+                repeat(3) {
+                    WorldViews.withView(game) { assertFalse(WorldViews.current.decalDepth.consumeRequest()) }
+                }
+                WorldViews.withView(preview) {
+                    assertTrue(WorldViews.current.decalDepth.consumeRequest())
+                    assertFalse(WorldViews.current.decalDepth.consumeRequest())
+                }
+            }
+        }
+    }
+
+    @Test
     fun `active copies hide only their original across primary and secondary views`() = TestComponentTypes().use { types ->
         types.register(SceneReplacement::class)
         val original = UUID.randomUUID()

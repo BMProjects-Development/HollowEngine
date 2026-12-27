@@ -17,6 +17,7 @@ internal class ShaderGraphEditorModel(
 ) : GraphEditorModel {
     private val graph = document.graph
     private val owner = ShaderMaterials.locationOf(document.path)
+    private val pinsByNode = nodes.pins.groupBy { it.node }
 
     override val scene: GraphEditorScene = GraphEditorScene(
         boxes = nodes.boxes.mapValues { it.value.rect },
@@ -24,11 +25,11 @@ internal class ShaderGraphEditorModel(
         reroutes = nodes.boxes.filterValues { it.isReroute }.keys,
         pins = nodes.pins,
         links = graph.links.mapNotNull { each ->
-            val from = nodes.pins.firstOrNull { it.node == each.from && it.output && it.name == each.output }
+            val from = pinsByNode[each.from]?.firstOrNull { it.output && it.name == each.output }
                 ?: return@mapNotNull null
-            val to = nodes.pins.firstOrNull { it.node == each.to && !it.output && it.name == each.input }
+            val to = pinsByNode[each.to]?.firstOrNull { !it.output && it.name == each.input }
                 ?: return@mapNotNull null
-            GraphLinkView(each, from, to, code.types.output(each.from, each.output)?.color() ?: GraphLinkColor)
+            GraphLinkView(each, from, to, pinColor(from), style = linkStyle(from))
         },
         frames = nodes.frames.mapNotNull { (id, rect) ->
             graph.group(id)?.let { GraphFrameView(id, it.title.ifBlank { graphEditorText("group") }, GraphGroupColors.of(it.color), rect) }
@@ -54,6 +55,9 @@ internal class ShaderGraphEditorModel(
 
     override fun pinColor(pin: GraphPin): Color = typeOf(pin)?.color() ?: GraphLinkColor
 
+    override fun linkStyle(pin: GraphPin): GraphLinkStyle =
+        if (typeOf(pin) == ShaderType.BUNDLE) GraphLinkStyle.RIBBON else GraphLinkStyle.WIRE
+
     override fun searchText(node: String): String {
         val current = graph.node(node) ?: return ""
         return buildString {
@@ -67,6 +71,24 @@ internal class ShaderGraphEditorModel(
     }
 
     fun typeOf(pin: GraphPin): ShaderType? = if (pin.output) code.types.output(pin.node, pin.name) else code.types.input(pin.node, pin.name)
+
+    fun inputMenu(node: ShaderGraphNode, input: String, x: Float, y: Float, actions: ShaderFieldActions): Boolean {
+        if (!editable || node.collapsed) return false
+        val pin = pinsByNode[node.id]?.firstOrNull { !it.output && it.name == input } ?: return false
+        val property = graph.exposedProperty(node, input, code.types) ?: return false
+        val title = if (graph.target == ShaderTarget.SURFACE) "property.publish" else "property.publish_post"
+        val item = UiDropdownItem(graphText(title), mark = UiMenuParts.icon(graphIcon("property"))) {
+            val current = document.graph
+            if (current != graph) return@UiDropdownItem
+            val occupied = scene.boxes.values + scene.cards.map { it.rect }
+            val next = current.withExposedProperty(pin, property, code.types, occupied)
+            if (current == next) return@UiDropdownItem
+            document.edit { next }
+            select(GraphSelection.of(next.nodes.last().id))
+        }
+        actions.openMenu(x, y, listOf(item))
+        return true
+    }
 
     override fun pinTooltip(pin: GraphPin): String? {
         if (pin.name == ExtendPin) return graphText("socket.drag")

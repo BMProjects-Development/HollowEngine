@@ -16,6 +16,9 @@ data class UiEntityView(
     val offsetX: Float = 0f,
     val offsetY: Float = 0f,
 ) {
+    internal fun scale(width: Float, height: Float, modelWidth: Float, modelHeight: Float): Float =
+        min(width / modelWidth, height / modelHeight) * 0.92f * zoom.coerceAtLeast(0.01f)
+
     companion object {
         val Portrait = UiEntityView()
     }

@@ -3,6 +3,7 @@ package ru.hollowhorizon.hollowengine.client.shadergraph
 import kotlinx.serialization.EncodeDefault
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.Transient
 import kotlinx.serialization.json.Json
 import ru.hollowhorizon.hollowengine.common.models.MaterialState
 import ru.hollowhorizon.hollowengine.common.models.Mesh
@@ -117,7 +118,20 @@ data class ShaderGraphProperty(
     val texture: String = "",
     val conditions: List<ShaderCondition> = emptyList(),
     val label: String = "",
-)
+    val group: String = "",
+    val description: String = "",
+    val min: Float? = null,
+    val max: Float? = null,
+    val step: Float? = null,
+    @Transient val requiredTexture: String? = null,
+) {
+    init {
+        require(min == null || min.isFinite())
+        require(max == null || max.isFinite())
+        require(min == null || max == null || min < max) { "Invalid range for $name" }
+        require(step == null || step.isFinite() && step > 0f) { "Invalid step for $name" }
+    }
+}
 
 /** Shared expression graph. The document type determines its output and available inputs. */
 @OptIn(ExperimentalSerializationApi::class)
@@ -135,9 +149,13 @@ data class ShaderGraph(
 ) {
     internal val usage by lazy { ShaderConditions(properties) }
 
-    val functionPaths: Set<String> get() = nodes.asSequence()
-        .filter { it.type == ShaderNodeLibrary.FUNCTION_CALL }
-        .mapNotNull { it.options["path"] }.toCollection(linkedSetOf())
+    val functionPaths: Set<String> by lazy {
+        buildSet {
+            for (node in nodes) {
+                if (node.type == ShaderNodeLibrary.FUNCTION_CALL) node.options["path"]?.let(::add)
+            }
+        }
+    }
 
     internal val shadingNode: ShaderGraphNode? by lazy {
         val sink = nodes.firstOrNull { it.type == ShaderNodeLibrary.MATERIAL_OUTPUT } ?: return@lazy null

@@ -7,15 +7,31 @@ import net.minecraft.resources.ResourceLocation
 import net.minecraft.world.level.block.entity.SkullBlockEntity
 import ru.hollowhorizon.hollowengine.common.attachments.components.PlayerArms
 import ru.hollowhorizon.hollowengine.common.events.ClientOnly
+import ru.hollowhorizon.hollowengine.common.events.SubscribeEvent
+import ru.hollowhorizon.hollowengine.common.events.level.LevelEvent
 import ru.hollowhorizon.hollowengine.common.models.PlayerSkinPart
+import ru.hollowhorizon.hollowengine.common.models.PlayerTexturePreset
 import ru.hollowhorizon.hollowengine.common.models.TexturePresets
-import java.util.*
+import java.util.Collections
+import java.util.UUID
 import java.util.concurrent.CompletableFuture
-import java.util.concurrent.ConcurrentHashMap
 
 @ClientOnly
 object MaterialSources {
-    private val lookups = ConcurrentHashMap<String, CompletableFuture<PlayerSkin?>>()
+    private const val MAX_LOOKUPS = 1024
+    private class Lookup(val skin: PlayerSkin)
+
+    // Both UI previews and render passes can request a profile. Only the active request may publish it.
+    private val lookups = Collections.synchronizedMap(object : LinkedHashMap<String, Lookup>(16, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Lookup>) = size > MAX_LOOKUPS
+    })
+
+    internal fun invalidate() = lookups.clear()
+
+    @SubscribeEvent
+    fun onLevelUnload(event: LevelEvent.Unload) {
+        if (event.level.isClientSide) invalidate()
+    }
 
     /**
      * Resolves either a `#skin`/`#cape`/`#elytra` preset or a standard resource location string.
@@ -23,7 +39,11 @@ object MaterialSources {
     fun resolveTexture(raw: String?): ResourceLocation? {
         val trimmed = raw?.trim()?.takeIf(String::isNotEmpty) ?: return null
         val preset = TexturePresets.parse(trimmed) ?: return ResourceLocation.tryParse(trimmed)
-        val skin = if (preset.player == null) localPlayerSkin() else skinOf(preset.player)
+        return resolveTexture(preset)
+    }
+
+    internal fun resolveTexture(preset: PlayerTexturePreset): ResourceLocation? {
+        val skin = skinOf(preset)
         return when (preset.part) {
             PlayerSkinPart.SKIN -> skin.texture()
             PlayerSkinPart.CAPE -> skin.capeTexture()
@@ -34,7 +54,7 @@ object MaterialSources {
     /** The arm shape implied by a `#skin` preset, or null for regular textures. */
     fun armsOfTexture(raw: String?): PlayerArms? {
         val preset = TexturePresets.parse(raw) ?: return null
-        val skin = if (preset.player == null) localPlayerSkin() else skinOf(preset.player)
+        val skin = skinOf(preset)
         return when (skin.model()) {
             PlayerSkin.Model.SLIM -> PlayerArms.SLIM
             PlayerSkin.Model.WIDE -> PlayerArms.WIDE
@@ -49,20 +69,21 @@ object MaterialSources {
         return loading.getNow(null) ?: DefaultPlayerSkin.get(profile)
     }
 
-    /**
-     * The skin of a player named by nickname or uuid.
-     *
-     * Someone on this server is known already: the client got their skin with the player list.
-     * Anyone else loading using profile lookup.
-     */
-    private fun skinOf(player: String): PlayerSkin {
-        val uuid = player.asUuid()
+    /** Online player entries stay authoritative when a profile joins or changes its skin. */
+    private fun skinOf(preset: PlayerTexturePreset): PlayerSkin {
+        val player = preset.player ?: return localPlayerSkin()
+        val uuid = preset.playerId
         val connection = Minecraft.getInstance().connection
         val online = uuid?.let { connection?.getPlayerInfo(it) } ?: connection?.getPlayerInfo(player)
         if (online != null) return online.skin
 
-        val lookup = lookups.computeIfAbsent(player) { lookUp(it, uuid) }
-        return lookup.getNow(null) ?: DefaultPlayerSkin.get(uuid ?: offlineUuid(player))
+        lookups[player]?.let { return it.skin }
+        val pending = Lookup(DefaultPlayerSkin.get(uuid ?: offlineUuid(player)))
+        lookups.putIfAbsent(player, pending)?.let { return it.skin }
+        lookUp(player, uuid).thenAcceptAsync({ skin ->
+            if (skin != null) lookups.replace(player, pending, Lookup(skin))
+        }, Minecraft.getInstance())
+        return pending.skin
     }
 
     private fun lookUp(player: String, uuid: UUID?): CompletableFuture<PlayerSkin?> {
@@ -73,8 +94,6 @@ object MaterialSources {
                 .orElseGet { CompletableFuture.completedFuture(null) }
         }.exceptionally { null }
     }
-
-    private fun String.asUuid(): UUID? = runCatching { UUID.fromString(this) }.getOrNull()
 
     private fun offlineUuid(name: String): UUID =
         UUID.nameUUIDFromBytes("OfflinePlayer:$name".toByteArray(Charsets.UTF_8))

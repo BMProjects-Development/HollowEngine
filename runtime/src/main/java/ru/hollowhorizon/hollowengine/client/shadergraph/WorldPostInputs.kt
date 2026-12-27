@@ -1,13 +1,12 @@
 package ru.hollowhorizon.hollowengine.client.shadergraph
 
-import com.mojang.blaze3d.pipeline.TextureTarget
-import com.mojang.blaze3d.platform.GlStateManager
 import com.mojang.blaze3d.systems.RenderSystem
 import net.minecraft.client.Minecraft
 import net.minecraft.client.renderer.ShaderInstance
 import org.joml.Matrix4f
 import org.lwjgl.opengl.GL33
 import ru.hollowhorizon.hollowengine.client.handlers.TickHandler
+import ru.hollowhorizon.hollowengine.client.render.SceneTextureCopy
 import ru.hollowhorizon.hollowengine.client.ui.ide.preview.WorldCameraPreviewRenderer
 import ru.hollowhorizon.hollowengine.client.utils.shouldOverrideShaders
 import ru.hollowhorizon.hollowengine.common.events.ClientOnly
@@ -21,9 +20,8 @@ import ru.hollowhorizon.hollowengine.fabric.internal.IrisHelper
 object WorldPostInputs {
     private var projectionRequested = false
     private var requested = 0
-    private var captured = 0
     private var frame = -1L
-    private var target: TextureTarget? = null
+    private val snapshot = SceneTextureCopy()
     private val projection = Matrix4f()
     private val viewProjection = Matrix4f()
     private val inverse = Matrix4f()
@@ -37,10 +35,8 @@ object WorldPostInputs {
     }
 
     fun clear() {
-        target?.destroyBuffers()
-        target = null
+        snapshot.close()
         frame = -1L
-        captured = 0
         projectionRequested = false
         requested = 0
     }
@@ -50,7 +46,8 @@ object WorldPostInputs {
         if (event.stage != RenderStage.AFTER_LEVEL || WorldCameraPreviewRenderer.isRendering || IrisHelper.isShadowRendering()) return
         val mask = requested
         requested = 0
-        captured = 0
+        frame = -1L
+        snapshot.invalidate()
         if (!projectionRequested && mask == 0) return
         projectionRequested = false
         projection.set(event.projectionMatrix)
@@ -58,28 +55,7 @@ object WorldPostInputs {
         inverse.set(viewProjection).invert()
         frame = TickHandler.renderFrame
         if (mask == 0 || shouldOverrideShaders()) return
-        val main = Minecraft.getInstance().mainRenderTarget
-        val w = main.width
-        val h = main.height
-        if (w <= 0 || h <= 0) return
-        val read = GL33.glGetInteger(GL33.GL_READ_FRAMEBUFFER_BINDING)
-        val draw = GL33.glGetInteger(GL33.GL_DRAW_FRAMEBUFFER_BINDING)
-        val scissor = GL33.glIsEnabled(GL33.GL_SCISSOR_TEST)
-        try {
-            val copy = target?.takeIf { it.width == w && it.height == h } ?: run {
-                target?.destroyBuffers()
-                TextureTarget(w, h, true, Minecraft.ON_OSX).also { target = it }
-            }
-            if (scissor) GL33.glDisable(GL33.GL_SCISSOR_TEST)
-            GlStateManager._glBindFramebuffer(GL33.GL_READ_FRAMEBUFFER, main.frameBufferId)
-            GlStateManager._glBindFramebuffer(GL33.GL_DRAW_FRAMEBUFFER, copy.frameBufferId)
-            GL33.glBlitFramebuffer(0, 0, w, h, 0, 0, w, h, mask, GL33.GL_NEAREST)
-            captured = mask
-        } finally {
-            GlStateManager._glBindFramebuffer(GL33.GL_READ_FRAMEBUFFER, read)
-            GlStateManager._glBindFramebuffer(GL33.GL_DRAW_FRAMEBUFFER, draw)
-            if (scissor) GL33.glEnable(GL33.GL_SCISSOR_TEST)
-        }
+        snapshot.capture(Minecraft.getInstance().mainRenderTarget, mask)
     }
 
     internal fun available(inputs: Set<ShaderInput>): Set<ShaderInput> {
@@ -89,17 +65,15 @@ object WorldPostInputs {
         val current = level && frame == TickHandler.renderFrame
         return postInputs(
             inputs,
-            color = current && captured and GL33.GL_COLOR_BUFFER_BIT != 0,
-            depth = current && captured and GL33.GL_DEPTH_BUFFER_BIT != 0,
+            color = current && snapshot.colorTexture != 0,
+            depth = current && snapshot.depthTexture != 0,
             projection = current,
         )
     }
 
     internal fun bind(shader: ShaderInstance) {
-        target?.let { copy ->
-            if (captured and GL33.GL_COLOR_BUFFER_BIT != 0) shader.setSampler("SceneColor", copy.colorTextureId)
-            if (captured and GL33.GL_DEPTH_BUFFER_BIT != 0) shader.setSampler("SceneDepth", copy.depthTextureId)
-        }
+        if (snapshot.colorTexture != 0) shader.setSampler("SceneColor", snapshot.colorTexture)
+        if (snapshot.depthTexture != 0) shader.setSampler("SceneDepth", snapshot.depthTexture)
         shader.safeGetUniform("SceneProjMat").set(projection)
         shader.safeGetUniform("ViewProjMat").set(viewProjection)
         shader.safeGetUniform("InvViewProjMat").set(inverse)

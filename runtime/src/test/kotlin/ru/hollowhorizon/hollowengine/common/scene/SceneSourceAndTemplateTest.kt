@@ -13,8 +13,10 @@ import ru.hollowhorizon.hollowengine.common.events.LogicalSide
 import ru.hollowhorizon.hollowengine.common.models.BuiltInMeshIds
 import ru.hollowhorizon.hollowengine.common.models.MaterialInstance
 import ru.hollowhorizon.hollowengine.common.models.MaterialRef
+import ru.hollowhorizon.hollowengine.common.models.MaterialSpec
 import ru.hollowhorizon.hollowengine.common.models.Mesh
 import ru.hollowhorizon.hollowengine.common.scripting.story.functions.entities.resetMaterials
+import ru.hollowhorizon.hollowengine.common.scripting.story.functions.entities.setMaterial
 import ru.hollowhorizon.hollowengine.common.sounds.Sound
 import ru.hollowhorizon.hollowengine.common.utils.rl
 import ru.hollowhorizon.hollowengine.common.vfx.VfxEmitterSpec
@@ -99,24 +101,32 @@ class SceneSourceAndTemplateTest {
     }
 
     @Test
-    fun resetMaterialsUsesTheOriginalPrefabSlot() {
+    fun resetMaterialsRestoresThePrefabDefinitionWithoutRebindingMeshes() {
         val prefab = "$namespace:painted".rl
         val id = UUID.randomUUID()
-        val slot = ComponentAddress(SceneAddress.self(), UUID.randomUUID())
-        val mesh = Mesh(BuiltInMeshIds.CUBE, material = MaterialRef.Instance(slot))
+        val address = ComponentAddress(SceneAddress.self(), UUID.randomUUID())
+        val mesh = Mesh(BuiltInMeshIds.CUBE, material = MaterialRef.Instance(address))
+        val original = MaterialSpec("test:original.material")
         prefabs.files[prefab] = capturePrefab {
-            it.attach(MaterialInstance("paint"), slot.id)
+            it.attach(MaterialInstance("paint", original), address.id)
             it.attach(mesh.cloneConfig(), id)
         }
         Scene(SceneContext.SERVER).use { scene ->
             val node = scene.create("box")
             node.setSceneSource(SceneSource(prefab.toString()))
-            val original = (node.component(id) as Mesh).material
-            node.setComponent(id, mesh.edited { material = MaterialRef.Resource("test:replacement.material") })
+            val instance = assertNotNull(address.resolve<MaterialInstance>(node))
+            val bound = (node.component(id) as Mesh).material as MaterialRef.Instance
+            assertSame(instance, bound.target.resolve<MaterialInstance>(node))
+            val replacement = MaterialSpec("test:replacement.material")
+            node.setMaterial("paint", replacement)
+            assertEquals(replacement, instance.material)
+            assertEquals(bound, (node.component(id) as Mesh).material)
+            val independent = MaterialRef.Resource("test:independent.material")
+            node.setComponent(id, mesh.edited { material = independent })
             node.resetMaterials("paint")
-            val restored = (node.component(id) as Mesh).material as MaterialRef.Instance
-            assertEquals(original, restored)
-            assertSame(node.component(slot.id), restored.target.resolve<MaterialInstance>(node))
+            assertEquals(original, instance.material)
+            assertSame(instance, node.component(address.id))
+            assertEquals(independent, (node.component(id) as Mesh).material)
         }
     }
 

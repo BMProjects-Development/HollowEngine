@@ -52,7 +52,7 @@ internal fun ShaderNodeView(
         GraphNodeHeader(node.id, node.title(), kind.displayIcon(), box.width, node.collapsed, problem, open = open) {
             actions.toggleCollapsed(node.id)
         }
-        box.rows.forEach { row -> NodeRow(graph, box, row, model, actions) }
+        box.rows.forEach { row -> NodeRow(graph, box, row, model, controller, actions) }
         if (box.preview > 0f) {
             Box(
                 tags = listOf("gn-node-preview"),
@@ -70,6 +70,7 @@ internal fun ShaderNodeView(
             GraphPinView(controller, pin, node.x, node.y, connected,
                 listOfNotNull(model.typeOf(pin)?.tag(), "gn-extend-pin".takeIf { pin.name == ExtendPin }),
                 tooltip = model.pinTooltip(pin),
+                onContextMenu = { x, y -> !pin.output && model.inputMenu(node, pin.name, x, y, actions) },
             )
         }
     }
@@ -81,14 +82,30 @@ private fun NodeRow(
     box: ShaderNodeBox,
     row: ShaderNodeRow,
     model: ShaderGraphEditorModel,
+    controller: GraphEditorController,
     actions: ShaderNodeActions,
 ) {
     val node = box.node
+    val input = when (row) {
+        is ShaderNodeRow.Input -> row.pin
+        is ShaderNodeRow.Value -> row.pin
+        else -> null
+    }
     Row(
+        id = input?.let { "gn-row-${node.id}-${it.name}" },
         tags = listOf("gn-node-row"),
         modifier = Modifier.position(0.px, row.top.px).size(box.width.px, row.height.px)
             .padding(ShaderNodeLayout.INSET.px, 0.px)
-            .alignItems(vertical = UiAlign.CENTER),
+            .alignItems(vertical = UiAlign.CENTER)
+            .let { base ->
+                if (input == null || !model.editable) base else base.capturePointerButtons(GLFW.GLFW_MOUSE_BUTTON_RIGHT).onPress { event ->
+                    if (event.button != GLFW.GLFW_MOUSE_BUTTON_RIGHT) return@onPress
+                    if (!model.inputMenu(node, input.name, event.x, event.y, actions)) {
+                        controller.nodeMenu(node.id, event.x, event.y)
+                    }
+                    event.consume()
+                }
+            },
     ) {
         when (row) {
             is ShaderNodeRow.Output -> {

@@ -36,9 +36,9 @@ abstract class ShaderInstancingBackend(private val layout: InstancedShaderLayout
             var end = start + 1
             while (end < groups.size && groups[end].first.material.surface.graph == graph) end++
             val range = groups.subList(start, end)
-            val single = ShaderVariants.model(first.material, instanced = false)
-            val candidate = if (single == null) instancedShader(translucent)
-                else ShaderVariants.model(first.material, instanced = true)
+            val programs = ShaderVariants.model(first.material)
+            val single = programs?.single
+            val candidate = if (single == null) instancedShader(translucent) else programs.instanced
             if (candidate != null && range.all { (key, _) ->
                 StaticInstanceData.batchLimit(key.slotCount, candidate.bindings.maxBufferTexels) > 0
             }) {

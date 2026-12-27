@@ -1,5 +1,7 @@
 package ru.hollowhorizon.hollowengine.common.models
 
+import java.util.UUID
+
 enum class PlayerSkinPart { SKIN, CAPE, ELYTRA }
 
 /**
@@ -10,7 +12,9 @@ enum class PlayerSkinPart { SKIN, CAPE, ELYTRA }
 data class PlayerTexturePreset(
     val part: PlayerSkinPart,
     val player: String? = null,
-)
+) {
+    internal val playerId = player?.takeIf { '-' in it }?.let { runCatching { UUID.fromString(it) }.getOrNull() }
+}
 
 /**
  * Syntax helpers for dynamic texture presets usable anywhere a texture path is accepted

@@ -50,6 +50,7 @@ internal fun SceneComponentFields(
         }
     }
     CompositionLocalProvider(LocalInspectorSceneOwner provides node, LocalAnimatedFields provides animated,
+        LocalMaterialComponent provides id,
         LocalVfxFieldFocus provides { state.animations.focusField(node, id, it) },
         LocalVfxDriven provides { state.animations.drivenValue(node, id, it) },
     ) {

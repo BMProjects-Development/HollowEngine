@@ -413,9 +413,9 @@ class ModelInstanceIsolationTests {
         val model = modelWith(sourceMaterial, floatArrayOf())
         mountModelFlow(MutableStateFlow(model)).use { first ->
             mountModelFlow(MutableStateFlow(model)).use { second ->
-                val slot = model.materialSlots.slots.single()
-                val instance = assertIs<MaterialInstance>(first.sceneRoot.component(slot.id))
-                val other = assertIs<MaterialInstance>(second.sceneRoot.component(slot.id))
+                val id = model.materialId(sourceMaterial)
+                val instance = assertIs<MaterialInstance>(first.sceneRoot.component(id))
+                val other = assertIs<MaterialInstance>(second.sceneRoot.component(id))
                 assertNotSame(instance, other)
                 instance.material = instance.material.copy(textures = mapOf("Albedo" to "test:replacement"))
                 assertEquals("test:source", other.material.textures["Albedo"])

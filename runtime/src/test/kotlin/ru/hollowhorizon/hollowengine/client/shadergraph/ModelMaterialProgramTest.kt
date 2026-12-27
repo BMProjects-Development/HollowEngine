@@ -10,6 +10,7 @@ import ru.hollowhorizon.hollowengine.client.models.internal.v2.resolve
 import ru.hollowhorizon.hollowengine.common.models.MaterialSpec
 import ru.hollowhorizon.hollowengine.common.utils.Color
 import ru.hollowhorizon.hollowengine.client.render.shaderpatch.*
+import ru.hollowhorizon.hollowengine.client.render.shaderpatch.ShaderInput as PatchInput
 import ru.hollowhorizon.hollowengine.client.render.shaderpatch.ast.GlslStage
 import ru.hollowhorizon.hollowengine.common.models.DEFAULT_MODEL_MATERIAL
 
@@ -82,18 +83,52 @@ class ModelMaterialProgramTest {
         assertTrue("vec2(1.0, -1.0)" in normal.fragment.text)
     }
 
-    @Test
-    fun modelVariantsExtendTheLitHostAndKeepInstanceTransforms() {
+    private fun hostSources(): ShaderSources {
         val base = GLTF_ENTITY.substringAfter(':')
         fun stage(ext: String) = resource("shaders/core/$base.$ext").lineSequence()
             .filterNot { it.startsWith("#moj_import") }.joinToString("\n")
         val vertex = StageKey(GLTF_ENTITY, ShaderStage.VERTEX)
         val fragment = StageKey(GLTF_ENTITY, ShaderStage.FRAGMENT)
-        val raw = ShaderSources(mapOf(vertex to stage("vsh"), fragment to stage("fsh")))
+        return ShaderSources(mapOf(vertex to stage("vsh"), fragment to stage("fsh")))
+    }
+
+    @Test
+    fun replacingLightingPreservesUnrelatedHostBindings() {
+        val raw = hostSources()
+        val addon = shaderPatch("test:vertex_offset") {
+            val offset = uniform<Float>("Offset")
+            program(GLTF_ENTITY, ShaderStage.VERTEX) {
+                declare(offset)
+                function("main").append("gl_Position.x += Offset;")
+            }
+        }
+        val parent = ShaderPatchPlanner(listOf(vanillaLighting, addon)).plan(ShaderBackend.VANILLA, raw)
+        assertTrue(parent.rejected.isEmpty(), parent.rejected.toString())
+        val host = checkNotNull(ShaderPatches.pipeline(
+            ShaderBackend.VANILLA, raw.overlay(parent.changes), parents = mapOf(GLTF_ENTITY to parent)
+        ).materials)
+        val unlit = checkNotNull(host.plan("test:unlit.material", ShaderNodeLibrary.defaultSurface()))
+        assertEquals(2, unlit.groups.size)
+        for (group in unlit.groups) {
+            val plan = group.values.single().plan
+            assertTrue(addon.id in plan.applied && vanillaLighting.id !in plan.applied)
+            val inputs = plan.resourcesByProgram.getValue(GLTF_ENTITY).filterIsInstance<PatchInput>()
+            assertTrue(inputs.any { it.name == "Offset" })
+            assertFalse(inputs.any { it.name.startsWith("he_Light") })
+        }
+        assertTrue(vanillaLighting.id in parent.applied)
+    }
+
+    @Test
+    fun modelVariantsExtendTheLitHostAndKeepInstanceTransforms() {
+        val raw = hostSources()
+        val vertex = StageKey(GLTF_ENTITY, ShaderStage.VERTEX)
+        val fragment = StageKey(GLTF_ENTITY, ShaderStage.FRAGMENT)
         val parent = ShaderPatchPlanner(listOf(vanillaLighting)).plan(ShaderBackend.VANILLA, raw)
         assertTrue(parent.rejected.isEmpty(), parent.rejected.toString())
-        val host = MaterialPipeline(ShaderBackend.VANILLA, raw.overlay(parent.changes),
-            mapOf(GLTF_ENTITY to GLTF_ENTITY), mapOf(GLTF_ENTITY to parent))
+        val host = checkNotNull(ShaderPatches.pipeline(
+            ShaderBackend.VANILLA, raw.overlay(parent.changes), parents = mapOf(GLTF_ENTITY to parent)
+        ).materials)
         val graph = ShaderGraphFormat.read(resource("materials/pbr.material"), DEFAULT_MODEL_MATERIAL)
         val plan = checkNotNull(host.plan(DEFAULT_MODEL_MATERIAL, graph))
         assertTrue(plan.rejected.isEmpty(), plan.rejected.toString())
@@ -103,7 +138,12 @@ class ModelMaterialProgramTest {
         val fs = GlslStage.parse(instanced.changes.getValue(fragment))
         assertTrue(vs.function("main").calls(INSTANCE_MODEL_VIEW).isNotEmpty())
         assertTrue(fs.function("main").calls("he_Principled").isNotEmpty())
-        assertEquals(4, instanced.resources.filterIsInstance<TextureSampler>().size)
+        assertEquals(setOf("sg_normalMap", "sg_mrMap", "sg_aoMap", "sg_emissionMap", "he_Sun", "he_Moon", "he_Panorama",
+            "he_SceneColor", "he_SceneDepth"),
+            instanced.resources.filterIsInstance<TextureSampler>().map { it.name }.toSet())
+        assertTrue(vs.function("main").references("UV2").isEmpty())
+        assertTrue(vs.function("main").references("InstanceUV2").isNotEmpty())
+        assertTrue(fs.function("he_Principled").calls("he_Environment").isNotEmpty())
         assertEquals(1, instanced.resources.filterIsInstance<BufferSampler>().size)
     }
 }

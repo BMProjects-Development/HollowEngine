@@ -10,7 +10,6 @@ uniform vec3 DecalUp;
 uniform vec4 DecalColor;
 uniform float AngleFade;
 uniform vec2 LightUV;
-uniform vec2 ScreenSize;
 uniform vec4 Viewport;
 
 uniform float Multiply;
@@ -29,18 +28,18 @@ uniform vec3 CarrierMax;
 out vec4 fragColor;
 
 vec3 pointAt(vec2 pixel, float depth) {
-    vec2 screen = (pixel - Viewport.xy) / Viewport.zw;
+    vec2 screen = pixel / Viewport.zw;
     vec4 point = InvViewProjMat * vec4(screen * 2.0 - 1.0, depth * 2.0 - 1.0, 1.0);
     return point.xyz / point.w;
 }
 
 vec3 surfaceAt(vec2 pixel) {
-    return pointAt(pixel, texture(SceneDepth, clamp(pixel, vec2(0.5), ScreenSize - 0.5) / ScreenSize).r);
+    return pointAt(pixel, texture(SceneDepth, pixel / Viewport.zw).r);
 }
 
 bool onEntity(vec2 pixel, vec3 surface) {
     if (Blocks < 0.5) return false;
-    vec3 block = pointAt(pixel, texture(BlockDepth, clamp(pixel, vec2(0.5), ScreenSize - 0.5) / ScreenSize).r);
+    vec3 block = pointAt(pixel, texture(BlockDepth, pixel / Viewport.zw).r);
     float distance = length(surface);
     if (length(block) - distance <= 0.02 + distance * 0.002) return false;
     bool carried = Carrier > 0.5 && all(greaterThan(surface, CarrierMin - 0.05)) && all(lessThan(surface, CarrierMax + 0.05));
@@ -57,7 +56,7 @@ vec2 pictureAt(vec3 cube) {
 }
 
 void main() {
-    vec2 pixel = gl_FragCoord.xy;
+    vec2 pixel = gl_FragCoord.xy - Viewport.xy;
     vec3 surface = surfaceAt(pixel);
 
     vec3 right = surfaceAt(pixel + vec2(1.0, 0.0)) - surface;

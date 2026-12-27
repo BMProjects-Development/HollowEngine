@@ -56,14 +56,16 @@ private class BlockBenchConversion(
     private val nodes = linkedMapOf<String, BBNode>()
     private val textureMaterials = file.textures.mapIndexed { index, texture ->
         val content = if (side == LogicalSide.CLIENT) BBTextureContent(texture, file, location) else null
+        val authoredBlend = when {
+            texture.renderMode == "additive" -> MaterialBlend.ADDITIVE
+            texture.forceTranslucent -> MaterialBlend.BLEND
+            else -> null
+        }
         PbrMaterial(
             name = texture.name.ifBlank { "texture_$index" },
             doubleSided = texture.renderSides != "front",
-            blend = when {
-                texture.renderMode == "additive" -> MaterialBlend.ADDITIVE
-                texture.forceTranslucent || content?.hasTranslucency == true -> MaterialBlend.BLEND
-                else -> MaterialBlend.OPAQUE
-            },
+            blend = authoredBlend ?: if (content?.hasTranslucency == true) MaterialBlend.BLEND else MaterialBlend.OPAQUE,
+            blendFromTexture = authoredBlend == null,
             emissive = texture.renderMode == "emissive",
             texture = content ?: ModelTexture.MISSING,
         )

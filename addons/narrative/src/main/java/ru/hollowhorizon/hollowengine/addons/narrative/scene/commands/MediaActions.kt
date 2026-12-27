@@ -9,8 +9,6 @@ import net.minecraft.world.phys.Vec3
 import ru.hollowhorizon.hollowengine.addons.narrative.story.SimpleAction
 import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorAsset
 import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorCategory
-import ru.hollowhorizon.hollowengine.common.models.MaterialRef
-import ru.hollowhorizon.hollowengine.common.models.MaterialSpec
 import ru.hollowhorizon.hollowengine.common.scripting.story.functions.effects.playSound
 import ru.hollowhorizon.hollowengine.common.scripting.story.functions.effects.playVfx
 import ru.hollowhorizon.hollowengine.common.scripting.story.functions.effects.stopSound
@@ -76,16 +74,16 @@ fun ServerPlayer.playVideo(@EditorAsset(".mp4", ".webm", ".mkv", ".mov", ".avi")
 @EditorCategory(StoryCategory.MATERIALS)
 @SimpleAction("set-material")
 fun Entity.setMaterial(material: String, @EditorAsset("png") texture: String) {
-    setMaterial(MaterialRef.Inline(MaterialSpec(textures = mapOf("Albedo" to texture))), slot = material.takeIf(String::isNotBlank))
+    setMaterialTexture(material.takeIf(String::isNotBlank), texture)
 }
 
 @EditorCategory(StoryCategory.MATERIALS)
 @SimpleAction("reset-material")
-fun Entity.resetMaterial(material: String) = resetMaterials(slot = material.takeIf(String::isNotBlank))
+fun Entity.resetMaterial(material: String) = resetMaterials(name = material.takeIf(String::isNotBlank))
 
 @EditorCategory(StoryCategory.MATERIALS)
 @SimpleAction("reset-materials")
-fun Entity.resetMaterials() = resetMaterials(slot = null)
+fun Entity.resetMaterials() = resetMaterials(name = null)
 
 @EditorCategory(StoryCategory.ANIMATION)
 @SimpleAction("play-animation")

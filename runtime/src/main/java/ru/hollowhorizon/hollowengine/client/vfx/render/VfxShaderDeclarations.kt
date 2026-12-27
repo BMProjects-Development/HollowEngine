@@ -43,6 +43,8 @@ class VfxShaderDeclaration(
     val samplerDefaults: Map<String, String> = emptyMap(),
     /** What a material graph shades; null for a core shader, which says nothing about it. */
     val target: ShaderTarget? = null,
+    /** Attachments declared by a core shader before engine samplers are hidden from the editor. */
+    internal val sceneMask: Int = 0,
 ) {
     fun uniform(name: String): VfxShaderUniform? = uniforms.firstOrNull { it.name == name }
 
@@ -80,10 +82,13 @@ class VfxShaderDeclaration(
                 VfxShaderUniform(name, type, uniform.get("count")?.asInt ?: values.size.coerceAtLeast(1), values)
             }.orEmpty()
             val samplers = json.getAsJsonArray("samplers")?.mapNotNull { element ->
-                element.asJsonObject.get("name")?.asString?.takeIf { it !in ENGINE_SAMPLERS }
+                element.asJsonObject.get("name")?.asString
             }.orEmpty()
             val drawsGlow = json.getAsJsonArray("uniforms")?.any { it.asJsonObject.get("name")?.asString == "GlowPass" } == true
-            return VfxShaderDeclaration(uniforms, samplers, drawsGlow)
+            return VfxShaderDeclaration(
+                uniforms, samplers.filterNot { it in ENGINE_SAMPLERS }, drawsGlow,
+                sceneMask = sceneSamplerMask(samplers),
+            )
         }
     }
 }

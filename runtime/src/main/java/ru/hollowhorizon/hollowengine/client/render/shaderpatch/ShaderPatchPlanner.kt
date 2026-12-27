@@ -1,23 +1,44 @@
 package ru.hollowhorizon.hollowengine.client.render.shaderpatch
 
+internal class PatchResources(
+    val owner: ShaderPatch, val programs: Set<String>, val inputs: Set<ShaderResource>,
+)
+
 /** Only complete patches contribute edits, extension points and bindings. */
 class ShaderPatchPlan internal constructor(
     val changes: Map<StageKey, String>,
     internal val accepted: List<ShaderPatch>,
     val rejected: Map<String, String>,
-    internal val resourceGroups: List<Set<ShaderResource>> = emptyList(),
+    internal val contributions: List<PatchResources> = emptyList(),
     internal val extensions: Map<ShaderExtension<*>, ExtensionBinding<*>> = emptyMap(),
-    internal val resourcesByProgram: Map<String, Set<ShaderResource>> = emptyMap(),
 ) {
     val applied = accepted.map(ShaderPatch::id)
+    internal val resourceGroups = contributions.map { it.inputs }
     val resources get() = resourceGroups.flatten().toSet()
+    internal val resourcesByProgram = buildMap<String, Set<ShaderResource>> {
+        for (group in contributions) {
+            for (program in group.programs) put(program, get(program).orEmpty() + group.inputs)
+        }
+    }
+
+    /** The variant replaces these operations in the host AST. Retire only the contracts they owned. */
+    internal fun replacing(replaced: Set<ShaderPatch>): ShaderPatchPlan {
+        if (replaced.isEmpty() || accepted.none { it in replaced }) return this
+        val retained = accepted - replaced
+        val provided = retained.flatMapTo(hashSetOf()) { it.provides }
+        for (patch in retained) require(provided.containsAll(patch.requires)) {
+            "Cannot replace dependencies of ${patch.id}: ${patch.requires - provided}"
+        }
+        return ShaderPatchPlan(changes, retained, rejected, contributions.filterNot { it.owner in replaced },
+            extensions.filterValues { it.provider !in replaced })
+    }
 
     internal fun withChanges(changes: Map<StageKey, String>) =
-        ShaderPatchPlan(changes, accepted, rejected, resourceGroups, extensions, resourcesByProgram)
+        ShaderPatchPlan(changes, accepted, rejected, contributions, extensions)
 
     internal fun withRejections(additional: Map<String, String>) =
         if (additional.isEmpty()) this
-        else ShaderPatchPlan(changes, accepted, rejected + additional, resourceGroups, extensions, resourcesByProgram)
+        else ShaderPatchPlan(changes, accepted, rejected + additional, contributions, extensions)
 }
 
 class ShaderPatchPlanner(patches: Collection<ShaderPatch>) {
@@ -79,8 +100,7 @@ class ShaderPatchPlanner(patches: Collection<ShaderPatch>) {
         val provided = accepted.flatMapTo(mutableSetOf(), ShaderPatch::provides)
         private val changes = mutableMapOf<StageKey, String>()
         private val extensions = parent?.extensions.orEmpty().toMutableMap()
-        private val resourceGroups = parent?.resourceGroups.orEmpty().toMutableList()
-        private val resourcesByProgram = parent?.resourcesByProgram.orEmpty().toMutableMap()
+        private val contributions = parent?.contributions.orEmpty().toMutableList()
 
         /** Resolve prerequisites of all competing providers before comparing them on the same input. */
         fun nextBatch(pending: MutableSet<ShaderPatch>, selections: Map<String, String>): Set<ShaderPatch> {
@@ -160,16 +180,14 @@ class ShaderPatchPlanner(patches: Collection<ShaderPatch>) {
             extensions.putAll(candidate.scope.exports)
             val bindings = candidate.scope.resources
             if (bindings.isNotEmpty()) {
-                resourceGroups.add(bindings.toSet())
-                for (program in candidate.scope.touched.mapTo(linkedSetOf(), StageKey::program)) {
-                    resourcesByProgram[program] = resourcesByProgram[program].orEmpty() + bindings
-                }
+                val programs = candidate.scope.touched.mapTo(linkedSetOf(), StageKey::program)
+                contributions.add(PatchResources(patch, programs, bindings.toSet()))
             }
             accepted.add(patch)
             provided.addAll(patch.provides)
         }
 
-        fun finish() = ShaderPatchPlan(changes, accepted, failures, resourceGroups, extensions, resourcesByProgram)
+        fun finish() = ShaderPatchPlan(changes, accepted, failures, contributions, extensions)
     }
 }
 

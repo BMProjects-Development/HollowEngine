@@ -3,7 +3,6 @@ package ru.hollowhorizon.hollowengine.client.models.internal
 import ru.hollowhorizon.hollowengine.client.shadergraph.ModelProperties
 import ru.hollowhorizon.hollowengine.common.models.MaterialInstance
 import ru.hollowhorizon.hollowengine.common.models.MaterialSpec
-import ru.hollowhorizon.hollowengine.common.models.MaterialState
 import ru.hollowhorizon.hollowengine.common.models.ModelMetadata
 import java.util.*
 
@@ -23,29 +22,26 @@ fun Model.allMaterials(): List<PbrMaterial> {
     return result
 }
 
-/** Duplicate labels are legal. Renaming a label in .hemeta never invalidates a component address. */
-internal class ModelMaterialSlots(model: Model) {
-    class Slot(val id: UUID, val name: String, val source: PbrMaterial) {
-        fun create(metadata: ModelMetadata) = MaterialInstance(metadata.renameOf(name) ?: name, source.specification())
-    }
+internal fun PbrMaterial.importName(index: Int) = name.ifBlank { "material_$index" }
 
-    private val bySource = IdentityHashMap<PbrMaterial, Slot>()
-    val slots = buildList {
-        val occurrences = mutableMapOf<String, Int>()
-        model.allMaterials().forEachIndexed { index, material ->
-            val name = material.name.ifBlank { "material_$index" }
-            val occurrence = occurrences.getOrDefault(name, 0)
-            occurrences[name] = occurrence + 1
-            val id = UUID.nameUUIDFromBytes("hollowengine:material/$name/$occurrence".toByteArray())
-            val slot = Slot(id, name, material)
-            bySource[material] = slot
-            add(slot)
-        }
+/** A component address follows the original material, even if a .hemeta alias or instance name changes. */
+internal fun Model.indexMaterials(): Map<UUID, PbrMaterial> = buildMap {
+    val occurrences = mutableMapOf<String, Int>()
+    allMaterials().forEachIndexed { index, material ->
+        val name = material.importName(index)
+        val occurrence = occurrences.getOrDefault(name, 0)
+        occurrences[name] = occurrence + 1
+        val id = UUID.nameUUIDFromBytes("hollowengine:material/$name/$occurrence".toByteArray())
+        put(id, material)
     }
-    private val byId = slots.associateBy(Slot::id)
+}
 
-    operator fun get(source: PbrMaterial): Slot = bySource.getValue(source)
-    operator fun get(id: UUID): Slot? = byId[id]
+internal fun Model.forEachMaterial(metadata: ModelMetadata, visit: (UUID, () -> MaterialInstance) -> Unit) {
+    importedMaterials.entries.forEachIndexed { index, (id, material) ->
+        val name = materialNames[index]
+        val displayName = metadata.renameOf(name) ?: name
+        visit(id) { MaterialInstance(displayName, material.specification()) }
+    }
 }
 
 internal fun PbrMaterial.specification(): MaterialSpec = surface.copy(
@@ -56,5 +52,5 @@ internal fun PbrMaterial.specification(): MaterialSpec = surface.copy(
         if (normalTexture != PbrMaterial.MISSING_NORMAL) put(ModelProperties.NORMAL_MAP, normalTexture.toString())
         if (specularTexture != PbrMaterial.MISSING_SPECULAR) put(ModelProperties.SPECULAR_MAP, specularTexture.toString())
     },
-    state = MaterialState(blend = blend, cull = !doubleSided, alphaCutoff = alphaCutoff),
+    state = surface.state.copy(blend = blend.takeUnless { blendFromTexture }, cull = !doubleSided, alphaCutoff = alphaCutoff),
 )

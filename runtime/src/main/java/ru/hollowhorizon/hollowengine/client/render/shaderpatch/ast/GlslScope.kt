@@ -7,6 +7,7 @@ import io.github.douira.glsl_transformer.ast.node.expression.LiteralExpression
 import io.github.douira.glsl_transformer.ast.node.expression.ReferenceExpression
 import io.github.douira.glsl_transformer.ast.node.expression.binary.AssignmentExpression
 import io.github.douira.glsl_transformer.ast.node.expression.binary.GreaterThanExpression
+import io.github.douira.glsl_transformer.ast.node.expression.binary.InequalityExpression
 import io.github.douira.glsl_transformer.ast.node.expression.binary.MultiplicationExpression
 import io.github.douira.glsl_transformer.ast.node.expression.unary.FunctionCallExpression
 import io.github.douira.glsl_transformer.ast.node.expression.unary.GroupingExpression
@@ -102,7 +103,7 @@ class GlslFunction internal constructor(
 
 open class GlslExpression internal constructor(
     edits: GlslEdits,
-    private val expression: Expression,
+    internal val expression: Expression,
 ) : GlslScope(edits, expression) {
     val source: String get() = ASTPrinter.printCompact(expression)
     val referenceName: String?
@@ -114,6 +115,19 @@ open class GlslExpression internal constructor(
     fun isMember(variable: String, member: String): Boolean {
         val access = expression as? MemberAccessExpression ?: return false
         return access.member.name == member && (access.operand as? ReferenceExpression)?.identifier?.name == variable
+    }
+
+    fun isScaled(variable: String, factor: Double): Boolean {
+        val product = expression as? MultiplicationExpression ?: return false
+        val literal = product.right as? LiteralExpression ?: return false
+        return (product.left as? ReferenceExpression)?.identifier?.name == variable &&
+                literal.isFloatingPoint && literal.floating == factor
+    }
+
+    fun unequalTo(variable: String): GlslExpression? {
+        val test = expression as? InequalityExpression ?: return null
+        if ((test.left as? ReferenceExpression)?.identifier?.name != variable) return null
+        return GlslExpression(edits, test.right)
     }
 
     /** Direct comparisons in enclosing true branches. Compound guards must be handled explicitly. */

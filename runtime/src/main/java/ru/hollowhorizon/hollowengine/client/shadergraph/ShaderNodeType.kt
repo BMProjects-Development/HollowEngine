@@ -61,6 +61,7 @@ class ShaderOutputSpec(
     val typeOf: (ShaderTypeContext.() -> ShaderPinType?)?,
     val expression: ShaderEmitContext.() -> String,
     val reads: Set<ShaderInput> = emptySet(),
+    val forwarded: ShaderPinSpec? = null,
 )
 
 /** How a choice a node offers is edited. */
@@ -112,6 +113,7 @@ class ShaderNodeType(
     private val check: ((ShaderGraphNode) -> ShaderDiagnostic?)?,
     /** The icon in the title bar and the add menu, and the one of the category when a kind has none. */
     val icon: String? = null,
+    val shading: SurfaceShading? = null,
 ) {
     val titleKey: String get() = "hollowengine.gui.shadergraph.node.${id.substringAfter(':').replace('/', '.')}"
 
@@ -190,6 +192,7 @@ class ShaderNodeBuilder internal constructor(private val id: String, private val
     private var previewStyle = ShaderPreviewStyle.VALUE
     private var master: ShaderMasterSpec? = null
     private var icon: String? = null
+    private var shading: SurfaceShading? = null
 
     fun input(
         name: String,
@@ -207,6 +210,10 @@ class ShaderNodeBuilder internal constructor(private val id: String, private val
 
     fun output(name: String, type: ShaderPinType = ShaderPinType.DYNAMIC, expression: ShaderEmitContext.() -> String) {
         outputs += ShaderOutputSpec(name, type, null, expression)
+    }
+
+    fun output(name: String, source: ShaderPinSpec) {
+        outputs += ShaderOutputSpec(name, source.type, null, { source.code }, forwarded = source)
     }
 
     /** Declares inputs needed by this output alone. Shared inputs still come from [reads]. */
@@ -283,6 +290,18 @@ class ShaderNodeBuilder internal constructor(private val id: String, private val
         master = ShaderMasterSpec(target, vertexInputs.toSet())
     }
 
+    /** The input bundle supplies defaults. Authored pins take precedence over its fields. */
+    fun shading(model: SurfaceShading) {
+        require(category == ShaderNodeCategory.SHADING && shading == null)
+        shading = model
+        noPreview()
+        input("Surface", type = ShaderPinType.BUNDLE)
+        for (field in model.fields) {
+            input(field.name, *field.default.toFloatArray(), type = ShaderPinType.of(field.type), color = field.color)
+        }
+        output("BSDF", ShaderPinType.BSDF) { error("Unresolved BSDF output") }
+    }
+
     internal fun build() = ShaderNodeType(
         id = id,
         category = category,
@@ -299,6 +318,7 @@ class ShaderNodeBuilder internal constructor(private val id: String, private val
         previewStyle = previewStyle,
         check = check,
         icon = icon,
+        shading = shading,
     )
 }
 

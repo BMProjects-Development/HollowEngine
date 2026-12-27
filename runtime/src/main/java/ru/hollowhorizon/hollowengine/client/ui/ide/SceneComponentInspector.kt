@@ -23,14 +23,14 @@ import ru.hollowhorizon.hollowengine.common.utils.math.eulerDegreesXyz
 import ru.hollowhorizon.hollowengine.common.utils.math.eulerRotationXyz
 import ru.hollowhorizon.hollowengine.common.vfx.*
 
-internal fun Any.materialSlotName(): String? = when (this) {
+internal fun Any.materialInstanceName(): String? = when (this) {
     is MaterialInstance -> name
     is ComponentConfig if isType<MaterialInstance>() -> this[MaterialInstance::name.name] as? String
     else -> null
 }
 
 internal fun componentLabel(value: Any): String {
-    value.materialSlotName()?.takeIf(String::isNotBlank)?.let { return it }
+    value.materialInstanceName()?.takeIf(String::isNotBlank)?.let { return it }
     val type = ComponentRegistry.typeOf(value)
     return type?.let { ComponentLabels.componentName(it.id, it.codec.descriptor) }
         ?: value::class.simpleName.orEmpty()
@@ -100,6 +100,7 @@ internal fun sceneComponentInspector(
         val bones = editorBonesFor(owner as? SceneObject)
         CompositionLocalProvider(
             LocalInspectorSceneOwner provides owner,
+            LocalMaterialComponent provides owner?.let { (value as? Component)?.idOn(it) },
             LocalEditorBones provides bones,
             LocalVfxFieldFocus provides fieldFocus,
             LocalVfxDriven provides fieldDriven,

@@ -9,10 +9,9 @@ import net.minecraft.client.renderer.ShaderInstance
 import net.minecraft.client.renderer.texture.MissingTextureAtlasSprite
 import net.minecraft.resources.ResourceLocation
 import org.lwjgl.opengl.GL20
-import org.lwjgl.opengl.GL33
 import org.lwjgl.system.MemoryStack
+import ru.hollowhorizon.hollowengine.client.models.internal.manager.MaterialSources
 import ru.hollowhorizon.hollowengine.client.shadergraph.*
-import ru.hollowhorizon.hollowengine.client.ui.render.withCullStatePreserved
 import ru.hollowhorizon.hollowengine.client.ui.render.withOwnRenderTarget
 import java.util.concurrent.atomic.AtomicInteger
 
@@ -31,7 +30,10 @@ internal class ShaderGraphPreviews(private val report: (ShaderDiagnostic?) -> Un
         val graph: ShaderGraph,
         val revision: ShaderGraphCode,
         val hints: Map<String, List<ShaderSocket>>,
-    )
+        val visible: Set<String>,
+    ) {
+        val master = graph.nodes.firstOrNull { ShaderNodeTypes.of(it)?.master != null }?.id
+    }
 
     @Volatile
     private var latest: Frame? = null
@@ -45,14 +47,17 @@ internal class ShaderGraphPreviews(private val report: (ShaderDiagnostic?) -> Un
     private var program: ShaderInstance? = null
     private var programSource: String? = null
     private var code: ShaderPreviewCode? = null
-    private var drawnRevision: ShaderGraphCode? = null
+    private var drawn: Frame? = null
     private var valuesLocation = -1
     private var animated = false
     private val targets = HashMap<String, TextureTarget>()
 
     /** Called from composition with the graph as it is now. */
-    fun show(graph: ShaderGraph, revision: ShaderGraphCode, hints: Map<String, List<ShaderSocket>>) {
-        if (latest?.revision !== revision) latest = Frame(graph, revision, hints)
+    fun show(graph: ShaderGraph, revision: ShaderGraphCode, hints: Map<String, List<ShaderSocket>>, visible: Set<String>) {
+        val previous = latest
+        if (previous == null || previous.revision !== revision || previous.visible != visible) {
+            latest = Frame(graph, revision, hints, visible)
+        }
     }
 
     /** The texture of [node]'s preview, or 0 while there is none; read while the UI draws. */
@@ -61,48 +66,96 @@ internal class ShaderGraphPreviews(private val report: (ShaderDiagnostic?) -> Un
     /** Draws what changed; runs on the render thread, inside a UI draw. */
     fun render() {
         val frame = latest ?: return
-        val changed = frame.revision != drawnRevision
+        val changed = frame !== drawn
         if (!changed && !animated) return
-        drawnRevision = frame.revision
-        if (changed) rebuild(frame.graph, frame.hints)
+        if (frame.revision !== drawn?.revision) rebuild(frame.graph, frame.hints)
+        drawn = frame
         val shader = program ?: return
         val compiled = code ?: return
-
-        val blend = GL33.glIsEnabled(GL33.GL_BLEND)
-        val depth = GL33.glIsEnabled(GL33.GL_DEPTH_TEST)
+        val graph = frame.graph
+        val preview = graph.preview
+        val screen = graph.target == ShaderTarget.POST
+        val timed = ShaderInput.TIME in compiled.inputs
+        if (changed) {
+            (targets.keys - frame.visible).forEach { targets.remove(it)?.destroyBuffers() }
+            val turning = !screen && preview.rotate && preview.mesh != ShaderPreviewMesh.QUAD &&
+                compiled.spatial.any { it in compiled.previewIndex && it in frame.visible }
+            animated = frame.visible.isNotEmpty() && (turning || timed)
+        }
+        if (frame.visible.isEmpty()) return
         withOwnRenderTarget {
-            withCullStatePreserved {
-                RenderSystem.disableBlend()
-                RenderSystem.disableDepthTest()
-                val master = frame.graph.nodes.firstOrNull { ShaderNodeTypes.of(it)?.master != null }?.id
-                val screen = frame.graph.target == ShaderTarget.POST
-                val texture = textureAt(frame.graph.preview.texture)
-                val preview = frame.graph.preview
-                val useSample = screen && preview.scene.isBlank() && frame.revision.inputs.none { it in worldInputs }
-                val mainTexture = when {
-                    !screen -> texture
-                    useSample -> sample.texture()
-                    else -> scene.texture(preview.scene.ifBlank { ShaderGraphPreview.DEFAULT_SCENE })
-                }
-                val needsDepth = compiled.inputs.any { it in depthInputs || it == ShaderInput.NODE_POSITION }
-                val depthTexture = if (screen && needsDepth) sceneDepth.texture(preview.sceneDepth) else texture
-                val images = PreviewImages(mainTexture, depthTexture, useSample)
-                RenderSystem.disableBlend()
-                RenderSystem.disableDepthTest()
-                compiled.previewIndex.forEach { (node, index) ->
-                    val width = if (node == master) OUTPUT_PIXELS else PIXELS
-                    val height = if (screen) (width * ShaderGraphPreview.SCREEN_ASPECT).toInt() else width
-                    val target = target(node, width, height)
-                    target.setClearColor(0f, 0f, 0f, 0f)
-                    target.clear(Minecraft.ON_OSX)
-                    target.bindWrite(true)
-                    val mesh = frame.graph.preview.mesh.takeIf { !screen && node in compiled.spatial } ?: ShaderPreviewMesh.QUAD
-                    draw(shader, frame.graph, compiled, mesh, index, width, height, images)
+            RenderSystem.disableBlend()
+            RenderSystem.disableDepthTest()
+            val seconds = (System.nanoTime() - started) / 1_000_000_000f
+            val mainTexture = bindFrame(frame, shader, compiled, seconds, changed)
+            val camera = ShaderPreviewCamera(preview.mesh, seconds, preview.rotate)
+            var upload = changed
+            for ((node, index) in compiled.previewIndex) {
+                if (node !in frame.visible || (!changed && !timed && node !in compiled.spatial)) continue
+                val width = if (node == frame.master) OUTPUT_PIXELS else PIXELS
+                val height = if (screen) (width * ShaderGraphPreview.SCREEN_ASPECT).toInt() else width
+                val target = target(node, width, height)
+                target.setClearColor(0f, 0f, 0f, 0f)
+                target.clear(Minecraft.ON_OSX)
+                target.bindWrite(true)
+                val mesh = preview.mesh.takeIf { !screen && node in compiled.spatial } ?: ShaderPreviewMesh.QUAD
+                val flat = mesh == ShaderPreviewMesh.QUAD
+                val current = if (flat) flatCamera else camera
+                if (flat) RenderSystem.disableCull() else RenderSystem.enableCull()
+                val buffer = meshes.of(mesh)
+                buffer.bind()
+                shader.setDefaultUniforms(VertexFormat.Mode.TRIANGLES, current.view, current.projection, Minecraft.getInstance().window)
+                shader.safeGetUniform("PreviewModel").set(current.model)
+                shader.safeGetUniform("PreviewNode").set(index)
+                shader.safeGetUniform("PreviewFlat").set(if (flat) 1f else 0f)
+                shader.safeGetUniform("PreviewSize").set(width.toFloat(), height.toFloat())
+                shader.setSampler("Sampler0", mainTexture)
+                shader.apply()
+                try {
+                    if (upload) uploadValues(graph, compiled.values)
+                    upload = false
+                    buffer.draw()
+                } finally {
+                    shader.clear()
+                    VertexBuffer.unbind()
                 }
             }
         }
-        if (depth) RenderSystem.enableDepthTest()
-        if (blend) RenderSystem.enableBlend()
+    }
+
+    private val flatCamera = ShaderPreviewCamera(ShaderPreviewMesh.QUAD, 0f, false)
+
+    private fun bindFrame(
+        frame: Frame, shader: ShaderInstance, compiled: ShaderPreviewCode, seconds: Float, changed: Boolean,
+    ): Int {
+        val graph = frame.graph
+        val preview = graph.preview
+        val screen = graph.target == ShaderTarget.POST
+        val useSample = screen && preview.scene.isBlank() && frame.revision.inputs.none { it in worldInputs }
+        val mainTexture = when {
+            !screen -> textureAt(preview.texture, presets = true)
+            useSample -> sample.texture()
+            else -> scene.texture(preview.scene.ifBlank { ShaderGraphPreview.DEFAULT_SCENE })
+        }
+        val needsDepth = compiled.inputs.any { it in depthInputs || it == ShaderInput.NODE_POSITION }
+        val depthTexture = if (screen && needsDepth) sceneDepth.texture(preview.sceneDepth) else mainTexture
+        RenderSystem.disableBlend()
+        RenderSystem.disableDepthTest()
+        shader.safeGetUniform("PreviewTime").set(seconds)
+        shader.safeGetUniform("PreviewPremultiplied").set(if (useSample) 1f else 0f)
+        shader.safeGetUniform("PreviewScreen").set(if (screen) 1f else 0f)
+        shader.safeGetUniform(ShaderInput.BASE_CUTOFF.glsl).set(graph.state.alphaCutoff ?: DEFAULT_CUTOFF)
+        shader.setSampler("PreviewScene", mainTexture)
+        shader.setSampler("PreviewDepth", depthTexture)
+        for (property in compiled.properties) {
+            if (property.type == ShaderType.TEXTURE) {
+                val useMain = graph.target == ShaderTarget.SURFACE && property.name == ModelProperties.ALBEDO &&
+                    property.texture.isBlank()
+                val texture = if (useMain) mainTexture else textureAt(property.texture, presets = graph.target == ShaderTarget.SURFACE)
+                shader.setSampler(propertyUniform(property.name), texture)
+            } else if (changed) shader.safeGetUniform(propertyUniform(property.name)).set(property.defaults().toFloatArray())
+        }
+        return mainTexture
     }
 
     private fun target(node: String, width: Int, height: Int): TextureTarget {
@@ -112,90 +165,29 @@ internal class ShaderGraphPreviews(private val report: (ShaderDiagnostic?) -> Un
         return TextureTarget(width, height, false, Minecraft.ON_OSX).also { targets[node] = it }
     }
 
-    private fun draw(
-        shader: ShaderInstance,
-        graph: ShaderGraph,
-        compiled: ShaderPreviewCode,
-        mesh: ShaderPreviewMesh,
-        index: Int,
-        width: Int,
-        height: Int,
-        images: PreviewImages,
-    ) {
-        val seconds = (System.nanoTime() - started) / 1_000_000_000f
-        val flat = mesh == ShaderPreviewMesh.QUAD
-        val camera = ShaderPreviewCamera(mesh, seconds, graph.preview.rotate)
-        if (flat) RenderSystem.disableCull() else RenderSystem.enableCull()
-
-        val buffer = meshes.of(mesh)
-        buffer.bind()
-        shader.setDefaultUniforms(VertexFormat.Mode.TRIANGLES, camera.view, camera.projection, Minecraft.getInstance().window)
-        shader.safeGetUniform("PreviewModel").set(camera.model)
-        shader.safeGetUniform("PreviewNode").set(index)
-        shader.safeGetUniform("PreviewTime").set(seconds)
-        shader.safeGetUniform(ShaderInput.BASE_CUTOFF.glsl).set(graph.state.alphaCutoff ?: DEFAULT_CUTOFF)
-        shader.safeGetUniform("PreviewPremultiplied").set(if (images.premultiplied) 1f else 0f)
-        shader.safeGetUniform("PreviewFlat").set(if (flat) 1f else 0f)
-        shader.safeGetUniform("PreviewSize").set(width.toFloat(), height.toFloat())
-        shader.safeGetUniform("PreviewScreen").set(if (graph.target == ShaderTarget.POST) 1f else 0f)
-        shader.setSampler("PreviewScene", images.main)
-        shader.setSampler("PreviewDepth", images.depth)
-        shader.setSampler("Sampler0", images.main)
-        compiled.properties.forEach { property ->
-            if (property.type == ShaderType.TEXTURE) {
-                shader.setSampler(
-                    propertyUniform(property.name),
-                    textureAt(property.texture)
-                )
-            } else {
-                val values = FloatArray(property.type.width) {
-                    property.default.getOrElse(it) {
-                        property.default.lastOrNull() ?: 0f
-                    }
-                }
-                shader.safeGetUniform(propertyUniform(property.name)).set(values)
-            }
-        }
-        shader.apply()
-        uploadValues(graph, compiled.values)
-        buffer.draw()
-        shader.clear()
-        VertexBuffer.unbind()
-    }
-
     /** The values typed on the nodes, read from the graph as it is now; the program only knows their slots. */
     private fun uploadValues(graph: ShaderGraph, slots: List<ShaderValueSlot>) {
         if (slots.isEmpty()) return
         if (valuesLocation < 0) return
         MemoryStack.stackPush().use { stack ->
             val buffer = stack.mallocFloat(slots.size * 4)
+            val nodes = graph.nodes.associateBy { it.id }
             slots.forEach { slot ->
-                val node = graph.node(slot.node)
-                val pin = node?.let {
-                    ShaderNodeTypes.of(it)?.codeInputs(it)?.firstOrNull { pin -> pin.name == slot.pin }
-                }
-                val values =
-                    node?.values?.get(slot.pin)?.takeIf { it.isNotEmpty() } ?: pin?.default?.ifEmpty { null } ?: listOf(
-                        0f
-                    )
-                repeat(4) { component -> buffer.put(values.getOrElse(component) { values.last() }) }
+                val node = nodes[slot.node]
+                val values = node?.values?.get(slot.pin)?.takeIf { it.isNotEmpty() }
+                    ?: node?.let { ShaderNodeTypes.of(it)?.codeInputs(it)?.firstOrNull { pin -> pin.name == slot.pin }?.default }
+                repeat(4) { component -> buffer.put(values?.getOrNull(component) ?: values?.lastOrNull() ?: 0f) }
             }
             buffer.flip()
             GL20.glUniform4fv(valuesLocation, buffer)
         }
     }
 
-    /** The textures a draw samples: the main texture, and for a post effect the screenshot and its depth. */
-    private class PreviewImages(val main: Int, val depth: Int, val premultiplied: Boolean)
-
     private fun rebuild(graph: ShaderGraph, hints: Map<String, List<ShaderSocket>>) {
         val compiled = ShaderGraphCompiler.compilePreview(graph, hints = hints)
         val source = ShaderGraphTemplates.preview(compiled)
         val vertexSource = ShaderGraphTemplates.previewVertex(compiled)
         code = compiled
-        val turning = graph.target != ShaderTarget.POST && graph.preview.rotate &&
-                graph.preview.mesh != ShaderPreviewMesh.QUAD && compiled.spatial.any { it in compiled.previewIndex }
-        animated = turning || ShaderInput.TIME in compiled.inputs
         (targets.keys - compiled.previewIndex.keys).forEach { targets.remove(it)?.destroyBuffers() }
         if (vertexSource + source == programSource) return
 
@@ -250,7 +242,7 @@ internal class ShaderGraphPreviews(private val report: (ShaderDiagnostic?) -> Un
         program?.close()
         program = null
         programSource = null
-        drawnRevision = null
+        drawn = null
         meshes.release()
         sample.release()
         scene.release()
@@ -259,9 +251,10 @@ internal class ShaderGraphPreviews(private val report: (ShaderDiagnostic?) -> Un
         targets.clear()
     }
 
-    private fun textureAt(location: String): Int {
-        val id = location.takeIf(String::isNotBlank)?.let(ResourceLocation::tryParse) ?: MissingTextureAtlasSprite.getLocation()
-        return Minecraft.getInstance().textureManager.getTexture(id).id
+    private fun textureAt(location: String, presets: Boolean): Int {
+        val id = if (presets) MaterialSources.resolveTexture(location)
+        else location.takeIf(String::isNotBlank)?.let(ResourceLocation::tryParse)
+        return Minecraft.getInstance().textureManager.getTexture(id ?: MissingTextureAtlasSprite.getLocation()).id
     }
 
     private companion object {

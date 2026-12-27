@@ -135,6 +135,8 @@ internal object SceneCameraImages {
         }
 
         fun prepare(frame: SceneCameraFrame) {
+            localRenderer?.close()
+            localRenderer = null
             sampled = frame.worldFrame()
             val view = world ?: WorldPreviewView(output = true) { sampled }.also {
                 WorldSceneBinding.of(frame.camera.scene).attach(it.context)

@@ -25,7 +25,6 @@
         { "name": "Blocks", "type": "float", "count": 1, "values": [ 0.0 ] },
         { "name": "Carrier", "type": "float", "count": 1, "values": [ 0.0 ] },
         { "name": "CarrierMin", "type": "float", "count": 3, "values": [ 0.0, 0.0, 0.0 ] },
-        { "name": "CarrierMax", "type": "float", "count": 3, "values": [ 0.0, 0.0, 0.0 ] },
-        { "name": "ScreenSize", "type": "float", "count": 2, "values": [ 1.0, 1.0 ] }
+        { "name": "CarrierMax", "type": "float", "count": 3, "values": [ 0.0, 0.0, 0.0 ] }
     ]
 }

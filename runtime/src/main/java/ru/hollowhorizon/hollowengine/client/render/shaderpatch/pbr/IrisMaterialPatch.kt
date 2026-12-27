@@ -1,4 +1,4 @@
-package ru.hollowhorizon.hollowengine.fabric.internal.rendering
+package ru.hollowhorizon.hollowengine.client.render.shaderpatch.pbr
 
 import ru.hollowhorizon.hollowengine.client.render.shaderpatch.ShaderPatchScope
 import ru.hollowhorizon.hollowengine.client.render.shaderpatch.ShaderStage.*
@@ -8,56 +8,78 @@ import ru.hollowhorizon.hollowengine.client.shadergraph.ShaderInput
 import ru.hollowhorizon.hollowengine.client.shadergraph.ShaderNodeLibrary
 import ru.hollowhorizon.hollowengine.client.shadergraph.SurfaceOutputs
 
-/** Match the active entity program, including any pack alias. The caller publishes all passes together. */
-internal fun ShaderPatchScope.irisMaterial(program: String, code: ShaderGraphCode, shadow: Boolean) {
+internal data class EntityHost(val sampler: String, val tint: String)
+private val BSL = EntityHost("texture", "color")
+internal val COMPLEMENTARY = EntityHost("tex", "glColor")
+
+internal class IrisMaterialAdapter(
+    val id: String,
+    val entity: EntityHost,
+    val shadow: EntityHost,
+    val shadowColor: String,
+    val accepts: (Set<String>) -> Boolean,
+    val decode: GlslStage.(GlslStage, GlslFunction, (String, String) -> String, Boolean) -> Unit,
+)
+
+internal val bslMaterials = IrisMaterialAdapter(
+    "bsl", BSL, EntityHost("tex", "color"), "albedo", { "GetMaterials" in it }
+) { vertex, main, evaluate, unlit ->
+    modelBasis(vertex)
+    patchBslCoordinates(vertex, this)
+    patchBsl(main, evaluate, unlit)
+}
+
+internal val complementaryMaterials = IrisMaterialAdapter(
+    "complementary", COMPLEMENTARY, COMPLEMENTARY, "color1", { "GetCustomMaterials" in it }
+) { vertex, main, evaluate, unlit ->
+    modelBasis(vertex)
+    patchComplementaryCoordinates(vertex, this)
+    patchComplementary(main, evaluate, unlit)
+}
+
+internal val complementaryIntegrated = IrisMaterialAdapter(
+    "complementary_integrated", COMPLEMENTARY, COMPLEMENTARY, "color1",
+    { "DoLighting" in it && "GetCustomMaterials" !in it },
+) { _, main, evaluate, unlit ->
+    integratedMaterial(main, evaluate, unlit)
+}
+
+/** All passes in one material use the same validated pack convention. */
+internal fun ShaderPatchScope.irisMaterial(
+    program: String, code: ShaderGraphCode, shadow: Boolean, adapter: IrisMaterialAdapter,
+) {
     require(listOf(GEOMETRY, TESS_CONTROL, TESS_EVALUATION).none { hasStage(program, it) }) {
         "Material varyings require a direct vertex-to-fragment interface"
     }
     val vertex = stage(program, VERTEX)
     val fragment = stage(program, FRAGMENT)
     val main = fragment.function("main", emptyList())
-    val host = when {
-        shadow -> fragment.shadowHost(main)
-        main.calls("GetMaterials").isNotEmpty() -> BSL
-        main.calls("GetCustomMaterials").isNotEmpty() -> COMPLEMENTARY
-        else -> error("No supported entity material decoder in $program")
-    }
+    val host = if (shadow) adapter.shadow else adapter.entity
     require(fragment.hasDeclaration("sampler2D", host.sampler) && fragment.hasDeclaration("vec2", "texCoord"))
     require(fragment.hasDeclaration("vec4", host.tint) && vertex.hasDeclaration("vec4", host.tint))
     require(vertex.hasDeclaration("vec2", "texCoord"))
     val evaluate = vertex.materialInputs(fragment, code, host, shadow)
     if (shadow) {
-        main.patchShadow(host, evaluate)
+        main.patchShadow(host, adapter.shadowColor, evaluate)
         return
     }
 
     val unsupported = code.explicitFields.intersect(setOf("Coat", "CoatRoughness", "IOR"))
     require(unsupported.isEmpty()) { "Unsupported material fields: ${unsupported.joinToString()}" }
+    adapter.decode(fragment, vertex, main, evaluate, code.shading == ShaderNodeLibrary.UNLIT)
+}
+
+private fun GlslStage.modelBasis(vertex: GlslStage) {
     for (name in listOf("normal", "tangent", "binormal")) {
-        require(fragment.hasDeclaration("vec3", name)) { "Missing entity basis vector $name" }
+        require(hasDeclaration("vec3", name)) { "Missing entity basis vector $name" }
     }
     require(vertex.hasDeclaration("vec4", "at_tangent"))
-    vertex.function("main").calls("cross").filter {
+    val bitangent = vertex.function("main").calls("cross").filter {
         it.arguments.size == 2 && it.arguments[0].references("at_tangent").size == 1 &&
             it.arguments[1].references("gl_Normal").size == 1
     }.unique("entity bitangent orientation")
-    val unlit = code.shading != ShaderNodeLibrary.PRINCIPLED
-    when (host) {
-        BSL -> fragment.patchBsl(main, evaluate, unlit)
-        COMPLEMENTARY -> fragment.patchComplementary(main, evaluate, unlit)
-        else -> error("Unexpected entity shader")
-    }
-}
-
-private data class EntityHost(val sampler: String, val tint: String)
-private val BSL = EntityHost("texture", "color")
-private val COMPLEMENTARY = EntityHost("tex", "glColor")
-private val BSL_SHADOW = EntityHost("tex", "color")
-
-private fun GlslStage.shadowHost(main: GlslFunction): EntityHost = when {
-    hasDeclaration("vec4", "glColor") && main.localInitializers("color1").isNotEmpty() -> COMPLEMENTARY
-    hasDeclaration("vec4", "color") && main.localInitializers("albedo").isNotEmpty() -> BSL_SHADOW
-    else -> error("Unsupported entity shadow program")
+    val (tangent, normal) = bitangent.arguments
+    bitangent.replace("cross(${normal.source}, ${tangent.source})")
 }
 
 /** Offsets and graph inputs use camera view space even when the host projects into a shadow map. */
@@ -115,8 +137,7 @@ private fun GlslStage.materialInputs(
     }
 }
 
-private fun GlslFunction.patchShadow(host: EntityHost, evaluate: (String, String) -> String) {
-    val name = if (host == COMPLEMENTARY) "color1" else "albedo"
+private fun GlslFunction.patchShadow(host: EntityHost, name: String, evaluate: (String, String) -> String) {
     val sample = localInitializers(name).unique("entity shadow color")
     sample.requireSample(host, "texCoord")
     sample.after("""
@@ -126,7 +147,7 @@ private fun GlslFunction.patchShadow(host: EntityHost, evaluate: (String, String
     """.trimIndent())
 }
 
-private fun GlslExpression.requireSample(host: EntityHost, uv: String): GlslCall =
+internal fun GlslExpression.requireSample(host: EntityHost, uv: String): GlslCall =
     calls().filter {
         it.name in setOf("texture2D", "texture2DLod", "texture2DGradARB", "texture", "textureLod", "textureGrad") &&
             it.arguments.size >= 2 && it.arguments[0].referenceName == host.sampler &&
@@ -143,7 +164,8 @@ private fun GlslStage.patchBsl(main: GlslFunction, evaluate: (String, String) ->
     require(function("GetMaterials").parameterTypes == listOf(
         "float", "float", "float", "float", "float", "float", "float", "vec3", "vec2", "vec2", "vec2",
     ))
-    require(main.call("GetLighting").arguments.first().references("albedo").size == 1)
+    val light = main.call("GetLighting")
+    require(light.arguments.first().references("albedo").size == 1)
     val base = main.localInitializers("albedo").unique("entity albedo")
     require(base.references("color").size == 1)
     base.before("vec4 he_Texel;")
@@ -176,7 +198,7 @@ private fun GlslStage.patchBsl(main: GlslFunction, evaluate: (String, String) ->
         emission = 0.0;
         subsurface = 0.0;
         ao = clamp(he_Surface.occlusion, 0.0, 1.0);
-        normalMap = he_Surface.normal * vec3(1.0, -1.0, 1.0);
+        normalMap = he_Surface.normal;
     """.trimIndent())
     val linear = main.assignmentValues("albedo", "rgb")
     val decoded = linear.filter { it.calls("pow").isNotEmpty() && it.references("albedo").isNotEmpty() }
@@ -186,7 +208,8 @@ private fun GlslStage.patchBsl(main: GlslFunction, evaluate: (String, String) ->
         .unique("Fresnel attenuation")
     val highlights = main.calls("GetSpecularHighlight")
     val finalLight = if (highlights.isEmpty()) diffuse else highlights.unique("entity highlight")
-    finalLight.after(if (unlit) "albedo.rgb = he_Unlit + he_Surface.emission;" else "albedo.rgb += he_Surface.emission;")
+    val radiance = modelRadiance(light, "newNormal", unlit)
+    finalLight.after(if (unlit) "albedo.rgb = he_Unlit + $radiance;" else "albedo.rgb += $radiance;")
 }
 
 /** Keep the host's mask encoder. Both supported entity decoders derive reflection and GGX inputs from it. */
@@ -214,14 +237,22 @@ private fun GlslStage.patchComplementary(main: GlslFunction, evaluate: (String, 
     main.deferEntityCoverage(call)
 
     val mapped = decoder.assignmentValues("normalM").filter {
-        it.references("tbnMatrix").isNotEmpty() && it.calls("normalize").isNotEmpty()
+        it.references("normalM").size == 1 && it.references("tbnMatrix").size == 1 && it.calls("normalize").size == 1
     }.unique("entity tangent-to-view normal transform")
-    mapped.before("""
+    val slopes = decoder.calls("GetParallaxSlopeNormal")
+    val tangentInput = if (slopes.isEmpty()) mapped else {
+        val slope = slopes.unique("parallax slope")
+        val beforeTransform = mapped.blockStatements.takeWhile { !it.contains(mapped) }
+        val guard = beforeTransform.filter { it.contains(slope) }.unique("parallax slope guard")
+        require(guard.assignmentValues("normalM").single().references("slopeNormal").size == 1)
+        requireNotNull(guard.condition)
+    }
+    tangentInput.before("""
         he_Surface = ${evaluate("texCoordM", "he_Texel")};
         if (he_Surface.alpha < he_Surface.cutoff) discard;
         color = vec4(sqrt(max(he_Surface.baseColor, vec3(0.0))), he_Surface.alpha);
+        normalM = he_Surface.normal;
     """.trimIndent())
-    mapped.replace("normalize((he_Surface.normal * vec3(1.0, -1.0, 1.0)) * tbnMatrix)")
     val specular = decoder.localInitializers("specularMap").unique("entity specular sample")
     require(specular.references("specular").size == 1)
     val masks = decoder.assignmentValues("materialMask").filter { it.references("specularMap").size == 1 }
@@ -234,9 +265,14 @@ private fun GlslStage.patchComplementary(main: GlslFunction, evaluate: (String, 
         emission = 0.0;
         color.rgb *= sqrt(clamp(he_Surface.occlusion, 0.0, 1.0));
     """.trimIndent())
+    finishComplementary(light, unlit)
+}
+
+internal fun GlslStage.finishComplementary(light: GlslCall, unlit: Boolean) {
     if (unlit) light.before("vec3 he_Unlit = color.rgb;")
     val lit = if (unlit) "he_Unlit" else "color.rgb"
-    light.after("color.rgb = sqrt(max($lit * $lit + he_Surface.emission, vec3(0.0)));")
+    val radiance = modelRadiance(light, "normalM", unlit)
+    light.after("color.rgb = sqrt(max($lit * $lit + $radiance, vec3(0.0)));")
 }
 
 /** Defer coverage until after parallax. Only replace the alpha test that guards this material decoder. */

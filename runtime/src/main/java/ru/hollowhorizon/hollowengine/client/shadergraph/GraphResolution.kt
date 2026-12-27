@@ -6,11 +6,9 @@ import ru.hollowhorizon.hollowengine.client.shadergraph.ShaderNodeLibrary.FUNCTI
 import ru.hollowhorizon.hollowengine.client.shadergraph.ShaderNodeLibrary.FUNCTION_INPUT
 import ru.hollowhorizon.hollowengine.client.shadergraph.ShaderNodeLibrary.JOIN_BUNDLE
 import ru.hollowhorizon.hollowengine.client.shadergraph.ShaderNodeLibrary.MATERIAL_OUTPUT
-import ru.hollowhorizon.hollowengine.client.shadergraph.ShaderNodeLibrary.PRINCIPLED
 import ru.hollowhorizon.hollowengine.client.shadergraph.ShaderNodeLibrary.PROPERTY
 import ru.hollowhorizon.hollowengine.client.shadergraph.ShaderNodeLibrary.REROUTE
 import ru.hollowhorizon.hollowengine.client.shadergraph.ShaderNodeLibrary.SEPARATE_BUNDLE
-import ru.hollowhorizon.hollowengine.client.shadergraph.ShaderNodeLibrary.UNLIT
 
 /** Samplers declared by child materials stay private to the graph that calls them. */
 internal class NestedSamplers(root: ShaderGraph) {
@@ -163,9 +161,8 @@ internal class GraphResolution(
         when (type) {
             ShaderType.TEXTURE -> GraphValue.engine(ShaderInput.MAIN_TEXTURE, caller ?: node.id)
             ShaderType.BUNDLE, ShaderType.BSDF -> GraphValue(type)
-            else -> GraphValue(type) { stage ->
-                val slot = if (caller == null) stage.preview?.read(node.id, name, type) else null
-                slot ?: shaderLiteral(type, default)
+            else -> GraphValue.literal(type, default) { stage ->
+                if (caller == null) stage.preview?.read(node.id, name, type) else null
             }
         }
 
@@ -176,7 +173,7 @@ internal class GraphResolution(
             return GraphValue.bundle(values, open = open, labels = fields.labels())
         }
         if (field.type == ShaderType.TEXTURE) return GraphValue.engine(ShaderInput.MAIN_TEXTURE, "input")
-        return GraphValue(field.type) { shaderLiteral(field.type, field.default) }
+        return GraphValue.literal(field.type, field.default)
     }
 
     private fun List<ShaderSocket>.labels() = filter { it.label.isNotBlank() }.associate { it.name to it.label }
@@ -206,7 +203,7 @@ internal class GraphResolution(
             inputs[node.id to pin.name] = value
             pin.name to value
         }
-        val result = when (node.type) {
+        val result = if (kind.shading != null) shade(node, args) else when (node.type) {
             COMBINE_BUNDLE -> mapOf("Bundle" to GraphValue.bundle(args, labels = node.fields.labels()))
             JOIN_BUNDLE -> join(node, args.values)
             SEPARATE_BUNDLE -> separate(node, args.getValue("Bundle"))
@@ -216,7 +213,6 @@ internal class GraphResolution(
             }
             FUNCTION_CALL -> call(node, args)
             BASE_SURFACE -> mapOf("Surface" to GraphValue.bundle(baseSurfaceInputs.mapValues { GraphValue.engine(it.value, caller ?: node.id) }))
-            PRINCIPLED, UNLIT -> shade(node, args)
             REROUTE -> mapOf(ShaderNodeLibrary.REROUTE_OUTPUT to args.getValue(ShaderNodeLibrary.REROUTE_INPUT))
             PROPERTY if caller != null -> {
                 val name = node.options["property"]
@@ -273,7 +269,7 @@ internal class GraphResolution(
                 existing != null -> converted(existing, default.type, node, key) ?: default
                 else -> default
             }
-            fields[key] = if (node.options["color_space"] == "srgb" && (key == "BaseColor" || key == "Emission")) {
+            fields[key] = if (node.options["color_space"] == "srgb" && kind(node).input(node, key)?.color == true) {
                 GraphValue(field.type) { stage ->
                     val expression = field.code(stage)
                     if (stage.linearColor) {
@@ -349,7 +345,12 @@ internal class GraphResolution(
                 ShaderType.FLOAT
             } else pinType.fixed ?: dynamic
             val id = "sg_${prefix}${index.getValue(node.id)}_${outputIdentifier(output.name)}"
-            result[output.name] = GraphValue(type) { stage ->
+            val scalar = when {
+                type != ShaderType.FLOAT -> null
+                kind.id == PROPERTY -> graph.property(node.options["property"].orEmpty())?.let(ShaderScalar::Property)
+                else -> output.forwarded?.let { args[it.name]?.scalar }
+            }
+            result[output.name] = GraphValue(type, scalar = scalar) { stage ->
                 if (stage.vertex && kind.fragmentOnly) stage.diagnostics += ShaderDiagnostic(ShaderProblem.FRAGMENT_ONLY_IN_VERTEX, owner)
                 stage.libraries += kind.libraries
                 if (kind.id == PROPERTY) stage.properties += node.options["property"].orEmpty()

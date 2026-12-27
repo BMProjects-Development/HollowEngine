@@ -27,6 +27,8 @@ data class PbrMaterial(
     val clipTime: Float? = null,
     internal val clipClock: ClipClock? = null,
     internal val maps: Map<String, ModelTexture> = surface.auxiliaryMaps(normalTexture, specularTexture),
+    /** Texture pixels are client-only. An inferred blend mode must stay out of replicated overrides. */
+    internal val blendFromTexture: Boolean = false,
 ) {
     val isTranslucent: Boolean get() = blend != MaterialBlend.OPAQUE
 
@@ -36,8 +38,17 @@ data class PbrMaterial(
             ?: surface.textures - ModelProperties.ALBEDO),
     )
 
+    private var lastSample: PbrMaterial? = null
+
+    private fun sampleTime(): PbrMaterial {
+        val clock = clipClock ?: return this
+        val seconds = clock.seconds
+        return lastSample?.takeIf { it.clipTime == seconds }
+            ?: copy(clipTime = seconds, clipClock = null).also { lastSample = it }
+    }
+
     internal fun forDraw(opacity: Float, wireframe: Boolean): PbrMaterial {
-        val sampled = if (clipClock == null) this else copy(clipTime = clipClock.seconds, clipClock = null)
+        val sampled = sampleTime()
         val material = if (wireframe) sampled.withTexture(ModelTexture.MISSING) else sampled
         if (opacity >= 1f) return material
         val faded = color.mulAlpha(opacity)
@@ -56,6 +67,9 @@ data class PbrMaterial(
         val MISSING_SPECULAR = "$MODID:default_specular_map".rl
     }
 }
+
+internal fun ModelTexture?.hasNormalMap(): Boolean =
+    this != null && !(this is ModelTexture.Resource && location == PbrMaterial.MISSING_NORMAL)
 
 /** Resolve asset names once. Animated textures and player skin presets still supply their current GL ID. */
 internal fun MaterialSpec.auxiliaryMaps(normal: ResourceLocation, specular: ResourceLocation): Map<String, ModelTexture> =

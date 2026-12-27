@@ -4,6 +4,8 @@ import ru.hollowhorizon.hollowengine.client.models.internal.animations.Animation
 import ru.hollowhorizon.hollowengine.client.models.bedrock.MolangDefaults
 import ru.hollowhorizon.hollowengine.client.models.internal.rendering.StaticGeometry
 import ru.hollowhorizon.hollowengine.common.utils.math.Bounds3f
+import java.util.IdentityHashMap
+import java.util.UUID
 
 /**
  * A model as it came out of a loader: the node hierarchy, its materials and its animation clips.
@@ -20,7 +22,16 @@ data class Model(
     val textureContents: List<ModelTexture> = emptyList(),
     val molangDefaults: MolangDefaults = MolangDefaults.EMPTY,
 ) {
-    internal val materialSlots by lazy { ModelMaterialSlots(this) }
+    internal val importedMaterials by lazy { indexMaterials() }
+    internal val materialNames by lazy { importedMaterials.values.mapIndexed { index, material -> material.importName(index) } }
+
+    private val materialIds by lazy {
+        IdentityHashMap<PbrMaterial, UUID>().apply {
+            for ((id, source) in importedMaterials) put(source, id)
+        }
+    }
+
+    internal fun materialId(source: PbrMaterial): UUID = materialIds.getValue(source)
 
     /** Clips by name, which is how a layer names the animation it plays. */
     val animationsByName: Map<String, AnimationClip> by lazy { animations.associateBy { it.name } }

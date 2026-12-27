@@ -20,6 +20,22 @@ import kotlin.test.assertTrue
 /** The controller over a material graph, the way the editor drives it. */
 class GraphEditorControllerTest {
     @Test
+    fun `only bundles keep ribbon links on both sides of a reroute and during a drag`() {
+        val original = ShaderNodeLibrary.defaultSurface()
+        val graph = original.withReroute(original.links.first(), "turn", -330f, 0f)
+        val model = Fixture(graph).controller.model
+        val links = model.scene.links
+        assertEquals(original.links.size + 1, links.size)
+        for (link in links) {
+            val bundle = link.from.node == "base" || link.from.node == "turn"
+            val style = if (bundle) GraphLinkStyle.RIBBON else GraphLinkStyle.WIRE
+            assertEquals(style, link.style)
+            assertEquals(style, model.linkStyle(link.from))
+            assertEquals(style, model.linkStyle(link.to))
+        }
+    }
+
+    @Test
     fun `resizing a fitted canvas follows the graph until the user moves the view`() {
         val view = GraphViewState()
         val bounds = GraphRect(-500f, -250f, 1000f, 500f)
@@ -216,7 +232,7 @@ class GraphEditorControllerTest {
             val graph = document.graph
             val code = ShaderGraphCompiler.compile(graph)
             val boxes = graph.nodes.associate { node ->
-                node.id to ShaderNodeLayout.of(graph, node, checkNotNull(ShaderNodeTypes.of(node.type)), code.types)
+                node.id to ShaderNodeLayout.of(graph, node, checkNotNull(ShaderNodeTypes.of(node)), code.types)
             }
             controller.model =
                 ShaderGraphEditorModel(document, code, ShaderGraphScene.of(graph, boxes), controller::select)

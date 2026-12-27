@@ -30,6 +30,7 @@ import ru.hollowhorizon.hollowengine.client.models.internal.rendering.ModelRende
 import ru.hollowhorizon.hollowengine.client.models.internal.rendering.hasDisplacedMeshes
 import ru.hollowhorizon.hollowengine.client.render.lighting.SceneLightCollector
 import ru.hollowhorizon.hollowengine.client.render.lighting.SceneLights
+import ru.hollowhorizon.hollowengine.client.render.lighting.SkyLight
 import ru.hollowhorizon.hollowengine.client.render.lighting.hasLightSources
 import ru.hollowhorizon.hollowengine.client.scene.ClientModelPoseModel
 import ru.hollowhorizon.hollowengine.client.scene.ClientSceneContext
@@ -114,8 +115,16 @@ object RenderManager {
     fun onRenderInstanced(event: RenderLevelStageEvent) {
         when (event.stage) {
             RenderStage.AFTER_ENTITIES, RenderStage.AFTER_LEVEL -> {
-                InstanceBatchManager.flush()
-                InstanceBatchManager.clear()
+                val view = WorldViews.current
+                try {
+                    if (event.stage == RenderStage.AFTER_ENTITIES && !isShadowPass) {
+                        view.reflections.prepare(view, RenderSystem.getProjectionMatrix())
+                    }
+                    InstanceBatchManager.flush()
+                } finally {
+                    view.reflections.invalidate()
+                    InstanceBatchManager.clear()
+                }
             }
 
             else -> Unit
@@ -153,7 +162,8 @@ object RenderManager {
         for ((scene, space) in scenes) {
             if (scene.hasLightSources) sources.collect(scene, space)
         }
-        SceneLights.publish(viewMatrix, sources)
+        val sky = if (view.visibility.world) Minecraft.getInstance().level?.let { SkyLight.capture(it, eye, partialTick) } else null
+        SceneLights.publish(viewMatrix, sources, sky)
     }
 
     /**

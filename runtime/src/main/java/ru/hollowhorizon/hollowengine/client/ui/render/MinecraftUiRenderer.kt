@@ -2196,8 +2196,7 @@ class MinecraftUiRenderer {
             val xOffset = rect.x + rect.width / 2f + view.offsetX
             val yOffset = rect.y + rect.height + view.offsetY
             POSE_STACK.translate(xOffset.toDouble(), yOffset.toDouble(), 0.0)
-            val fit = min(rect.width / entity.bbWidth, rect.height / entity.bbHeight) * 0.92f
-            val scale = fit * view.zoom.coerceAtLeast(0.01f)
+            val scale = view.scale(rect.width, rect.height, entity.bbWidth, entity.bbHeight)
             POSE_STACK.scale(scale, scale, -scale)
             POSE_STACK.mulPose(Axis.ZP.rotationDegrees(-180f))
             if (view.pitch != 0f) POSE_STACK.mulPose(Axis.XP.rotationDegrees(view.pitch))

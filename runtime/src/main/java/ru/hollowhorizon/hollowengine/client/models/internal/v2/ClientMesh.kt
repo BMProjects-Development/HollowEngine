@@ -35,7 +35,8 @@ import ru.hollowhorizon.hollowengine.client.models.internal.Model as AssetModel
  * The world and scene viewport share model programs. VFX meshes keep their own batches.
  */
 internal class ClientMesh : Mesh(), Renderable {
-    internal val binding = MeshMaterialBinding()
+    private var localBinding: MeshMaterialBinding? = null
+    internal fun materialBinding() = localBinding ?: MeshMaterialBinding().also { localBinding = it }
     private var cachedMount: ClientModelMount? = null
     private var cachedBuildVersion = -1
     private var cachedExternalModel: AssetModel? = null
@@ -53,12 +54,12 @@ internal class ClientMesh : Mesh(), Renderable {
         }
 
     override fun onEnable() {
-        binding.invalidate()
+        localBinding = null
         notifyMountAppearance()
     }
 
     override fun onChanged(paths: Set<SchemaPath>) {
-        binding.invalidate()
+        localBinding = null
         if (paths.any { it.rootField?.name == "source" }) invalidateSurface()
         notifyMountAppearance()
     }

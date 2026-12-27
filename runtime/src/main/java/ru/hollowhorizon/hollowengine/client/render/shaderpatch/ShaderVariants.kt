@@ -6,31 +6,58 @@ import ru.hollowhorizon.hollowengine.LOGGER
 import ru.hollowhorizon.hollowengine.bridge.client.ShaderBindingHolder
 import ru.hollowhorizon.hollowengine.client.models.internal.PbrMaterial
 import ru.hollowhorizon.hollowengine.client.models.internal.rendering.StaticGeometry
-import ru.hollowhorizon.hollowengine.client.utils.shouldOverrideShaders
-import ru.hollowhorizon.hollowengine.fabric.internal.IrisHelper
 import ru.hollowhorizon.hollowengine.client.shadergraph.ShaderGraphsChangedEvent
 import ru.hollowhorizon.hollowengine.client.shadergraph.ShaderMaterials
 import ru.hollowhorizon.hollowengine.client.shadergraph.ShaderTarget
+import ru.hollowhorizon.hollowengine.client.utils.shouldOverrideShaders
+import ru.hollowhorizon.hollowengine.fabric.internal.IrisHelper
+import java.util.EnumMap
 import java.util.IdentityHashMap
 
 class ShaderVariantProgram internal constructor(
     val shader: ShaderInstance,
     val bindings: ShaderBindings,
     internal val material: MaterialWriter? = null,
-)
+) {
+    internal fun live() = takeIf { shader.id == bindings.program }
+}
+
+internal class ModelPrograms(private val base: ShaderVariantProgram, private val batch: ShaderVariantProgram?) {
+    val single get() = base.live()
+    val instanced get() = batch?.live()
+}
 
 /** Render-thread ownership is tied to the renderer or pipeline, including dedicated preview pipelines. */
 object ShaderVariants {
+    /** Resolve extension-facing names at publication. Draws only look up a graph and its pass. */
+    private class Installed(path: String, programs: Map<String, ShaderVariantProgram>) {
+        val names = programs.keys
+        val passes = EnumMap<ModelPass, ModelPrograms>(ModelPass::class.java)
+
+        init {
+            for (pass in ModelPass.entries) {
+                val single = programs[pass.variant(path, false)] ?: continue
+                passes[pass] = ModelPrograms(single, programs[pass.variant(path, true)])
+            }
+        }
+    }
+
     private class Pipeline(
         val programs: MutableMap<String, ShaderVariantProgram>,
         val release: (ShaderInstance) -> Unit,
-        val materials: MaterialPipeline,
+        val materials: MaterialPipeline?,
         val compile: (ShaderVariant) -> ShaderVariantProgram,
     ) {
-        val installed = mutableMapOf<String, Set<String>>()
+        val installed = mutableMapOf<String, Installed>()
+        val readsScene: (PbrMaterial) -> Boolean = { material ->
+            val pass = installed[material.surface.graph]?.passes?.get(ModelPass.OPAQUE)
+            pass?.single?.material?.readsScene?.invoke(material) == true
+        }
 
         fun rebuild(paths: Set<String>?) {
+            if (materials == null) return
             val changed = paths ?: (installed.keys + ShaderMaterials.graphs.keys)
+            val retired = mutableListOf<ShaderVariantProgram>()
             for (path in changed) {
                 if (!ShaderMaterials.isGraph(path, ShaderTarget.SURFACE)) continue
                 val graph = ShaderMaterials.read(path)
@@ -40,13 +67,13 @@ object ShaderVariants {
                     LOGGER.warn("Material {} failed to compile", path, failure)
                     emptyMap()
                 }
-                val retired = installed.remove(path).orEmpty().mapNotNull(programs::remove)
+                installed.remove(path)?.names?.mapNotNullTo(retired, programs::remove)
                 if (next.isNotEmpty()) {
-                    installed[path] = next.keys
+                    installed[path] = Installed(path, next)
                     publish(next)
                 }
-                dispose(retired)
             }
+            dispose(retired)
         }
 
         fun publish(next: Map<String, ShaderVariantProgram>) {
@@ -72,6 +99,7 @@ object ShaderVariants {
     internal fun writer(shader: ShaderInstance) = writers[shader]
 
     private val pipelines = IdentityHashMap<Any, Pipeline>()
+    internal val vanillaSceneReader get() = pipelines[Minecraft.getInstance().gameRenderer]?.readsScene
 
     init {
         ShaderGraphsChangedEvent.register { event ->
@@ -79,7 +107,7 @@ object ShaderVariants {
         }
     }
 
-    internal fun model(material: PbrMaterial, instanced: Boolean): ShaderVariantProgram? {
+    internal fun model(material: PbrMaterial): ModelPrograms? {
         val shadow = IrisHelper.isShadowRendering()
         val iris = shadow || shouldOverrideShaders()
         val backend = if (iris) ShaderBackend.IRIS else ShaderBackend.VANILLA
@@ -88,29 +116,29 @@ object ShaderVariants {
             iris && material.isTranslucent -> ModelPass.TRANSLUCENT
             else -> ModelPass.OPAQUE
         }
-        return get(backend, pass.variant(material.surface.graph, instanced))
+        return pipeline(backend)?.installed?.get(material.surface.graph)?.passes?.get(pass)
     }
 
-    operator fun get(backend: ShaderBackend, name: String): ShaderVariantProgram? {
+    operator fun get(backend: ShaderBackend, name: String) = pipeline(backend)?.programs?.get(name)?.live()
+
+    private fun pipeline(backend: ShaderBackend): Pipeline? {
         val owner = when (backend) {
             ShaderBackend.VANILLA -> Minecraft.getInstance().gameRenderer
             ShaderBackend.IRIS -> if (IrisHelper.hasIris) IrisHelper.currentPipeline() else null
             ShaderBackend.SODIUM -> null
         }
-        val variant = pipelines[owner]?.programs?.get(name) ?: return null
-        return variant.takeIf { it.shader.id == it.bindings.program }
+        return pipelines[owner]
     }
 
     internal fun install(
         owner: Any,
         plan: ShaderPipelinePlan,
-        materials: MaterialPipeline,
         release: (ShaderInstance) -> Unit,
         compile: (ShaderVariant) -> ShaderVariantProgram,
     ) {
         val programs = plan.link({ release(it.shader) }, compile)
         clear(owner)
-        val pipeline = Pipeline(programs.toMutableMap(), release, materials, compile)
+        val pipeline = Pipeline(programs.toMutableMap(), release, plan.materials, compile)
         pipelines[owner] = pipeline
         pipeline.rebuild(null)
     }

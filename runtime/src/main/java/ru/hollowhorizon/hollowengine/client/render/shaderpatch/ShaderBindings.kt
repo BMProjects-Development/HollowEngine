@@ -17,6 +17,8 @@ internal class HostSamplers(
     val assignments: Map<Int, Int> = emptyMap(),
     val afterApply: Runnable? = null,
 ) {
+    fun occupiedUnits(): MutableSet<Int> = reserved.toMutableSet().apply { addAll(assignments.values) }
+
     companion object {
         fun sequential(locations: List<Int>) = HostSamplers(
             assignments = locations.withIndex().associate { it.value to it.index },
@@ -37,6 +39,7 @@ class ShaderBindings private constructor(
         (if (input.attribute) attributes else uniforms).getValue(input.name).location
 
     fun attributeLocation(name: String) = attributes[name]?.location ?: -1
+    internal val activeUniforms get() = uniforms.keys
     fun attributeLocation(name: String, alias: String) = attributes[name]?.location ?: attributeLocation(alias)
     fun uniformLocation(name: String) = uniforms.getValue(name).location
     fun textureUnit(sampler: ShaderSampler) = textureUnit(sampler.name)
@@ -66,7 +69,7 @@ class ShaderBindings private constructor(
         ): ShaderBindings {
             val inputs = resources.filterIsInstance<ShaderInput>()
             val samplers = inputs.filterIsInstance<ShaderSampler>().mapTo(linkedSetOf(), ShaderInput::name)
-            val reserved = (host.reserved + host.assignments.values).toMutableSet()
+            val reserved = host.occupiedUnits()
             val uniforms = linkedMapOf<String, ProgramInput>()
             val attributes = linkedMapOf<String, ProgramInput>()
             MemoryStack.stackPush().use { stack ->
@@ -100,7 +103,8 @@ class ShaderBindings private constructor(
             }
             val capacity = if (samplers.isEmpty()) 0 else glGetInteger(GL_MAX_COMBINED_TEXTURE_IMAGE_UNITS)
             val maxBufferTexels = if (samplers.isEmpty()) 0 else glGetInteger(GL_MAX_TEXTURE_BUFFER_SIZE)
-            return validate(program, inputs, uniforms, attributes, capacity, reserved, maxBufferTexels, host.afterApply)
+            val inactive = resources.filterIsInstance<MaterialBindings>().singleOrNull()?.inactiveInputs(uniforms.keys).orEmpty()
+            return validate(program, inputs - inactive, uniforms, attributes, capacity, reserved, maxBufferTexels, host.afterApply)
         }
 
         internal fun validate(
@@ -108,7 +112,7 @@ class ShaderBindings private constructor(
             capacity: Int, reserved: Set<Int>, maxBufferTexels: Int, hostUpdate: Runnable? = null,
         ): ShaderBindings {
             val units = linkedMapOf<String, Int>()
-            var unit = capacity - 1
+            var unit = 0
             for (input in inputs) {
                 val slot = (if (input.attribute) attributes else uniforms)[input.name]
                 require(slot != null && slot.location >= 0) { "Missing required shader input $input" }
@@ -121,9 +125,9 @@ class ShaderBindings private constructor(
                     }
                 }
                 if (input is ShaderSampler && input.name !in units) {
-                    while (unit >= 0 && unit in reserved) unit--
-                    require(unit >= 0) { "No texture unit available for $input" }
-                    units[input.name] = unit--
+                    while (unit < capacity && unit in reserved) unit++
+                    require(unit < capacity) { "No texture unit available for $input" }
+                    units[input.name] = unit++
                 }
             }
             return ShaderBindings(program, uniforms, attributes, units, maxBufferTexels, hostUpdate)

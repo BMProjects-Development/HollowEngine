@@ -7,6 +7,45 @@ import kotlin.test.*
 
 class ShaderGraphAssetsTest {
     @Test
+    fun `editing presentation preserves mesh caches and independent graph analyses`() {
+        val edited = "test:catalog/edited.material"
+        val independent = "test:catalog/independent.material"
+        val graph = ShaderNodeLibrary.defaultPbr()
+        try {
+            ShaderMaterials.changed(edited, graph)
+            ShaderMaterials.changed(independent, graph)
+            val programs = ShaderMaterials.programVersion
+            val presentation = ShaderMaterials.version
+            val cached = assertNotNull(ShaderMaterials.inspect(independent))
+            val moved = graph.copy(nodes = graph.nodes.map { it.copy(x = it.x + 10f) })
+            ShaderMaterials.changed(edited, moved)
+            assertNotSame(presentation, ShaderMaterials.version)
+            assertSame(programs, ShaderMaterials.programVersion)
+            assertEquals(moved, ShaderMaterials.read(edited))
+            ShaderMaterials.changed(edited, moved.withValue("pbr", "IOR", listOf(1.33f)))
+            assertNotSame(programs, ShaderMaterials.programVersion)
+            assertSame(cached, ShaderMaterials.inspect(independent))
+        } finally {
+            ShaderMaterials.changed(edited, null)
+            ShaderMaterials.changed(independent, null)
+        }
+    }
+
+    @Test
+    fun `moving canvas nodes keeps previews while changing a value or preview mode refreshes them`() {
+        val graph = ShaderNodeLibrary.defaultPbr()
+        val doc = HollowIdeShaderGraphDocument("test.material", ShaderGraphFormat.write(graph).encodeToByteArray())
+        val first = doc.previewRevision
+        doc.edit { it.copy(nodes = it.nodes.map { node -> node.copy(x = node.x + 20f) }) }
+        assertEquals(first, doc.previewRevision)
+        doc.edit { it.withPreview("pbr", true) }
+        val second = doc.previewRevision
+        assertNotEquals(first, second)
+        doc.edit { it.withValue("pbr", "IOR", listOf(1.33f)) }
+        assertNotEquals(second, doc.previewRevision)
+    }
+
+    @Test
     fun `a graph document keeps the target of its path when created or reopened`() {
         for (target in ShaderTarget.entries) {
             val path = "assets/test/materials/example${target.extension}"

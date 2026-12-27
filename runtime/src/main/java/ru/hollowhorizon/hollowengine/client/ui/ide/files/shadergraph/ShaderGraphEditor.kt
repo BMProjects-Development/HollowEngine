@@ -43,12 +43,11 @@ internal fun ShaderGraphEditor(file: HollowIdeOpenFile) {
     val graph = document.graph
     val hints = state.context?.hints.orEmpty()
     val catalog = if (graph.functionPaths.isEmpty()) null else ShaderMaterials.version
-    val code = remember(document, document.revision, ShaderNodeTypes.revision, catalog, hints) {
+    val code = remember(document, document.previewRevision, ShaderNodeTypes.revision, catalog, hints) {
         ShaderGraphCompiler.compile(graph, hints = hints)
     }
     val diagnostics = code.diagnostics + listOfNotNull(previewError)
     val problems = diagnostics.filter { it.node != null }.groupBy { it.node!! }
-    SideEffect { previews.show(graph, code, hints) }
 
     // A group taken apart, from the inspector or by undo, leaves its nodes selected on their own.
     val selection = state.editor.selection.let { current ->
@@ -65,10 +64,17 @@ internal fun ShaderGraphEditor(file: HollowIdeOpenFile) {
 
     val all = LinkedHashMap<String, ShaderNodeBox>()
     graph.nodes.forEach { node ->
-        val shown = if (document.readOnly && node.id in state.localFolds) node.copy(collapsed = !node.collapsed) else node
+        val current = node.withCurrentDefaults()
+        val shown = if (document.readOnly && node.id in state.localFolds) current.copy(collapsed = !current.collapsed) else current
         ShaderNodeTypes.of(shown)?.let { all[node.id] = ShaderNodeLayout.of(graph, shown, it, code.types, !document.readOnly) }
     }
     val scene = ShaderGraphScene.of(graph, all)
+    SideEffect {
+        val visible = buildSet {
+            for ((id, box) in scene.boxes) if (box.preview > 0f) add(id)
+        }
+        previews.show(graph, code, hints, visible)
+    }
     val model = ShaderGraphEditorModel(document, code, scene) { controller.select(it) }
     controller.model = model
     val canvas = controller.canvas

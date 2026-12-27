@@ -3,7 +3,6 @@ package ru.hollowhorizon.hollowengine.client.vfx.render
 import com.mojang.blaze3d.pipeline.RenderTarget
 import com.mojang.blaze3d.platform.GlStateManager
 import com.mojang.blaze3d.systems.RenderSystem
-import ru.hollowhorizon.hollowengine.client.shadergraph.drawScreenQuad
 import com.mojang.blaze3d.vertex.DefaultVertexFormat
 import com.mojang.blaze3d.vertex.VertexFormat
 import net.minecraft.client.renderer.ShaderInstance
@@ -11,6 +10,8 @@ import org.joml.Matrix4f
 import org.joml.Vector3f
 import org.lwjgl.opengl.GL33
 import ru.hollowhorizon.hollowengine.HollowEngine
+import ru.hollowhorizon.hollowengine.client.render.plainUnpack
+import ru.hollowhorizon.hollowengine.client.shadergraph.drawScreenQuad
 import ru.hollowhorizon.hollowengine.client.vfx.render.VfxGlow.begin
 
 /**
@@ -30,6 +31,7 @@ object VfxGlow {
 
     /** The world and the editor preview draw into targets of different sizes in one frame; both stay. */
     private const val KEPT_CHAINS = 3
+    private val transparent = FloatArray(4)
 
     private val chains = object : LinkedHashMap<Long, GlowChain>(4, 0.75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Long, GlowChain>): Boolean =
@@ -39,11 +41,18 @@ object VfxGlow {
     private var current: GlowChain? = null
     private var warned = false
 
+    internal fun clear() {
+        current = null
+        chains.values.forEach(GlowChain::delete)
+        chains.clear()
+    }
+
     /**
      * Binds the glow surface for [frame], cleared and over its depth. Returns false when that cannot
      * be done, and [frame] is bound again.
      */
     fun begin(frame: RenderTarget): Boolean {
+        if (frame.depthTextureId <= 0 || frame.width <= 0 || frame.height <= 0) return false
         val chain = chains.getOrPut(frame.width.toLong() shl 32 or frame.height.toLong()) {
             GlowChain(frame.width, frame.height)
         }
@@ -58,7 +67,7 @@ object VfxGlow {
             frame.bindWrite(true)
             return false
         }
-        GL33.glClearBufferfv(GL33.GL_COLOR, 0, floatArrayOf(0f, 0f, 0f, 0f))
+        GL33.glClearBufferfv(GL33.GL_COLOR, 0, transparent)
         current = chain
         return true
     }
@@ -151,9 +160,11 @@ object VfxGlow {
 
         init {
             GlStateManager._bindTexture(texture)
-            GlStateManager._texImage2D(
-                GL33.GL_TEXTURE_2D, 0, GL33.GL_RGBA16F, width, height, 0, GL33.GL_RGBA, GL33.GL_FLOAT, null,
-            )
+            plainUnpack {
+                GlStateManager._texImage2D(
+                    GL33.GL_TEXTURE_2D, 0, GL33.GL_RGBA16F, width, height, 0, GL33.GL_RGBA, GL33.GL_FLOAT, null,
+                )
+            }
             GlStateManager._texParameter(GL33.GL_TEXTURE_2D, GL33.GL_TEXTURE_MIN_FILTER, GL33.GL_LINEAR)
             GlStateManager._texParameter(GL33.GL_TEXTURE_2D, GL33.GL_TEXTURE_MAG_FILTER, GL33.GL_LINEAR)
             GlStateManager._texParameter(GL33.GL_TEXTURE_2D, GL33.GL_TEXTURE_WRAP_S, GL33.GL_CLAMP_TO_EDGE)
