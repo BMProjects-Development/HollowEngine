@@ -4,22 +4,7 @@ import ru.hollowhorizon.hollowengine.api.schema.SchemaCopyable
 import ru.hollowhorizon.hollowengine.api.SchemaType
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
-
-/** How the color a surface wrote is mixed into what is already on screen. */
-@Serializable
-enum class VfxBlend {
-    /** No blending; the alpha channel only cuts holes. */
-    OPAQUE,
-
-    /** Ordinary alpha blending. The only mode that has to be sorted back to front. */
-    BLEND,
-
-    /** Adds light: fire, sparks, magic. */
-    ADDITIVE,
-
-    /** Multiplies what is behind: shadows, stains, darkening smoke. */
-    MULTIPLY;
-}
+import ru.hollowhorizon.hollowengine.common.models.MaterialBlend
 
 /** Where a surface takes its light from. */
 @Serializable
@@ -60,7 +45,7 @@ data class VfxUvRect(
 @SchemaType
 data class VfxMaterialSpec(
     val texture: String = DEFAULT_TEXTURE,
-    val blend: VfxBlend = VfxBlend.BLEND,
+    val blend: MaterialBlend = MaterialBlend.BLEND,
     val lighting: VfxLighting = VfxLighting.UNLIT,
     val cull: Boolean = false,
     val depthTest: Boolean = true,

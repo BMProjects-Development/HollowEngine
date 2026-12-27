@@ -16,10 +16,14 @@ import org.lwjgl.opengl.GL33
 import ru.hollowhorizon.hollowengine.HollowEngine
 import ru.hollowhorizon.hollowengine.client.render.WorldViews
 import ru.hollowhorizon.hollowengine.client.models.internal.manager.HollowModelManager
-import ru.hollowhorizon.hollowengine.client.models.internal.manager.MaterialSources
+import ru.hollowhorizon.hollowengine.client.models.internal.ModelTexture
+import ru.hollowhorizon.hollowengine.client.shadergraph.ShaderGraphsChangedEvent
 import ru.hollowhorizon.hollowengine.client.shadergraph.ShaderMaterials
+import ru.hollowhorizon.hollowengine.client.shadergraph.ShaderTarget
+import ru.hollowhorizon.hollowengine.client.shadergraph.postInputs
 import ru.hollowhorizon.hollowengine.client.vfx.render.VfxShaders.surface
-import ru.hollowhorizon.hollowengine.common.utils.rl
+import ru.hollowhorizon.hollowengine.common.events.ClientOnly
+import ru.hollowhorizon.hollowengine.common.events.SubscribeEvent
 import ru.hollowhorizon.hollowengine.common.vfx.VfxMaterialSpec
 
 /**
@@ -62,8 +66,7 @@ internal object VfxMaterialStates {
         RenderSystem.enableCull()
     }
 
-    fun texture(location: String): Int =
-        Minecraft.getInstance().textureManager.getTexture(MaterialSources.resolveTexture(location) ?: location.rl).id
+    fun texture(location: String): Int = (ModelTexture.parse(location) ?: ModelTexture.MISSING).textureId()
 
     /** Binds what every shader of a surface may sample besides its texture: light and the scene. */
     fun bindCommonSamplers(shader: ShaderInstance, texture: Int) {
@@ -124,6 +127,7 @@ internal fun VfxMaterialSpec.effectiveGlow(): Float = when {
 /**
  * The core shaders effects name in their materials and post effects, loaded on first use.
  */
+@ClientOnly
 object VfxShaders {
     private val loaded = HashMap<Pair<String, VertexFormat>, ShaderInstance?>()
 
@@ -136,11 +140,23 @@ object VfxShaders {
         if (VfxGraphMaterials.isGraph(location)) VfxGraphMaterials.program(location, surface) else get(location, surface.format)
 
     /** What a post effect naming [location] draws the frame with: a core shader, or a post effect graph. */
-    fun post(location: String): ShaderInstance? =
-        if (VfxGraphMaterials.isGraph(location)) ShaderMaterials.postProgram(location) else get(location, DefaultVertexFormat.POSITION_TEX)
+    fun post(location: String, hasDepth: Boolean): ShaderInstance? {
+        if (!VfxGraphMaterials.isGraph(location)) return get(location, DefaultVertexFormat.POSITION_TEX)
+        if (!ShaderMaterials.isGraph(location, ShaderTarget.POST)) return null
+        val inputs = ShaderMaterials.code(location)?.inputs ?: return null
+        val unavailable = inputs - postInputs(inputs, color = true, depth = hasDepth, node = true)
+        if (unavailable.isNotEmpty()) {
+            ShaderMaterials.warn(location, "Unavailable inputs: ${unavailable.joinToString()}")
+            return null
+        }
+        return ShaderMaterials.postProgram(location)
+    }
 
-    fun invalidate(location: String) {
-        VfxShaderDeclarations.invalidate(location)
+    @SubscribeEvent
+    fun onShaderGraphsChanged(event: ShaderGraphsChangedEvent) {
+        val paths = event.paths ?: return
+        paths.forEach(VfxShaderDeclarations::invalidate)
+        if (paths.none { ShaderMaterials.isGraph(it, ShaderTarget.SURFACE) }) return
         VfxQuadRenderer.invalidate()
         VfxMeshRenderer.invalidate()
     }
@@ -215,7 +231,7 @@ internal class SceneTextureCopy : AutoCloseable {
         GlStateManager._glBindFramebuffer(GL33.GL_DRAW_FRAMEBUFFER, target.frameBufferId)
         GL33.glBlitFramebuffer(
             0, 0, width, height, 0, 0, width, height,
-            GL33.GL_COLOR_BUFFER_BIT or GL33.GL_DEPTH_BUFFER_BIT, GL33.GL_NEAREST,
+            GL33.GL_COLOR_BUFFER_BIT or (if (source.depthTextureId > 0) GL33.GL_DEPTH_BUFFER_BIT else 0), GL33.GL_NEAREST,
         )
         if (scissor) GL33.glEnable(GL33.GL_SCISSOR_TEST)
         source.bindWrite(false)

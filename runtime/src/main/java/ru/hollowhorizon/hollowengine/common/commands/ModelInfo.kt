@@ -4,6 +4,8 @@ import net.minecraft.commands.CommandSourceStack
 import net.minecraft.network.chat.Component
 import net.minecraft.world.entity.Entity
 import ru.hollowhorizon.hollowengine.common.animation.ModelAnimations
+import ru.hollowhorizon.hollowengine.common.events.LogicalSide
+import ru.hollowhorizon.hollowengine.common.models.ModelMetadata
 import ru.hollowhorizon.hollowengine.common.models.ServerModelAnimationMetadata
 import ru.hollowhorizon.hollowengine.common.npcs.NpcAnimationRuntime
 import ru.hollowhorizon.hollowengine.common.utils.*
@@ -26,8 +28,10 @@ internal fun showModelInfo(source: CommandSourceStack, model: String): Int {
         source.sendSuccess({ entry(name, " (%.2f s)".format(Locale.ROOT, duration)) }, false)
     }
     source.sendSuccess({ "hollowengine.commands.model_materials".mcTranslate(model) }, false)
-    loaded.materials.sortedBy { it.name }.forEach { material ->
-        source.sendSuccess({ entry(material.name, " → ${material.texture}") }, false)
+    val metadata = ModelMetadata.read(model.rl, LogicalSide.SERVER)
+    loaded.materialSlots.slots.sortedBy { it.name }.forEach { slot ->
+        val label = metadata.renameOf(slot.name) ?: slot.name
+        source.sendSuccess({ entry(label, " -> ${slot.source.texture}") }, false)
     }
     return names.size
 }

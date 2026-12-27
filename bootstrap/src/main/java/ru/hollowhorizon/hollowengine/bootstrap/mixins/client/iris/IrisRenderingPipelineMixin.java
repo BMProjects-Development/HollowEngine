@@ -1,6 +1,9 @@
 package ru.hollowhorizon.hollowengine.bootstrap.mixins.client.iris;
 
 import net.irisshaders.iris.gl.buffer.ShaderStorageBufferHolder;
+import net.irisshaders.iris.gl.framebuffer.GlFramebuffer;
+import net.irisshaders.iris.shadows.ShadowRenderTargets;
+import net.irisshaders.iris.uniforms.custom.CustomUniforms;
 import net.irisshaders.iris.pathways.CenterDepthSampler;
 import net.irisshaders.iris.pipeline.CompositeRenderer;
 import net.irisshaders.iris.pipeline.FinalPassRenderer;
@@ -24,6 +27,9 @@ import ru.hollowhorizon.hollowengine.fabric.internal.accessors.IrisRenderingPipe
 import ru.hollowhorizon.hollowengine.fabric.internal.accessors.IrisTargetAccess;
 
 import java.io.IOException;
+import java.util.IdentityHashMap;
+import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 
@@ -69,6 +75,11 @@ public abstract class IrisRenderingPipelineMixin implements IrisRenderingPipelin
     private ProgramSet hollowengine$programSet;
 
     @Shadow @Final private Set<ShaderInstance> loadedShaders;
+    @Shadow @Final private CustomUniforms customUniforms;
+    @Shadow private ShadowRenderTargets shadowRenderTargets;
+
+    @Unique
+    private final Map<ShaderInstance, List<GlFramebuffer>> hollowengine$variantTargets = new IdentityHashMap<>();
 
     @Override
     public Iterable<ShaderInstance> hollowengine$loadedShaders() {
@@ -77,9 +88,19 @@ public abstract class IrisRenderingPipelineMixin implements IrisRenderingPipelin
 
     @Override
     public void hollowengine$discardVariant(ShaderInstance shader) {
-        if (loadedShaders.remove(shader)) {
+        List<GlFramebuffer> owned = hollowengine$variantTargets.remove(shader);
+        if (owned == null) return;
+        loadedShaders.remove(shader);
+        ((CustomUniformsAccessor) (Object) customUniforms).hollowengine$locations().remove(shader);
+        try {
             shader.clear();
             shader.close();
+        } finally {
+            List<GlFramebuffer> main = ((IrisTargetAccess) hollowengine$renderTargets()).hollowengine$framebuffers();
+            for (GlFramebuffer fb : owned) {
+                if (main.remove(fb) || (shadowRenderTargets != null && ((ShadowTargetsAccessor) (Object) shadowRenderTargets)
+                        .hollowengine$ownedFramebuffers().remove(fb))) fb.destroy();
+            }
         }
     }
 
@@ -117,14 +138,44 @@ public abstract class IrisRenderingPipelineMixin implements IrisRenderingPipelin
     }
 
     @Override
+    public ShaderInstance hollowengine$createShader(
+            String name, Optional<ProgramSource> source, ShaderKey key
+    ) throws IOException {
+        return hollowengine$variant(name, source, key, false);
+    }
+
+    @Override
+    public ShaderInstance hollowengine$createShadowShader(
+            String name, Optional<ProgramSource> source, ShaderKey key
+    ) throws IOException {
+        return hollowengine$variant(name, source, key, true);
+    }
+
+    @Unique
+    private ShaderInstance hollowengine$variant(
+            String name, Optional<ProgramSource> source, ShaderKey key, boolean shadow
+    ) throws IOException {
+        List<GlFramebuffer> targets = shadow
+                ? ((ShadowTargetsAccessor) (Object) shadowRenderTargets).hollowengine$ownedFramebuffers()
+                : ((IrisTargetAccess) hollowengine$renderTargets()).hollowengine$framebuffers();
+        int start = targets.size();
+        try {
+            ShaderInstance shader = shadow ? hollowengine$newShadow(name, source, key) : hollowengine$newShader(name, source, key);
+            hollowengine$variantTargets.put(shader, List.copyOf(targets.subList(start, targets.size())));
+            return shader;
+        } catch (IOException | RuntimeException error) {
+            while (targets.size() > start) targets.removeLast().destroy();
+            throw error;
+        }
+    }
+
     @Invoker("createShader")
-    public abstract ShaderInstance hollowengine$createShader(
+    protected abstract ShaderInstance hollowengine$newShader(
             String name, Optional<ProgramSource> source, ShaderKey key
     ) throws IOException;
 
-    @Override
     @Invoker("createShadowShader")
-    public abstract ShaderInstance hollowengine$createShadowShader(
+    protected abstract ShaderInstance hollowengine$newShadow(
             String name, Optional<ProgramSource> source, ShaderKey key
     ) throws IOException;
 }

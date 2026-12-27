@@ -5,7 +5,6 @@ import kotlinx.coroutines.flow.StateFlow
 import net.minecraft.resources.ResourceLocation
 import ru.hollowhorizon.hollowengine.HollowEngine
 import ru.hollowhorizon.hollowengine.client.models.internal.ModelSceneInstance
-import ru.hollowhorizon.hollowengine.client.models.internal.PbrMaterial
 import ru.hollowhorizon.hollowengine.client.models.internal.animations.AnimationClip
 import ru.hollowhorizon.hollowengine.client.models.internal.animator.PosePipeline
 import ru.hollowhorizon.hollowengine.client.models.internal.animator.PoseTarget
@@ -14,7 +13,6 @@ import ru.hollowhorizon.hollowengine.client.models.internal.manager.ModelLoader
 import ru.hollowhorizon.hollowengine.client.models.internal.rendering.StaticGeometry
 import ru.hollowhorizon.hollowengine.client.models.internal.rendering.StaticSubmissions
 import ru.hollowhorizon.hollowengine.client.models.internal.v2.MeshSurface
-import ru.hollowhorizon.hollowengine.client.models.internal.v2.ModelInstanceMaterials
 import ru.hollowhorizon.hollowengine.client.models.internal.v2.meshSurfaces
 import ru.hollowhorizon.hollowengine.client.models.internal.v2.walkPoseNodes
 import ru.hollowhorizon.hollowengine.api.schema.SchemaPath
@@ -72,9 +70,6 @@ class ClientModelMount : AutoCloseable {
     internal var boundAnimator: SceneAnimator? = null
         private set
 
-    internal var materials: ModelInstanceMaterials = ModelInstanceMaterials(AssetModel.EMPTY)
-        private set
-
     /** Incremented on every [rebuild]; lets [ClientMesh] refresh its bound [MeshSurface] in O(1). */
     internal var buildVersion: Int = 0
         private set
@@ -101,7 +96,6 @@ class ClientModelMount : AutoCloseable {
     val model: AssetModel get() = builtFor ?: AssetModel.EMPTY
     val nodes: List<SceneObject> get() = rootNodes
     val scenePoseNodes: Map<Int, SceneObject> get() = nodesByIndex
-    val modelMaterials: Set<PbrMaterial> get() = materials.values.toSet()
     val animations: Collection<AnimationClip> get() = model.animations
     val transform: TrsTransformF get() = sceneRoot.localTransform
     val globalMatrix: Mat4f get() = sceneRoot.worldTransform
@@ -283,7 +277,6 @@ class ClientModelMount : AutoCloseable {
 
         clearObservers()
         builtFor = nextModel
-        materials = ModelInstanceMaterials(nextModel)
         cachedSubmissionsGeometry = null
         cachedSubmissions = null
         rootNodes = currentInstance.poseNodesByIndex.values.filter { it.poseParent == null }
@@ -350,7 +343,12 @@ class ClientModelMount : AutoCloseable {
 
         internal fun syncLocation(location: ResourceLocation) {
             for (mount in mountsByRoot.values.toList()) {
-                if (mount.location == location && mount.isMounted) mount.ensureReady()
+                if (mount.location != location || !mount.isMounted) continue
+                val version = mount.buildVersion
+                mount.ensureReady()
+                if (mount.buildVersion == version) mount.onModelRebuilt?.let { bind ->
+                    mount.directAssetComponents = bind(mount.sceneRoot, mount.model, mount.directAssetComponents)
+                }
             }
         }
 
@@ -368,6 +366,9 @@ class ClientModelMount : AutoCloseable {
             override fun resolve(location: ResourceLocation): AssetModel? =
                 testModelFlowResolver?.invoke(location.toString())?.value?.takeIf { it !== AssetModel.EMPTY }
                     ?: runCatching { HollowModelManager.getLoadedOrNull(location) }.getOrNull()
+
+            override fun metadata(location: ResourceLocation, side: LogicalSide): ModelMetadata =
+                HollowModelManager.metadata(location)
 
             override fun isPending(location: ResourceLocation): Boolean =
                 testModelFlowResolver?.invoke(location.toString())?.value === AssetModel.EMPTY

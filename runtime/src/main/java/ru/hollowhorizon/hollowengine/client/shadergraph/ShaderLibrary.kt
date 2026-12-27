@@ -4,6 +4,20 @@ package ru.hollowhorizon.hollowengine.client.shadergraph
  * GLSL functions nodes share. A shader gets each one it needs once, after the ones it depends on.
  */
 enum class ShaderLibrary(val code: String, vararg val requires: ShaderLibrary) {
+    SRGB(
+        """
+        vec3 sg_decode_srgb(vec3 rgb) {
+            return mix(rgb / 12.92, pow(max((rgb + 0.055) / 1.055, vec3(0.0)), vec3(2.4)), step(vec3(0.04045), rgb));
+        }
+
+        vec4 sg_encode_tint(vec4 color) {
+            vec3 rgb = max(color.rgb, vec3(0.0));
+            vec3 encoded = mix(12.92 * rgb, 1.055 * pow(rgb, vec3(1.0 / 2.4)) - 0.055, step(vec3(0.0031308), rgb));
+            return vec4(encoded, color.a);
+        }
+        """
+    ),
+
     GAUSSIAN(
         """
         vec4 sg_weighted_source(vec2 uv) {

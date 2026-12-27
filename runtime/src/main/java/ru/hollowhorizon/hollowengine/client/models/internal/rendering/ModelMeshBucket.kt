@@ -1,20 +1,11 @@
 package ru.hollowhorizon.hollowengine.client.models.internal.rendering
 
-import com.mojang.blaze3d.platform.GlStateManager
-import com.mojang.blaze3d.systems.RenderSystem
-import net.minecraft.client.Minecraft
-import net.minecraft.client.renderer.GameRenderer
 import net.minecraft.client.renderer.texture.OverlayTexture
 import org.joml.Matrix4f
 import org.joml.Matrix4fc
-import org.lwjgl.opengl.GL33
-import ru.hollowhorizon.hollowengine.client.models.internal.SHADER
-import ru.hollowhorizon.hollowengine.client.models.internal.drawWithShader
-import ru.hollowhorizon.hollowengine.client.models.internal.manager.HollowModelManager
 import ru.hollowhorizon.hollowengine.client.models.internal.v2.MeshSurface
 import ru.hollowhorizon.hollowengine.client.render.*
 import ru.hollowhorizon.hollowengine.client.scene.ClientModelMount
-import ru.hollowhorizon.hollowengine.client.utils.shouldOverrideShaders
 import ru.hollowhorizon.hollowengine.common.models.poseIndex
 import java.util.Collections
 import java.util.IdentityHashMap
@@ -73,6 +64,7 @@ class ModelMeshBucket : RenderBucket {
     private val standaloneDraws = ArrayList<StandaloneDraw>()
     private val lazyDraws = ArrayList<LazyStandaloneDraw>()
     private val frustum = ModelFrustum()
+    private val localQueue = ModelDrawQueue()
     private val visibleMounts = Collections.newSetFromMap(IdentityHashMap<ClientModelMount, Boolean>())
 
     override val passes: Set<RenderPass> = PASSES
@@ -134,9 +126,10 @@ class ModelMeshBucket : RenderBucket {
                     continue
                 }
             }
-            if (surface.isVisible) resolved += StandaloneDraw(surface, draw.sceneToView, draw.light)
+            if (surface.isVisible && (!view.isShadow || surface.material.castShadow)) resolved += StandaloneDraw(surface, draw.sceneToView, draw.light)
         }
 
+        val queue = if (params.allowInstancing && InstanceBatchManager.canBatch()) InstanceBatchManager.queue else localQueue
         for (group in staticGroups.values) {
             submitStatic(
                 geometry = group.geometry,
@@ -149,81 +142,26 @@ class ModelMeshBucket : RenderBucket {
                 overlay = params.overlay,
                 opacity = params.opacity,
                 wireframe = params.wireframe,
-                allowInstancing = params.allowInstancing,
+                queue = queue,
+                shadow = view.isShadow,
             )
         }
 
         for (draw in standaloneDraws) {
-            if (draw.surface.isVisible && (!cull || frustum.visible(draw.surface, draw.sceneToView))) resolved += draw
+            if (draw.surface.isVisible && (!view.isShadow || draw.surface.material.castShadow) && (!cull || frustum.visible(draw.surface, draw.sceneToView))) resolved += draw
         }
         for (lazy in lazyDraws) {
             val surface = lazy.resolve() ?: continue
-            if (surface.isVisible && (!cull || frustum.visible(surface, lazy.sceneToView))) {
+            if (surface.isVisible && (!view.isShadow || surface.material.castShadow) && (!cull || frustum.visible(surface, lazy.sceneToView))) {
                 resolved += StandaloneDraw(surface, lazy.sceneToView, lazy.light)
             }
         }
-        if (resolved.isNotEmpty()) renderStandalone(resolved, params)
-    }
-
-    private fun renderStandalone(draws: List<StandaloneDraw>, params: ModelRenderParams) {
-        val activeTexture = GlStateManager._getActiveTexture()
-        val currentVAO = GL33.glGetInteger(GL33.GL_VERTEX_ARRAY_BINDING)
-        val currentArrayBuffer = GL33.glGetInteger(GL33.GL_ARRAY_BUFFER_BINDING)
-
-        val dynamic = draws.filter { it.surface.primitive.isDynamic }
-        if (dynamic.isNotEmpty()) {
-            val prevTex = GlStateManager._getActiveTexture()
-            GlStateManager._glUseProgram(HollowModelManager.glProgramSkinning)
-            GL33.glEnable(GL33.GL_RASTERIZER_DISCARD)
-            for (draw in dynamic) draw.surface.primitive.standaloneRenderer().deform(draw.surface)
-            GL33.glBindBuffer(GL33.GL_TEXTURE_BUFFER, 0)
-            GL33.glDisable(GL33.GL_RASTERIZER_DISCARD)
-            GL33.glActiveTexture(prevTex)
-        }
-
-        GL33.glVertexAttribI2i(3, params.overlay and FFFF, params.overlay shr 16 and FFFF)
-
-        RenderSystem.activeTexture(GL33.GL_TEXTURE2)
-        val texture2 = GlStateManager.TEXTURES[GlStateManager.activeTexture].binding
-        RenderSystem.bindTexture(HollowModelManager.lightTexture.id)
-        RenderSystem.activeTexture(GL33.GL_TEXTURE1)
-        val texture1 = GlStateManager.TEXTURES[GlStateManager.activeTexture].binding
-        Minecraft.getInstance().gameRenderer.overlayTexture().setupOverlayColor()
-        RenderSystem.bindTexture(RenderSystem.getShaderTexture(1))
-        Minecraft.getInstance().gameRenderer.overlayTexture().teardownOverlayColor()
-        RenderSystem.activeTexture(GL33.GL_TEXTURE0)
-        val texture0 = GlStateManager.TEXTURES[GlStateManager.activeTexture].binding
-
-        val shader = if (params.opacity < 1f && shouldOverrideShaders()) {
-            GameRenderer.getRendertypeEntityTranslucentShader() ?: SHADER
-        } else SHADER
-
-        drawWithShader(shader) {
-            for (draw in draws) {
-                draw.surface.primitive.standaloneRenderer().draw(
-                    instance = draw.surface,
-                    sceneToView = draw.sceneToView,
-                    light = draw.light,
-                    opacity = params.opacity,
-                    wireframe = params.wireframe,
-                )
-            }
-        }
-
-        RenderSystem.activeTexture(GL33.GL_TEXTURE2)
-        RenderSystem.bindTexture(texture2)
-        RenderSystem.activeTexture(GL33.GL_TEXTURE1)
-        RenderSystem.bindTexture(texture1)
-        RenderSystem.activeTexture(GL33.GL_TEXTURE0)
-        RenderSystem.bindTexture(texture0)
-        RenderSystem.activeTexture(activeTexture)
-
-        RenderSystem.glBindVertexArray(currentVAO)
-        RenderSystem.glBindBuffer(GL33.GL_ARRAY_BUFFER, currentArrayBuffer)
-        GlStateManager._glUseProgram(0)
+        for (draw in resolved) queue.submit(draw.surface, draw.sceneToView, draw.light, params)
+        if (queue === localQueue) queue.flush()
     }
 
     override fun clear() {
+        localQueue.clear()
         visibleMounts.clear()
         preparations.clear()
         mountedDraws.clear()
@@ -233,7 +171,6 @@ class ModelMeshBucket : RenderBucket {
 
     private companion object {
         val PASSES: Set<RenderPass> = setOf(RenderPasses.OPAQUE)
-        const val FFFF = '\uffff'.code
     }
 }
 

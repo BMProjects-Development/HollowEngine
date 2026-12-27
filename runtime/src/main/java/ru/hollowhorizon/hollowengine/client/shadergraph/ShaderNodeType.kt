@@ -25,7 +25,7 @@ enum class ShaderPreviewStyle {
 
 /** Where a kind of node shows up in the add menu. */
 enum class ShaderNodeCategory {
-    INPUT, MATH, VECTOR, NORMAL, RAY, UV, TEXTURE, PROCEDURAL, OUTPUT,
+    INPUT, MATH, VECTOR, NORMAL, RAY, UV, TEXTURE, PROCEDURAL, BUNDLE, FUNCTION, SHADING, OUTPUT,
 }
 
 /** An input of a kind of node: what it takes, and what it is when nothing is linked to it. */
@@ -60,6 +60,7 @@ class ShaderOutputSpec(
     val type: ShaderPinType,
     val typeOf: (ShaderTypeContext.() -> ShaderPinType?)?,
     val expression: ShaderEmitContext.() -> String,
+    val reads: Set<ShaderInput> = emptySet(),
 )
 
 /** How a choice a node offers is edited. */
@@ -142,21 +143,32 @@ class ShaderEmitContext internal constructor(
     val dynamic: ShaderType,
     val outputType: ShaderType,
     val vertex: Boolean,
-    private val inputCode: Map<String, String>,
-    private val outputVariables: Map<String, String>,
+    val glslVersion: Int,
+    private val inputCode: (String) -> String,
+    private val outputVariables: (String) -> String,
     private val kind: ShaderNodeType,
+    private val engine: (ShaderInput) -> String,
 ) {
+    /** A host input with any conversion required by the active shader context. */
+    fun read(input: ShaderInput): String = engine(input)
+
+    /** Vertex shaders have no implicit UV derivatives. */
+    fun sample2D(texture: String, uv: String): String {
+        val sample = ShaderGlslVersions.textureFunction(glslVersion)
+        return if (vertex) "${sample}Lod($texture, $uv, 0.0)" else "$sample($texture, $uv)"
+    }
+
     /** The GLSL of this input. */
-    val ShaderPinSpec.code: String get() = inputCode.getValue(name)
+    val ShaderPinSpec.code: String get() = inputCode(name)
 
     /** The GLSL of the input named [name]. */
-    fun input(name: String): String = inputCode.getValue(name)
+    fun input(name: String): String = inputCode(name)
 
     /** Whether something is linked into this input, rather than it taking its value or its fallback. */
     val ShaderPinSpec.linked: Boolean get() = graph.linkInto(node.id, name) != null && kind.inputs(node).any { it.name == name }
 
     /** The variable an earlier output of this node was written to. */
-    fun output(name: String): String = outputVariables.getValue(name)
+    fun output(name: String): String = outputVariables(name)
 
     fun option(name: String): String = node.options[name] ?: kind.option(name)?.default.orEmpty()
 
@@ -195,6 +207,11 @@ class ShaderNodeBuilder internal constructor(private val id: String, private val
 
     fun output(name: String, type: ShaderPinType = ShaderPinType.DYNAMIC, expression: ShaderEmitContext.() -> String) {
         outputs += ShaderOutputSpec(name, type, null, expression)
+    }
+
+    /** Declares inputs needed by this output alone. Shared inputs still come from [reads]. */
+    fun output(name: String, type: ShaderPinType, reads: Set<ShaderInput>, expression: ShaderEmitContext.() -> String) {
+        outputs += ShaderOutputSpec(name, type, null, expression, reads)
     }
 
     /** An output whose type depends on how the node is set up rather than on its inputs. */
@@ -325,10 +342,9 @@ object ShaderNodeTypes {
     /** Every kind, in the order they were registered, which is the order the add menu lists them in. */
     val all: List<ShaderNodeType> get() = point.extensions
 
-    fun of(id: String): ShaderNodeType? = all.firstOrNull { it.id == id }
+    fun of(node: ShaderGraphNode): ShaderNodeType? = ShaderInterfaceNodes.kind(node) ?: of(node.type)
 
-    /** The output node kind of [target]. */
-    fun master(target: ShaderTarget): ShaderNodeType? = all.firstOrNull { it.master?.target == target }
+    fun of(id: String): ShaderNodeType? = all.firstOrNull { it.id == id }
 
     /**
      * Takes back what the previous reload registered and asks again. The engine's kinds go in first,

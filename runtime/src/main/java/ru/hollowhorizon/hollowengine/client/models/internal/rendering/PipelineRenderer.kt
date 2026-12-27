@@ -1,19 +1,13 @@
 package ru.hollowhorizon.hollowengine.client.models.internal.rendering
 
 import com.mojang.blaze3d.systems.RenderSystem
-import org.joml.Matrix4f
-import org.joml.Matrix4fc
 import org.lwjgl.BufferUtils
 import org.lwjgl.opengl.GL33
 import ru.hollowhorizon.hollowengine.client.models.internal.Primitive
 import ru.hollowhorizon.hollowengine.client.models.internal.packedLight
 import ru.hollowhorizon.hollowengine.client.models.internal.utils.VboWrapper
 import ru.hollowhorizon.hollowengine.client.models.internal.utils.toFloatBuffer
-import ru.hollowhorizon.hollowengine.client.models.internal.v2.MeshSurface
 import ru.hollowhorizon.hollowengine.client.utils.InstancingEntityInfo
-import ru.hollowhorizon.hollowengine.client.utils.instancingEntityInfo
-import ru.hollowhorizon.hollowengine.client.utils.math.asMatrix4f
-import ru.hollowhorizon.hollowengine.common.registry.ModShaders
 import ru.hollowhorizon.hollowengine.fabric.internal.IrisHelper
 import java.nio.FloatBuffer
 
@@ -109,45 +103,26 @@ class PipelineRenderer(private val primitive: Primitive) {
         GL33.glEnableVertexAttribArray(location)
     }
 
-    internal fun deform(instance: MeshSurface) {
-        if (instance.isVisible) deformer?.compute(instance)
+    internal fun deform(pose: MeshPose) {
+        deformer?.compute(pose)
     }
 
-    internal fun draw(
-        instance: MeshSurface,
-        sceneToView: Matrix4fc,
-        light: Int,
-        opacity: Float = 1f,
-        wireframe: Boolean = false,
-    ) {
-        if (!instance.isVisible) return
+    internal fun draw(draw: ModelDraw) {
         val shader = RenderSystem.getShader() ?: return
-        val nodeMatrix = instance.matrix.asMatrix4f()
-
-        instance.material.forDraw(opacity, wireframe).bind(MaterialBindContext(shader, COLOR_LOCATION))
-
-        val packedLight = instance.material.packedLight(light)
+        draw.material.bind(shader, COLOR_LOCATION)
+        val packedLight = draw.material.packedLight(draw.light)
+        GL33.glVertexAttribI2i(3, draw.overlay and FFFF, draw.overlay shr 16 and FFFF)
         GL33.glVertexAttribI2i(4, packedLight and FFFF, packedLight shr 16 and FFFF)
-        setEntityInfo(instancingEntityInfo)
+        setEntityInfo(draw.entity)
 
         RenderSystem.glBindVertexArray(vao)
 
         indexBuffer?.bind()
 
-        val modelView = Matrix4f(RenderSystem.getModelViewMatrix()).mul(sceneToView)
-        modelView.mul(nodeMatrix)
-        shader.MODEL_VIEW_MATRIX?.set(modelView)
+        shader.MODEL_VIEW_MATRIX?.set(draw.modelView)
         shader.MODEL_VIEW_MATRIX?.upload()
-
         shader.getUniform("NormalMat")?.let {
-            val modelNormal = normalMatrixOf(sceneToView)
-                .mul(normalMatrixOf(nodeMatrix))
-            val normal = if (shader === ModShaders.GLTF_ENTITY) {
-                modelNormal
-            } else {
-                normalMatrixOf(RenderSystem.getModelViewMatrix()).mul(modelNormal)
-            }
-            it.set(normal)
+            it.set(draw.normal)
             it.upload()
         }
 

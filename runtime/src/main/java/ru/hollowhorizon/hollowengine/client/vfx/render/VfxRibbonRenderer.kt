@@ -7,7 +7,7 @@ import com.mojang.blaze3d.vertex.Tesselator
 import com.mojang.blaze3d.vertex.VertexFormat
 import org.lwjgl.opengl.GL33
 import ru.hollowhorizon.hollowengine.common.registry.ModShaders
-import ru.hollowhorizon.hollowengine.common.vfx.VfxBlend
+import ru.hollowhorizon.hollowengine.common.models.MaterialBlend
 import kotlin.math.sqrt
 
 /**
@@ -27,8 +27,8 @@ object VfxRibbonRenderer {
         if (draws.isEmpty()) return
         val engine = ModShaders.VFX_RIBBON ?: return
 
-        val ordered = draws.filter { it.material.blend != VfxBlend.BLEND } +
-                draws.filter { it.material.blend == VfxBlend.BLEND }.sortedByDescending { depth(it, view) }
+        val ordered = draws.filter { it.material.blend != MaterialBlend.BLEND } +
+                draws.filter { it.material.blend == MaterialBlend.BLEND }.sortedByDescending { depth(it, view) }
 
         ordered.forEach { draw ->
             val material = draw.material

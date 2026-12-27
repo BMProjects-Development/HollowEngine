@@ -7,6 +7,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import net.minecraft.client.Minecraft
 import ru.hollowhorizon.hollowengine.HollowEngine
+import ru.hollowhorizon.hollowengine.client.shadergraph.ShaderMaterials
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.HollowIdeAnimationDocument
 import ru.hollowhorizon.hollowengine.client.ui.ide.remote.RemoteProjectAnalysis
 import ru.hollowhorizon.hollowengine.client.ui.ide.remote.RemoteProjectDocument
@@ -298,6 +299,7 @@ internal class HollowIdeModel(
             return HollowIdeFileOperationResult.NotFound
         }
         val createdPath = target.toReadablePathInsideRoot()
+        if (ShaderMaterials.isGraph(createdPath)) EditorAssetRegistry.onLocalFileSaved(createdPath)
         tree.refresh()
         if (CompanionMeta.isInsideCompanionFolder(createdPath)) tree.expandTo(createdPath)
         selectPath(createdPath)
@@ -314,6 +316,7 @@ internal class HollowIdeModel(
             onFileRemoved?.invoke(path)
             Files.createDirectories(target.parent)
             Files.write(target, bytes)
+            if (ShaderMaterials.isGraph(path)) EditorAssetRegistry.onLocalFileSaved(path)
             tree.refresh()
             revealPath(path)
             HollowIdeFileOperationResult.Success
@@ -378,6 +381,7 @@ internal class HollowIdeModel(
         val targetPath = target.toReadablePathInsideRoot()
         EditorAssetRegistry.onLocalFileRemoved(path)
         EditorAssetRegistry.onLocalFileSaved(targetPath)
+        if (Files.isDirectory(target) || companionSource != null) ShaderMaterials.refreshProject()
         files.remove(path)
         onFileRemoved?.invoke(path)
         if (opened != null) {
@@ -416,10 +420,12 @@ internal class HollowIdeModel(
             pendingSaves.remove(file.path)?.cancel()
             file.fileSync?.invalidatePendingSaves()
         }
+        val directory = targets.any(Files::isDirectory)
         targets.forEach { path ->
             path.deleteTree()
             EditorAssetRegistry.onLocalFileRemoved(path.toReadablePathInsideRoot())
         }
+        if (directory) ShaderMaterials.refreshProject()
         removed.forEach { closeFile(it.path) }
         tree.refresh()
         selectedTreePaths.clear()
@@ -477,6 +483,7 @@ internal class HollowIdeModel(
     /** Reconcile on a file notification or on return from another application. */
     fun refreshExternalFiles() {
         tree.refresh()
+        ShaderMaterials.refreshProject()
         files.values.toList().filter { it.fileSync != null }.forEach { file ->
             if (!file.path.fromReadablePath().isFile) return@forEach
             runCatching { refreshExternalFile(file) }.onFailure { error ->
@@ -531,6 +538,7 @@ internal class HollowIdeModel(
                 lastDestination = destPath
                 EditorAssetRegistry.onLocalFileRemoved(source.toReadablePathInsideRoot())
                 EditorAssetRegistry.onLocalFileSaved(destPath)
+                if (Files.isDirectory(destination) || companionSource != null) ShaderMaterials.refreshProject()
                 affected.forEach { closeFile(it.path) }
             }
         }
@@ -588,7 +596,10 @@ internal class HollowIdeModel(
                 }.getOrDefault(HollowIdeFileOperationResult.NotFound)
             }
             Minecraft.getInstance().execute {
-                if (result == HollowIdeFileOperationResult.Success) tree.refresh()
+                if (result == HollowIdeFileOperationResult.Success) {
+                    tree.refresh()
+                    ShaderMaterials.refreshProject()
+                }
                 onComplete(result)
             }
         }

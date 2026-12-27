@@ -6,10 +6,12 @@ import ru.hollowhorizon.hollowengine.client.ui.*
 import ru.hollowhorizon.hollowengine.client.ui.graph.GraphGroupColors
 import ru.hollowhorizon.hollowengine.client.ui.graph.GraphSelection
 import ru.hollowhorizon.hollowengine.client.ui.graph.graphEditorText
+import ru.hollowhorizon.hollowengine.client.ui.ide.HollowIdeOverlay
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.HollowIdeShaderGraphDocument
 import ru.hollowhorizon.hollowengine.client.ui.inspector.*
 import ru.hollowhorizon.hollowengine.client.ui.widgets.NumberField
 import ru.hollowhorizon.hollowengine.client.utils.lang
+import ru.hollowhorizon.hollowengine.common.utils.Color
 
 private const val GraphIcon = "hollowengine:textures/gui/icons/files/shader.svg"
 private const val RemoveIcon = "hollowengine:textures/gui/icons/remove.svg"
@@ -31,11 +33,13 @@ internal fun shaderGraphInspectorTarget(
             id = "shadergraph-group-${group.id}", title = title(graphEditorText("group")), subtitle = group.id,
             icon = GroupIcon, history = document.history,
         ) {
-            document.graph.group(group.id)?.let { GroupFields(document, it) }
+            document.graph.group(group.id)?.let {
+                if (document.readOnly) Readonly(graphText("group_title"), it.title) else GroupFields(document, it)
+            }
         }
     }
     val selected = selection.single?.let(document.graph::node)
-    val selectedKind = selected?.let { ShaderNodeTypes.of(it.type) }
+    val selectedKind = selected?.let { ShaderNodeTypes.of(it) }
     if (selected != null && selectedKind?.id == ShaderNodeLibrary.REROUTE) {
         return InspectorTarget(
             id = "shadergraph-node-${selected.id}", title = title(graphEditorText("reroute")), subtitle = selected.id,
@@ -46,21 +50,43 @@ internal fun shaderGraphInspectorTarget(
     }
     if (selected != null && selectedKind != null) {
         return InspectorTarget(
-            id = "shadergraph-node-${selected.id}", title = title(selectedKind.title()), subtitle = selected.id, icon = GraphIcon,
+            id = "shadergraph-node-${selected.id}", title = title(selected.title()), subtitle = selected.id, icon = GraphIcon,
             history = document.history,
         ) {
             val node = document.graph.node(selected.id)
-            val kind = node?.let { ShaderNodeTypes.of(it.type) }
-            if (node != null && kind != null) NodeFields(document, node, kind)
+            val kind = node?.let { ShaderNodeTypes.of(it) }
+            if (node != null && kind != null) {
+                val issues = state.diagnostics.filter { it.node == node.id }
+                if (issues.isNotEmpty()) Section(graphText("problems")) {
+                    issues.forEach { Hint(problemText(it)) }
+                }
+                if (document.readOnly) ReadOnlyNode(document, node, kind, state.types)
+                else NodeFields(document, node, kind, state.types)
+            }
         }
     }
-    return InspectorTarget(id = "shadergraph", title = title(graphText("graph")), icon = GraphIcon, history = document.history) {
-        GraphFields(document, state.diagnostics)
+    return InspectorTarget(id = "shadergraph", title = title(graphText("target.${document.target.name.lowercase()}")), icon = GraphIcon, history = document.history) {
+        state.context?.let { context ->
+            Section(graphText("call.context")) {
+                InspectorButton(context.owner.substringAfterLast('/'), id = "gn-caller") {
+                    HollowIdeOverlay.openPath(context.owner)
+                }
+                InspectorButton(graphText("call.clear"), id = "gn-caller-clear") { state.context = null }
+            }
+        }
+        if (document.readOnly) ReadOnlyGraph(document.graph) else GraphFields(document)
+        Section(graphText("problems")) {
+            if (state.diagnostics.isEmpty()) Hint(graphText("no_problems"))
+            state.diagnostics.forEach { problem -> Hint(listOfNotNull(problem.node, problemText(problem)).joinToString(": ")) }
+        }
     }
 }
 
 @Composable
-private fun NodeFields(document: HollowIdeShaderGraphDocument, node: ShaderGraphNode, kind: ShaderNodeType) {
+private fun NodeFields(
+    document: HollowIdeShaderGraphDocument, node: ShaderGraphNode, kind: ShaderNodeType, types: ShaderGraphTypes?,
+) {
+    SocketInspector(document, node, types)
     if (kind.options.isNotEmpty()) {
         Section(graphText("options")) {
             kind.options.forEach { option ->
@@ -88,7 +114,7 @@ private fun NodeFields(document: HollowIdeShaderGraphDocument, node: ShaderGraph
                     ShaderOptionKind.PROPERTY -> {
                         Label(optionTitle(option))
                         val names = document.graph.properties.map { it.name }
-                        if (names.isEmpty()) Hint(graphText("no_properties")) else Pills(names, current, { it }, ::set)
+                        if (names.isEmpty()) Hint(graphText("no_properties")) else Pills(names, current, { key -> document.graph.property(key)?.label?.ifBlank { key } ?: key }, ::set)
                     }
                 }
             }
@@ -97,19 +123,26 @@ private fun NodeFields(document: HollowIdeShaderGraphDocument, node: ShaderGraph
     val unlinked = kind.inputs(node).filter { pin ->
         document.graph.linkInto(
             node.id, pin.name
-        ) == null && pin.fallback == null && pin.type.fixed != ShaderType.TEXTURE
+        ) == null && pin.fallback == null && pin.type.fixed?.width != 0
     }
     if (unlinked.isNotEmpty()) {
+        val inherited = document.graph.inheritedPins(node, kind, types)
         Section(graphText("inputs")) {
-            unlinked.forEach { pin -> ValueRow(document, node, pin) }
+            for (pin in unlinked) {
+                if (kind.category == ShaderNodeCategory.SHADING || node.type == ShaderNodeLibrary.FUNCTION_CALL) {
+                    val overridden = pin.name in node.values
+                    val name = node.pinLabel(pin.name, output = false)
+                    val label = if (!overridden && pin.name in inherited) "$name · ${graphText("socket.inherited")}" else name
+                    ToggleRow(label, overridden, hint = graphText(if (overridden) "socket.reset" else "socket.override")) { enabled ->
+                        document.edit { it.withOverride(node.id, pin, enabled) }
+                    }
+                    if (overridden) ValueRow(document, node, pin, showLabel = false)
+                } else ValueRow(document, node, pin)
+            }
         }
     }
-    ToggleRow(graphText("show_preview"), kind.showsPreview(node)) { shown ->
-        document.edit {
-            it.withPreview(
-                node.id, shown
-            )
-        }
+    if (node.canPreview(kind)) ToggleRow(graphText("show_preview"), kind.showsPreview(node)) { shown ->
+        document.edit { it.withPreview(node.id, shown) }
     }
 }
 
@@ -129,10 +162,19 @@ private fun GroupFields(document: HollowIdeShaderGraphDocument, group: ShaderGra
 
 /** One number per component of what an unlinked input holds. */
 @Composable
-private fun ValueRow(document: HollowIdeShaderGraphDocument, node: ShaderGraphNode, pin: ShaderPinSpec) {
+private fun ValueRow(
+    document: HollowIdeShaderGraphDocument, node: ShaderGraphNode, pin: ShaderPinSpec, showLabel: Boolean = true,
+) {
     val values = node.values[pin.name]?.takeIf { it.isNotEmpty() } ?: pin.default.ifEmpty { listOf(0f) }
     val width = pin.type.fixed?.width ?: values.size.coerceIn(1, 4)
-    Label(pin.name)
+    val label = node.pinLabel(pin.name, false).takeIf { showLabel }
+    if (pin.color && width >= 3) {
+        GraphColorField("sg-value-${node.id}-${pin.name}", label, values, width) { next ->
+            document.edit { it.withValue(node.id, pin.name, next) }
+        }
+        return
+    }
+    if (label != null) Label(label)
     Row(tags = listOf("insp-input-row")) {
         repeat(width) { component ->
             NumberField(
@@ -149,17 +191,14 @@ private fun ValueRow(document: HollowIdeShaderGraphDocument, node: ShaderGraphNo
 }
 
 @Composable
-private fun GraphFields(document: HollowIdeShaderGraphDocument, problems: List<ShaderDiagnostic>) {
+private fun GraphFields(document: HollowIdeShaderGraphDocument) {
     val preview = document.graph.preview
-    Section(graphText("target")) {
-        Pills(ShaderTarget.entries, document.graph.target, { graphText("target.${it.name.lowercase()}") }) { target ->
-            document.edit { it.withTarget(target) }
-        }
-        Hint(graphText("target.${document.graph.target.name.lowercase()}.hint"))
+    if (document.target == ShaderTarget.SURFACE) ShaderRenderSettings("gn-render", document.graph.state) { next ->
+        document.edit { it.copy(state = next) }
     }
     Section(graphText("preview")) {
         when (document.graph.target) {
-            ShaderTarget.SURFACE -> {
+            ShaderTarget.SURFACE, ShaderTarget.FUNCTION -> {
                 Label(graphText("preview_mesh"))
                 Pills(ShaderPreviewMesh.entries, preview.mesh, { graphText("mesh.${it.name.lowercase()}") }) { mesh ->
                     document.edit { it.withPreviewSettings(preview.copy(mesh = mesh)) }
@@ -185,15 +224,11 @@ private fun GraphFields(document: HollowIdeShaderGraphDocument, problems: List<S
             }
         }
     }
-    Section(graphText("properties")) {
+    if (document.target != ShaderTarget.FUNCTION) Section(graphText("properties")) {
         document.graph.properties.forEachIndexed { index, property -> PropertyFields(document, index, property) }
-        InspectorButton(graphText("add_property")) {
+        InspectorButton(graphText("add_property"), id = "gn-property-add") {
             document.edit { it.withProperty(ShaderGraphProperty(it.freePropertyName(), ShaderType.FLOAT, listOf(0f))) }
         }
-    }
-    Section(graphText("problems")) {
-        if (problems.isEmpty()) Hint(graphText("no_problems"))
-        problems.forEach { problem -> Hint(listOfNotNull(problem.node, problemText(problem)).joinToString(": ")) }
     }
 }
 
@@ -214,14 +249,30 @@ private fun PropertyFields(document: HollowIdeShaderGraphDocument, index: Int, p
         Row(modifier = Modifier.size(0.px).grow(1f)) {
             NameRow("", property.name, id = "gn-property-$index") { name -> change(property.copy(name = name)) }
         }
-        InspectorIconButton(RemoveIcon, graphText("remove_property"), tags = listOf("insp-inline-icon", "danger")) {
+        InspectorIconButton(RemoveIcon, graphText("remove_property"), "gn-property-remove-$index", tags = listOf("insp-inline-icon", "danger")) {
             document.edit { it.withoutProperty(property.name) }
         }
     }
-    Pills(ShaderType.entries, property.type, { it.glsl }) { type -> change(property.copy(type = type)) }
+    TextRow(graphText("socket.label"), property.label, id = "gn-label-$index") { change(property.copy(label = it)) }
+    PillFlow {
+        for (type in ShaderType.propertyTypes) {
+            Pill(type.title(), type == property.type, id = "gn-property-$index-${type.name}") {
+                if (type != property.type) {
+                    val defaults = if (type == ShaderType.COLOR) {
+                        List(4) { channel -> property.default.getOrNull(channel) ?: if (channel == 3) 1f else 0f }
+                    } else property.default
+                    change(property.copy(type = type, default = defaults))
+                }
+            }
+        }
+    }
     if (property.type == ShaderType.TEXTURE) {
         TextureRow(graphText("texture"), property.texture, id = "gn-property-texture-$index") { texture ->
             change(property.copy(texture = texture))
+        }
+    } else if (property.type == ShaderType.COLOR) {
+        GraphColorField("gn-property-$index", graphText("socket.default"), property.default, 4) {
+            change(property.copy(default = it))
         }
     } else {
         Row(tags = listOf("insp-input-row")) {
@@ -241,6 +292,17 @@ private fun PropertyFields(document: HollowIdeShaderGraphDocument, index: Int, p
         }
     }
     ShaderConditionFields(document.graph, index, property, ::change)
+}
+
+@Composable
+internal fun GraphColorField(
+    id: String, label: String?, values: List<Float>, width: Int, update: (List<Float>) -> Unit,
+) {
+    fun channel(index: Int) = values.getOrElse(index) { values.lastOrNull() ?: 0f }
+    val color = Color(channel(0), channel(1), channel(2), if (width == 4) channel(3) else 1f)
+    InspectorColorSwatch(id, label, color, showAlpha = width == 4, showChannels = true) { next ->
+        if (next != null) update(listOf(next.r, next.g, next.b, next.a).take(width))
+    }
 }
 
 /** What a problem of the compiler says, in words. */

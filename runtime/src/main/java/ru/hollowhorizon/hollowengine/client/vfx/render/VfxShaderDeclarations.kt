@@ -7,6 +7,7 @@ import net.minecraft.resources.ResourceLocation
 import ru.hollowhorizon.hollowengine.HollowEngine
 import ru.hollowhorizon.hollowengine.client.shadergraph.ShaderTarget
 import ru.hollowhorizon.hollowengine.client.shadergraph.ShaderMaterials
+import ru.hollowhorizon.hollowengine.client.shadergraph.canonical
 import ru.hollowhorizon.hollowengine.common.utils.Color
 import ru.hollowhorizon.hollowengine.common.vfx.*
 
@@ -97,7 +98,11 @@ object VfxShaderDeclarations {
 
     /** The declaration of `namespace:path`, or null when there is no such shader json. */
     @Synchronized
-    fun of(location: String): VfxShaderDeclaration? = read.getOrPut(location) { load(location) }
+    fun of(location: String): VfxShaderDeclaration? {
+        val path = canonical(location)
+        if (!read.containsKey(path)) read[path] = load(path)
+        return read[path]
+    }
 
     @Synchronized
     fun clear() = read.clear()
@@ -109,7 +114,9 @@ object VfxShaderDeclarations {
     }
 
     private fun load(location: String): VfxShaderDeclaration? {
-        if (VfxGraphMaterials.isGraph(location)) return ShaderMaterials.read(location)?.let(VfxGraphMaterials::declaration)
+        if (VfxGraphMaterials.isGraph(location)) return ShaderMaterials.read(location)
+            ?.takeIf { VfxGraphMaterials.accepts(location, it.target) }
+            ?.let(VfxGraphMaterials::declaration)
         val id = ResourceLocation.tryParse(location) ?: return null
         val file = ResourceLocation.fromNamespaceAndPath(id.namespace, "shaders/core/${id.path}.json")
         val resource = Minecraft.getInstance().resourceManager.getResource(file).orElse(null) ?: return null

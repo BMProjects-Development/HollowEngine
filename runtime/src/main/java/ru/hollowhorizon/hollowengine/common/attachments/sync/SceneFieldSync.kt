@@ -170,12 +170,16 @@ internal class SceneFieldSync {
     fun record(event: SceneChangedEvent): Boolean {
         val node = event.owner
         if (!event.replicate) {
-            // Deltas read live values at flush time. A later local write supersedes a queued field.
             if (event !is SceneChangedEvent.Component || dirty.isEmpty()) return false
             val change = event.change as? ComponentChange.Properties ?: return false
             val ref = SceneComponentRef(node, event.id)
             val keys = dirty[ref] ?: return false
-            for (path in change.paths) path.rootField?.let { keys.remove(it.key) }
+            val projection = node.scene.extensionOrNull<SceneProjection>()
+            val entry = node.componentSet.entry(event.id)
+            for (path in change.paths) {
+                val field = path.rootField ?: continue
+                if (entry == null || projection?.projects(entry, field.index) != true) keys.remove(field.key)
+            }
             if (keys.isEmpty()) dirty.remove(ref)
             return false
         }

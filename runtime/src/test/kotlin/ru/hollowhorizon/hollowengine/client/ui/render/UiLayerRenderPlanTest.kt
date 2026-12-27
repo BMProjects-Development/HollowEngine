@@ -13,7 +13,7 @@ import kotlin.test.assertEquals
 class UiLayerRenderPlanTest {
     @Test
     fun `a nested backdrop sees prior siblings before its own content and zero filters add no passes`() {
-        val shader = material("test:panel.material")
+        val shader = material("test:panel.post")
         val chain = listOf<UiFilterEffect>(UiFilterEffect.Blur(2f), shader, UiFilterEffect.Blur(3f), shader)
         val before = BoxNode(id = "before", modifiers = listOf(Modifier.size(20.px, 20.px)
             .background(Color.WHITE).backdropFilter(UiFilterEffect.Blur(0f)).filter(UiFilterEffect.Grayscale(0f))))

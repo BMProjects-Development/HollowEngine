@@ -3,12 +3,9 @@ package ru.hollowhorizon.hollowengine.common.colliders
 import net.minecraft.resources.ResourceLocation
 import net.minecraft.server.packs.resources.ResourceManager
 import net.minecraft.server.packs.resources.ResourceManagerReloadListener
-import ru.hollowhorizon.hollowengine.HollowEngine
 import ru.hollowhorizon.hollowengine.api.ReloadListener
 import ru.hollowhorizon.hollowengine.client.models.internal.manager.AnimatorAssets
 import ru.hollowhorizon.hollowengine.common.events.LogicalSide
-import ru.hollowhorizon.hollowengine.common.files.CompanionMeta
-import ru.hollowhorizon.hollowengine.common.files.EngineAssets
 import ru.hollowhorizon.hollowengine.common.models.*
 import ru.hollowhorizon.hollowengine.common.scene.Scene
 
@@ -55,21 +52,9 @@ object ServerColliderAssets : ResourceManagerReloadListener {
 
     private fun load(model: String): Assets {
         val location = ResourceLocation.tryParse(model)?.takeIf { model.isNotBlank() } ?: return Assets { null }
-        return Assets { animatorOf(location, model) }
-    }
-
-    private fun animatorOf(location: ResourceLocation, model: String): Animator? {
-        val metadata = readMetadata(CompanionMeta.indexLocation(location), model)
-            ?: readMetadata(CompanionMeta.legacyMetadataLocation(location), model)
-        val controller = metadata?.animationController ?: return null
-        return AnimatorAssets.get(controller, LogicalSide.SERVER)
-    }
-
-    private fun readMetadata(location: ResourceLocation, model: String): ModelMetadata? {
-        val stream = EngineAssets.open(location, LogicalSide.SERVER) ?: return null
-        return runCatching {
-            stream.use { ModelMetadata.parse(it.readBytes().decodeToString(), model) }
-        }.onFailure { HollowEngine.LOGGER.warn("Could not read '{}' for colliders: {}", location, it.message) }
-            .getOrNull()
+        return Assets {
+            val metadata = ModelMetadata.read(location, LogicalSide.SERVER)
+            AnimatorAssets.get(metadata.animationController, LogicalSide.SERVER)
+        }
     }
 }

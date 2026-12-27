@@ -2,77 +2,98 @@ package ru.hollowhorizon.hollowengine.common.models
 
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import ru.hollowhorizon.hollowengine.api.Local
+import ru.hollowhorizon.hollowengine.api.Registerable
+import ru.hollowhorizon.hollowengine.api.SchemaType
+import ru.hollowhorizon.hollowengine.api.Syncable
 import ru.hollowhorizon.hollowengine.api.schema.SchemaCopyable
-import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorAsset
-import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorName
+import ru.hollowhorizon.hollowengine.api.schema.SchemaPath
+import ru.hollowhorizon.hollowengine.common.animation.ClipTimed
+import ru.hollowhorizon.hollowengine.common.attachments.editor.*
+import ru.hollowhorizon.hollowengine.common.scene.AllowMultiple
+import ru.hollowhorizon.hollowengine.common.scene.Component
+import ru.hollowhorizon.hollowengine.common.scene.ComponentAddress
 import ru.hollowhorizon.hollowengine.common.utils.Color
 
+const val DEFAULT_MODEL_MATERIAL = "hollowengine:materials/pbr.material"
+
 @Serializable
-enum class MaterialBlend {
-    OPAQUE,
-    BLEND,
-    ADDITIVE,
+enum class MaterialBlend { OPAQUE, BLEND, ADDITIVE, MULTIPLY }
+
+/** Null entries inherit the graph's render state. */
+@Serializable
+@SchemaType
+data class MaterialState(
+    @EditorName("hollowengine.gui.material_ref.blend") val blend: MaterialBlend? = null,
+    @EditorName("hollowengine.gui.material_ref.cull") val cull: Boolean? = null,
+    @EditorName("hollowengine.gui.material_ref.depth_test") val depthTest: Boolean? = null,
+    @EditorName("hollowengine.gui.material_ref.depth_write") val depthWrite: Boolean? = null,
+    @EditorName("hollowengine.gui.material_ref.alpha_cutoff") @EditorRange(min = 0.0, max = 1.0) val alphaCutoff: Float? = null,
+    @EditorName("hollowengine.gui.material_ref.cast_shadow") val castShadow: Boolean? = null,
+)
+
+/** Only overrides live in the scene. Their keys and types are available to animation on both sides. */
+@Serializable
+@SchemaType
+data class MaterialSpec(
+    @EditorName("hollowengine.gui.material_ref.graph") @EditorNotAnimated @EditorAsset("material")
+    val graph: String = DEFAULT_MODEL_MATERIAL,
+    val arguments: Map<String, Float> = emptyMap(),
+    val colors: Map<String, Color> = emptyMap(),
+    val vectors: Map<String, List<Float>> = emptyMap(),
+    val textures: Map<String, String> = emptyMap(),
+    @EditorName("hollowengine.gui.material_ref.state") val state: MaterialState = MaterialState(),
+)
+
+/** One instance can supply several primitives. Tracks bind to its component address, independent of [name]. */
+@Registerable
+@AllowMultiple
+@Syncable
+@SerialName("hollowengine:material_instance")
+@EditorName("hollowengine.gui.material_ref.instance")
+@EditorCategory("hollowengine.gui.component_categories.geometry")
+class MaterialInstance(
+    @EditorName("hollowengine.gui.material_ref.name") @EditorNotAnimated var name: String = "",
+    @EditorName("hollowengine.gui.material_ref.material") var material: MaterialSpec = MaterialSpec(),
+) : Component(), ClipTimed {
+    @Local
+    internal var revision = 0
+        private set
+
+    override fun onEnable() { revision++ }
+
+    override fun onChanged(paths: Set<SchemaPath>) { revision++ }
 }
 
-/**
- * Typed material reference stored on a [Mesh] component.
- *
- * Explicitly separates model-local material slots, external `.pbr` assets, and inline PBR overrides
- * so names never collide across namespaces and future shader-graph materials fit cleanly as another branch.
- */
 @Serializable
 sealed interface MaterialRef : SchemaCopyable {
-    override fun copyForSchema(): MaterialRef = when (this) {
-        Default, is Model, is Pbr -> this
-        is Inline -> copy(color = color.copy())
-    }
-
-    /** Uses the primitive's authored material (model meshes) or a plain white surface (procedural meshes). */
     @Serializable
     @SerialName("default")
     @EditorName("hollowengine.gui.material_ref.default")
-    data object Default : MaterialRef
+    data object Default : MaterialRef {
+        override fun copyForSchema() = this
+    }
 
-    /** References a named material authored inside the owning model asset (e.g. `"Body"`, `"skin"`). */
     @Serializable
-    @SerialName("model")
-    @EditorName("hollowengine.gui.material_ref.model")
-    data class Model(
-        @EditorName("hollowengine.gui.material_ref.model.name")
-        val name: String = "",
-    ) : MaterialRef
+    @SerialName("instance")
+    @EditorName("hollowengine.gui.material_ref.instance")
+    data class Instance(val target: ComponentAddress) : MaterialRef {
+        override fun copyForSchema() = copy(target = target.copyForSchema())
+    }
 
-    /** References a `.pbr` material asset registered in client `PbrMaterials`. */
     @Serializable
-    @SerialName("pbr")
-    @EditorName("hollowengine.gui.material_ref.pbr")
-    data class Pbr(
-        @EditorName("hollowengine.gui.material_ref.pbr.id")
-        @EditorAsset("pbr")
-        val id: String = "",
-    ) : MaterialRef
+    @SerialName("resource")
+    @EditorName("hollowengine.gui.material_ref.resource")
+    data class Resource(
+        @EditorName("hollowengine.gui.material_ref.graph") @EditorAsset("material")
+        val id: String = DEFAULT_MODEL_MATERIAL,
+    ) : MaterialRef {
+        override fun copyForSchema() = this
+    }
 
-    /** Inline PBR surface parameters without creating a separate `.pbr` asset file. */
     @Serializable
     @SerialName("inline")
     @EditorName("hollowengine.gui.material_ref.inline")
-    data class Inline(
-        @EditorName("hollowengine.gui.material_ref.inline.texture")
-        @EditorAsset("png")
-        val texture: String = "",
-        @EditorName("hollowengine.gui.material_ref.inline.normal")
-        @EditorAsset("png")
-        val normal: String = "",
-        @EditorName("hollowengine.gui.material_ref.inline.specular")
-        @EditorAsset("png")
-        val specular: String = "",
-        @EditorName("hollowengine.gui.material_ref.inline.color")
-        val color: Color = Color.WHITE,
-        @EditorName("hollowengine.gui.material_ref.inline.blend")
-        val blend: MaterialBlend = MaterialBlend.OPAQUE,
-        @EditorName("hollowengine.gui.material_ref.inline.double_sided")
-        val doubleSided: Boolean = false,
-        @EditorName("hollowengine.gui.material_ref.inline.emissive")
-        val emissive: Boolean = false,
-    ) : MaterialRef
+    @SchemaType
+    data class Inline(val material: MaterialSpec = MaterialSpec()) : MaterialRef
 }

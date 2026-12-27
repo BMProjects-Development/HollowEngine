@@ -3,8 +3,13 @@ package ru.hollowhorizon.hollowengine.client.vfx.render
 import net.minecraft.client.Minecraft
 import net.minecraft.client.renderer.ShaderInstance
 import net.minecraft.client.renderer.texture.MissingTextureAtlasSprite
-import net.minecraft.resources.ResourceLocation
+import ru.hollowhorizon.hollowengine.client.models.internal.manager.MaterialSources
+import ru.hollowhorizon.hollowengine.client.shadergraph.ShaderMaterials
+import ru.hollowhorizon.hollowengine.client.shadergraph.ShaderTarget
+import ru.hollowhorizon.hollowengine.client.shadergraph.ShaderType
+import ru.hollowhorizon.hollowengine.client.shadergraph.propertyUniform
 import ru.hollowhorizon.hollowengine.client.vfx.*
+import ru.hollowhorizon.hollowengine.common.models.MaterialSpec
 import ru.hollowhorizon.hollowengine.common.utils.MutableColor
 import ru.hollowhorizon.hollowengine.common.utils.math.MutableVec3f
 import ru.hollowhorizon.hollowengine.common.utils.rl
@@ -20,6 +25,7 @@ class VfxUniformValues(
     private val names: Array<String>,
     private val values: FloatArray,
     private val samplers: List<VfxSamplerSpec>,
+    private val inherited: MaterialSpec? = null,
 ) {
     /**
      * Sets every uniform the shader declares for the author: to what this draw evaluated, or to the
@@ -31,26 +37,43 @@ class VfxUniformValues(
         declaration?.uniforms?.forEach { uniform ->
             val index = names.indexOf(uniform.name)
             val glsl = declaration.glslName(uniform.name)
-            if (index >= 0) {
-                set(program, glsl, uniform.isInt, index * 4, values)
-            } else {
-                set(program, glsl, uniform.isInt, 0, uniform.defaults.copyOf(4))
-            }
+            if (index >= 0) set(program, glsl, uniform.isInt, index * 4, values)
+            else bindDefault(program, glsl, uniform)
         }
-        names.forEachIndexed { index, name ->
+        if (!VfxGraphMaterials.isGraph(shader)) names.forEachIndexed { index, name ->
             if (declaration?.uniform(name) == null) set(program, name, false, index * 4, values)
         }
 
         val textures = Minecraft.getInstance().textureManager
         val named = samplers.filter { it.name.isNotBlank() && it.texture.isNotBlank() }.associate { it.name to it.texture }
         if (VfxGraphMaterials.isGraph(shader) && declaration != null) {
-            for (name in declaration.samplers) {
-                val path = named[name] ?: declaration.samplerDefaults[name]
-                val id = path?.let(ResourceLocation::tryParse) ?: MissingTextureAtlasSprite.getLocation()
-                program.setSampler(declaration.glslName(name), textures.getTexture(id).id)
+            if (declaration.target == ShaderTarget.SURFACE) {
+                val cutoff = inherited?.state?.alphaCutoff ?: ShaderMaterials.read(shader)?.state?.alphaCutoff
+                program.safeGetUniform("AlphaCutoff").set(cutoff ?: 0.5f, cutoff ?: 0.01f)
+            }
+            for (property in ShaderMaterials.code(shader)?.properties.orEmpty()) {
+                if (property.type != ShaderType.TEXTURE) continue
+                val name = property.name
+                val path = named[name] ?: inherited?.textures?.get(name) ?: declaration.samplerDefaults[name] ?: property.texture
+                val id = MaterialSources.resolveTexture(path) ?: MissingTextureAtlasSprite.getLocation()
+                program.setSampler(propertyUniform(name), textures.getTexture(id).id)
             }
         } else {
             for ((name, texture) in named) program.setSampler(name, textures.getTexture(texture.rl).id)
+        }
+    }
+
+    private fun bindDefault(program: ShaderInstance, name: String, input: VfxShaderUniform) {
+        val scalar = inherited?.arguments?.get(input.name)
+        val vector = inherited?.vectors?.get(input.name)
+        val color = inherited?.colors?.get(input.name)
+        when {
+            scalar != null && input.count == 1 -> program.safeGetUniform(name).set(scalar)
+            color != null && input.count in 3..4 -> program.safeGetUniform(name).setSafe(color.r, color.g, color.b, color.a)
+            vector != null && vector.size == input.count && input.count in 2..4 -> program.safeGetUniform(name).setSafe(
+                vector[0], vector[1], vector.getOrElse(2) { 0f }, vector.getOrElse(3) { 0f },
+            )
+            else -> set(program, name, input.isInt, 0, input.defaults.copyOf(4))
         }
     }
 
@@ -74,19 +97,20 @@ class VfxUniformBinding(
     private val samplers: List<VfxSamplerSpec>,
     node: VfxBehaviorComponent<*>,
 ) {
-    private val names: Array<String> = uniforms.map { it.name }.filter { it.isNotBlank() }.toTypedArray()
+    private val authored = uniforms.filter { it.name.isNotBlank() }
+    private val names = authored.map { it.name }.toTypedArray()
 
     /** Writes one uniform, four floats at [at], for the frame [context] describes. */
     private fun interface Reader {
         fun read(context: VfxEvalContext, into: FloatArray, at: Int)
     }
 
-    private val readers: List<Reader> = uniforms.filter { it.name.isNotBlank() }.map { uniform -> reader(uniform, node) }
+    private val readers: List<Reader> = authored.map { uniform -> reader(uniform, node) }
 
-    fun evaluate(context: VfxEvalContext): VfxUniformValues {
+    fun evaluate(context: VfxEvalContext, inherited: MaterialSpec? = null): VfxUniformValues {
         val values = FloatArray(names.size * 4)
         readers.forEachIndexed { index, reader -> reader.read(context, values, index * 4) }
-        return VfxUniformValues(shader, names, values, samplers)
+        return VfxUniformValues(shader, names, values, samplers, inherited)
     }
 
     private fun reader(uniform: VfxUniformSpec, node: VfxBehaviorComponent<*>): Reader {

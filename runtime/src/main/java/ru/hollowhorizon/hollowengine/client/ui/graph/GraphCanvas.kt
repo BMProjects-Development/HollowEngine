@@ -285,7 +285,7 @@ fun GraphCanvas(
             )
         }
 
-        if (minimap.isNotEmpty()) {
+        if (view.needsMinimap(minimap, canvas.width, canvas.height)) {
             Column(
                 modifier = Modifier.size(100.percent, 100.percent).padding(8.px).inputTransparent()
                     .alignItems(horizontal = UiAlign.END, vertical = UiAlign.END),
@@ -297,9 +297,16 @@ fun GraphCanvas(
     }
 }
 
-/**
- * Every node of the graph at a glance; a click on one brings it to the middle of the canvas.
- */
+/** The overview only helps when there are nodes outside a sufficiently large viewport. */
+internal fun GraphViewState.needsMinimap(items: List<GraphMiniMapItem>, width: Float, height: Float): Boolean {
+    if (width < MINIMAP_WIDTH * 3 || height < MINIMAP_HEIGHT * 3) return false
+    return items.any { (rect) ->
+        toCanvasX(rect.x) < 0f || toCanvasY(rect.y) < 0f ||
+            toCanvasX(rect.x + rect.width) > width || toCanvasY(rect.y + rect.height) > height
+    }
+}
+
+/** A click on a node brings it to the middle of the canvas. */
 @Composable
 private fun GraphMiniMap(items: List<GraphMiniMapItem>, onJumpTo: (Float, Float) -> Unit) {
     val minX = items.minOf { it.rect.x }

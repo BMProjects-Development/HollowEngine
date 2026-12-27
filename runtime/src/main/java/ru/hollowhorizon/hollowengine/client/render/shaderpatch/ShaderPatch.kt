@@ -81,6 +81,8 @@ class ShaderPatchScope internal constructor(
     inline fun <reified T : Any> attribute(name: String): ShaderParameter<T> =
         shaderParameter<T>(name, T::class, true, 1).also(::resource)
 
+    fun sampler2D(name: String): TextureSampler = TextureSampler(name).also(::resource)
+
     fun samplerBuffer(name: String, minimumTexels: Int = 1): BufferSampler =
         BufferSampler(name, minimumTexels).also(::resource)
 

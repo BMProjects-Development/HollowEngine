@@ -121,7 +121,7 @@ internal class ClientMeshExtrusion : MeshExtrusionSpec(), Renderable {
             }
             val primitive = ExtrusionMesh.build(source.primitive, mask, key.thickness, retainSurface = retainSurface)
             val next = primitive?.takeIf { it.positionsCount > 0 }?.let {
-                MeshSurface(it, node, source.material, poseNodes).also {
+                MeshSurface(it, node, source.material, poseNodes, materialSource = source).also {
                     primitive.standaloneRenderer()
                 }
             }

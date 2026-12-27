@@ -17,9 +17,9 @@ internal fun materialCompletions(before: String, model: HssDocumentModel): List<
     val prefix = parts.last().text.dropLast(1)
     if (parts.size == 1) {
         val quote = prefix.firstOrNull()?.takeIf { it == '"' || it == '\'' }
-        return ShaderMaterials.graphs.filter { (name, graph) ->
-            graph.target == ShaderTarget.POST && name.startsWith(prefix.trimStart('"', '\''))
-        }.keys.sorted().map { path ->
+        return ShaderMaterials.graphs.keys.filter { name ->
+            name.startsWith(prefix.trimStart('"', '\'')) && ShaderMaterials.supportsUi(name)
+        }.sorted().map { path ->
             declarationCompletionItem {
                 show = path
                 insert = if (quote == null) "\"$path\"" else path
@@ -65,6 +65,15 @@ internal fun materialDiagnostics(
         val graph = model.graph(path.text)
         if (graph == null || graph.target != ShaderTarget.POST) {
             report(path, if (graph == null) "Unknown material ${path.text}" else "Expected POST, found ${graph.target}")
+            continue
+        }
+        val code = ShaderMaterials.inspect(unquote(model.scope.substitute(path.text)))
+        if (code == null || code.diagnostics.isNotEmpty()) {
+            report(path, "Invalid post effect ${path.text}")
+            continue
+        }
+        if (ShaderInput.NODE_POSITION in code.inputs) {
+            report(path, "UI filters cannot access the position of a world effect node")
             continue
         }
         val used = mutableSetOf<String>()

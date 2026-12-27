@@ -219,7 +219,7 @@ object VfxPostProcessor {
             val main = target === Minecraft.getInstance().mainRenderTarget
             var opaque = main
             posts.forEach { post ->
-                val shader = VfxShaders.post(post.shader) ?: return@forEach
+                val shader = VfxShaders.post(post.shader, target.depthTextureId > 0) ?: return@forEach
                 VfxSceneTextures.capture(target)
 
                 if (post.weight < 1f) {

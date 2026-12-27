@@ -15,7 +15,7 @@ class HssMaskTest {
     fun `application masks follow their own filters through changes to content opacity`() {
         val style = styleOf("""
             filter: masked(grayscale(50%), source-alpha) blur(4px)
-                masked(shader("test:ghost.material", Strength: 0.4), image("test:mask.png"), red, invert, 10%, 80%);
+                masked(shader("test:ghost.post", Strength: 0.4), image("test:mask.png"), red, invert, 10%, 80%);
             mask: linear-gradient(white, transparent);
             backdrop-filter: masked(blur(8px), radial-gradient(white, transparent));
         """.trimIndent())

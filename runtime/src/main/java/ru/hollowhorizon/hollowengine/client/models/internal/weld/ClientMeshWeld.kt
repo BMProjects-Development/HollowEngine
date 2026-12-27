@@ -167,7 +167,7 @@ internal class ClientMeshWeld : MeshWeldSpec(), Renderable {
                     defaultMaterial = source.material,
                     poseNodes = poseNodes,
                     meshId = source.meshId,
-                    resolveMaterial = { _, _ -> source.material },
+                    materialSource = source,
                     customSkinMatrices = evaluator::compute,
                 ).also {
                     primitive.standaloneRenderer()

@@ -45,7 +45,7 @@ internal object CutsceneTemplates {
         view.addComponent<UiBox>()
         val background = view.addComponent<UiBackground>()
         val material = UiFilterEffect.Shader(
-            "hollowengine:materials/transitions/wipe.material",
+            "hollowengine:materials/transitions/wipe.post",
             arguments = mapOf("Progress" to 0f),
             providers = mapOf("ImageA" to view.textureSource(day), "ImageB" to view.textureSource(dusk)),
         )

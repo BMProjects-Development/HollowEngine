@@ -8,7 +8,6 @@ import net.minecraft.client.Minecraft
 import net.minecraft.client.renderer.ShaderInstance
 import net.minecraft.client.renderer.texture.MissingTextureAtlasSprite
 import net.minecraft.resources.ResourceLocation
-import org.joml.Matrix4f
 import org.lwjgl.opengl.GL20
 import org.lwjgl.opengl.GL33
 import org.lwjgl.system.MemoryStack
@@ -26,17 +25,16 @@ import java.util.concurrent.atomic.AtomicInteger
  * the graph picked; the rest on a flat quad. Every preview of a post effect is the screen: a quad of
  * its aspect over a UI sample or a matching color and depth pair.
  */
-internal class ShaderGraphPreviews {
+internal class ShaderGraphPreviews(private val report: (ShaderDiagnostic?) -> Unit) {
     /** A graph to draw, and what tells one version of it from the next. */
-    private class Frame(val graph: ShaderGraph, val revision: Any, val inputs: Set<ShaderInput>)
+    private class Frame(
+        val graph: ShaderGraph,
+        val revision: ShaderGraphCode,
+        val hints: Map<String, List<ShaderSocket>>,
+    )
 
     @Volatile
     private var latest: Frame? = null
-
-    /** Why the program did not build, for the editor to show; set on the render thread. */
-    @Volatile
-    var error: ShaderDiagnostic? = null
-        private set
 
     private val name = "preview_${Counter.incrementAndGet()}"
     private val meshes = ShaderPreviewMeshes()
@@ -47,13 +45,14 @@ internal class ShaderGraphPreviews {
     private var program: ShaderInstance? = null
     private var programSource: String? = null
     private var code: ShaderPreviewCode? = null
-    private var drawnRevision: Any? = null
+    private var drawnRevision: ShaderGraphCode? = null
+    private var valuesLocation = -1
     private var animated = false
     private val targets = HashMap<String, TextureTarget>()
 
     /** Called from composition with the graph as it is now. */
-    fun show(graph: ShaderGraph, revision: Any, inputs: Set<ShaderInput>) {
-        if (latest?.revision != revision) latest = Frame(graph, revision, inputs)
+    fun show(graph: ShaderGraph, revision: ShaderGraphCode, hints: Map<String, List<ShaderSocket>>) {
+        if (latest?.revision !== revision) latest = Frame(graph, revision, hints)
     }
 
     /** The texture of [node]'s preview, or 0 while there is none; read while the UI draws. */
@@ -65,7 +64,7 @@ internal class ShaderGraphPreviews {
         val changed = frame.revision != drawnRevision
         if (!changed && !animated) return
         drawnRevision = frame.revision
-        if (changed) rebuild(frame.graph)
+        if (changed) rebuild(frame.graph, frame.hints)
         val shader = program ?: return
         val compiled = code ?: return
 
@@ -75,11 +74,11 @@ internal class ShaderGraphPreviews {
             withCullStatePreserved {
                 RenderSystem.disableBlend()
                 RenderSystem.disableDepthTest()
-                val master = frame.graph.nodes.firstOrNull { ShaderNodeTypes.of(it.type)?.master != null }?.id
+                val master = frame.graph.nodes.firstOrNull { ShaderNodeTypes.of(it)?.master != null }?.id
                 val screen = frame.graph.target == ShaderTarget.POST
                 val texture = textureAt(frame.graph.preview.texture)
                 val preview = frame.graph.preview
-                val useSample = screen && preview.scene.isBlank() && frame.inputs.none { it in worldInputs }
+                val useSample = screen && preview.scene.isBlank() && frame.revision.inputs.none { it in worldInputs }
                 val mainTexture = when {
                     !screen -> texture
                     useSample -> sample.texture()
@@ -125,7 +124,7 @@ internal class ShaderGraphPreviews {
     ) {
         val seconds = (System.nanoTime() - started) / 1_000_000_000f
         val flat = mesh == ShaderPreviewMesh.QUAD
-        val camera = if (flat) PreviewCamera(Matrix4f(), Matrix4f(), Matrix4f()) else camera(seconds, graph.preview.rotate, mesh)
+        val camera = ShaderPreviewCamera(mesh, seconds, graph.preview.rotate)
         if (flat) RenderSystem.disableCull() else RenderSystem.enableCull()
 
         val buffer = meshes.of(mesh)
@@ -134,6 +133,7 @@ internal class ShaderGraphPreviews {
         shader.safeGetUniform("PreviewModel").set(camera.model)
         shader.safeGetUniform("PreviewNode").set(index)
         shader.safeGetUniform("PreviewTime").set(seconds)
+        shader.safeGetUniform(ShaderInput.BASE_CUTOFF.glsl).set(graph.state.alphaCutoff ?: DEFAULT_CUTOFF)
         shader.safeGetUniform("PreviewPremultiplied").set(if (images.premultiplied) 1f else 0f)
         shader.safeGetUniform("PreviewFlat").set(if (flat) 1f else 0f)
         shader.safeGetUniform("PreviewSize").set(width.toFloat(), height.toFloat())
@@ -141,7 +141,7 @@ internal class ShaderGraphPreviews {
         shader.setSampler("PreviewScene", images.main)
         shader.setSampler("PreviewDepth", images.depth)
         shader.setSampler("Sampler0", images.main)
-        graph.properties.forEach { property ->
+        compiled.properties.forEach { property ->
             if (property.type == ShaderType.TEXTURE) {
                 shader.setSampler(
                     propertyUniform(property.name),
@@ -157,23 +157,22 @@ internal class ShaderGraphPreviews {
             }
         }
         shader.apply()
-        uploadValues(shader, graph, compiled.values)
+        uploadValues(graph, compiled.values)
         buffer.draw()
         shader.clear()
         VertexBuffer.unbind()
     }
 
     /** The values typed on the nodes, read from the graph as it is now; the program only knows their slots. */
-    private fun uploadValues(shader: ShaderInstance, graph: ShaderGraph, slots: List<ShaderValueSlot>) {
+    private fun uploadValues(graph: ShaderGraph, slots: List<ShaderValueSlot>) {
         if (slots.isEmpty()) return
-        val location = GL20.glGetUniformLocation(shader.id, "PreviewValues")
-        if (location < 0) return
+        if (valuesLocation < 0) return
         MemoryStack.stackPush().use { stack ->
             val buffer = stack.mallocFloat(slots.size * 4)
             slots.forEach { slot ->
                 val node = graph.node(slot.node)
                 val pin = node?.let {
-                    ShaderNodeTypes.of(it.type)?.codeInputs(it)?.firstOrNull { pin -> pin.name == slot.pin }
+                    ShaderNodeTypes.of(it)?.codeInputs(it)?.firstOrNull { pin -> pin.name == slot.pin }
                 }
                 val values =
                     node?.values?.get(slot.pin)?.takeIf { it.isNotEmpty() } ?: pin?.default?.ifEmpty { null } ?: listOf(
@@ -182,31 +181,19 @@ internal class ShaderGraphPreviews {
                 repeat(4) { component -> buffer.put(values.getOrElse(component) { values.last() }) }
             }
             buffer.flip()
-            GL20.glUniform4fv(location, buffer)
+            GL20.glUniform4fv(valuesLocation, buffer)
         }
     }
 
     /** The textures a draw samples: the main texture, and for a post effect the screenshot and its depth. */
     private class PreviewImages(val main: Int, val depth: Int, val premultiplied: Boolean)
 
-    /** Where the mesh is in the world, and the camera that looks at it. */
-    private class PreviewCamera(val model: Matrix4f, val view: Matrix4f, val projection: Matrix4f)
-
-    private fun camera(seconds: Float, rotate: Boolean, mesh: ShaderPreviewMesh): PreviewCamera {
-        val angle = if (rotate) seconds * TURN_SPEED else RESTING_ANGLE
-        val size = if (mesh == ShaderPreviewMesh.CUBE) CUBE_SIZE else 1f
-        val model = Matrix4f().rotateY(angle).scale(size)
-        val view = Matrix4f().translate(0f, 0f, -CAMERA_DISTANCE).rotateX(CAMERA_TILT)
-        val projection = Matrix4f().perspective(Math.toRadians(FIELD_OF_VIEW).toFloat(), 1f, 0.1f, 20f)
-        return PreviewCamera(model, view, projection)
-    }
-
-    private fun rebuild(graph: ShaderGraph) {
-        val compiled = ShaderGraphCompiler.compilePreview(graph)
+    private fun rebuild(graph: ShaderGraph, hints: Map<String, List<ShaderSocket>>) {
+        val compiled = ShaderGraphCompiler.compilePreview(graph, hints = hints)
         val source = ShaderGraphTemplates.preview(compiled)
         val vertexSource = ShaderGraphTemplates.previewVertex(compiled)
         code = compiled
-        val turning = graph.target == ShaderTarget.SURFACE && graph.preview.rotate &&
+        val turning = graph.target != ShaderTarget.POST && graph.preview.rotate &&
                 graph.preview.mesh != ShaderPreviewMesh.QUAD && compiled.spatial.any { it in compiled.previewIndex }
         animated = turning || ShaderInput.TIME in compiled.inputs
         (targets.keys - compiled.previewIndex.keys).forEach { targets.remove(it)?.destroyBuffers() }
@@ -222,24 +209,26 @@ internal class ShaderGraphPreviews {
                 vertex = ShaderGraphPrograms.stage(stage),
                 fragment = ShaderGraphPrograms.stage(stage),
                 attributes = listOf("Position", "Color", "UV0", "UV1", "UV2", "Normal"),
-                samplers = listOf("Sampler0", "PreviewScene", "PreviewDepth") + ShaderGraphPrograms.propertySamplers(graph.properties),
+                samplers = listOf("Sampler0", "PreviewScene", "PreviewDepth") + ShaderGraphPrograms.propertySamplers(compiled.properties),
                 uniforms = listOf(
                     ShaderGraphUniform("ModelViewMat", "matrix4x4", IDENTITY),
                     ShaderGraphUniform("ProjMat", "matrix4x4", IDENTITY),
                     ShaderGraphUniform("PreviewModel", "matrix4x4", IDENTITY),
                     ShaderGraphUniform("PreviewNode", "int", listOf(0f)),
                     ShaderGraphUniform("PreviewTime", "float", listOf(0f)),
+                    ShaderGraphUniform(ShaderInput.BASE_CUTOFF.glsl, "float", listOf(DEFAULT_CUTOFF)),
                     ShaderGraphUniform("PreviewPremultiplied", "float", listOf(0f)),
                     ShaderGraphUniform("PreviewFlat", "float", listOf(1f)),
                     ShaderGraphUniform("PreviewScreen", "float", listOf(0f)),
                     ShaderGraphUniform("PreviewSize", "float", listOf(PIXELS.toFloat(), PIXELS.toFloat())),
-                ) + ShaderGraphPrograms.propertyUniforms(graph.properties),
+                ) + ShaderGraphPrograms.propertyUniforms(compiled.properties),
             ),
             stages = mapOf("vsh" to vertexSource, "fsh" to source),
             format = meshes.format,
         )
         program = built.getOrNull()
-        error = built.exceptionOrNull()?.let { diagnose(it.message.orEmpty(), source, compiled) }
+        valuesLocation = program?.let { GL20.glGetUniformLocation(it.id, "PreviewValues") } ?: -1
+        report(built.exceptionOrNull()?.let { diagnose(it.message.orEmpty(), source, compiled) })
     }
 
     /**
@@ -276,14 +265,9 @@ internal class ShaderGraphPreviews {
     }
 
     private companion object {
+        const val DEFAULT_CUTOFF = 0.1f
         const val PIXELS = 128
         const val OUTPUT_PIXELS = 192
-        const val TURN_SPEED = 0.6f
-        const val RESTING_ANGLE = 0.6f
-        const val CAMERA_DISTANCE = 3.4f
-        const val CAMERA_TILT = 0.35f
-        const val CUBE_SIZE = 0.72f
-        const val FIELD_OF_VIEW = 34.0
         const val ERROR_LENGTH = 400
         val IDENTITY = listOf(1f, 0f, 0f, 0f, 0f, 1f, 0f, 0f, 0f, 0f, 1f, 0f, 0f, 0f, 0f, 1f)
         val ErrorLine = Regex("""\b0[(:](\d+)""")

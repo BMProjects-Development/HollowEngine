@@ -15,6 +15,7 @@ internal data class ProgramInput(val location: Int, val type: Int, val count: In
 internal class HostSamplers(
     val reserved: Set<Int> = emptySet(),
     val assignments: Map<Int, Int> = emptyMap(),
+    val afterApply: Runnable? = null,
 ) {
     companion object {
         fun sequential(locations: List<Int>) = HostSamplers(
@@ -30,6 +31,7 @@ class ShaderBindings private constructor(
     private val attributes: Map<String, ProgramInput>,
     private val units: Map<String, Int>,
     val maxBufferTexels: Int,
+    private val hostUpdate: Runnable?,
 ) {
     operator fun get(input: ShaderInput): Int =
         (if (input.attribute) attributes else uniforms).getValue(input.name).location
@@ -37,11 +39,12 @@ class ShaderBindings private constructor(
     fun attributeLocation(name: String) = attributes[name]?.location ?: -1
     fun attributeLocation(name: String, alias: String) = attributes[name]?.location ?: attributeLocation(alias)
     fun uniformLocation(name: String) = uniforms.getValue(name).location
-    fun textureUnit(sampler: BufferSampler) = textureUnit(sampler.name)
+    fun textureUnit(sampler: ShaderSampler) = textureUnit(sampler.name)
     fun textureUnit(name: String) = units.getValue(name)
 
     internal fun updates(resources: Collection<ShaderResource>): Runnable? {
         val updates = mutableListOf<Runnable>()
+        hostUpdate?.let(updates::add)
         for ((name, unit) in units) {
             val location = uniformLocation(name)
             updates += Runnable { glUniform1i(location, unit) }
@@ -62,7 +65,7 @@ class ShaderBindings private constructor(
             vertexLayout: Boolean = false,
         ): ShaderBindings {
             val inputs = resources.filterIsInstance<ShaderInput>()
-            val samplers = inputs.filterIsInstance<BufferSampler>().mapTo(linkedSetOf(), ShaderInput::name)
+            val samplers = inputs.filterIsInstance<ShaderSampler>().mapTo(linkedSetOf(), ShaderInput::name)
             val reserved = (host.reserved + host.assignments.values).toMutableSet()
             val uniforms = linkedMapOf<String, ProgramInput>()
             val attributes = linkedMapOf<String, ProgramInput>()
@@ -97,12 +100,12 @@ class ShaderBindings private constructor(
             }
             val capacity = if (samplers.isEmpty()) 0 else glGetInteger(GL_MAX_COMBINED_TEXTURE_IMAGE_UNITS)
             val maxBufferTexels = if (samplers.isEmpty()) 0 else glGetInteger(GL_MAX_TEXTURE_BUFFER_SIZE)
-            return validate(program, inputs, uniforms, attributes, capacity, reserved, maxBufferTexels)
+            return validate(program, inputs, uniforms, attributes, capacity, reserved, maxBufferTexels, host.afterApply)
         }
 
         internal fun validate(
             program: Int, inputs: List<ShaderInput>, uniforms: Map<String, ProgramInput>, attributes: Map<String, ProgramInput>,
-            capacity: Int, reserved: Set<Int>, maxBufferTexels: Int,
+            capacity: Int, reserved: Set<Int>, maxBufferTexels: Int, hostUpdate: Runnable? = null,
         ): ShaderBindings {
             val units = linkedMapOf<String, Int>()
             var unit = capacity - 1
@@ -112,16 +115,18 @@ class ShaderBindings private constructor(
                 require(slot.type == input.glType && slot.count == input.count) {
                     "Expected ${input.type} $input[${input.count}], got GL type ${slot.type}[${slot.count}]"
                 }
-                if (input is BufferSampler && input.name !in units) {
+                if (input is BufferSampler) {
                     require(maxBufferTexels >= input.minimumTexels) {
                         "$input requires ${input.minimumTexels} buffer texels, only $maxBufferTexels available"
                     }
+                }
+                if (input is ShaderSampler && input.name !in units) {
                     while (unit >= 0 && unit in reserved) unit--
                     require(unit >= 0) { "No texture unit available for $input" }
                     units[input.name] = unit--
                 }
             }
-            return ShaderBindings(program, uniforms, attributes, units, maxBufferTexels)
+            return ShaderBindings(program, uniforms, attributes, units, maxBufferTexels, hostUpdate)
         }
     }
 }

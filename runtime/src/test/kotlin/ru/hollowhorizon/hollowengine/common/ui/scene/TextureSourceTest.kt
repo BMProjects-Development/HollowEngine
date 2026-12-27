@@ -43,7 +43,7 @@ class TextureSourceTest : UiSceneFixture() {
             val icon = display.create("icon")
             val link = icon.textureSource(provider)
             icon.addComponent<UiImage> { this.provider = link }
-            val shader = material("test:shader.material") { texture("Input", link) }
+            val shader = material("test:shader.post") { texture("Input", link) }
             val background = icon.addComponent<UiBackground>()
             SceneStyleModifiers.write(background, UiProps.Background, UiPaint.Shader(shader))
             icon.addComponent<UiFilter> {
@@ -122,7 +122,7 @@ class TextureSourceTest : UiSceneFixture() {
             assertFailsWith<IllegalArgumentException> { filter.mask = UiFilterMask(UiFilterMask.Input.Image(link)) }
             assertNull(filter.mask)
             assertFailsWith<IllegalArgumentException> {
-                filter.effect = material("test:shader.material") { texture("Mask", link) }
+                filter.effect = material("test:shader.post") { texture("Mask", link) }
             }
             val background = two.addComponent<UiBackground>()
             assertFailsWith<IllegalArgumentException> {

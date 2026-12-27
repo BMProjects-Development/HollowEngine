@@ -63,8 +63,9 @@ internal fun AnimationEditorPanel(file: HollowIdeOpenFile) {
     LaunchedEffect(document.revision, model) {
         file.updateDirty(document.isModified)
         state.syncModel()
-        state.frameIfNeeded(model)
-        session.sync(model)
+        val active = state.viewer.modelFlow.value
+        state.frameIfNeeded(active)
+        session.sync(active)
         if (!document.isModified) return@LaunchedEffect
         delay(AutoSaveDelayMillis.milliseconds)
         if (document.isModified && file.save() && !file.isRemote) state.publish()
@@ -460,7 +461,7 @@ internal class AnimationEditorState(val document: HollowIdeAnimationDocument, va
         document,
         selfIdProvider = { animationId(path) },
         previewView = { viewer.viewport.viewMatrix() },
-    ) { viewer.mount.sceneRoot }.also { session ->
+    ) { viewer.mountedRoot }.also { session ->
         session.onPick = { pick ->
             this.pick = pick
             if (pick is AnimationPick.Component) select(pick.key.path, pick.key)
@@ -510,7 +511,8 @@ internal class AnimationEditorState(val document: HollowIdeAnimationDocument, va
     fun close() {
         gizmo.cancel()
         playback.close()
-        viewer.viewport.retireRenderer()
+        viewer.retire()
+        session.sync(null)
     }
 
     fun nodeAt(path: List<String>): SceneObject? {
@@ -536,7 +538,7 @@ internal class AnimationEditorState(val document: HollowIdeAnimationDocument, va
         gizmo.cancel()
         playback.close()
         viewer = viewerFor(wanted)
-        previous.viewport.retireRenderer()
+        previous.retire()
     }
 
     /** Hands the saved animation to both sides, so what plays it in the world plays it as it is now. */

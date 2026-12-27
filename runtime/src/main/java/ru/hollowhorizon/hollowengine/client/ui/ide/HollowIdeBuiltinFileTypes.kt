@@ -1,5 +1,9 @@
 package ru.hollowhorizon.hollowengine.client.ui.ide
 
+import ru.hollowhorizon.hollowengine.client.shadergraph.ShaderGraph
+import ru.hollowhorizon.hollowengine.client.shadergraph.ShaderGraphFormat
+import ru.hollowhorizon.hollowengine.client.shadergraph.ShaderNodeLibrary
+import ru.hollowhorizon.hollowengine.client.shadergraph.ShaderTarget
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.animation.animationId
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.*
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.scene.SceneEditorPanel
@@ -23,6 +27,13 @@ internal fun isInsideAssetNamespace(path: String): Boolean {
 }
 
 internal fun registerBuiltinProjectActions() {
+    HollowIdeExtensionPoints.PROJECT_ACTIONS.register(
+        "hollowengine:shader_graph".rl,
+        HollowIdeProjectActionProvider { context ->
+            if (!context.isDirectory || !isInsideAssetNamespace(context.path)) emptyList()
+            else shaderGraphActions()
+        },
+    )
     HollowIdeExtensionPoints.PROJECT_ACTIONS.register(
         "hollowengine:prefab".rl,
         HollowIdeProjectActionProvider { context ->
@@ -114,6 +125,32 @@ internal fun registerBuiltinProjectActions() {
     )
 }
 
+private fun shaderGraphActions(): List<HollowIdeProjectAction> {
+    val icon = IconHelper.forFile("shader${ShaderTarget.SURFACE.extension}").toString()
+    fun template(name: String, target: ShaderTarget, create: () -> ShaderGraph): HollowIdeProjectAction {
+        val label = "hollowengine.gui.ide.project.menu.$name"
+        return HollowIdeProjectAction("new_$name", label, icon, HollowIdeProjectActionSection.CREATE) { action ->
+            action.ide.createFile(action.path, label.lang, name, target.extension) {
+                ShaderGraphFormat.write(create()).toByteArray()
+            }
+        }
+    }
+    return listOf(
+        HollowIdeProjectAction(
+            id = "material",
+            label = "hollowengine.gui.ide.project.menu.material",
+            icon = icon,
+            section = HollowIdeProjectActionSection.CREATE,
+            children = listOf(
+                template("pbr", ShaderTarget.SURFACE, ShaderNodeLibrary::defaultPbr),
+                template("unlit", ShaderTarget.SURFACE, ShaderNodeLibrary::defaultSurface),
+            ),
+        ),
+        template("post", ShaderTarget.POST, ShaderNodeLibrary::defaultPost),
+        template("shader_function", ShaderTarget.FUNCTION) { ShaderNodeLibrary.default(ShaderTarget.FUNCTION) },
+    )
+}
+
 internal fun HollowIdeFileTypeRegistry.registerBuiltinFileTypes(
     modelEditor: HollowIdeFileEditor,
     imageEditor: HollowIdeFileEditor,
@@ -133,15 +170,17 @@ internal fun HollowIdeFileTypeRegistry.registerBuiltinFileTypes(
             editor = { SceneEditorPanel(it) },
         ),
     )
-    register(
-        HollowIdeFileType.extensions(
-            id = "material",
-            extensions = listOf(".material"),
-            priority = 285,
-            loader = { path, bytes -> HollowIdeShaderGraphDocument(bytes, locked = path.startsWith("resource://")) },
-            editor = shaderGraphEditor,
-        ),
-    )
+    for (target in ShaderTarget.entries) {
+        register(
+            HollowIdeFileType.extensions(
+                id = target.extension.removePrefix("."),
+                extensions = listOf(target.extension),
+                priority = 285,
+                loader = { path, bytes -> HollowIdeShaderGraphDocument(path, bytes, locked = path.startsWith("resource://")) },
+                editor = shaderGraphEditor,
+            ),
+        )
+    }
     register(
         HollowIdeFileType.extensions(
             id = "vfx",

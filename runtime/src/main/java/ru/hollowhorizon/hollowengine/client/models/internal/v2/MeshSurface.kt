@@ -1,15 +1,15 @@
 package ru.hollowhorizon.hollowengine.client.models.internal.v2
 
 import net.minecraft.resources.ResourceLocation
+import ru.hollowhorizon.hollowengine.client.models.internal.Model
 import ru.hollowhorizon.hollowengine.client.models.internal.ModelTexture
-
 import ru.hollowhorizon.hollowengine.client.models.internal.NodeDefinition
 import ru.hollowhorizon.hollowengine.client.models.internal.PbrMaterial
 import ru.hollowhorizon.hollowengine.client.models.internal.Primitive
 import ru.hollowhorizon.hollowengine.client.models.internal.SkinPose
-import ru.hollowhorizon.hollowengine.client.models.internal.manager.PbrMaterials
 import ru.hollowhorizon.hollowengine.common.models.MaterialRef
 import ru.hollowhorizon.hollowengine.common.models.Mesh
+import ru.hollowhorizon.hollowengine.common.models.MeshSource
 import ru.hollowhorizon.hollowengine.common.models.source
 import ru.hollowhorizon.hollowengine.common.scene.SceneObject
 import ru.hollowhorizon.hollowengine.common.utils.math.Mat4f
@@ -27,31 +27,35 @@ class MeshSurface(
     private val defaultMaterial: PbrMaterial,
     private val poseNodes: () -> Map<Int, SceneObject>,
     val meshId: UUID? = null,
-    private val resolveMaterial: (MaterialRef, PbrMaterial) -> PbrMaterial = { _, fallback -> fallback },
+    private val materialSource: MeshSurface? = null,
     private val customSkinMatrices: ((MeshSurface) -> Array<Mat4f>)? = null,
+    internal val sharedSlot: AssetSlot? = null,
 ) {
+    class AssetSlot internal constructor(val model: Model, val nodeIndex: Int)
+
     private var stretchScale: Vec3f? = null
     private var stretchedMatrix: MutableMat4f? = null
     private var suppressedBy: MutableSet<Any>? = null
-    private var cachedMaterialRef: MaterialRef? = null
-    private var cachedRegistryRevision = -1
-    private var cachedMaterial: PbrMaterial = defaultMaterial
     internal var image: ResourceLocation? = null
+    private var imageSource: PbrMaterial? = null
+    private var withImage: PbrMaterial? = null
     private var cachedImage: ResourceLocation? = null
+
+    private val mesh: Mesh? get() = meshId?.let { owner.component(it) as? Mesh }
+    internal val externalMaterial: Boolean get() =
+        (mesh?.material as? MaterialRef.Instance)?.target?.node?.isExternal == true
 
     val material: PbrMaterial
         get() {
-            val id = meshId ?: return defaultMaterial
-            val configured = (owner.component(id) as? Mesh)?.material ?: MaterialRef.Default
-            val registryRevision = PbrMaterials.revision
-            if (cachedMaterialRef != configured || cachedRegistryRevision != registryRevision || cachedImage != image) {
-                val base = resolveMaterial(configured, defaultMaterial)
-                cachedMaterial = image?.let { base.copy(texture = ModelTexture.of(it)) } ?: base
-                cachedImage = image
-                cachedMaterialRef = configured
-                cachedRegistryRevision = registryRevision
+            materialSource?.let { return it.material }
+            val base = mesh?.resolveMaterial(defaultMaterial) ?: defaultMaterial
+            val texture = image ?: return base
+            if (imageSource !== base || cachedImage != texture) {
+                withImage = base.withTexture(ModelTexture.of(texture))
+                imageSource = base
+                cachedImage = texture
             }
-            return cachedMaterial
+            return checkNotNull(withImage)
         }
 
     val matrix: Mat4f
@@ -101,6 +105,7 @@ class MeshSurface(
 
     fun skinMatrices(): Array<Mat4f> {
         customSkinMatrices?.let { return it(this) }
+        materialSource?.let { return it.skinMatrices() }
         val pose = skinPose ?: checkNotNull((owner.source as NodeDefinition).skin).pose().also { skinPose = it }
         return pose.compute(matrix, poseNodes())
     }
@@ -110,7 +115,22 @@ class MeshSurface(
         return owner.component(id) == null || owner.componentEnabled(id)
     }
 
-    private companion object {
-        val EMPTY_MORPH_WEIGHTS = FloatArray(0)
+    internal companion object {
+        private val EMPTY_MORPH_WEIGHTS = FloatArray(0)
+
+        /** External meshes share the asset's static VBO. Without an armature, skinning preserves bind-space vertices. */
+        fun external(model: Model, source: MeshSource.Asset, owner: SceneObject, id: UUID): MeshSurface? {
+            val node = model.nodes.firstOrNull {
+                if (source.node.isBlank()) it.mesh?.primitives?.isNotEmpty() == true
+                else (it.name ?: "Node_${it.index}") == source.node
+            } ?: return null
+            val primitive = node.mesh?.primitives?.getOrNull(source.primitive) ?: return null
+            val bindPose = if (primitive.hasSkinning) Array(primitive.jointCount) { Mat4f.IDENTITY } else null
+            return MeshSurface(
+                primitive, owner, primitive.material, ::emptyMap, id,
+                customSkinMatrices = bindPose?.let { pose -> { _ -> pose } },
+                sharedSlot = if (primitive.isDynamic) null else AssetSlot(model, node.index),
+            )
+        }
     }
 }

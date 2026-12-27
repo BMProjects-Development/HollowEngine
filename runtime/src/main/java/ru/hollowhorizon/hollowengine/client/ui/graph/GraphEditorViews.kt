@@ -136,9 +136,7 @@ fun GraphEditorCanvas(
 /** What the link being drawn looks like now. */
 private fun GraphEditorController.preview(): GraphLinkPreview? {
     val pending = link ?: return null
-    val pin =
-        model.scene.pins.firstOrNull { it.node == pending.node && it.name == pending.pin && it.output == pending.fromOutput }
-            ?: return null
+    val pin = pending.anchor(model.scene.pins)
     val fromX = view.toCanvasX(pin.x)
     val fromY = view.toCanvasY(pin.y)
     val curve = if (pending.fromOutput) GraphCurves.betweenPins(fromX, fromY, pending.x, pending.y, view.zoom)

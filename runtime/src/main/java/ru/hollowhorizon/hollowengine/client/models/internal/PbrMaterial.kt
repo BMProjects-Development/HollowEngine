@@ -1,88 +1,53 @@
 package ru.hollowhorizon.hollowengine.client.models.internal
 
-import com.mojang.blaze3d.systems.RenderSystem
 import net.minecraft.resources.ResourceLocation
-import org.lwjgl.opengl.GL33
 import ru.hollowhorizon.hollowengine.HollowEngine.MODID
-import ru.hollowhorizon.hollowengine.bridge.client.ShaderSamplers
-import ru.hollowhorizon.hollowengine.client.models.internal.rendering.MaterialBindContext
-import ru.hollowhorizon.hollowengine.client.models.internal.rendering.RenderMaterial
-import ru.hollowhorizon.hollowengine.client.utils.toTexture
+import ru.hollowhorizon.hollowengine.client.shadergraph.ModelProperties
+import ru.hollowhorizon.hollowengine.common.animation.ClipClock
+import ru.hollowhorizon.hollowengine.common.models.MaterialBlend
+import ru.hollowhorizon.hollowengine.common.models.MaterialSpec
 import ru.hollowhorizon.hollowengine.common.utils.Color
 import ru.hollowhorizon.hollowengine.common.utils.rl
 
-private const val NORMAL_SAMPLER = "normals"
-private const val SPECULAR_SAMPLER = "specular"
-internal val MATERIAL_SAMPLERS = listOf(NORMAL_SAMPLER, SPECULAR_SAMPLER)
-
-/**
- * Standard PBR surface material used by imported models and `.pbr` material assets.
- *
- * The name is how everything else addresses it: `.hemeta` renames it, and the materials of an entity
- * are keyed by it. Models that name nothing get `material_0`, `material_1`, and so on.
- */
+/** Model draw data. A submitted batch owns a sampled value, including its local clip cursor. */
 data class PbrMaterial(
-    var name: String = "",
-    var color: Color = Color(1f, 1f, 1f, 1f),
-    var texture: ModelTexture = ModelTexture.MISSING,
-    var normalTexture: ResourceLocation = MISSING_NORMAL,
-    var specularTexture: ResourceLocation = MISSING_SPECULAR,
-    var doubleSided: Boolean = false,
-    var blend: Blend = Blend.OPAQUE,
-    var emissive: Boolean = false,
-) : RenderMaterial {
-    enum class Blend { OPAQUE, BLEND, ADDITIVE }
+    val name: String = "",
+    val color: Color = Color.WHITE,
+    val texture: ModelTexture = ModelTexture.MISSING,
+    val normalTexture: ResourceLocation = MISSING_NORMAL,
+    val specularTexture: ResourceLocation = MISSING_SPECULAR,
+    val doubleSided: Boolean = false,
+    val blend: MaterialBlend = MaterialBlend.OPAQUE,
+    val emissive: Boolean = false,
+    val surface: MaterialSpec = MaterialSpec(),
+    val depthTest: Boolean = true,
+    val depthWrite: Boolean = blend == MaterialBlend.OPAQUE,
+    val alphaCutoff: Float = 0.1f,
+    val castShadow: Boolean = true,
+    val clipTime: Float? = null,
+    internal val clipClock: ClipClock? = null,
+    internal val maps: Map<String, ModelTexture> = surface.auxiliaryMaps(normalTexture, specularTexture),
+) {
+    val isTranslucent: Boolean get() = blend != MaterialBlend.OPAQUE
 
-    override val isTranslucent: Boolean get() = blend != Blend.OPAQUE
-
-    fun copyForInstance(): PbrMaterial = copy(color = Color(color))
-
-    internal fun forDraw(opacity: Float, wireframe: Boolean): PbrMaterial {
-        val material = withOpacity(opacity)
-        return if (wireframe) material.copy(texture = ModelTexture.MISSING) else material
-    }
-
-    private fun withOpacity(opacity: Float): PbrMaterial = if (opacity >= 1f) this else copy(
-        color = Color(color.rgb, color.a * opacity),
-        blend = if (blend == Blend.OPAQUE) Blend.BLEND else blend,
-        doubleSided = true,
+    internal fun withTexture(image: ModelTexture): PbrMaterial = copy(
+        texture = image,
+        surface = surface.copy(textures = image.reference?.let { surface.textures + (ModelProperties.ALBEDO to it) }
+            ?: surface.textures - ModelProperties.ALBEDO),
     )
 
-    override fun bind(context: MaterialBindContext) {
-        val shader = context.shader
-        if (context.colorLocation != -1) {
-            GL33.glVertexAttrib4f(context.colorLocation, color.r, color.g, color.b, color.a)
-        }
-
-        if (shader is ShaderSamplers) {
-            val textures = shader.`hollowengine$samplers`().`hollowengine$layout`().textures
-            textures[NORMAL_SAMPLER]?.let { bindExtraMap(it, normalTexture) }
-            textures[SPECULAR_SAMPLER]?.let { bindExtraMap(it, specularTexture) }
-        }
-
-        RenderSystem.activeTexture(COLOR_MAP_INDEX)
-        RenderSystem.bindTexture(texture.textureId())
-
-        if (doubleSided) RenderSystem.disableCull() else RenderSystem.enableCull()
-
-        when (blend) {
-            Blend.OPAQUE -> RenderSystem.disableBlend()
-            Blend.BLEND -> {
-                RenderSystem.enableBlend()
-                RenderSystem.defaultBlendFunc()
-            }
-            Blend.ADDITIVE -> {
-                RenderSystem.enableBlend()
-                RenderSystem.blendFunc(GL33.GL_SRC_ALPHA, GL33.GL_ONE)
-            }
-        }
-    }
-
-    override fun clear(context: MaterialBindContext) = Unit
-
-    private fun bindExtraMap(unit: Int, map: ResourceLocation) {
-        RenderSystem.activeTexture(COLOR_MAP_INDEX + unit)
-        RenderSystem.bindTexture(map.toTexture().id)
+    internal fun forDraw(opacity: Float, wireframe: Boolean): PbrMaterial {
+        val sampled = if (clipClock == null) this else copy(clipTime = clipClock.seconds, clipClock = null)
+        val material = if (wireframe) sampled.withTexture(ModelTexture.MISSING) else sampled
+        if (opacity >= 1f) return material
+        val faded = color.mulAlpha(opacity)
+        return material.copy(
+            color = faded,
+            surface = material.surface.copy(colors = material.surface.colors + (ModelProperties.TINT to faded)),
+            blend = if (blend == MaterialBlend.OPAQUE) MaterialBlend.BLEND else blend,
+            depthWrite = surface.state.depthWrite ?: false,
+            doubleSided = true,
+        )
     }
 
     companion object {
@@ -91,3 +56,13 @@ data class PbrMaterial(
         val MISSING_SPECULAR = "$MODID:default_specular_map".rl
     }
 }
+
+/** Resolve asset names once. Animated textures and player skin presets still supply their current GL ID. */
+internal fun MaterialSpec.auxiliaryMaps(normal: ResourceLocation, specular: ResourceLocation): Map<String, ModelTexture> =
+    buildMap {
+        for ((key, path) in textures) {
+            if (key != ModelProperties.ALBEDO) ModelTexture.parse(path)?.let { put(key, it) }
+        }
+        getOrPut(ModelProperties.NORMAL_MAP) { ModelTexture.of(normal) }
+        getOrPut(ModelProperties.SPECULAR_MAP) { ModelTexture.of(specular) }
+    }

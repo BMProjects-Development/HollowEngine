@@ -48,6 +48,17 @@ class VanillaInstancingTest {
     }
 
     @Test
+    fun hiddenSlotsExitBeforeAnyViewSpaceDisplacement() {
+        val moved = vertex.replace("shade(", "gl_Position += displacement(Position); shade(")
+        val inputs = ShaderSources(mapOf(stage to moved))
+        val pipeline = ShaderPatches.pipeline(ShaderBackend.VANILLA, inputs)
+        val shader = pipeline.groups.single().getValue(INSTANCED_OPAQUE).plan.changes.getValue(stage)
+        val body = shader.substringAfter("void main")
+        assertTrue(body.indexOf("_he_SlotMat") in 0 until body.indexOf("return"))
+        assertTrue(body.indexOf("return") in 0 until body.indexOf("displacement"))
+    }
+
+    @Test
     fun incompatibleVertexDoesNotPublishAPartialInstancingProgram() {
         val incomplete = vertex.substringBefore("shade(") + "}"
         val inputs = ShaderSources(mapOf(stage to incomplete))

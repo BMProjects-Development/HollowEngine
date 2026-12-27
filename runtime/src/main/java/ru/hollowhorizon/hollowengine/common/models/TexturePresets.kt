@@ -1,5 +1,7 @@
 package ru.hollowhorizon.hollowengine.common.models
 
+enum class PlayerSkinPart { SKIN, CAPE, ELYTRA }
+
 /**
  * Parsed player texture preset such as `#skin`, `#skin:Notch`, `#cape`, `#cape:Notch`, `#elytra`, or `#elytra:<uuid>`.
  *
@@ -12,7 +14,7 @@ data class PlayerTexturePreset(
 
 /**
  * Syntax helpers for dynamic texture presets usable anywhere a texture path is accepted
- * (`.pbr` materials, `MaterialRef.Inline`, `Decal`, VFX materials, `PlayerSkinComponent`).
+ * (`MaterialSpec`, `Decal`, VFX materials, `PlayerSkinComponent`).
  */
 object TexturePresets {
     fun isPreset(raw: String?): Boolean = parse(raw) != null

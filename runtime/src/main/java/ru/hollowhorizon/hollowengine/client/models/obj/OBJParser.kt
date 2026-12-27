@@ -7,6 +7,7 @@ import ru.hollowhorizon.hollowengine.client.models.internal.ModelTexture
 import ru.hollowhorizon.hollowengine.client.models.internal.PbrMaterial
 import ru.hollowhorizon.hollowengine.client.models.internal.Scene
 import ru.hollowhorizon.hollowengine.common.events.LogicalSide
+import ru.hollowhorizon.hollowengine.common.models.MaterialBlend
 import ru.hollowhorizon.hollowengine.common.files.EngineAssets
 import ru.hollowhorizon.hollowengine.common.utils.Color
 import ru.hollowhorizon.hollowengine.common.utils.math.MutableVec3f
@@ -194,7 +195,9 @@ class OBJModel(
         val materials = materials.values.associate {
             it to
                     PbrMaterial(
+                        name = it.name,
                         color = Color(it.r, it.g, it.b, it.a),
+                        blend = if (it.a < 1f) MaterialBlend.BLEND else MaterialBlend.OPAQUE,
                         texture = it.texture?.let(ModelTexture::of) ?: ModelTexture.MISSING,
                         normalTexture = it.normalTexture ?: PbrMaterial.MISSING_NORMAL,
                         specularTexture = it.specularTexture ?: PbrMaterial.MISSING_SPECULAR,
@@ -207,7 +210,7 @@ class OBJModel(
         val model = Model(
             scene = 0,
             scenes = listOf(Scene(nodes)),
-            materials = materials.values.toSet()
+            materials = materials.values.toList()
         )
 
 

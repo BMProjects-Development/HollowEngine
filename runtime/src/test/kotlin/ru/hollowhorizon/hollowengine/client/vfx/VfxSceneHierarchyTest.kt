@@ -475,7 +475,7 @@ class VfxSceneHierarchyTest {
                 val liveCountBeforeEdit = emitter.particles.count
                 planeNode.setComponent(
                     meshId,
-                    Mesh(BuiltInMeshIds.CUBE, material = MaterialRef.Inline(color = Color(0.2f, 0.4f, 0.9f, 1f))),
+                    Mesh(BuiltInMeshIds.CUBE, material = MaterialRef.Inline(MaterialSpec(colors = mapOf("Tint" to Color(0.2f, 0.4f, 0.9f, 1f))))),
                 )
                 planeNode.setComponent(
                     planeId,

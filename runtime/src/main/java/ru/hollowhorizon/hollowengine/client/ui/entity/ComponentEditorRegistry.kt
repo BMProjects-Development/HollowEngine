@@ -10,6 +10,7 @@ import net.minecraft.resources.ResourceLocation
 import ru.hollowhorizon.hollowengine.api.extensions.ExtensionHandle
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.scene.SceneComponentScope
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.scene.registerSurfaceEditors
+import ru.hollowhorizon.hollowengine.client.ui.ide.files.scene.registerMaterialEditors
 import ru.hollowhorizon.hollowengine.client.ui.inspector.withField
 import ru.hollowhorizon.hollowengine.common.scene.Component
 import ru.hollowhorizon.hollowengine.common.scene.ComponentConfig
@@ -57,6 +58,7 @@ object ComponentEditors {
 
     init {
         registerSurfaceEditors()
+        registerMaterialEditors()
     }
 
     /** A more specific class can override a base editor, including for a sided implementation. */

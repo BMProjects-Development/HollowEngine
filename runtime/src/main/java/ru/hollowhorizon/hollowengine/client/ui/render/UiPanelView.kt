@@ -5,7 +5,7 @@ import ru.hollowhorizon.hollowengine.common.ui.panels.UiPanelBackdrop
 import org.joml.Matrix4f
 import org.joml.Matrix4fc
 import ru.hollowhorizon.hollowengine.client.shadergraph.ShaderInput
-import ru.hollowhorizon.hollowengine.client.shadergraph.depthInputs
+import ru.hollowhorizon.hollowengine.client.shadergraph.postInputs
 
 /** The view supplying pixels behind a panel. Valid only during this render pass. */
 class UiPanelView(
@@ -17,14 +17,7 @@ class UiPanelView(
     private val viewProjection = Matrix4f(projection).mul(modelView)
     val toScreen: Matrix4f = panelToScreen(modelView, projection, placement, width, height, doubleSided)
 
-    internal fun available(inputs: Set<ShaderInput>) = inputs.filterTo(mutableSetOf()) {
-        when (it) {
-            ShaderInput.NODE_POSITION -> false
-            ShaderInput.SCENE_COLOR -> color > 0
-            in depthInputs -> depth > 0
-            else -> true
-        }
-    }
+    internal fun available(inputs: Set<ShaderInput>) = postInputs(inputs, color = color > 0, depth = depth > 0)
 
     internal fun bind(shader: ShaderInstance) {
         shader.setSampler("SceneColor", color)

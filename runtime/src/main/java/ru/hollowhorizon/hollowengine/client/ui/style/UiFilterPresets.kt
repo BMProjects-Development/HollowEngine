@@ -46,15 +46,15 @@ class HssFilterAlias(
 }
 
 internal object UiFilterPresets {
-    private val gray = FilterPreset(Grayscale::class, "hollowengine:materials/ui/grayscale.material",
+    private val gray = FilterPreset(Grayscale::class, "hollowengine:materials/ui/grayscale.post",
         "grayscale", "1", parse = { Grayscale(parseFilterAmount(it)) }) { path, it ->
         Shader(path, arguments = mapOf("Amount" to it.amount.coerceIn(0f, 1f)))
     }
-    private val blur = FilterPreset(Blur::class, "hollowengine:materials/ui/blur.material",
+    private val blur = FilterPreset(Blur::class, "hollowengine:materials/ui/blur.post",
         "blur", "4px", parse = { Blur(parseScalar(it).coerceAtLeast(0f)) }) { path, it ->
         Shader(path, arguments = mapOf("Radius" to it.radius))
     }
-    private val mask = FilterPreset(LinearMask::class, "hollowengine:materials/ui/linear_mask.material",
+    private val mask = FilterPreset(LinearMask::class, "hollowengine:materials/ui/linear_mask.post",
         "linear-gradient", "90deg, transparent, white", backdrop = false, parse = ::parseLinearMask) { path, it ->
         Shader(path, arguments = mapOf("Angle" to it.angle, "Count" to it.stops.size.toFloat()))
     }

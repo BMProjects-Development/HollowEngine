@@ -2,6 +2,7 @@ package ru.hollowhorizon.hollowengine.client.models.internal.manager
 
 import net.minecraft.resources.ResourceLocation
 import net.minecraft.server.packs.resources.ResourceManager
+import ru.hollowhorizon.hollowengine.common.events.LogicalSide
 import ru.hollowhorizon.hollowengine.common.files.CompanionMeta
 import ru.hollowhorizon.hollowengine.common.models.ModelMetadata
 
@@ -14,26 +15,35 @@ internal class ModelResourceCatalog private constructor(
 
     fun metadata(location: ResourceLocation?): ModelMetadata = metadata[location] ?: ModelMetadata.EMPTY
 
-    fun withMetadata(location: ResourceLocation, value: ModelMetadata): ModelResourceCatalog {
-        val next = LinkedHashMap(metadata)
-        if (value == ModelMetadata.EMPTY) next.remove(location) else next[location] = value
-        return ModelResourceCatalog(locations, next)
-    }
+    /** Direct loads can precede the first reload or point outside the models directory. */
+    fun readUnindexed(location: ResourceLocation): ModelMetadata? =
+        if (known(location)) null else ModelMetadata.read(location, LogicalSide.CLIENT)
+
+    fun withLoadedMetadata(location: ResourceLocation, value: ModelMetadata?): ModelResourceCatalog =
+        if (value == null || value == ModelMetadata.EMPTY || known(location)) this else withMetadata(location, value)
+
+    private fun known(location: ResourceLocation) = location in locations || location in metadata
+
+    fun withMetadata(location: ResourceLocation, value: ModelMetadata): ModelResourceCatalog =
+        ModelResourceCatalog(locations, metadata + (location to value))
 
     companion object {
         val EMPTY = ModelResourceCatalog(emptySet(), emptyMap())
 
         fun read(manager: ResourceManager, formats: Set<String>): ModelResourceCatalog {
-            val locations = manager.listResources("models") { location ->
+            fun isModel(location: ResourceLocation) =
                 formats.any { location.path.endsWith(".$it", ignoreCase = true) }
-            }.keys.toSet()
+
+            val files = manager.listResources("models") {
+                isModel(it) || CompanionMeta.isCompanionIndexPath(it.path) || CompanionMeta.isCompanionFolderName(it.path)
+            }
+            val locations = files.keys.filterTo(linkedSetOf(), ::isModel)
             val metadata = buildMap {
                 for (location in locations) {
-                    val resource = manager.getResource(CompanionMeta.indexLocation(location)).orElse(null)
-                        ?: manager.getResource(CompanionMeta.legacyMetadataLocation(location)).orElse(null)
-                        ?: continue
-                    val source = runCatching { resource.open().use { it.readBytes().decodeToString() } }.getOrDefault("")
-                    put(location, ModelMetadata.parse(source, location.toString()))
+                    val value = ModelMetadata.read(location) { file ->
+                        files[file]?.open()?.use { it.readBytes() }
+                    }
+                    if (value != ModelMetadata.EMPTY) put(location, value)
                 }
             }
             return ModelResourceCatalog(locations, metadata)

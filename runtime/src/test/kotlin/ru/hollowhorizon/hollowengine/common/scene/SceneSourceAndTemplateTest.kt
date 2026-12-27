@@ -11,6 +11,7 @@ import ru.hollowhorizon.hollowengine.client.scene.ClientSceneContext
 import ru.hollowhorizon.hollowengine.common.decals.Decal
 import ru.hollowhorizon.hollowengine.common.events.LogicalSide
 import ru.hollowhorizon.hollowengine.common.models.BuiltInMeshIds
+import ru.hollowhorizon.hollowengine.common.models.MaterialInstance
 import ru.hollowhorizon.hollowengine.common.models.MaterialRef
 import ru.hollowhorizon.hollowengine.common.models.Mesh
 import ru.hollowhorizon.hollowengine.common.scripting.story.functions.entities.resetMaterials
@@ -34,6 +35,7 @@ class SceneSourceAndTemplateTest {
 
     @BeforeTest
     fun setUp() {
+        types.register(MaterialInstance::class)
         types.register(Decal::class)
         types.register("test:src_mesh".rl, Mesh::class, synced = true)
         types.register("test:src_sound".rl, Sound::class, synced = true)
@@ -100,14 +102,21 @@ class SceneSourceAndTemplateTest {
     fun resetMaterialsUsesTheOriginalPrefabSlot() {
         val prefab = "$namespace:painted".rl
         val id = UUID.randomUUID()
-        val mesh = Mesh(BuiltInMeshIds.CUBE, material = MaterialRef.Model("paint"))
-        prefabs.files[prefab] = capturePrefab { it.attach(mesh.cloneConfig(), id) }
+        val slot = ComponentAddress(SceneAddress.self(), UUID.randomUUID())
+        val mesh = Mesh(BuiltInMeshIds.CUBE, material = MaterialRef.Instance(slot))
+        prefabs.files[prefab] = capturePrefab {
+            it.attach(MaterialInstance("paint"), slot.id)
+            it.attach(mesh.cloneConfig(), id)
+        }
         Scene(SceneContext.SERVER).use { scene ->
             val node = scene.create("box")
             node.setSceneSource(SceneSource(prefab.toString()))
-            node.setComponent(id, mesh.edited { material = MaterialRef.Model("replacement") })
+            val original = (node.component(id) as Mesh).material
+            node.setComponent(id, mesh.edited { material = MaterialRef.Resource("test:replacement.material") })
             node.resetMaterials("paint")
-            assertEquals(mesh.material, (node.component(id) as Mesh).material)
+            val restored = (node.component(id) as Mesh).material as MaterialRef.Instance
+            assertEquals(original, restored)
+            assertSame(node.component(slot.id), restored.target.resolve<MaterialInstance>(node))
         }
     }
 

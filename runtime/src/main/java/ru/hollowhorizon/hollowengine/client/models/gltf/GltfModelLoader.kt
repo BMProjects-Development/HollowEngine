@@ -14,7 +14,7 @@ import ru.hollowhorizon.hollowengine.common.utils.math.*
 object GltfModelLoader : ModelLoader {
     override val supportedFormats = setOf("gltf", "glb")
 
-    private val supportedExtensions = setOf("KHR_texture_transform")
+    private val supportedExtensions = setOf("KHR_texture_transform", "KHR_materials_emissive_strength")
 
     override suspend fun load(location: ResourceLocation, side: LogicalSide): Model {
         val resolvedLocation = if (!location.exists(side)) ModelLoader.FALLBACK_MODEL else location
@@ -26,13 +26,12 @@ object GltfModelLoader : ModelLoader {
     fun load(file: GltfFile, location: ResourceLocation, side: LogicalSide): Model {
         warnUnsupportedExtensions(file, location)
         val skins = parseSkins(file)
-        val materials = if (side == LogicalSide.SERVER) emptyList() else {
-            file.materials.mapIndexed { index, material -> material.toMaterial(file, location, index) }
-        }
+        val materials = file.materials.mapIndexed { index, material -> material.toMaterial(file, location, index, side) }
+        val fallback = PbrMaterial(name = "material_${materials.size}")
 
         // BlockBench exports facing the way a vanilla model does; every other exporter puts the front at +Z.
         val fromBlockBench = file.asset.generator?.contains("blockbench", ignoreCase = true) == true
-        val scenes = parseScenes(file, skins, materials, side).mapIndexed { index, scene ->
+        val scenes = parseScenes(file, skins, materials, fallback).mapIndexed { index, scene ->
             Scene(
                 ModelSpace.place(
                     scene.nodes,
@@ -61,7 +60,7 @@ object GltfModelLoader : ModelLoader {
             AnimationLoader.createAnimation(nodes.associateBy { it.index }, it)
         }
 
-        val model = Model(file.scene, scenes, materials.toSet(), animations).apply {
+        val model = Model(file.scene, scenes, materials, animations).apply {
             walkNodes().forEach { node ->
                 node.skin?.let { skin ->
                     node.mesh?.primitives?.forEach {
@@ -89,11 +88,11 @@ object GltfModelLoader : ModelLoader {
         file: GltfFile,
         skins: List<Skin>,
         materials: List<PbrMaterial>,
-        side: LogicalSide,
+        fallback: PbrMaterial,
     ): List<Scene> {
         return file.scenes.map { scene ->
             val nodes = scene.nodes
-            val parsedNodes = nodes.map { parseNode(file, it, file.nodes[it], skins, materials, side) }
+            val parsedNodes = nodes.map { parseNode(file, it, file.nodes[it], skins, materials, fallback) }
 
             Scene(parsedNodes)
         }
@@ -105,10 +104,10 @@ object GltfModelLoader : ModelLoader {
         node: GltfNode,
         skins: List<Skin>,
         materials: List<PbrMaterial>,
-        side: LogicalSide,
+        fallback: PbrMaterial,
     ): NodeDefinition {
 
-        val children = node.children.map { parseNode(file, it, file.nodes[it], skins, materials, side) }
+        val children = node.children.map { parseNode(file, it, file.nodes[it], skins, materials, fallback) }
         val mesh = node.meshRef?.let { mesh ->
             val primitives = mesh.primitives.map { prim ->
                 val attributes = prim.attributes.map { it.key to file.accessors[it.value] }.toMap()
@@ -138,7 +137,7 @@ object GltfModelLoader : ModelLoader {
                     joints,
                     weights,
                     if (prim.indices != -1) IntAccessor(file.accessors[prim.indices]).list.toIntArray() else null,
-                    if (side == LogicalSide.CLIENT && prim.material != -1) materials[prim.material] else PbrMaterial(),
+                    if (prim.material == -1) fallback else materials[prim.material],
                     prim.targets.map { map ->
                         map.map { entry ->
                             entry.key to file.accessors[entry.value].let { accessor ->

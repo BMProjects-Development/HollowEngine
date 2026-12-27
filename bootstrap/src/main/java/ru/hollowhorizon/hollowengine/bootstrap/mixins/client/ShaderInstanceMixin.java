@@ -2,6 +2,7 @@ package ru.hollowhorizon.hollowengine.bootstrap.mixins.client;
 
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
+import com.llamalad7.mixinextras.sugar.Local;
 import net.minecraft.client.renderer.ShaderInstance;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.packs.resources.ResourceProvider;
@@ -42,11 +43,16 @@ public abstract class ShaderInstanceMixin implements ShaderBindingHolder {
     // Other renderers may swap in a cached program and refresh locations on the same instance.
     @WrapOperation(method = "<init>", at = @At(value = "INVOKE",
             target = "Lnet/minecraft/client/renderer/ShaderInstance;updateLocations()V"))
-    private void hollowengine$patchBeforeUniformLookup(ShaderInstance shader, Operation<Void> update) {
-        var patched = BootstrapRuntimeManager.bridge().patchVanillaShader(shader);
-        if (patched != null) {
-            programId = patched.id();
-            hollowengine$setBindings(patched.bindings());
+    private void hollowengine$patchBeforeUniformLookup(ShaderInstance shader, Operation<Void> update,
+                                                        @Local(argsOnly = true) ResourceProvider provider) {
+        if (provider instanceof GeneratedShaderBuild build) {
+            build.onLinked(shader);
+        } else {
+            var patched = BootstrapRuntimeManager.bridge().patchVanillaShader(shader);
+            if (patched != null) {
+                programId = patched.id();
+                hollowengine$setBindings(patched.bindings());
+            }
         }
         update.call(shader);
     }

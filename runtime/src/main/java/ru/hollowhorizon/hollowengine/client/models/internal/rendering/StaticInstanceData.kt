@@ -40,10 +40,10 @@ internal object StaticInstanceData {
     }
 
     fun upload(
-        part: StaticPart, instances: List<StaticInstance>, layout: InstancedShaderLayoutMode,
+        key: StaticBatchKey, instances: List<StaticInstance>, layout: InstancedShaderLayoutMode,
         first: Int, count: Int,
     ) {
-        val slotFloats = part.slots.size * StaticInstance.MATRIX_FLOATS
+        val slotFloats = key.slotCount * StaticInstance.MATRIX_FLOATS
         floats = ensure(floats, count * (HEADER_FLOATS + slotFloats))
         ints = ensure(ints, count * INTS_PER_INSTANCE)
 
@@ -55,7 +55,7 @@ internal object StaticInstanceData {
             floats.put(normal.m00()).put(normal.m01()).put(normal.m02()).put(0f)
             floats.put(normal.m10()).put(normal.m11()).put(normal.m12()).put(0f)
             floats.put(normal.m20()).put(normal.m21()).put(normal.m22()).put(0f)
-            floats.put(instance.slotMatrices, 0, slotFloats)
+            floats.put(instance.slotMatrices, instance.matrixOffset(key.slot), slotFloats)
             ints.put(instance.overlay and FFFF).put(instance.overlay shr 16 and FFFF)
             ints.put(instance.light and FFFF).put(instance.light shr 16 and FFFF)
             ints.put(instance.entityInfo.entity).put(instance.entityInfo.blockEntity).put(instance.entityInfo.item)

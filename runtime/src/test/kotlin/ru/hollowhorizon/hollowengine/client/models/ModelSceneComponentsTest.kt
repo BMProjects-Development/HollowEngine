@@ -14,7 +14,7 @@ import ru.hollowhorizon.hollowengine.client.models.internal.animations.interpola
 import ru.hollowhorizon.hollowengine.client.models.internal.animator.AnimatorEvaluationContext
 import ru.hollowhorizon.hollowengine.client.models.internal.extrusion.meshExtrusions
 import ru.hollowhorizon.hollowengine.client.models.internal.manager.AnimatorAssets
-import ru.hollowhorizon.hollowengine.client.models.internal.manager.PbrMaterials
+import ru.hollowhorizon.hollowengine.client.shadergraph.*
 import ru.hollowhorizon.hollowengine.client.models.internal.rendering.modelMeshesOrNull
 import ru.hollowhorizon.hollowengine.client.models.internal.v2.ClientMesh
 import ru.hollowhorizon.hollowengine.client.models.internal.v2.applyRigConstraintsToPose
@@ -51,7 +51,7 @@ class ModelSceneComponentsTest {
         "test:ik_chain".rl to IkChain::class,
     )
 
-    private val annotatedTypes = listOf(ItemSlot::class.java, UiPanel::class.java, MeshExtrusionSpec::class.java)
+    private val annotatedTypes = listOf(MaterialInstance::class.java, ItemSlot::class.java, UiPanel::class.java, MeshExtrusionSpec::class.java)
     private val annotatedHandles = mutableListOf<ExtensionHandle>()
 
     @BeforeTest
@@ -69,10 +69,11 @@ class ModelSceneComponentsTest {
 
     @Test
     fun `asset mesh components bind per primitive, resolve typed MaterialRef without collisions, and isolate visibility`() {
-        val matId = "test:neon".rl
-        val collidingId = "minecraft:stone".rl
-        PbrMaterials.register(matId, PbrMaterial(color = Color.fromHex("#00FF00"), emissive = true))
-        PbrMaterials.register(collidingId, PbrMaterial(color = Color.fromHex("#FF0000"), emissive = true))
+        val matId = "test:materials/neon.material"
+        fun material(tint: List<Float>) = ShaderGraph(
+            properties = listOf(ShaderGraphProperty("Tint", ShaderType.COLOR, tint)),
+        )
+        ShaderMaterials.changed(matId, material(listOf(0f, 1f, 0f, 1f)))
         try {
             val baseA = PbrMaterial(name = "body")
             val baseB = PbrMaterial(name = "eyes")
@@ -95,8 +96,11 @@ class ModelSceneComponentsTest {
                 val mesh1 = assertIs<Mesh>(bone.component(id1))
                 assertEquals(MeshSource.Asset("", "head", 0), mesh0.source)
                 assertEquals(MeshSource.Asset("", "head", 1), mesh1.source)
-                assertEquals(MaterialRef.Model("body"), mesh0.material)
-                assertEquals(MaterialRef.Model("eyes"), mesh1.material)
+                val body = assertIs<MaterialRef.Instance>(mesh0.material)
+                val eyes = assertIs<MaterialRef.Instance>(mesh1.material)
+                assertNotEquals(body, eyes)
+                assertEquals("body", body.target.resolve<MaterialInstance>(bone)?.name)
+                assertEquals("eyes", eyes.target.resolve<MaterialInstance>(bone)?.name)
                 assertTrue(model.sceneRoot.scene.hasDraws)
                 assertIs<Renderable>(bone.component(id0))
 
@@ -109,39 +113,34 @@ class ModelSceneComponentsTest {
                 bone.setComponentEnabled(id0, true)
                 assertTrue(surfaces[0].isVisible)
 
-                // Model-local slot "stone" must never accidentally match PbrMaterials["minecraft:stone"].
-                bone.setComponent(id1, mesh1.edited { material = MaterialRef.Model("stone") })
-                assertEquals("stone", surfaces[1].material.name)
-                assertFalse(surfaces[1].material.emissive)
+                val eyeSlot = assertNotNull(eyes.target.resolve<MaterialInstance>(bone))
+                eyeSlot.name = matId
+                assertEquals(matId, surfaces[1].material.name)
+                assertEquals(Color.WHITE, surfaces[1].material.color)
 
-                // Explicit PBR asset ref resolves from PbrMaterials and refreshes when registry updates.
-                bone.setComponent(id1, mesh1.edited { material = MaterialRef.Pbr(matId.toString()) })
+                bone.setComponent(id1, mesh1.edited { material = MaterialRef.Resource(matId) })
                 assertEquals("body", surfaces[0].material.name)
-                assertEquals(matId.toString(), surfaces[1].material.name)
-                assertTrue(surfaces[1].material.emissive)
+                assertEquals(matId, surfaces[1].material.surface.graph)
                 assertEquals(1f, surfaces[1].material.color.g, 0.01f)
 
-                PbrMaterials.register(matId, PbrMaterial(color = Color.fromHex("#0000FF"), emissive = false))
-                assertFalse(surfaces[1].material.emissive)
+                ShaderMaterials.changed(matId, material(listOf(0f, 0f, 1f, 1f)))
                 assertEquals(1f, surfaces[1].material.color.b, 0.01f)
 
-                // Inline material applies directly without creating a .pbr asset file.
-                bone.setComponent(
-                    id1,
-                    mesh1.edited {
-                        material = MaterialRef.Inline(
-                            texture = "test:textures/custom.png",
-                            color = Color(0.25f, 0.5f, 0.75f, 1f),
-                            blend = MaterialBlend.ADDITIVE,
-                            doubleSided = true,
-                            emissive = true,
-                        )
-                    },
+                val spec = MaterialSpec(
+                    textures = mapOf("Albedo" to "test:textures/custom.png"),
+                    colors = mapOf("Tint" to Color(0.25f, 0.5f, 0.75f, 1f)),
+                    state = MaterialState(blend = MaterialBlend.ADDITIVE, cull = false),
                 )
+                bone.setComponent(id1, mesh1.edited { material = MaterialRef.Inline(spec) })
                 assertEquals(ModelTexture.of("test:textures/custom.png".rl), surfaces[1].material.texture)
-                assertEquals(PbrMaterial.Blend.ADDITIVE, surfaces[1].material.blend)
+                assertEquals(MaterialBlend.ADDITIVE, surfaces[1].material.blend)
                 assertTrue(surfaces[1].material.doubleSided)
-                assertTrue(surfaces[1].material.emissive)
+                val before = surfaces[1].material
+                val replacement = spec.copy(colors = mapOf("Tint" to Color.BLACK))
+                bone.setComponent(id1, mesh1.edited { material = MaterialRef.Inline(replacement) })
+                assertEquals(Color.BLACK, surfaces[1].material.color)
+                assertEquals(spec.colors["Tint"], before.color)
+                assertFalse(before.surface.state.cull == true)
 
                 val modA = Any()
                 val modB = Any()
@@ -167,8 +166,7 @@ class ModelSceneComponentsTest {
                 assertFalse(extraRuntime.hasDraws)
             }
         } finally {
-            PbrMaterials.unregister(matId)
-            PbrMaterials.unregister(collidingId)
+            ShaderMaterials.changed(matId, null)
         }
     }
 

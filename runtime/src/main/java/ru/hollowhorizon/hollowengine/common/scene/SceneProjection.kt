@@ -7,6 +7,7 @@ internal interface SceneProjection {
     fun includes(entry: ComponentEntry): Boolean
     fun enabled(node: SceneObject): Boolean
     fun enabled(entry: ComponentEntry): Boolean
+    fun projects(entry: ComponentEntry, index: Int): Boolean
     fun fields(entry: ComponentEntry): SchemaValues?
     fun received(node: SceneObject)
     fun received(entry: ComponentEntry, keys: Set<String>, structural: Boolean = false)

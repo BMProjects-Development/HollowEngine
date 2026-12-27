@@ -29,7 +29,6 @@ import ru.hollowhorizon.hollowengine.client.ui.inspector.*
 import ru.hollowhorizon.hollowengine.client.ui.widgets.*
 import ru.hollowhorizon.hollowengine.client.utils.lang
 import ru.hollowhorizon.hollowengine.common.animation.AnimationFormat
-import ru.hollowhorizon.hollowengine.common.animation.AnimationAssets
 import ru.hollowhorizon.hollowengine.common.models.modelSource
 import ru.hollowhorizon.hollowengine.common.models.poseName
 import ru.hollowhorizon.hollowengine.common.scene.SceneObject
@@ -61,11 +60,13 @@ private fun String.toModelId(): String = substringAfter("assets/").replaceFirst(
 internal fun ModelEditorPanel(path: String) {
     val state = remember(path) { ModelEditorState(path, path.toModelId()) }
     val viewer = state.viewer
-    val loaded by viewer.modelFlow.collectAsState()
+    val info = viewer.collectInfo()
+    val loaded = info.value.model
     val activeSession = state.activeSession
 
-    LaunchedEffect(loaded, path, AnimationAssets.revision) {
-        if (!state.framed) state.framed = viewer.frame()
+    LaunchedEffect(info.value, path) {
+        if (state.selectedNode?.isRemoved == true) state.selectNode(null)
+        if (!state.framed && loaded !== AssetModel.EMPTY) state.framed = viewer.frame()
         state.refreshClips(loaded)
     }
 
@@ -109,19 +110,14 @@ internal fun ModelEditorPanel(path: String) {
 
     PublishInspector(
         source = "model-$path",
-        key = listOf(
-            path,
-            loaded,
-            state.selectedNode,
-            viewer.nodeVisibilityRevision,
-        ),
+        key = state.selectedNode,
     ) {
-        modelInspectorTarget(state, path, loaded)
+        modelInspectorTarget(state, path, info)
     }
 
     PublishTimeline(
         source = "model-$path",
-        key = listOf(path, state.activeClipName, state.activeSession, viewer.animations.size),
+        key = listOf(path, state.activeClipName, state.activeSession),
     ) {
         val session = state.activeSession
         if (session == null) {
@@ -129,16 +125,16 @@ internal fun ModelEditorPanel(path: String) {
                 id = "model-timeline-$path:none",
                 controller = state.emptyTimeline,
                 readOnly = true,
-                toolbarCenter = { ModelAnimationDropdown(state, loaded) },
+                toolbarCenter = { ModelAnimationDropdown(state, info.value) },
                 showTracks = false,
                 emptyContent = { ModelNoAnimationTimelineBody() },
             )
         } else {
             TimelineTarget(
-                id = "model-timeline-$path:${state.activeClipName}",
+                id = "model-timeline-$path:${state.activeClipName}:${state.clipRevision}",
                 controller = session.timeline,
                 readOnly = true,
-                toolbarCenter = { ModelAnimationDropdown(state, loaded) },
+                toolbarCenter = { ModelAnimationDropdown(state, info.value) },
             )
         }
     }
@@ -240,6 +236,8 @@ private class ModelEditorState(val path: String, val modelId: String) {
     var showSkeleton by mutableStateOf(false)
     var showColliders by mutableStateOf(false)
     var activeClipName by mutableStateOf<String?>(null)
+    var clipRevision by mutableIntStateOf(0)
+        private set
     var frame by mutableStateOf(0L)
     var framed = false
 
@@ -253,6 +251,7 @@ private class ModelEditorState(val path: String, val modelId: String) {
         val previous = activeSession
         sessionCache.clear()
         if (name == null) return
+        clipRevision++
         selectAnimation(viewer.animations.firstOrNull { it.name == name }, loaded)
         activeSession?.let { next ->
             next.timeline.applyCurrentTime((previous?.time ?: 0f).coerceAtMost(next.document.animation.duration))
@@ -304,7 +303,9 @@ private class ModelEditorState(val path: String, val modelId: String) {
 
     fun close() {
         playback.close()
-        viewer.viewport.retireRenderer()
+        sessionCache.clear()
+        selectedNode = null
+        viewer.retire()
     }
 }
 
@@ -385,23 +386,23 @@ private fun ModelViewportToolbar(state: ModelEditorState, path: String) {
 }
 
 @Composable
-private fun ModelAnimationDropdown(state: ModelEditorState, loaded: AssetModel) {
+private fun ModelAnimationDropdown(state: ModelEditorState, info: ModelViewerInfo) {
     var menuOpen by remember { mutableStateOf(false) }
-    val animations = state.viewer.animations
+    val animations = info.animations
     val active = state.activeClipName
     val items = buildList {
         add(
             UiDropdownItem(
                 label = modelText("none"),
                 mark = UiMenuParts.radio(active == null),
-            ) { state.selectAnimation(null, loaded) },
+            ) { state.selectAnimation(null, info.model) },
         )
         for (clip in animations) {
             add(
                 UiDropdownItem(
                     label = clip.name,
                     mark = UiMenuParts.radio(active == clip.name),
-                ) { state.selectAnimation(clip, loaded) },
+            ) { state.selectAnimation(clip, info.model) },
             )
         }
     }
@@ -538,16 +539,17 @@ private fun modelSceneTarget(state: ModelEditorState, path: String): SceneTarget
     )
 }
 
-private fun modelInspectorTarget(state: ModelEditorState, path: String, loaded: AssetModel): InspectorTarget {
+private fun modelInspectorTarget(state: ModelEditorState, path: String, info: State<ModelViewerInfo>): InspectorTarget {
     val viewer = state.viewer
     val selected = state.selectedNode
     val selectedName = selected?.let { it.modelSource?.let { selected.poseName } ?: selected.name }
     val selectedId = selected?.let { it.modelSource?.index?.toString() ?: it.address.toString() }
     return InspectorTarget(
-        id = "model-inspector-$path",
+        id = "model-inspector-$path:${selectedId ?: ModelRootId}",
         title = selectedName ?: state.title,
         icon = if (selected != null) WorldObjectParts.nodeIcon(selected) else PartIcons.MODEL,
     ) {
+        val current = info.value
         var infoExpanded by remember(path) { mutableStateOf(true) }
         var metaExpanded by remember(path) { mutableStateOf(false) }
 
@@ -561,7 +563,8 @@ private fun modelInspectorTarget(state: ModelEditorState, path: String, loaded: 
                 onToggle = { nodeExpanded = !nodeExpanded },
             ) {
                 Readonly("hollowengine.gui.rig_editor.name".lang, selectedName)
-                ToggleRow("hollowengine.gui.rig_editor.visible".lang, selected.localVisible) {
+                val visible = remember(selected, viewer.nodeVisibilityRevision) { selected.localVisible }
+                ToggleRow("hollowengine.gui.rig_editor.visible".lang, visible) {
                     viewer.toggleNodeVisibility(selected)
                 }
             }
@@ -575,23 +578,21 @@ private fun modelInspectorTarget(state: ModelEditorState, path: String, loaded: 
             icon = VfxIcons.STATS,
             onToggle = { infoExpanded = !infoExpanded },
         ) {
-            Readonly(modelText("polygons"), viewer.triangles.toString())
-            Readonly(modelText("nodes"), viewer.nodes.sumOf(::countPoseNodes).toString())
-            Readonly(modelText("shape_keys"), viewer.shapekeys.toString())
-            Readonly(modelText("animations"), viewer.animations.size.toString())
+            Readonly(modelText("polygons"), current.triangles.toString())
+            Readonly(modelText("nodes"), current.nodeCount.toString())
+            Readonly(modelText("shape_keys"), current.shapekeys.toString())
+            Readonly(modelText("animations"), current.animations.size.toString())
         }
 
         Box(tags = listOf("insp-divider"))
         ModelMetadataSection(
             modelPath = path,
             viewer = viewer,
-            loaded = loaded,
+            loaded = current.model,
             expanded = metaExpanded,
             onToggle = { metaExpanded = !metaExpanded },
         )
     }
 }
-
-private fun countPoseNodes(node: SceneObject): Int = 1 + node.poseChildren.sumOf(::countPoseNodes)
 
 private fun modelText(name: String): String = "hollowengine.gui.model_editor.$name".lang

@@ -7,6 +7,7 @@ import io.github.douira.glsl_transformer.ast.node.expression.ReferenceExpression
 import io.github.douira.glsl_transformer.ast.node.expression.unary.FunctionCallExpression
 import io.github.douira.glsl_transformer.ast.node.external_declaration.ExtensionDirective
 import io.github.douira.glsl_transformer.ast.node.external_declaration.ExternalDeclaration
+import io.github.douira.glsl_transformer.ast.node.external_declaration.FunctionDefinition
 import io.github.douira.glsl_transformer.ast.node.statement.CompoundStatement
 import io.github.douira.glsl_transformer.ast.node.statement.Statement
 import io.github.douira.glsl_transformer.ast.node.statement.loop.LoopStatement
@@ -25,8 +26,10 @@ internal class GlslEdits(private val source: String, val preserveLineDirectives:
     val references = mutableMapOf<String, MutableList<ReferenceExpression>>()
     private val extensions = linkedMapOf<String, ExtensionDirective>()
     private val earlyDeclarations = mutableListOf<ExternalDeclaration>()
+    private val beforeMain = mutableListOf<ExternalDeclaration>()
     private val declarations = mutableListOf<ExternalDeclaration>()
     private val replacements = linkedMapOf<Expression, Expression>()
+    private val bodies = linkedMapOf<CompoundStatement, CompoundStatement>()
     private val wrapped = linkedMapOf<Statement, CompoundStatement>()
     private val insertions = linkedMapOf<CompoundStatement, MutableMap<Int, MutableList<Statement>>>()
     private var printed: String? = null
@@ -62,6 +65,7 @@ internal class GlslEdits(private val source: String, val preserveLineDirectives:
         val target = when (placement) {
             GlslPlacement.BEFORE_GLOBALS -> earlyDeclarations
             GlslPlacement.BEFORE_FUNCTIONS -> declarations
+            GlslPlacement.BEFORE_MAIN -> beforeMain
         }
         nodes.filterNotTo(target) { it is ExtensionDirective }
     }
@@ -72,6 +76,11 @@ internal class GlslEdits(private val source: String, val preserveLineDirectives:
             "Overlapping replacements for '${ASTPrinter.printCompact(node)}'"
         }
         replacements[node] = parser.expression(source)
+    }
+
+    fun body(function: FunctionDefinition, code: String) {
+        checkOpen()
+        require(bodies.putIfAbsent(function.body, parser.block(code)) == null) { "Conflicting function bodies" }
     }
 
     fun insertAtStatement(expression: Expression, code: String, after: Boolean) {
@@ -105,15 +114,25 @@ internal class GlslEdits(private val source: String, val preserveLineDirectives:
 
     fun print(): String {
         printed?.let { return it }
-        if (extensions.isEmpty() && earlyDeclarations.isEmpty() && declarations.isEmpty() &&
+        if (beforeMain.isEmpty() && bodies.isEmpty() && extensions.isEmpty() && earlyDeclarations.isEmpty() && declarations.isEmpty() &&
             replacements.isEmpty() && insertions.isEmpty()
         ) {
             printed = source
             return source
         }
+        if (beforeMain.isNotEmpty()) {
+            val index = unit.children.indexOfFirst { it is FunctionDefinition && it.functionPrototype.name.name == "main" }
+            require(index >= 0) { "A declaration requires a main function" }
+            unit.children.addAll(index, beforeMain)
+        }
         unit.injectNodes(ASTInjectionPoint.BEFORE_FUNCTIONS, declarations)
         unit.injectNodes(ASTInjectionPoint.BEFORE_DECLARATIONS, earlyDeclarations)
         unit.injectNodes(ASTInjectionPoint.BEFORE_DECLARATIONS, extensions.values)
+        for ((body, replacement) in bodies) {
+            require(insertions.keys.none { it === body || it.hasAncestor(body) } &&
+                    replacements.keys.none { it.hasAncestor(body) }) { "Edits inside a replaced function body" }
+            check(body.replaceByAndDelete(replacement))
+        }
         for ((target, replacement) in replacements) check(target.replaceByAndDelete(replacement))
         for ((statement, body) in wrapped) {
             check(statement.replaceBy(body))

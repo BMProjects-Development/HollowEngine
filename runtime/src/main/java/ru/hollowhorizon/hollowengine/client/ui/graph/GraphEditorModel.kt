@@ -39,15 +39,21 @@ class GraphEditorState {
  * @param detached whether it was taken off the input it ended at, rather than pulled out of a pin anew.
  */
 data class GraphPendingLink(
-    val node: String,
-    val pin: String,
-    val fromOutput: Boolean,
+    val origin: GraphPin,
     val x: Float,
     val y: Float,
     val screenX: Float,
     val screenY: Float,
     val detached: Boolean = false,
-)
+) {
+    val node get() = origin.node
+    val pin get() = origin.name
+    val fromOutput get() = origin.output
+
+    /** Detaching a collapsed group's last external wire hides its port until the drop. */
+    fun anchor(pins: List<GraphPin>): GraphPin =
+        pins.firstOrNull { it.node == node && it.name == pin && it.output == fromOutput } ?: origin
+}
 
 /**
  * A context menu an editor has open, where it was opened on the screen.

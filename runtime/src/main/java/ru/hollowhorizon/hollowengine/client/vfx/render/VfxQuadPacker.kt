@@ -5,7 +5,7 @@ import org.joml.Matrix4f
 import org.joml.Quaternionf
 import ru.hollowhorizon.hollowengine.client.vfx.VfxParticleLook
 import ru.hollowhorizon.hollowengine.client.vfx.render.VfxQuadPacker.Companion.STRIDE
-import ru.hollowhorizon.hollowengine.common.vfx.VfxBlend
+import ru.hollowhorizon.hollowengine.common.models.MaterialBlend
 import ru.hollowhorizon.hollowengine.common.vfx.VfxFacing
 import ru.hollowhorizon.hollowengine.common.vfx.VfxLighting
 import ru.hollowhorizon.hollowengine.common.vfx.VfxMaterialSpec
@@ -26,11 +26,11 @@ internal enum class VfxBatchBlend {
     MIXED, OPAQUE, BLEND, ADDITIVE, MULTIPLY;
 
     companion object {
-        fun of(blend: VfxBlend, mixed: Boolean) = when {
-            blend == VfxBlend.MULTIPLY -> MULTIPLY
+        fun of(blend: MaterialBlend, mixed: Boolean) = when {
+            blend == MaterialBlend.MULTIPLY -> MULTIPLY
             mixed -> MIXED
-            blend == VfxBlend.OPAQUE -> OPAQUE
-            blend == VfxBlend.ADDITIVE -> ADDITIVE
+            blend == MaterialBlend.OPAQUE -> OPAQUE
+            blend == MaterialBlend.ADDITIVE -> ADDITIVE
             else -> BLEND
         }
     }
@@ -85,7 +85,7 @@ internal class VfxQuadBatch(val key: VfxBatchKey) {
     /** Whether anything in the batch is alpha blended, which is what makes its order matter. */
     val sorted: Boolean
         get() = key.blend == VfxBatchBlend.BLEND ||
-                key.blend == VfxBatchBlend.MIXED && draws.any { it.material.blend == VfxBlend.BLEND }
+                key.blend == VfxBatchBlend.MIXED && draws.any { it.material.blend == MaterialBlend.BLEND }
 
     /** The uniforms of the one draw a batch with a shader of its own holds. */
     val uniforms: VfxUniformValues? get() = draws.firstOrNull()?.uniforms
@@ -268,11 +268,11 @@ internal class VfxQuadPacker {
         const val STRIDE = 22
 
         /** The blend mode as the particle shader reads it: 0 alpha, 1 additive, 2 opaque, 3 multiply. */
-        fun blendMode(blend: VfxBlend): Float = when (blend) {
-            VfxBlend.BLEND -> 0f
-            VfxBlend.ADDITIVE -> 1f
-            VfxBlend.OPAQUE -> 2f
-            VfxBlend.MULTIPLY -> 3f
+        fun blendMode(blend: MaterialBlend): Float = when (blend) {
+            MaterialBlend.BLEND -> 0f
+            MaterialBlend.ADDITIVE -> 1f
+            MaterialBlend.OPAQUE -> 2f
+            MaterialBlend.MULTIPLY -> 3f
         }
     }
 }

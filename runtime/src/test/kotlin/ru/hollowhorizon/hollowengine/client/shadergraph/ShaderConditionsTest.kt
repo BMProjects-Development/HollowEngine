@@ -41,7 +41,7 @@ class ShaderConditionsTest {
     @Test
     fun `bundled transitions release the unused views at their endpoints`() {
         for (name in listOf("crossfade", "wipe", "radial", "noise", "distortion", "black")) {
-            val file = requireNotNull(javaClass.getResource("/assets/hollowengine/materials/transitions/$name.material"))
+            val file = requireNotNull(javaClass.getResource("/assets/hollowengine/materials/transitions/$name.post"))
             val material = ShaderGraphFormat.read(file.readText())
             fun inputs(progress: Float) = material.properties.filter {
                 it.type == ShaderType.TEXTURE && material.usage.active(it.name, mapOf("Progress" to progress))

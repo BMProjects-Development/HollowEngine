@@ -1,22 +1,23 @@
 package ru.hollowhorizon.hollowengine.client.vfx.render
 
-import net.minecraft.resources.ResourceLocation
 import org.joml.Matrix4f
 import ru.hollowhorizon.hollowengine.api.schema.SchemaPath
 import ru.hollowhorizon.hollowengine.client.models.internal.ModelTexture
-import ru.hollowhorizon.hollowengine.client.models.internal.manager.PbrMaterials
+import ru.hollowhorizon.hollowengine.client.models.internal.PbrMaterial
+import ru.hollowhorizon.hollowengine.client.models.internal.v2.resolveMaterial
 import ru.hollowhorizon.hollowengine.client.scene.ClientModelMount
 import ru.hollowhorizon.hollowengine.client.scene.mountModelAsset
+import ru.hollowhorizon.hollowengine.client.shadergraph.ModelProperties
+import ru.hollowhorizon.hollowengine.client.shadergraph.ShaderMaterials
+import ru.hollowhorizon.hollowengine.client.shadergraph.ShaderTarget
+import ru.hollowhorizon.hollowengine.client.ui.panels.surfaceTexture
 import ru.hollowhorizon.hollowengine.client.utils.math.asMatrix4f
 import ru.hollowhorizon.hollowengine.client.utils.math.copyTo
 import ru.hollowhorizon.hollowengine.client.vfx.*
 import ru.hollowhorizon.hollowengine.common.models.BuiltInMeshIds
 import ru.hollowhorizon.hollowengine.common.models.MaterialRef
+import ru.hollowhorizon.hollowengine.common.models.MaterialSpec
 import ru.hollowhorizon.hollowengine.common.models.Mesh
-import ru.hollowhorizon.hollowengine.client.ui.panels.surfaceTexture
-import ru.hollowhorizon.hollowengine.common.models.MeshGeometry
-import ru.hollowhorizon.hollowengine.common.models.MeshSource
-import ru.hollowhorizon.hollowengine.common.models.TexturePresets
 import ru.hollowhorizon.hollowengine.common.scene.SceneObject
 import ru.hollowhorizon.hollowengine.common.utils.Color
 import ru.hollowhorizon.hollowengine.common.utils.MutableColor
@@ -152,13 +153,11 @@ class VfxPrimitiveNode<S>(
 ) : VfxRendererNode<S>(owner, componentId, spec) where S : VfxSurfaceSpec, S : VfxParticleRendererSpec {
     override val tintValue: VfxColorValue get() = spec.tint
     private var material = spec.material
-    private lateinit var geometry: MeshGeometry
     private var uniforms: VfxUniformBinding? = null
-    private var mesh: Mesh? = null
-    private var meshSource: MeshSource? = null
-    private var meshMaterial: MaterialRef? = null
+    private lateinit var fallback: PbrMaterial
+    private var meshMaterial: PbrMaterial? = null
+    private var defaults: MaterialSpec? = null
     private var tint: Color = Color.WHITE
-    private var registryRevision = -1
     private var boundLighting: VfxLighting = spec.material.lighting
     private var boundShader: String? = spec.material.shader
 
@@ -168,33 +167,28 @@ class VfxPrimitiveNode<S>(
         boundLighting != spec.material.lighting || boundShader != spec.material.shader
 
     override fun bindRenderer() {
-        material = spec.material
         boundLighting = spec.material.lighting
         boundShader = spec.material.shader
-        uniforms = spec.material.shader?.let { shader ->
-            VfxUniformBinding(shader, spec.material.uniforms, spec.material.samplers, this)
-        }
-        mesh = null
-        meshSource = null
-        meshMaterial = null
-        registryRevision = -1
+        fallback = PbrMaterial(
+            texture = ModelTexture.parse(spec.material.texture) ?: ModelTexture.MISSING,
+            doubleSided = !spec.material.cull,
+            blend = spec.material.blend,
+            depthTest = spec.material.depthTest,
+            depthWrite = spec.material.depthWrite,
+        )
+        uniforms = null
+        bindMaterial(null)
     }
 
-    private fun uniforms(): VfxUniformValues? = uniforms?.evaluate(context)
+    private fun uniforms(): VfxUniformValues? = uniforms?.evaluate(context, defaults)
 
     override fun collect(into: VfxDrawList, placement: Matrix4f) {
         val meshId = VfxBranch.meshBinding(owner) ?: return
         if (!owner.componentEnabled(meshId)) return
         val attached = owner.component(meshId) as? Mesh ?: return
-        val revision = PbrMaterials.revision
-        if (attached !== mesh || attached.source != meshSource || attached.material != meshMaterial || revision != registryRevision) {
-            geometry = attached.geometry ?: return
-            mesh = attached
-            meshSource = attached.source
-            meshMaterial = attached.material
-            registryRevision = revision
-            resolveMaterial(attached.material)
-        }
+        val geometry = attached.geometry ?: return
+        val resolved = if (attached.material == MaterialRef.Default) null else attached.resolveMaterial(fallback)
+        if (meshMaterial !== resolved) bindMaterial(resolved)
 
         val batch = batch(placement, tint) ?: return
         val drawMaterial = attached.surfaceTexture()?.let { material.copy(texture = it.toString()) } ?: material
@@ -212,30 +206,26 @@ class VfxPrimitiveNode<S>(
         }
     }
 
-    private fun resolveMaterial(ref: MaterialRef) {
-        when (ref) {
-            MaterialRef.Default, is MaterialRef.Model -> {
-                material = spec.material
-                tint = Color.WHITE
-            }
-
-            is MaterialRef.Pbr -> {
-                val pbr = ref.id.takeIf(String::isNotBlank)?.let(PbrMaterials::get)
-                val texture = pbr?.texture?.takeIf { it != ModelTexture.MISSING }?.reference ?: spec.material.texture
-                material = spec.material.copy(texture = texture)
-                tint = pbr?.color ?: Color.WHITE
-            }
-
-            is MaterialRef.Inline -> {
-                val trimmed = ref.texture.trim()
-                val texture = when {
-                    TexturePresets.isPreset(trimmed) -> trimmed
-                    else -> trimmed.takeIf(String::isNotEmpty)?.let(ResourceLocation::tryParse)?.toString()
-                        ?: spec.material.texture
-                }
-                material = spec.material.copy(texture = texture)
-                tint = ref.color
-            }
+    private fun bindMaterial(resolved: PbrMaterial?) {
+        meshMaterial = resolved
+        val authored = spec.material
+        val surface = resolved?.surface
+        val inherited = surface?.takeIf { authored.shader == null || authored.shader == it.graph }
+        val settings = inherited?.takeIf { VfxGraphMaterials.accepts(it.graph, ShaderTarget.SURFACE) }
+        val graph = settings?.let { ShaderMaterials.read(it.graph) }
+        defaults = settings
+        val previous = material.shader
+        tint = if (graph?.property(ModelProperties.TINT) != null) Color.WHITE else resolved?.color ?: Color.WHITE
+        material = if (resolved == null) authored else authored.copy(
+            texture = resolved.texture.reference ?: authored.texture,
+            shader = authored.shader ?: settings?.graph,
+            blend = settings?.state?.blend ?: graph?.state?.blend ?: authored.blend,
+            cull = settings?.state?.cull ?: graph?.state?.cull ?: authored.cull,
+            depthTest = settings?.state?.depthTest ?: graph?.state?.depthTest ?: authored.depthTest,
+            depthWrite = settings?.state?.depthWrite ?: graph?.state?.depthWrite ?: authored.depthWrite,
+        )
+        if (previous != material.shader || uniforms == null) {
+            uniforms = material.shader?.let { VfxUniformBinding(it, authored.uniforms, authored.samplers, this) }
         }
     }
 }

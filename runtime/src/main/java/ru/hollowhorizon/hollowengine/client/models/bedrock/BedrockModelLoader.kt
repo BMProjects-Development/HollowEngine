@@ -7,6 +7,7 @@ import ru.hollowhorizon.hollowengine.client.models.internal.animations.Animation
 import ru.hollowhorizon.hollowengine.client.models.internal.animations.AnimationData
 import ru.hollowhorizon.hollowengine.client.models.internal.manager.ModelLoader
 import ru.hollowhorizon.hollowengine.common.events.LogicalSide
+import ru.hollowhorizon.hollowengine.common.models.MaterialBlend
 import ru.hollowhorizon.hollowengine.common.files.EngineAssets
 import ru.hollowhorizon.hollowengine.common.utils.json.JsonFormat
 import ru.hollowhorizon.hollowengine.common.utils.math.*
@@ -59,7 +60,7 @@ object BedrockModelLoader : ModelLoader {
                 location.withPath(location.path.removeSuffix("geo.json") + "png")
                     ?.takeIf { EngineAssets.exists(it, side) } ?: description.texture.rl,
             ),
-            blend = if (description.textureTranslucent) PbrMaterial.Blend.BLEND else PbrMaterial.Blend.OPAQUE,
+            blend = if (description.textureTranslucent) MaterialBlend.BLEND else MaterialBlend.OPAQUE,
             doubleSided = true
         )
 

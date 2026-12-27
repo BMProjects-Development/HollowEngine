@@ -62,7 +62,7 @@
 .material-fields { size: 100% fit; gap: 3px; }
 .material-fields.inactive { opacity: 0.45; }
 
-.dropdown-button.condition {
+.dropdown-button.condition, .dropdown-button.socket-picker {
     height: 21px;
     padding: 0px 5px;
     gap: 3px;
@@ -70,9 +70,10 @@
 
 .dropdown-button.condition-driver { width: 0px; grow: 1.6; }
 .dropdown-button.condition-operator { width: 42px; }
-.dropdown-button.condition-add { width: 100%; background: transparent; }
-.dropdown-button.condition-add:hover { background: $bg-hover; }
-.dropdown-button.condition .dropdown-button-label {
+.dropdown-button.socket-type { width: 78px; }
+.dropdown-button.condition-add, .dropdown-button.socket-add { width: 100%; background: transparent; }
+.dropdown-button.condition-add:hover, .dropdown-button.socket-add:hover { background: $bg-hover; }
+.dropdown-button.condition .dropdown-button-label, .dropdown-button.socket-picker .dropdown-button-label {
     size: 0px fit;
     grow: 1;
     wrap: false;

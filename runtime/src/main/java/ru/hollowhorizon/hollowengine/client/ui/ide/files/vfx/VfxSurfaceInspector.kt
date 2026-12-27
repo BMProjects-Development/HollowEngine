@@ -10,6 +10,7 @@ import ru.hollowhorizon.hollowengine.client.ui.style.UiPaint
 import ru.hollowhorizon.hollowengine.client.ui.widgets.NumberField
 import ru.hollowhorizon.hollowengine.client.ui.widgets.tooltipOnHover
 import ru.hollowhorizon.hollowengine.common.utils.Color
+import ru.hollowhorizon.hollowengine.common.models.MaterialBlend
 import ru.hollowhorizon.hollowengine.common.vfx.*
 
 internal val VfxModelExtensions: List<String> get() = EditorAssetRegistry.dotExtensionsOf("model")
@@ -276,10 +277,10 @@ private fun UvNumber(axis: String, value: Float, onChange: (Float) -> Unit) {
 }
 
 @Composable
-private fun BlendPicker(current: VfxBlend, onChange: (VfxBlend) -> Unit) {
+private fun BlendPicker(current: MaterialBlend, onChange: (MaterialBlend) -> Unit) {
     Row(modifier = Modifier.size(100.percent).gap(3.px).alignItems(vertical = UiAlign.CENTER)) {
         VfxFieldLabel(vfxText("blend"))
-        VfxBlend.entries.forEach { blend ->
+        MaterialBlend.entries.forEach { blend ->
             val selected = blend == current
             Box(
                 id = "vfx-blend-${blend.name.lowercase()}",
@@ -297,7 +298,7 @@ private fun BlendPicker(current: VfxBlend, onChange: (VfxBlend) -> Unit) {
     }
 }
 
-private fun UiCanvasDrawScope.drawBlendPreview(blend: VfxBlend, width: Float, height: Float, selected: Boolean) {
+private fun UiCanvasDrawScope.drawBlendPreview(blend: MaterialBlend, width: Float, height: Float, selected: Boolean) {
     val half = width / 2f
     drawRect(UiRect(0f, 0f, width, height), UiPaint.Color(DarkGround), radius = 3f)
     drawRect(UiRect(half, 0f, width - half, height), UiPaint.Color(LightGround))
@@ -317,13 +318,13 @@ private fun UiCanvasDrawScope.drawBlendPreview(blend: VfxBlend, width: Float, he
 }
 
 /** What the sample particle leaves on [ground], worked out the way the blend state would. */
-private fun blended(blend: VfxBlend, ground: Color): Color {
+private fun blended(blend: MaterialBlend, ground: Color): Color {
     val alpha = SampleParticle.a
     fun channel(source: Float, destination: Float): Float = when (blend) {
-        VfxBlend.OPAQUE -> source
-        VfxBlend.BLEND -> source * alpha + destination * (1f - alpha)
-        VfxBlend.ADDITIVE -> (destination + source * alpha).coerceAtMost(1f)
-        VfxBlend.MULTIPLY -> source * destination + destination * (1f - alpha)
+        MaterialBlend.OPAQUE -> source
+        MaterialBlend.BLEND -> source * alpha + destination * (1f - alpha)
+        MaterialBlend.ADDITIVE -> (destination + source * alpha).coerceAtMost(1f)
+        MaterialBlend.MULTIPLY -> source * destination + destination * (1f - alpha)
     }
     return Color(
         channel(SampleParticle.r, ground.r),

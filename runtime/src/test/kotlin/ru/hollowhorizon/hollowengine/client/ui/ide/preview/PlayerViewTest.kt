@@ -64,7 +64,7 @@ class PlayerViewTest : UiSceneFixture() {
 
     @Test
     fun `a UI source stays local while a connected scene color requests the player before drawing`() {
-        val path = "test:materials/player_view.material"
+        val path = "test:materials/player_view.post"
         val source = ShaderNodeLibrary.defaultPost()
         val color = ShaderGraphNode("world", "hollowengine:input/scene_color")
         val graph = source.copy(nodes = source.nodes + color)
@@ -95,8 +95,8 @@ class PlayerViewTest : UiSceneFixture() {
 
     @Test
     fun `live background and filter inputs honor conditions before merging shared cameras and on reload`() {
-        val path = "test:materials/transition.material"
-        val file = requireNotNull(javaClass.getResource("/assets/hollowengine/materials/transitions/wipe.material"))
+        val path = "test:materials/transition.post"
+        val file = requireNotNull(javaClass.getResource("/assets/hollowengine/materials/transitions/wipe.post"))
         val graph = ShaderGraphFormat.read(file.readText())
         ShaderMaterials.changed(path, graph)
         try {

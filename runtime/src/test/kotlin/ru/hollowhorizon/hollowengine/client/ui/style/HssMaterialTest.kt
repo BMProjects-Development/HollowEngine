@@ -11,11 +11,11 @@ import ru.hollowhorizon.hollowengine.common.ui.scene.UiBackground
 import kotlin.test.*
 
 class HssMaterialTest {
-    private val name = "test:materials/paint.material"
+    private val name = "test:materials/paint.post"
     private val graph = ShaderNodeLibrary.defaultPost().copy(properties = listOf(
         ShaderGraphProperty("Strength", default = listOf(0.25f)),
         ShaderGraphProperty("Shift", ShaderType.VEC2, listOf(0f, 1f)),
-        ShaderGraphProperty("Tint", ShaderType.VEC4, listOf(0f, 0f, 0f, 1f)),
+        ShaderGraphProperty("Tint", ShaderType.COLOR, listOf(0f, 0f, 0f, 1f)),
         ShaderGraphProperty("Noise", ShaderType.TEXTURE, texture = "test:old.png"),
     ))
 
@@ -51,6 +51,7 @@ class HssMaterialTest {
             texture("Noise", "test:noise.png")
         }
         assertEquals(UiPaint.Shader(instance), result[UiProps.Background])
+        assertTrue(instance.problems(graph).isEmpty())
         assertEquals(listOf(instance, UiFilterEffect.Blur(3f), instance), result.filter.effects)
         assertEquals(instance, result.backdropFilter.effects.single())
         assertFailsWith<IllegalArgumentException> { parseMaterial("$name, X: 1, X: 2") }

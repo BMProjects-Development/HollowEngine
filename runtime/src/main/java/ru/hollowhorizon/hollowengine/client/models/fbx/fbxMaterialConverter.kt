@@ -7,6 +7,7 @@ import net.minecraft.client.renderer.texture.DynamicTexture
 import net.minecraft.resources.ResourceLocation
 import ru.hollowhorizon.hollowengine.HollowEngine
 import ru.hollowhorizon.hollowengine.common.events.LogicalSide
+import ru.hollowhorizon.hollowengine.common.models.MaterialBlend
 import ru.hollowhorizon.hollowengine.common.utils.Color
 import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
 import java.io.IOException
@@ -55,7 +56,7 @@ internal fun Material.convert(model: ResourceLocation, side: LogicalSide): PbrMa
         name = name.substringAfter("::"), color = Color(color.x * factor, color.y * factor, color.z * factor, opacity),
         texture = ModelTexture.of(diffuse), normalTexture = normal, specularTexture = specular,
         doubleSided = props("DoubleSided", false),
-        blend = if (opacity < 1f) PbrMaterial.Blend.BLEND else PbrMaterial.Blend.OPAQUE,
+        blend = if (opacity < 1f) MaterialBlend.BLEND else MaterialBlend.OPAQUE,
         emissive = emissive,
     )
 }

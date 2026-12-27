@@ -338,7 +338,7 @@ class SceneUiEditorTest : SceneEditorFixture() {
 
     @Test
     fun `resetting an effect preserves the selected material`() {
-        val effect = UiFilterEffect.Shader("test:custom.material", arguments = mapOf("Value" to 0.1f))
+        val effect = UiFilterEffect.Shader("test:custom.post", arguments = mapOf("Value" to 0.1f))
         assertEquals(UiFilterEffect.Shader(effect.name), effect.resetParameters())
     }
 

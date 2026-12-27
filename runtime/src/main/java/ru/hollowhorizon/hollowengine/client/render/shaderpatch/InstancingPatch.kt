@@ -39,6 +39,12 @@ internal fun ShaderPatchScope.instancedPrograms(edit: GlslStage.() -> Unit) {
     for (id in programs) program(id, ShaderStage.VERTEX) {
         declare(transforms, slotCount, slot)
         declare(instanceTransforms)
+        function("main", emptyList()).prepend("""
+            if (_he_SlotMat()[3].w == 0.0) {
+                gl_Position = vec4(2.0, 0.0, 0.0, 1.0);
+                return;
+            }
+        """.trimIndent())
         edit()
     }
 }
@@ -48,7 +54,8 @@ private val instanceTransforms = """
         return gl_InstanceID * (${StaticInstanceData.HEADER_TEXELS} + ${StaticInstanceData.SLOT_TEXELS} * $SLOT_COUNT_UNIFORM);
     }
     mat4 _he_SlotMat() {
-        int at = _he_InstanceBase() + ${StaticInstanceData.HEADER_TEXELS} + int($SLOT_ATTRIBUTE + 0.5) * ${StaticInstanceData.SLOT_TEXELS};
+        int slot = $SLOT_COUNT_UNIFORM == 1 ? 0 : int($SLOT_ATTRIBUTE + 0.5);
+        int at = _he_InstanceBase() + ${StaticInstanceData.HEADER_TEXELS} + slot * ${StaticInstanceData.SLOT_TEXELS};
         return mat4(texelFetch($TRANSFORMS_UNIFORM, at), texelFetch($TRANSFORMS_UNIFORM, at + 1),
                     texelFetch($TRANSFORMS_UNIFORM, at + 2), texelFetch($TRANSFORMS_UNIFORM, at + 3));
     }

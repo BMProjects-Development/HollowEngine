@@ -26,13 +26,15 @@ class ShaderGraphTemplate(
  */
 object ShaderGraphTemplates {
     private const val ROOT = "/assets/hollowengine/shaders/graph/"
+    private val particleBase = setOf(ShaderInput.BASE_COLOR, ShaderInput.BASE_ALPHA)
+    internal val particleInputs = ShaderTarget.SURFACE.inputs - baseSurfaceInputs.values.toSet() + particleBase + ShaderInput.BASE_CUTOFF
 
     /** Particle quads, drawn with the instance attributes of the engine particle program. */
     val PARTICLE = ShaderGraphTemplate(
         name = "particle",
         vertexPath = ROOT + "particle.vsh",
         fragmentPath = ROOT + "particle.fsh",
-        available = ShaderTarget.SURFACE.inputs,
+        available = particleInputs,
     )
 
     /** The built-in meshes, drawn with the instance attributes of the engine mesh program. */
@@ -40,7 +42,7 @@ object ShaderGraphTemplates {
         name = "mesh",
         vertexPath = ROOT + "mesh.vsh",
         fragmentPath = ROOT + "surface.fsh",
-        available = ShaderTarget.SURFACE.inputs,
+        available = particleInputs,
     )
 
     /** Trails and beams, built on the CPU in the vanilla particle format. */
@@ -48,7 +50,7 @@ object ShaderGraphTemplates {
         name = "ribbon",
         vertexPath = ROOT + "ribbon.vsh",
         fragmentPath = ROOT + "surface.fsh",
-        available = ShaderTarget.SURFACE.inputs,
+        available = particleInputs,
     )
 
     /** Post effects: a quad over the whole frame, reading the frame and its depth. */
@@ -81,10 +83,15 @@ object ShaderGraphTemplates {
             }
         }
         val fragment = buildString {
+            if (code.inputs.any { it in particleBase }) {
+                appendLine("vec4 sg_baseSample = texture(Sampler0, sg_texture_uv) * sg_color;")
+                appendLine("vec3 sg_baseColor = sg_baseSample.rgb;")
+                appendLine("float sg_baseAlpha = sg_baseSample.a;")
+            }
             appendLine(code.fragment.text)
             appendLine("sg_out_color = ${code.outputs.getValue(SurfaceOutputs.COLOR)};")
             appendLine("sg_out_alpha = ${code.outputs.getValue(SurfaceOutputs.ALPHA)};")
-            appendLine("sg_out_alpha_clip = ${code.outputs.getValue(SurfaceOutputs.ALPHA_CLIP)};")
+            if (!code.inheritsCutoff) appendLine("sg_out_alpha_clip = ${code.outputs.getValue(SurfaceOutputs.ALPHA_CLIP)};")
             if (SurfaceOutputs.EMISSION in code.linkedOutputs) {
                 appendLine("sg_out_emission = ${code.outputs.getValue(SurfaceOutputs.EMISSION)};")
                 append("sg_has_emission = true;")
@@ -111,11 +118,14 @@ object ShaderGraphTemplates {
 
     /** The fragment stage of the preview program of a graph. */
     fun preview(code: ShaderPreviewCode): String = fill(
-        PREVIEW.fragmentSource,
+        PREVIEW.fragmentSource.replace("//#baseColor", if (code.principled) {
+            "vec3 sg_baseColor = pow(sg_sample.rgb, vec3(2.2));"
+        } else "vec3 sg_baseColor = sg_sample.rgb;"),
         code.properties,
         code.libraries,
         "//#preview" to code.statements.text + "\n" + code.selection,
         extraUniforms = previewValues(code),
+        module = if (code.principled) MaterialShading.preview else "",
     )
 
     /** The vertex stage of the preview program of a graph: the offsets of the previews that move the mesh. */
@@ -150,6 +160,7 @@ object ShaderGraphTemplates {
         libraries: List<ShaderLibrary>,
         body: Pair<String, String>,
         extraUniforms: String = "",
+        module: String = "",
     ): String = source
         .replace(
             "//#uniforms",
@@ -157,7 +168,7 @@ object ShaderGraphTemplates {
                 .filter { it.isNotEmpty() }
                 .joinToString("\n"),
         )
-        .replace("//#functions", libraries.joinToString("\n") { it.code.trimIndent() })
+        .replace("//#functions", module + "\n" + libraries.joinToString("\n") { it.code.trimIndent() })
         .replace(body.first, body.second.prependIndent("    "))
 }
 

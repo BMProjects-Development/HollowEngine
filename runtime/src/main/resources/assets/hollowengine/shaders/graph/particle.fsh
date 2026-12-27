@@ -14,7 +14,7 @@ uniform mat4 ProjMat;
 uniform vec4 ColorModulator;
 uniform float FogStart;
 uniform float FogEnd;
-uniform float AlphaCutoff;
+uniform vec2 AlphaCutoff;
 uniform vec2 ScreenSize;
 uniform float GlowPass;
 uniform float ShaderTime;
@@ -67,19 +67,15 @@ void main() {
     vec3 sg_out_color = vec3(1.0);
     float sg_out_alpha = 1.0;
     vec3 sg_out_emission = vec3(0.0);
-    float sg_out_alpha_clip = 0.0;
+    float sg_baseCutoff = blendMode == 2 ? AlphaCutoff.x : AlphaCutoff.y;
+    float sg_out_alpha_clip = sg_baseCutoff;
     bool sg_has_emission = false;
 
     //#fragment
 
     vec4 color = vec4(sg_out_color, sg_out_alpha);
     if (color.a < sg_out_alpha_clip) discard;
-    if (blendMode == 2) {
-        if (color.a < 0.5) discard;
-        color.a = 1.0;
-    } else if (color.a < AlphaCutoff) {
-        discard;
-    }
+    if (blendMode == 2) color.a = 1.0;
 
     float strength = color.a * linear_fog_fade(vertexDistance, FogStart, FogEnd)
         * hollowengine_soft_fade(SceneDepth, ScreenSize, ProjMat, material.x);

@@ -40,7 +40,7 @@ internal fun visualHssProperties(): List<HssProperty> = hssProperties {
         "shader",
         summary = "Apply a POST material to the node and its children.",
         syntax = syntax(slot("source", HssValueKind.FILTER)),
-        examples = listOf("shader(\"hollowengine:materials/post/vignette.material\", Strength: 0.4)"),
+        examples = listOf("shader(\"hollowengine:materials/post/vignette.post\", Strength: 0.4)"),
     ) {
         style {
             it.filter = if ('(' in value || value == "none") parseFilterChain(value)

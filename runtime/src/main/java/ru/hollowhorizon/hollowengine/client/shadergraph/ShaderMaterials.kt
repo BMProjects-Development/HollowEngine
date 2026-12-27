@@ -3,55 +3,79 @@ package ru.hollowhorizon.hollowengine.client.shadergraph
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import com.mojang.blaze3d.systems.RenderSystem
 import com.mojang.blaze3d.vertex.DefaultVertexFormat
 import net.minecraft.client.renderer.ShaderInstance
 import net.minecraft.resources.ResourceLocation
-import net.minecraft.server.packs.resources.Resource
-import net.minecraft.server.packs.resources.ResourceManager
 import ru.hollowhorizon.hollowengine.HollowEngine
 import ru.hollowhorizon.hollowengine.client.shadergraph.ShaderInput.*
-import java.util.Optional
-import java.util.concurrent.ConcurrentHashMap
+import ru.hollowhorizon.hollowengine.common.events.ClientEvent
+import ru.hollowhorizon.hollowengine.common.events.LogicalSide
+import ru.hollowhorizon.hollowengine.common.events.factory.EventHandler
+import ru.hollowhorizon.hollowengine.common.files.CompanionMeta
+import ru.hollowhorizon.hollowengine.common.files.DirectoryAssetSource
+import ru.hollowhorizon.hollowengine.common.files.EngineAssets
+
+/** Sent on the render thread after publication. A null set denotes a complete resource reload. */
+class ShaderGraphsChangedEvent(val paths: Set<String>?) : ClientEvent {
+    companion object : EventHandler<ShaderGraphsChangedEvent>()
+}
+
+internal class ShaderGraphCatalog(val graphs: Map<String, ShaderGraph>) {
+    private val analyses = graphs.mapValues { (_, graph) ->
+        lazy { runCatching { ShaderGraphCompiler.compile(graph, lookup = ::read) } }
+    }
+
+    val displaced = graphs.filterValues { it.hasVertexOffset() }.keys
+
+    fun read(path: String) = graphs[canonical(path)]
+    fun analysis(path: String) = analyses[canonical(path)]?.value
+
+    private val callers = buildMap<String, MutableSet<String>> {
+        for ((path, graph) in graphs) {
+            for (dependency in graph.functionPaths) getOrPut(canonical(dependency)) { linkedSetOf() }.add(path)
+        }
+    }
+
+    /** Keep references to missing functions so adding one repairs its previously invalid callers. */
+    fun affected(paths: Set<String>): Set<String> = buildSet {
+        val pending = ArrayDeque(paths)
+        while (pending.isNotEmpty()) {
+            val path = pending.removeFirst()
+            if (add(path)) callers[path]?.let(pending::addAll)
+        }
+    }
+}
+
+internal fun canonical(path: String): String = CompanionMeta.expandHashReference(path) ?: path
 
 /** Immutable resource declarations for the IDE and styles. Only the render thread owns programs. */
 object ShaderMaterials {
-    private class Compiled(val graph: ShaderGraph) {
-        val code = ShaderGraphCompiler.compile(graph)
+    private class Compiled(val graph: ShaderGraph, val code: ShaderGraphCode) {
         val programs = mutableMapOf<String, ShaderInstance?>()
         fun close() = programs.values.filterNotNull().forEach(ShaderInstance::close)
     }
 
-    private class Catalog(val manager: ResourceManager?, val listed: Map<String, ShaderGraph>) {
-        private val extra = ConcurrentHashMap<String, Optional<ShaderGraph>>()
-
-        fun read(path: String): ShaderGraph? {
-            listed[path]?.let { return it }
-            if (manager == null || !isGraph(path) || path.substringAfter(':').startsWith("materials/")) return null
-            return extra.computeIfAbsent(path) { key ->
-                Optional.ofNullable(ResourceLocation.tryParse(key)?.let { id ->
-                    manager.getResource(id).orElse(null)?.let { parse(id, it) }
-                })
-            }.orElse(null)
-        }
-    }
-
-    private fun parse(id: ResourceLocation, resource: Resource): ShaderGraph? = try {
-        resource.openAsReader().use { ShaderGraphFormat.read(it.readText()) }
+    private fun load(id: ResourceLocation): ShaderGraph? = try {
+        EngineAssets.readBytes(id, LogicalSide.CLIENT)?.let { ShaderGraphFormat.read(it.decodeToString(), id.path) }
     } catch (e: Exception) {
-        HollowEngine.LOGGER.warn("Could not read material {}", id, e)
+        HollowEngine.LOGGER.warn("Could not read shader graph {}", id, e)
         null
     }
 
-    private var catalog by mutableStateOf(Catalog(null, emptyMap()))
+    private var catalog by mutableStateOf(ShaderGraphCatalog(emptyMap()))
+    private val projectPaths = mutableSetOf<ResourceLocation>()
     internal val version: Any get() = catalog
-    val graphs get() = catalog.listed
+    val graphs get() = catalog.graphs
+    internal val displaced get() = catalog.displaced
     private val cache = mutableMapOf<String, Compiled?>()
     private val reported = mutableSetOf<Pair<String, String>>()
     private var builds = 0L
     private val unsafe = Regex("[^a-z0-9_]")
     private val Identity = listOf(1f, 0f, 0f, 0f, 0f, 1f, 0f, 0f, 0f, 0f, 1f, 0f, 0f, 0f, 0f, 1f)
 
-    fun isGraph(location: String) = location.endsWith(ShaderGraph.EXTENSION)
+    fun isGraph(location: String, target: ShaderTarget? = null): Boolean =
+        if (target == null) ShaderTarget.fromPath(location) != null else location.endsWith(target.extension, true)
     fun locationOf(path: String) = path.substringAfter("assets/").replaceFirst("/", ":")
 
     private var maskProgram: Result<ShaderInstance>? = null
@@ -72,36 +96,86 @@ object ShaderMaterials {
         return ShaderGraphPrograms.create(name, json, stages, format).also { maskProgram = it }.getOrNull()
     }
 
-    fun reload(manager: ResourceManager) {
+    fun reload() {
         maskProgram?.getOrNull()?.close()
         maskProgram = null
         WorldPostInputs.clear()
         cache.values.filterNotNull().forEach(Compiled::close)
         cache.clear()
         reported.clear()
-        catalog = Catalog(manager, buildMap {
-            for ((id, resource) in manager.listResources("materials") { isGraph(it.path) }) {
-                parse(id, resource)?.let { put(id.toString(), it) }
+        projectPaths.clear()
+        projectPaths += projectGraphs()
+        catalog = ShaderGraphCatalog(buildMap {
+            for (id in EngineAssets.list(LogicalSide.CLIENT) { isGraph(it.path) }) {
+                load(id)?.let { put(id.toString(), it) }
             }
         })
+        ShaderGraphsChangedEvent.post(ShaderGraphsChangedEvent(null))
+    }
+
+    private val project get() = DirectoryAssetSource("project", EngineAssets.projectAssetsRoot)
+    private fun projectGraphs() = project.list { isGraph(it.path) }
+
+    /** A directory operation or external edit can introduce and remove many functions together. */
+    internal fun refreshProject() {
+        if (!RenderSystem.isOnRenderThread()) {
+            RenderSystem.recordRenderCall { refreshProject() }
+            return
+        }
+        val next = projectGraphs()
+        refresh(projectPaths + next)
+    }
+
+    internal fun refresh(locations: Collection<ResourceLocation>) {
+        if (locations.isEmpty()) return
+        val source = project
+        for (location in locations) {
+            if (source.exists(location)) projectPaths += location else projectPaths -= location
+        }
+        publish(locations.associate { it.toString() to load(it) })
     }
 
     internal fun changed(location: String, graph: ShaderGraph?) {
-        cache.remove(location)?.close()
-        reported.removeAll { it.first == location }
-        catalog = Catalog(catalog.manager, if (graph == null) graphs - location else graphs + (location to graph))
+        require(graph == null || isGraph(location, graph.target)) { "Graph type does not match $location" }
+        publish(mapOf(location to graph))
+    }
+
+    private fun publish(changes: Map<String, ShaderGraph?>) {
+        val changed = changes.filter { (path, graph) -> graph != graphs[path] }
+        if (changed.isEmpty()) return
+        val codeChanges = changed.filter { (path, next) -> next == null || !next.sameProgram(graphs[path]) }
+        val affected = catalog.affected(codeChanges.keys)
+        val updated = graphs.toMutableMap()
+        for ((path, graph) in changed) {
+            if (graph == null) updated.remove(path) else updated[path] = graph
+        }
+        for (path in affected) cache.remove(path)?.close()
+        reported.removeAll { it.first in affected }
+        catalog = ShaderGraphCatalog(updated)
+        if (affected.isNotEmpty()) ShaderGraphsChangedEvent.post(ShaderGraphsChangedEvent(affected))
     }
 
     fun read(location: String): ShaderGraph? = catalog.read(location)
+
+    internal fun inspect(location: String): ShaderGraphCode? = catalog.analysis(location)?.getOrNull()
+
+    internal fun supportsUi(location: String): Boolean =
+        isGraph(location, ShaderTarget.POST) && inspect(location)?.let {
+            it.diagnostics.isEmpty() && NODE_POSITION !in it.inputs
+        } == true
 
     internal fun warn(location: String, message: String) {
         if (reported.add(location to message)) HollowEngine.LOGGER.warn("Material {}: {}", location, message)
     }
 
-    private fun compiled(location: String): Compiled? {
+    private fun compiled(path: String): Compiled? {
+        val location = canonical(path)
         if (cache.containsKey(location)) return cache[location]
         val entry = try {
-            read(location)?.let(::Compiled).also {
+            val current = catalog
+            current.read(location)?.let { graph ->
+                Compiled(graph, checkNotNull(current.analysis(location)).getOrThrow())
+            }.also {
                 if (it == null) warn(location, "Material unavailable")
                 else if (it.code.diagnostics.isNotEmpty()) warn(location, it.code.diagnostics.joinToString())
             }
@@ -133,11 +207,11 @@ object ShaderMaterials {
     internal fun programName(location: String, kind: String): String =
         "material_${location.lowercase().replace(unsafe, "_")}_${kind.lowercase()}_${++builds}"
 
-    fun postProgram(location: String): ShaderInstance? = program(location, ShaderTarget.POST, "post") { graph, code ->
-        buildPost(location, graph, code)
+    fun postProgram(location: String): ShaderInstance? = program(location, ShaderTarget.POST, "post") { _, code ->
+        buildPost(location, code)
     }
 
-    private fun buildPost(location: String, graph: ShaderGraph, code: ShaderGraphCode): ShaderInstance? {
+    private fun buildPost(location: String, code: ShaderGraphCode): ShaderInstance? {
         if (code.outputs.isEmpty()) return null
         val sources = ShaderGraphTemplates.post(code)
         val name = programName(location, "post")
@@ -152,7 +226,7 @@ object ShaderMaterials {
                 if (inputs.needsSource) add("Source")
                 if (SCENE_COLOR in inputs) add("SceneColor")
                 if (inputs.any { it in depthInputs }) add("SceneDepth")
-                addAll(ShaderGraphPrograms.propertySamplers(graph.properties))
+                addAll(ShaderGraphPrograms.propertySamplers(code.properties))
             },
             uniforms = buildList {
                 fun matrix(name: String) = add(ShaderGraphUniform(name, "matrix4x4", Identity))
@@ -171,7 +245,7 @@ object ShaderMaterials {
                 }
                 uniform("Premultiplied", 0f)
                 if (inputs.needsSource) uniform("SourceOpaque", 0f)
-                addAll(ShaderGraphPrograms.propertyUniforms(graph.properties))
+                addAll(ShaderGraphPrograms.propertyUniforms(code.properties))
             },
         )
         return ShaderGraphPrograms.create(
@@ -188,3 +262,21 @@ internal fun ShaderGraphProperty.defaultLiteral(): String = when (type) {
 
 internal fun ShaderGraphProperty.defaults(): List<Float> =
     List(type.width) { default.getOrElse(it) { default.lastOrNull() ?: 0f } }
+
+/** Canvas layout, labels and preview controls never participate in a linked program. */
+internal fun ShaderGraph.sameProgram(previous: ShaderGraph?): Boolean {
+    if (previous == null || target != previous.target || state != previous.state || links != previous.links ||
+        properties.size != previous.properties.size || nodes.size != previous.nodes.size) return false
+    for (i in properties.indices) {
+        val old = previous.properties[i]
+        val next = properties[i]
+        if (old != next && old.copy(label = next.label) != next) return false
+    }
+    fun List<ShaderSocket>.signature(): List<ShaderSocket> = map { it.copy(label = "", fields = it.fields.signature()) }
+    return nodes.indices.all { i ->
+        val old = previous.nodes[i]
+        val next = nodes[i]
+        old.id == next.id && old.type == next.type && old.values == next.values && old.options == next.options &&
+                old.fields.signature() == next.fields.signature() && old.results.signature() == next.results.signature()
+    }
+}

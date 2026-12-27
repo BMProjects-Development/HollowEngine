@@ -14,6 +14,11 @@ enum class ShaderProblem {
     UNAVAILABLE_INPUT,
     INVALID_EXPRESSION,
     GLSL_ERROR,
+    MISSING_FIELD,
+    DUPLICATE_FIELD,
+    MISSING_FUNCTION,
+    FUNCTION_CYCLE,
+    INVALID_SIGNATURE,
 }
 
 /** A problem, the node it is on, what it is about, and for some problems which of their kinds it is. */
@@ -45,7 +50,12 @@ class ShaderGraphCode(
     val inputs: Set<ShaderInput>,
     val diagnostics: List<ShaderDiagnostic>,
     val types: ShaderGraphTypes,
-)
+    val shading: String? = null,
+    /** Authored BSDF inputs, including values inherited from a connected surface. */
+    val explicitFields: Set<String> = emptySet(),
+) {
+    val inheritsCutoff: Boolean get() = "AlphaCutoff" !in explicitFields
+}
 
 /** A value typed on a node that the preview program reads from `PreviewValues[index]`. */
 class ShaderValueSlot(val node: String, val pin: String, val width: Int)
@@ -68,415 +78,156 @@ class ShaderPreviewCode(
     val spatial: Set<String>,
     val values: List<ShaderValueSlot>,
     val selection: String,
+    val principled: Boolean,
     val diagnostics: List<ShaderDiagnostic>,
 )
 
-/** The type every pin of a graph resolved to, for the editor to color links and check new ones. */
-class ShaderGraphTypes(private val outputs: Map<Pair<String, String>, ShaderType>, private val inputs: Map<Pair<String, String>, ShaderType>) {
-    fun output(node: String, pin: String): ShaderType? = outputs[node to pin]
-    fun input(node: String, pin: String): ShaderType? = inputs[node to pin]
+/** Socket types include nested bundle shapes at the specific call site. */
+class ShaderGraphTypes internal constructor(
+    outputs: Map<Pair<String, String>, GraphValue>,
+    inputs: Map<Pair<String, String>, GraphValue>,
+) {
+    private val outputTypes = outputs.mapValues { it.value.type }
+    private val inputTypes = inputs.mapValues { it.value.type }
+    private val bundles = outputs.filterValues { it.type == ShaderType.BUNDLE }.mapValues { it.value.sockets() }
+
+    fun output(node: String, pin: String): ShaderType? = outputTypes[node to pin]
+    fun input(node: String, pin: String): ShaderType? = inputTypes[node to pin]
+    fun bundle(node: String, output: String): List<ShaderSocket> = bundles[node to output].orEmpty()
 }
 
-/**
- * Turns a graph into GLSL.
- *
- * Nodes are pure: each output is one expression over the inputs, written to a variable of its own.
- * A node runs in the vertex stage when an input of the output node listed as a vertex input depends
- * on it, and in the fragment stage when any other does; a node both depend on is computed in both.
- */
 object ShaderGraphCompiler {
-    /** Compiles [graph] for a place that offers [available] of the engine inputs, by default what its target offers. */
-    fun compile(graph: ShaderGraph, available: Set<ShaderInput> = graph.target.inputs): ShaderGraphCode {
-        val resolved = ResolvedGraph(graph, values = null)
-        val diagnostics = resolved.diagnostics
+    /** Select outputs before walking expressions. No other branches reserve shader resources. */
+    fun compile(
+        graph: ShaderGraph,
+        available: Set<ShaderInput> = graph.target.inputs,
+        hints: Map<String, List<ShaderSocket>> = emptyMap(),
+        requested: Set<String>? = null,
+        linearColor: Boolean = false,
+        glsl: ShaderGlslVersions = ShaderGlslVersions(),
+        lookup: (String) -> ShaderGraph? = { ShaderMaterials.read(it) },
+    ): ShaderGraphCode {
+        val resolved = GraphResolution(graph, lookup, hints)
         val master = resolved.master
-        if (master == null) {
-            return ShaderGraphCode(
-                emptyList(), emptyList(), graph.properties, ShaderStageCode(emptyList()), ShaderStageCode(emptyList()),
-                emptyMap(), emptySet(), emptySet(), diagnostics, resolved.types(),
-            )
+        val shader = master?.takeIf { it.type == ShaderNodeLibrary.MATERIAL_OUTPUT }?.let { resolved.input(it, "Surface") }
+        val explicitFields = shader?.explicitFields.orEmpty()
+        val errors = resolved.diagnostics
+        val vertex = GraphStage(true, errors, linearColor = linearColor, glslVersion = glsl.vertex)
+        val fragment = GraphStage(false, errors, linearColor = linearColor, glslVersion = glsl.fragment)
+        val links = linkedSetOf<String>()
+        val vertexPins = master?.let { resolved.kind(it).master?.vertexInputs }.orEmpty()
+        val outputs = buildMap {
+            for ((key, value) in resolved.results()) {
+                if (requested != null && key !in requested) continue
+                val authored = if (shader != null && key !in vertexPins) {
+                    surfaceFieldKey(key) in explicitFields
+                } else master != null && resolved.authored(master, key)
+                if (authored) links.add(key)
+                if (value.type == ShaderType.BUNDLE || value.type == ShaderType.BSDF) continue
+                val stage = if (key in vertexPins) vertex else fragment
+                put(key, value.code(stage))
+            }
         }
-
-        val masterType = resolved.typeOf(master)
-        val masterInputs = masterType.inputs(master)
-        val vertexOutputs = masterType.master?.vertexInputs.orEmpty()
-        val linked = masterInputs.filter { graph.linkInto(master.id, it.name) != null }.map { it.name }.toSet()
-        val vertexRoots = linked.filter { it in vertexOutputs }.mapNotNull { graph.linkInto(master.id, it)?.from }
-        val fragmentRoots = linked.filter { it !in vertexOutputs }.mapNotNull { graph.linkInto(master.id, it)?.from }
-
-        val vertex = resolved.emit(resolved.reachableFrom(vertexRoots), vertex = true)
-        val fragment = resolved.emit(resolved.reachableFrom(fragmentRoots), vertex = false)
-        val used = (vertex.inputs + fragment.inputs).toMutableSet()
-        val outputs = masterInputs.associate { pin ->
-            pin.name to resolved.inputCode(master, pin, vertex = pin.name in vertexOutputs, sink = used)
-        }
-        (used - available).forEach { diagnostics += ShaderDiagnostic(ShaderProblem.UNAVAILABLE_INPUT, detail = it.name) }
+        val used = vertex.inputs + fragment.inputs
+        (used - available).forEach { errors += ShaderDiagnostic(ShaderProblem.UNAVAILABLE_INPUT, detail = it.name) }
         return ShaderGraphCode(
-            vertexLibraries = ShaderLibrary.ordered(vertex.libraries),
-            fragmentLibraries = ShaderLibrary.ordered(fragment.libraries),
-            properties = graph.properties,
-            vertex = ShaderStageCode(vertex.statements),
-            fragment = ShaderStageCode(fragment.statements),
-            outputs = outputs,
-            linkedOutputs = linked,
-            inputs = used,
-            diagnostics = diagnostics.distinct(),
-            types = resolved.types(),
+            ShaderLibrary.ordered(vertex.libraries), ShaderLibrary.ordered(fragment.libraries),
+            resolved.properties(vertex, fragment),
+            ShaderStageCode(vertex.statements), ShaderStageCode(fragment.statements), outputs, links, used,
+            errors.distinct(), resolved.types(), shader?.shading, explicitFields,
         )
     }
 
-    /** Compiles every node of [graph] into one program the previews share. */
-    fun compilePreview(graph: ShaderGraph): ShaderPreviewCode {
+    /** Preview uniforms only refer to editable pins in the open document. */
+    fun compilePreview(
+        graph: ShaderGraph,
+        hints: Map<String, List<ShaderSocket>> = emptyMap(),
+        lookup: (String) -> ShaderGraph? = { ShaderMaterials.read(it) },
+    ): ShaderPreviewCode {
+        val resolved = GraphResolution(graph, lookup, hints)
         val values = PreviewValues()
-        val resolved = ResolvedGraph(graph, values)
-        val nodes = resolved.order.filter { resolved.typeOf(it).master == null }
-        val emitted = resolved.emit(nodes, vertex = false)
+        val fragment = GraphStage(false, resolved.diagnostics, values)
+        val vertex = GraphStage(true, arrayListOf(), values)
+        val indices = linkedMapOf<String, Int>()
+        val displaced = linkedSetOf<String>()
+        val offsets = arrayListOf<String>()
+        val branches = arrayListOf<String>()
 
-        val inputs = emitted.inputs.toMutableSet()
-        val previewIndex = LinkedHashMap<String, Int>()
-        val branches = ArrayList<String>()
-        nodes.filter { resolved.typeOf(it).showsPreview(it) }.forEach { node ->
-            val output = resolved.typeOf(node).outputs.first()
-            val value = when (resolved.outputType(node, output)) {
-                ShaderType.TEXTURE -> "texture(${resolved.variable(node, output)}, ${ShaderInput.UV.glsl})"
-                else -> resolved.variable(node, output)
-            }
-            previewIndex[node.id] = previewIndex.size
-            val shown = when (resolved.typeOf(node).previewStyle) {
+        fun show(node: ShaderGraphNode, expression: String) {
+            val index = indices.size
+            indices[node.id] = index
+            branches += "if (PreviewNode == $index) fragColor = $expression;"
+        }
+
+        fun offset(node: ShaderGraphNode, value: GraphValue) {
+            val index = indices[node.id] ?: return
+            val probe = GraphStage(true, arrayListOf())
+            value.code(probe)
+            if (probe.diagnostics.isNotEmpty()) return
+            val code = coerce(value.code(vertex), value.type, ShaderType.VEC3) ?: return
+            displaced += node.id
+            offsets += "if (PreviewNode == $index) sg_out_vertex_offset = $code;"
+        }
+
+        for (node in resolved.order) {
+            val kind = resolved.kind(node)
+            if (kind.master != null) continue
+            val value = kind.outputs.firstNotNullOfOrNull { output ->
+                resolved.value(node, output.name)?.takeIf { it.type.isVector || it.type == ShaderType.TEXTURE }
+            } ?: continue
+            if (!kind.showsPreview(node)) continue
+            val code = value.code(fragment)
+            val displayed = if (value.type == ShaderType.TEXTURE) "texture($code, sg_uv)" else code
+            val preview = when (kind.previewStyle) {
                 ShaderPreviewStyle.DISPLACEMENT -> "sg_show_shape()"
-                ShaderPreviewStyle.SIGNED -> coerce(value, resolved.outputType(node, output), ShaderType.VEC3)
-                    ?.let { "sg_show_signed($it)" } ?: "sg_show($value)"
-
-                ShaderPreviewStyle.VALUE -> "sg_show($value)"
+                ShaderPreviewStyle.SIGNED -> coerce(displayed, value.type, ShaderType.VEC3)
+                    ?.let { "sg_show_signed($it)" } ?: "sg_show($displayed)"
+                ShaderPreviewStyle.VALUE -> "sg_show($displayed)"
             }
-            branches += "if (PreviewNode == ${previewIndex.getValue(node.id)}) fragColor = $shown;"
+            show(node, preview)
+            if (kind.previewStyle == ShaderPreviewStyle.DISPLACEMENT) offset(node, value)
         }
-        resolved.master?.takeIf { resolved.typeOf(it).showsPreview(it) }?.let { master ->
-            val code = resolved.typeOf(master).inputs(master).associate { pin ->
-                pin.name to resolved.inputCode(master, pin, vertex = false, sink = inputs)
+        val output = resolved.master
+        if (output != null && resolved.kind(output).showsPreview(output)) {
+            val result = resolved.results()
+            fun code(key: String, fallback: String) = result[key]?.code(fragment) ?: fallback
+            when (graph.target) {
+                ShaderTarget.SURFACE -> {
+                    val explicitFields = resolved.input(output, "Surface")?.explicitFields.orEmpty()
+                    fun surfaceValue(key: String, fallback: String) =
+                        if (key == SurfaceOutputs.ALPHA_CLIP && "AlphaCutoff" !in explicitFields) {
+                            ShaderInput.BASE_CUTOFF.glsl
+                        } else code(key, fallback)
+                    if (graph.isPrincipled) {
+                        val surface = MaterialShading.construct(::surfaceValue)
+                        show(output, "sg_principled($surface, sg_normal, sg_position, sg_view_direction, sg_uv)")
+                    } else {
+                        val color = code(SurfaceOutputs.COLOR, "vec3(1.0)")
+                        val alpha = code(SurfaceOutputs.ALPHA, "1.0")
+                        val emission = code(SurfaceOutputs.EMISSION, "vec3(0.0)")
+                        val cutoff = surfaceValue(SurfaceOutputs.ALPHA_CLIP, "0.0")
+                        show(output, "sg_surface($color, $alpha, $emission, $cutoff)")
+                    }
+                    if (resolved.authored(output, SurfaceOutputs.VERTEX_OFFSET)) {
+                        result[SurfaceOutputs.VERTEX_OFFSET]?.let { offset(output, it) }
+                    }
+                }
+                ShaderTarget.POST -> {
+                    val color = code(PostOutputs.COLOR, "vec3(1.0)")
+                    val alpha = code(PostOutputs.ALPHA, "1.0")
+                    show(output, "sg_post($color, $alpha)")
+                }
+                ShaderTarget.FUNCTION -> result.values.firstOrNull { it.type.isVector }?.let {
+                    show(output, "sg_show(${it.code(fragment)})")
+                }
             }
-            previewIndex[master.id] = previewIndex.size
-            val shown = when (graph.target) {
-                ShaderTarget.SURFACE -> "sg_surface(${code[SurfaceOutputs.COLOR] ?: "vec3(1.0)"}, " +
-                        "${code[SurfaceOutputs.ALPHA] ?: "1.0"}, ${code[SurfaceOutputs.EMISSION] ?: "vec3(0.0)"}, " +
-                        "${code[SurfaceOutputs.ALPHA_CLIP] ?: "0.0"})"
-
-                ShaderTarget.POST -> "sg_post(${code[PostOutputs.COLOR] ?: "vec3(1.0)"}, ${code[PostOutputs.ALPHA] ?: "1.0"})"
-            }
-            branches += "if (PreviewNode == ${previewIndex.getValue(master.id)}) fragColor = $shown;"
         }
-
-        val moved = previewOffsets(graph, resolved, previewIndex)
-        val movedNodes = moved.flatMap { it.nodes }.map { it.id }.toSet()
-        val vertex = resolved.emit(resolved.order.filter { it.id in movedNodes }, vertex = true)
         return ShaderPreviewCode(
-            libraries = ShaderLibrary.ordered(emitted.libraries),
-            vertexLibraries = ShaderLibrary.ordered(vertex.libraries),
-            vertex = ShaderStageCode(vertex.statements),
-            vertexSelection = moved.joinToString("\n") { "if (PreviewNode == ${it.index}) sg_out_vertex_offset = ${it.offset};" },
-            displaced = moved.map { it.node }.toSet(),
-            properties = graph.properties,
-            statements = ShaderStageCode(emitted.statements),
-            statementNodes = emitted.owners,
-            inputs = inputs + vertex.inputs,
-            previewIndex = previewIndex,
-            spatial = resolved.spatial(),
-            values = values.slots,
-            selection = "fragColor = vec4(0.0);\n" + branches.joinToString("\n"),
-            diagnostics = resolved.diagnostics.distinct(),
+            ShaderLibrary.ordered(fragment.libraries), ShaderLibrary.ordered(vertex.libraries),
+            ShaderStageCode(vertex.statements), offsets.joinToString("\n"), displaced, resolved.properties(vertex, fragment),
+            ShaderStageCode(fragment.statements), fragment.owners, fragment.inputs + vertex.inputs, indices,
+            resolved.spatial(), values.slots, "fragColor = vec4(0.0);\n" + branches.joinToString("\n"),
+            graph.isPrincipled, resolved.diagnostics.distinct(),
         )
-    }
-}
-
-private class PreviewOffset(val node: String, val index: Int, val offset: String, val nodes: List<ShaderGraphNode>)
-
-private fun previewOffsets(graph: ShaderGraph, resolved: ResolvedGraph, previewIndex: Map<String, Int>): List<PreviewOffset> {
-    val offsets = ArrayList<PreviewOffset>()
-    resolved.master?.let { master ->
-        val index = previewIndex[master.id] ?: return@let
-        val link = graph.linkInto(master.id, SurfaceOutputs.VERTEX_OFFSET) ?: return@let
-        val pin = resolved.typeOf(master).input(master, SurfaceOutputs.VERTEX_OFFSET) ?: return@let
-        val nodes = resolved.reachableFrom(listOf(link.from))
-        if (nodes.none(resolved::needsFragment)) {
-            offsets += PreviewOffset(master.id, index, resolved.inputCode(master, pin, vertex = true, sink = ArrayList()), nodes)
-        }
-    }
-    resolved.order.filter { resolved.typeOf(it).previewStyle == ShaderPreviewStyle.DISPLACEMENT }.forEach { node ->
-        val index = previewIndex[node.id] ?: return@forEach
-        val output = resolved.typeOf(node).outputs.first()
-        val offset = coerce(resolved.variable(node, output), resolved.outputType(node, output), ShaderType.VEC3) ?: return@forEach
-        val nodes = resolved.reachableFrom(listOf(node.id))
-        if (nodes.none(resolved::needsFragment)) offsets += PreviewOffset(node.id, index, offset, nodes)
-    }
-    return offsets
-}
-
-/** The values of a preview program, each given a slot of the uniform array as the code reads it. */
-private class PreviewValues {
-    val slots = ArrayList<ShaderValueSlot>()
-    private val taken = HashMap<Pair<String, String>, Int>()
-
-    /** What reads the value of [pin] of [node], or null once the array is full and the value has to be a literal. */
-    fun read(node: String, pin: String, type: ShaderType): String? {
-        val index = taken.getOrPut(node to pin) {
-            if (slots.size >= LIMIT) return null
-            slots += ShaderValueSlot(node, pin, type.width)
-            slots.size - 1
-        }
-        return when (type.width) {
-            1 -> "PreviewValues[$index].x"
-            2 -> "PreviewValues[$index].xy"
-            3 -> "PreviewValues[$index].xyz"
-            else -> "PreviewValues[$index]"
-        }
-    }
-
-    private companion object {
-        /** Well under the 256 vectors of uniforms a fragment stage is sure to have. */
-        const val LIMIT = 192
-    }
-}
-
-/** The code of some nodes in one stage, and what it needs from around it. */
-private class EmittedStage(
-    val statements: List<String>,
-    val owners: List<String>,
-    val libraries: Set<ShaderLibrary>,
-    val inputs: Set<ShaderInput>,
-)
-
-/**
- * A graph with every node's kind looked up, the links checked, the nodes in dependency order and the
- * type of every pin worked out. With [values], typed values are read from the preview uniforms.
- */
-private class ResolvedGraph(private val graph: ShaderGraph, private val values: PreviewValues?) {
-    val diagnostics = ArrayList<ShaderDiagnostic>()
-    private val kinds = LinkedHashMap<String, ShaderNodeType>()
-    private val indices = HashMap<String, Int>()
-    private val outputTypes = HashMap<Pair<String, String>, ShaderType>()
-    private val inputTypes = HashMap<Pair<String, String>, ShaderType>()
-    private val dynamics = HashMap<String, ShaderType>()
-
-    val order: List<ShaderGraphNode>
-    private val ordered: Set<String>
-    val master: ShaderGraphNode?
-
-    init {
-        graph.nodes.forEachIndexed { index, node ->
-            val kind = ShaderNodeTypes.of(node.type)
-            if (kind == null) {
-                diagnostics += ShaderDiagnostic(ShaderProblem.UNKNOWN_NODE, node.id, node.type)
-            } else {
-                kinds[node.id] = kind
-                indices[node.id] = index
-                kind.problem(node)?.let { diagnostics += it }
-            }
-        }
-        graph.links.forEach { link ->
-            if (graph.node(link.from) == null) diagnostics += ShaderDiagnostic(ShaderProblem.MISSING_NODE, link.to, link.from)
-            if (graph.node(link.to) == null) diagnostics += ShaderDiagnostic(ShaderProblem.MISSING_NODE, link.from, link.to)
-            val from = kinds[link.from]
-            val to = graph.node(link.to)?.let { node -> kinds[node.id]?.let { node to it } }
-            if (from != null && from.output(link.output) == null) {
-                diagnostics += ShaderDiagnostic(ShaderProblem.UNKNOWN_PIN, link.from, link.output)
-            }
-            if (to != null && to.second.input(to.first, link.input) == null) {
-                diagnostics += ShaderDiagnostic(ShaderProblem.UNKNOWN_PIN, link.to, link.input)
-            }
-        }
-
-        val masters = graph.nodes.filter { kinds[it.id]?.master?.target == graph.target }
-        master = masters.firstOrNull()
-        if (masters.isEmpty()) diagnostics += ShaderDiagnostic(ShaderProblem.NO_OUTPUT_NODE)
-        masters.drop(1).forEach { diagnostics += ShaderDiagnostic(ShaderProblem.SECOND_OUTPUT_NODE, it.id) }
-
-        order = sortByDependencies()
-        ordered = order.map { it.id }.toSet()
-        order.forEach(::resolveTypes)
-    }
-
-    fun typeOf(node: ShaderGraphNode): ShaderNodeType = kinds.getValue(node.id)
-
-    fun outputType(node: ShaderGraphNode, output: ShaderOutputSpec): ShaderType =
-        outputTypes[node.id to output.name] ?: ShaderType.FLOAT
-
-    /**
-     * What the rest of the graph reads for an output: its variable, or for a texture the sampler it
-     * names, since GLSL cannot hold a sampler in a local. A texture output reads no inputs but the
-     * textures linked into it, which is how a reroute carries one along.
-     */
-    fun variable(node: ShaderGraphNode, output: ShaderOutputSpec, sink: MutableCollection<ShaderInput> = ArrayList()): String {
-        if (outputType(node, output) == ShaderType.TEXTURE) {
-            val kind = typeOf(node)
-            val textures = kind.codeInputs(node).filter { inputTypes[node.id to it.name] == ShaderType.TEXTURE }
-                .associate { pin -> pin.name to inputCode(node, pin, vertex = false, sink = sink) }
-            val context = ShaderEmitContext(graph, node, ShaderType.FLOAT, ShaderType.TEXTURE, false, textures, emptyMap(), kind)
-            return output.expression(context)
-        }
-        return "sg_${indices.getValue(node.id)}_${output.name.filter { it.isLetterOrDigit() }}"
-    }
-
-    fun types() = ShaderGraphTypes(outputTypes.toMap(), inputTypes.toMap())
-
-    /** The link into [pin] of [node], when the node has that pin and it comes from an output of a usable node. */
-    private fun source(node: ShaderGraphNode, pin: String): Pair<ShaderGraphNode, ShaderOutputSpec>? {
-        val link = graph.linkInto(node.id, pin) ?: return null
-        if (typeOf(node).input(node, pin) == null) return null
-        val from = graph.node(link.from) ?: return null
-        val output = kinds[from.id]?.output(link.output) ?: return null
-        if (from.id !in ordered) return null
-        return from to output
-    }
-
-    private fun sortByDependencies(): List<ShaderGraphNode> {
-        val done = LinkedHashSet<String>()
-        val path = ArrayList<String>()
-        val cyclic = HashSet<String>()
-        fun visit(node: ShaderGraphNode) {
-            if (node.id in done) return
-            val onPath = path.indexOf(node.id)
-            if (onPath >= 0) {
-                cyclic += path.subList(onPath, path.size)
-                return
-            }
-            path += node.id
-            graph.links.filter { it.to == node.id }.forEach { link ->
-                graph.node(link.from)?.takeIf { it.id in kinds }?.let(::visit)
-            }
-            path.removeAt(path.lastIndex)
-            done += node.id
-        }
-        graph.nodes.filter { it.id in kinds }.forEach(::visit)
-        cyclic.forEach { diagnostics += ShaderDiagnostic(ShaderProblem.CYCLE, it) }
-        return done.filter { it !in cyclic }.mapNotNull(graph::node)
-    }
-
-    private fun resolveTypes(node: ShaderGraphNode) {
-        val kind = typeOf(node)
-        val pins = kind.codeInputs(node)
-        val incoming = pins.associateWith { pin ->
-            source(node, pin.name)?.let { (from, output) -> outputType(from, output) }
-                ?: pin.fallback?.type
-                ?: pin.type.fixed
-                ?: ShaderType.ofWidth(values(node, pin).size.coerceIn(1, 4))
-        }
-        val widest = pins.filter { it.type == ShaderPinType.DYNAMIC }
-            .mapNotNull { pin -> incoming.getValue(pin).takeIf { it.isVector }?.width }
-            .maxOrNull() ?: 1
-        val dynamic = ShaderType.ofWidth(widest)
-        dynamics[node.id] = dynamic
-
-        pins.forEach { pin ->
-            inputTypes[node.id to pin.name] = pin.type.fixed ?: if (pin.type.keepsLinkedType) incoming.getValue(pin) else dynamic
-        }
-        kind.outputs.forEach { output ->
-            val declared = if (output.typeOf != null) output.typeOf.invoke(ShaderTypeContext(graph, node, typesOf(node))) else output.type
-            val type = when {
-                declared == null -> ShaderType.FLOAT.also {
-                    diagnostics += ShaderDiagnostic(ShaderProblem.UNRESOLVED_TYPE, node.id, output.name)
-                }
-
-                else -> declared.fixed ?: dynamic
-            }
-            outputTypes[node.id to output.name] = type
-        }
-    }
-
-    private fun typesOf(node: ShaderGraphNode): Map<String, ShaderType> =
-        typeOf(node).codeInputs(node).associate { it.name to (inputTypes[node.id to it.name] ?: ShaderType.FLOAT) }
-
-    private fun values(node: ShaderGraphNode, pin: ShaderPinSpec): List<Float> =
-        node.values[pin.name]?.takeIf { it.isNotEmpty() } ?: pin.default.ifEmpty { listOf(0f) }
-
-    /** Whether [node] can only run per fragment: it, or an engine input it falls back on, reads the scene or a derivative. */
-    fun needsFragment(node: ShaderGraphNode): Boolean {
-        val kind = typeOf(node)
-        return kind.fragmentOnly || kind.reads.any { it.fragmentOnly } ||
-                kind.inputs(node).any { pin -> pin.fallback?.fragmentOnly == true && source(node, pin.name) == null }
-    }
-
-    fun reachableFrom(roots: List<String>): List<ShaderGraphNode> {
-        val reached = HashSet<String>()
-        val stack = ArrayDeque(roots)
-        while (stack.isNotEmpty()) {
-            val id = stack.removeLast()
-            if (!reached.add(id)) continue
-            graph.links.filter { it.to == id }.forEach { stack += it.from }
-        }
-        return order.filter { it.id in reached && typeOf(it).master == null }
-    }
-
-    /**
-     * The nodes that read the shape of what they are drawn on, the normal, the view or the position,
-     * themselves or through what they are linked to; the output node always does.
-     */
-    fun spatial(): Set<String> {
-        val shaped = setOf(ShaderInput.NORMAL, ShaderInput.VIEW_DIRECTION, ShaderInput.POSITION, ShaderInput.OBJECT_POSITION)
-        val result = HashSet<String>()
-        order.forEach { node ->
-            val kind = typeOf(node)
-            val own = kind.master != null || kind.reads.any { it in shaped } || kind.inputs(node).any { pin ->
-                pin.fallback in shaped && source(node, pin.name) == null
-            }
-            val inherited = kind.inputs(node).any { pin -> source(node, pin.name)?.first?.id in result }
-            if (own || inherited) result += node.id
-        }
-        return result
-    }
-
-    /**
-     * The GLSL an input of [node] reads: the output linked to it, read as the pin's type, the engine
-     * input it falls back on, or the value typed on the node. What it uses from the engine goes to [sink].
-     */
-    fun inputCode(node: ShaderGraphNode, pin: ShaderPinSpec, vertex: Boolean, sink: MutableCollection<ShaderInput>): String {
-        val type = inputTypes[node.id to pin.name] ?: pin.type.fixed ?: ShaderType.FLOAT
-        source(node, pin.name)?.let { (from, output) ->
-            val fromType = outputType(from, output)
-            coerce(variable(from, output, sink), fromType, type)?.let { return it }
-            diagnostics += ShaderDiagnostic(ShaderProblem.TYPE_MISMATCH, node.id, "${pin.name}: $fromType -> $type")
-        }
-        pin.fallback?.let { input ->
-            coerce(input.glsl, input.type, type)?.let { code ->
-                sink += input
-                if (vertex && input.fragmentOnly) {
-                    diagnostics += ShaderDiagnostic(ShaderProblem.FRAGMENT_ONLY_IN_VERTEX, node.id, input.name)
-                }
-                return code
-            }
-        }
-        if (type == ShaderType.TEXTURE) {
-            sink += ShaderInput.MAIN_TEXTURE
-            return ShaderInput.MAIN_TEXTURE.glsl
-        }
-        return values?.read(node.id, pin.name, type) ?: shaderLiteral(type, values(node, pin))
-    }
-
-    /** The statements of [nodes] for one stage, in their order. */
-    fun emit(nodes: List<ShaderGraphNode>, vertex: Boolean): EmittedStage {
-        val statements = ArrayList<String>()
-        val owners = ArrayList<String>()
-        val libraries = LinkedHashSet<ShaderLibrary>()
-        val inputs = LinkedHashSet<ShaderInput>()
-        nodes.forEach { node ->
-            val kind = typeOf(node)
-            if (vertex && (kind.fragmentOnly || kind.reads.any { it.fragmentOnly })) {
-                diagnostics += ShaderDiagnostic(ShaderProblem.FRAGMENT_ONLY_IN_VERTEX, node.id, kind.id)
-            }
-            libraries += kind.libraries
-            inputs += kind.reads
-            val code = kind.codeInputs(node).associate { pin -> pin.name to inputCode(node, pin, vertex, inputs) }
-            val written = LinkedHashMap<String, String>()
-            kind.outputs.forEach { output ->
-                val type = outputType(node, output)
-                val name = variable(node, output)
-                if (type != ShaderType.TEXTURE) {
-                    val context = ShaderEmitContext(graph, node, dynamics.getValue(node.id), type, vertex, code, written, kind)
-                    statements += "${type.glsl} $name = ${output.expression(context)};"
-                    owners += node.id
-                }
-                written[output.name] = name
-            }
-        }
-        return EmittedStage(statements, owners, libraries, inputs)
     }
 }

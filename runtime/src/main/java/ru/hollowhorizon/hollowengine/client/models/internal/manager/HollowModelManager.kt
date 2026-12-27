@@ -25,7 +25,6 @@ import ru.hollowhorizon.hollowengine.client.models.fbx.FbxModelLoader
 import ru.hollowhorizon.hollowengine.client.models.gltf.GltfModelLoader
 import ru.hollowhorizon.hollowengine.client.models.internal.Model
 import ru.hollowhorizon.hollowengine.client.models.internal.extrusion.MaterialTexelMasks
-import ru.hollowhorizon.hollowengine.client.models.internal.renameMaterials
 import ru.hollowhorizon.hollowengine.client.models.obj.ObjModelLoader
 import ru.hollowhorizon.hollowengine.client.scene.ClientModelMount
 import ru.hollowhorizon.hollowengine.client.textures.GlTexture
@@ -47,7 +46,12 @@ import java.nio.ByteOrder
 import java.util.concurrent.ConcurrentHashMap
 
 
-object HollowModelManager : SimplePreparableReloadListener<Map<ResourceLocation, PreparedModelUpdate<Model>>>() {
+object HollowModelManager : SimplePreparableReloadListener<HollowModelManager.Reload>() {
+    class Reload internal constructor(
+        internal val catalog: ModelResourceCatalog,
+        internal val updates: Map<ResourceLocation, PreparedModelUpdate<Model>>,
+    )
+
     lateinit var lightTexture: AbstractTexture
     private val models = ConcurrentHashMap<ResourceLocation, MutableStateFlow<Model>>()
     @Volatile
@@ -61,12 +65,8 @@ object HollowModelManager : SimplePreparableReloadListener<Map<ResourceLocation,
 
     private fun loadIntoFlow(location: ResourceLocation, flow: MutableStateFlow<Model>) {
         scopeAsync {
-            try {
-                val loaded = loadModel(location)
-                publish(location, flow, PreparedModelUpdate(exists = true, loaded = Result.success(loaded)))
-            } catch (e: Exception) {
-                HollowEngine.LOGGER.error("Can't reload model $location", e)
-            }
+            val update = prepareModelLoad(location)
+            if (update.loaded?.isSuccess == true) publish(location, flow, update)
         }
     }
 
@@ -90,36 +90,37 @@ object HollowModelManager : SimplePreparableReloadListener<Map<ResourceLocation,
         val loader = loaderFor(location.path)
             ?: error("No suitable model loader found for $location")
 
-        return loader.load(location).also { it.renameMaterials(metadata(location)) }
+        return loader.load(location)
     }
 
     override fun prepare(
         manager: ResourceManager,
         profiler: ProfilerFiller,
-    ): Map<ResourceLocation, PreparedModelUpdate<Model>> {
+    ): Reload {
         AnimatorAssets.reload(manager)
         val nextCatalog = ModelResourceCatalog.read(manager, allSupportedFormats.toSet())
-        catalog = nextCatalog
         val targets = ModelReloadCoordinator.reloadTargets(models.keys, nextCatalog.preloaded)
 
-        return runBlocking(Dispatchers.IO) {
+        val updates = runBlocking(Dispatchers.IO) {
             targets.map { location ->
                 async {
-                    location to prepareModelUpdate(manager, location)
+                    location to prepareModelUpdate(manager, location, nextCatalog)
                 }
             }.awaitAll().toMap()
         }
+        return Reload(nextCatalog, updates)
     }
 
     override fun apply(
-        prepared: Map<ResourceLocation, PreparedModelUpdate<Model>>,
+        prepared: Reload,
         manager: ResourceManager,
         profiler: ProfilerFiller,
     ) {
         PipelinedUiFrameBuilder.awaitPendingBuilds()
+        catalog = prepared.catalog
         MaterialTexelMasks.invalidate()
         ModelPrefabImporter.invalidate(LogicalSide.CLIENT)
-        prepared.forEach { (location, update) ->
+        prepared.updates.forEach { (location, update) ->
             publish(location, models.computeIfAbsent(location) { MutableStateFlow(Model.EMPTY) }, update)
         }
     }
@@ -140,6 +141,7 @@ object HollowModelManager : SimplePreparableReloadListener<Map<ResourceLocation,
         update: PreparedModelUpdate<Model>,
     ) {
         PipelinedUiFrameBuilder.awaitPendingBuilds()
+        catalog = catalog.withLoadedMetadata(location, update.metadata)
         val previous = flow.value
         val swap = ModelReloadCoordinator.resolveSwap(previous, update, Model.EMPTY)
         flow.value = swap.next
@@ -162,15 +164,26 @@ object HollowModelManager : SimplePreparableReloadListener<Map<ResourceLocation,
     private suspend fun prepareModelUpdate(
         manager: ResourceManager,
         location: ResourceLocation,
+        snapshot: ModelResourceCatalog,
     ): PreparedModelUpdate<Model> {
         if (!manager.getResource(location).isPresent) {
             return PreparedModelUpdate(exists = false)
         }
 
-        return PreparedModelUpdate(exists = true, loaded = runCatching { loadModel(location) }.onFailure {
-            HollowEngine.LOGGER.error("Can't reload model $location", it)
-        })
+        return prepareModelLoad(location, snapshot)
     }
+
+    private suspend fun prepareModelLoad(
+        location: ResourceLocation,
+        snapshot: ModelResourceCatalog = catalog,
+    ): PreparedModelUpdate<Model> =
+        PreparedModelUpdate(
+            exists = true,
+            loaded = runCatching { loadModel(location) }.onFailure {
+                HollowEngine.LOGGER.error("Can't reload model $location", it)
+            },
+            metadata = snapshot.readUnindexed(location),
+        )
 
     /** What the model's `.hemeta/index.toml` (or legacy `.hemeta`) says, or empty metadata when it has none. */
     fun metadata(location: ResourceLocation?): ModelMetadata = catalog.metadata(location)

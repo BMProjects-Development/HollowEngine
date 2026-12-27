@@ -1,6 +1,8 @@
 package ru.hollowhorizon.hollowengine.bootstrap.mixins.client.iris;
 
+import net.irisshaders.iris.gl.blending.AlphaTest;
 import net.irisshaders.iris.shaderpack.ShaderPack;
+import net.irisshaders.iris.shaderpack.properties.ProgramDirectives;
 import net.irisshaders.iris.shaderpack.include.AbsolutePackPath;
 import net.irisshaders.iris.shaderpack.loading.ProgramId;
 import net.irisshaders.iris.shaderpack.programs.ProgramSet;
@@ -47,6 +49,15 @@ public abstract class ProgramSetMixin implements ProgramSetAccessor {
     @Override
     public Map<ProgramId, ProgramSource> hollowengine$programs() {
         return gbufferPrograms;
+    }
+
+    @Override
+    public ProgramDirectives hollowengine$materialDirectives(ProgramDirectives original) {
+        ProgramDirectives copy = original.withOverriddenDrawBuffers(original.getDrawBuffers());
+        ProgramDirectivesAccessor fields = (ProgramDirectivesAccessor) copy;
+        fields.hollowengine$alphaTest(AlphaTest.ALWAYS);
+        fields.hollowengine$unknownDrawBuffers(original.hasUnknownDrawBuffers());
+        return copy;
     }
 
     @Override

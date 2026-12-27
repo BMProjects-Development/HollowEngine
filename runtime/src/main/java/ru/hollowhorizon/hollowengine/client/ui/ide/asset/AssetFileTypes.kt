@@ -1,6 +1,7 @@
 package ru.hollowhorizon.hollowengine.client.ui.ide.asset
 
 import ru.hollowhorizon.hollowengine.client.models.internal.manager.HollowModelManager
+import ru.hollowhorizon.hollowengine.client.shadergraph.ShaderTarget
 import ru.hollowhorizon.hollowengine.client.ui.ide.*
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.HollowIdeImageDocument
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.sounds.AudioFileExtensions
@@ -18,7 +19,7 @@ internal fun assetFileTypeId(
 ): String? = when {
     forceText && bytes.isProbablyText() -> AssetTextFileTypeId
     forceText -> null
-    scope == AssetResourceScope.CLIENT && path.endsWith(".material", true) -> "material"
+    scope == AssetResourceScope.CLIENT && ShaderTarget.fromPath(path) != null -> path.substringAfterLast('.').lowercase()
     scope == AssetResourceScope.CLIENT && path.isVanillaJsonModel() -> AssetJsonModelFileTypeId
     scope == AssetResourceScope.CLIENT && HollowModelManager.supports(path) -> "model"
     scope == AssetResourceScope.CLIENT && path.isAudio() -> AssetAudioFileTypeId

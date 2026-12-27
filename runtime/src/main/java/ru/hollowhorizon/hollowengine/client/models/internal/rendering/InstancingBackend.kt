@@ -15,7 +15,7 @@ import ru.hollowhorizon.hollowengine.common.registry.ModShaders
 interface ModelInstancingBackend {
     fun canBatch(): Boolean = true
 
-    fun flush(batches: Map<StaticBatchKey, List<StaticInstance>>)
+    fun draw(groups: List<Pair<StaticBatchKey, List<StaticInstance>>>, translucent: Boolean)
 }
 
 object VanillaInstancingBackend : ShaderInstancingBackend(InstancedShaderLayoutMode.FIXED) {
@@ -27,56 +27,42 @@ abstract class ShaderInstancingBackend(private val layout: InstancedShaderLayout
     protected abstract fun instancedShader(translucent: Boolean): ShaderVariantProgram?
     protected abstract fun fallbackShader(translucent: Boolean): ShaderInstance
 
-    final override fun flush(batches: Map<StaticBatchKey, List<StaticInstance>>) {
-        if (batches.isEmpty()) return
-        withInstancingRenderState {
-            for (translucent in listOf(false, true)) {
-                val groups = drawOrder(batches, translucent)
-                if (groups.isNotEmpty()) draw(groups, translucent)
-            }
-        }
-    }
-
-    private fun draw(groups: List<Pair<StaticBatchKey, List<StaticInstance>>>, translucent: Boolean) {
+    final override fun draw(groups: List<Pair<StaticBatchKey, List<StaticInstance>>>, translucent: Boolean) {
         val state = if (translucent) translucentShaderState() else opaqueShaderState()
-        val candidate = instancedShader(translucent)
-        if (candidate != null &&
-            groups.all { (key, _) -> StaticInstanceData.batchLimit(key.part.slots.size, candidate.bindings.maxBufferTexels) > 0 }
-        ) {
-            drawWithShader(candidate.shader, state) {
-                StaticInstanceData.withTransforms(candidate.bindings.textureUnit(TRANSFORMS_UNIFORM)) {
-                    groups.forEach { (key, instances) ->
-                        key.part.geometry.drawInstanced(key.part, key.material, candidate, instances, layout)
+        var start = 0
+        while (start < groups.size) {
+            val first = groups[start].first
+            val graph = first.material.surface.graph
+            var end = start + 1
+            while (end < groups.size && groups[end].first.material.surface.graph == graph) end++
+            val range = groups.subList(start, end)
+            val single = ShaderVariants.model(first.material, instanced = false)
+            val candidate = if (single == null) instancedShader(translucent)
+                else ShaderVariants.model(first.material, instanced = true)
+            if (candidate != null && range.all { (key, _) ->
+                StaticInstanceData.batchLimit(key.slotCount, candidate.bindings.maxBufferTexels) > 0
+            }) {
+                drawWithShader(candidate.shader, state) {
+                    StaticInstanceData.withTransforms(candidate.bindings.textureUnit(TRANSFORMS_UNIFORM)) {
+                        range.forEach { (key, instances) ->
+                            key.part.geometry.drawInstanced(key, candidate, instances, layout)
+                        }
+                    }
+                }
+            } else {
+                val shader = single?.shader ?: fallbackShader(translucent)
+                drawWithShader(shader, state) {
+                    range.forEach { (key, instances) ->
+                        key.part.geometry.drawEach(key, shader, instances, layout)
                     }
                 }
             }
-            return
-        }
-        val fallback = fallbackShader(translucent)
-        drawWithShader(fallback, state) {
-            groups.forEach { (key, instances) ->
-                key.part.geometry.drawEach(key.part, key.material, fallback, instances, layout)
-            }
+            start = end
         }
     }
 }
 
-/**
- * The batches of one pass in the order they are drawn: as submitted when opaque, and far to near, both the batches
- * and the instances within each, when [translucent].
- */
-fun drawOrder(
-    batches: Map<StaticBatchKey, List<StaticInstance>>,
-    translucent: Boolean,
-): List<Pair<StaticBatchKey, List<StaticInstance>>> {
-    val pass = batches.entries.filter { it.key.material.isTranslucent == translucent }
-    if (!translucent) return pass.map { it.key to it.value }
-    return pass
-        .map { (key, instances) -> key to instances.sortedByDescending(StaticInstance::sortKey) }
-        .sortedByDescending { (_, instances) -> instances.first().sortKey }
-}
-
-inline fun withInstancingRenderState(body: () -> Unit) {
+inline fun withModelRenderState(body: () -> Unit) {
     val activeTexture = GlStateManager._getActiveTexture()
     val currentVao = GL33.glGetInteger(GL33.GL_VERTEX_ARRAY_BINDING)
     val currentArrayBuffer = GL33.glGetInteger(GL33.GL_ARRAY_BUFFER_BINDING)

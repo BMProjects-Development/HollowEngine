@@ -4,20 +4,92 @@ import net.minecraft.client.Minecraft
 import net.minecraft.client.renderer.ShaderInstance
 import ru.hollowhorizon.hollowengine.LOGGER
 import ru.hollowhorizon.hollowengine.bridge.client.ShaderBindingHolder
+import ru.hollowhorizon.hollowengine.client.models.internal.PbrMaterial
 import ru.hollowhorizon.hollowengine.client.models.internal.rendering.StaticGeometry
+import ru.hollowhorizon.hollowengine.client.utils.shouldOverrideShaders
 import ru.hollowhorizon.hollowengine.fabric.internal.IrisHelper
+import ru.hollowhorizon.hollowengine.client.shadergraph.ShaderGraphsChangedEvent
+import ru.hollowhorizon.hollowengine.client.shadergraph.ShaderMaterials
+import ru.hollowhorizon.hollowengine.client.shadergraph.ShaderTarget
 import java.util.IdentityHashMap
 
-class ShaderVariantProgram internal constructor(val shader: ShaderInstance, val bindings: ShaderBindings)
+class ShaderVariantProgram internal constructor(
+    val shader: ShaderInstance,
+    val bindings: ShaderBindings,
+    internal val material: MaterialWriter? = null,
+)
 
 /** Render-thread ownership is tied to the renderer or pipeline, including dedicated preview pipelines. */
 object ShaderVariants {
     private class Pipeline(
-        val programs: Map<String, ShaderVariantProgram>,
+        val programs: MutableMap<String, ShaderVariantProgram>,
         val release: (ShaderInstance) -> Unit,
-    )
+        val materials: MaterialPipeline,
+        val compile: (ShaderVariant) -> ShaderVariantProgram,
+    ) {
+        val installed = mutableMapOf<String, Set<String>>()
+
+        fun rebuild(paths: Set<String>?) {
+            val changed = paths ?: (installed.keys + ShaderMaterials.graphs.keys)
+            for (path in changed) {
+                if (!ShaderMaterials.isGraph(path, ShaderTarget.SURFACE)) continue
+                val graph = ShaderMaterials.read(path)
+                val next = try {
+                    graph?.let { materials.plan(path, it) }?.link({ release(it.shader) }, compile).orEmpty()
+                } catch (failure: Exception) {
+                    LOGGER.warn("Material {} failed to compile", path, failure)
+                    emptyMap()
+                }
+                val retired = installed.remove(path).orEmpty().mapNotNull(programs::remove)
+                if (next.isNotEmpty()) {
+                    installed[path] = next.keys
+                    publish(next)
+                }
+                dispose(retired)
+            }
+        }
+
+        fun publish(next: Map<String, ShaderVariantProgram>) {
+            programs.putAll(next)
+            for (program in next.values) program.material?.let { writers[program.shader] = it }
+        }
+
+        fun dispose(old: Collection<ShaderVariantProgram>) {
+            if (old.isEmpty()) return
+            StaticGeometry.invalidateBindings(old.map { it.shader })
+            for (program in old) {
+                writers.remove(program.shader)
+                try {
+                    release(program.shader)
+                } catch (failure: Exception) {
+                    LOGGER.warn("Could not release shader variant {}", program.shader.name, failure)
+                }
+            }
+        }
+    }
+
+    private val writers = IdentityHashMap<ShaderInstance, MaterialWriter>()
+    internal fun writer(shader: ShaderInstance) = writers[shader]
 
     private val pipelines = IdentityHashMap<Any, Pipeline>()
+
+    init {
+        ShaderGraphsChangedEvent.register { event ->
+            for (pipeline in pipelines.values) pipeline.rebuild(event.paths)
+        }
+    }
+
+    internal fun model(material: PbrMaterial, instanced: Boolean): ShaderVariantProgram? {
+        val shadow = IrisHelper.isShadowRendering()
+        val iris = shadow || shouldOverrideShaders()
+        val backend = if (iris) ShaderBackend.IRIS else ShaderBackend.VANILLA
+        val pass = when {
+            shadow -> ModelPass.SHADOW
+            iris && material.isTranslucent -> ModelPass.TRANSLUCENT
+            else -> ModelPass.OPAQUE
+        }
+        return get(backend, pass.variant(material.surface.graph, instanced))
+    }
 
     operator fun get(backend: ShaderBackend, name: String): ShaderVariantProgram? {
         val owner = when (backend) {
@@ -32,12 +104,15 @@ object ShaderVariants {
     internal fun install(
         owner: Any,
         plan: ShaderPipelinePlan,
+        materials: MaterialPipeline,
         release: (ShaderInstance) -> Unit,
         compile: (ShaderVariant) -> ShaderVariantProgram,
     ) {
         val programs = plan.link({ release(it.shader) }, compile)
         clear(owner)
-        if (programs.isNotEmpty()) pipelines[owner] = Pipeline(programs, release)
+        val pipeline = Pipeline(programs.toMutableMap(), release, materials, compile)
+        pipelines[owner] = pipeline
+        pipeline.rebuild(null)
     }
 
     /** Validate before returning to the group transaction, which only owns successfully returned handles. */
@@ -52,7 +127,7 @@ object ShaderVariants {
             val host = target()
             val bindings = ShaderBindings.resolve(shader.id, resources, host.samplers, vertexLayout = true)
             host.holder.`hollowengine$setBindings`(bindings.updates(resources))
-            ShaderVariantProgram(shader, bindings)
+            ShaderVariantProgram(shader, bindings, resources.filterIsInstance<MaterialBindings>().singleOrNull()?.link(bindings))
         } catch (failure: Exception) {
             try {
                 release(shader)
@@ -65,15 +140,7 @@ object ShaderVariants {
 
     internal fun clear(owner: Any) {
         val pipeline = pipelines.remove(owner) ?: return
-        val shaders = pipeline.programs.values.map { it.shader }
-        StaticGeometry.invalidateBindings(shaders)
-        for (shader in shaders) {
-            try {
-                pipeline.release(shader)
-            } catch (failure: Exception) {
-                LOGGER.warn("Could not release shader variant {}", shader.name, failure)
-            }
-        }
+        pipeline.dispose(pipeline.programs.values)
     }
 }
 

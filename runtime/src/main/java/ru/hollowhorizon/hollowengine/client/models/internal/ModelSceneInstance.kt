@@ -106,6 +106,9 @@ class ModelSceneInstance private constructor(
             }
             if ((node.modelSource as? NodeDefinition)?.visible != definition.visible) node.isVisible = definition.visible
             node.setModelSource(definition)
+            if (definition.isSynthetic && definition.mesh != null) {
+                ModelPrefabImporter.bindNodeComponents(node, "", definition, replacement.materialSlots)
+            }
             next[definition.index] = node
             var geometry = definition.mesh != null
             definition.children.forEach { child ->

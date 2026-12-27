@@ -17,6 +17,7 @@ import ru.hollowhorizon.hollowengine.api.Syncable
 import ru.hollowhorizon.hollowengine.common.colliders.Collider
 import ru.hollowhorizon.hollowengine.common.events.LogicalSide
 import ru.hollowhorizon.hollowengine.common.models.ItemSlot
+import ru.hollowhorizon.hollowengine.common.models.MaterialInstance
 import ru.hollowhorizon.hollowengine.common.models.MaterialRef
 import ru.hollowhorizon.hollowengine.common.models.Mesh
 import ru.hollowhorizon.hollowengine.common.models.MeshSource
@@ -77,6 +78,7 @@ class PrefabInheritanceTest {
         types.register(ItemSlot::class)
         types.register("test:inherit_note".rl, StyledNote::class, synced = true)
         types.register("test:inherit_link".rl, TargetLink::class, synced = true)
+        types.register(MaterialInstance::class)
         types.register("test:inherit_mesh".rl, Mesh::class, synced = true)
         types.register("test:inherit_sound".rl, Sound::class, synced = true)
         types.register("test:inherit_collider".rl, Collider::class, synced = true)
@@ -194,7 +196,10 @@ class PrefabInheritanceTest {
                 val wrist = assertNotNull(shoulder.child("Wrist"))
                 val wristMesh = wrist.component(mesh0Id) as Mesh
                 assertEquals(MeshSource.Asset(roboArmLoc, "Wrist", 0), wristMesh.source)
-                assertEquals(MaterialRef.Model("steel"), wristMesh.material)
+                val target = (wristMesh.material as MaterialRef.Instance).target
+                val instance = assertNotNull(target.resolve<MaterialInstance>(wrist))
+                assertEquals("steel", instance.name)
+                assertTrue(instance.owner === armSocket)
                 assertNotNull(wrist.child("LaserEmitter"))
 
                 val handSocket = assertNotNull(root.child("HandSocket_R"))

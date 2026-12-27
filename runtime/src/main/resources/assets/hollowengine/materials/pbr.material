@@ -1,0 +1,12 @@
+{
+    "version": 2,
+    "nodes": [
+        { "id": "base", "type": "hollowengine:input/base_surface", "x": -560 },
+        { "id": "pbr", "type": "hollowengine:shading/principled", "x": -280 },
+        { "id": "output", "type": "hollowengine:output/material", "x": 40 }
+    ],
+    "links": [
+        { "from": "base", "output": "Surface", "to": "pbr", "input": "Surface" },
+        { "from": "pbr", "output": "BSDF", "to": "output", "input": "Surface" }
+    ]
+}

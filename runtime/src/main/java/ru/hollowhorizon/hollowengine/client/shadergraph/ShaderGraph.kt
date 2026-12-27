@@ -1,23 +1,43 @@
 package ru.hollowhorizon.hollowengine.client.shadergraph
 
+import kotlinx.serialization.EncodeDefault
+import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import ru.hollowhorizon.hollowengine.common.models.MaterialState
+import ru.hollowhorizon.hollowengine.common.models.Mesh
 
 /** What a graph shades, which decides its output node and the engine [inputs] it can read. */
 @Serializable
-enum class ShaderTarget(val inputs: Set<ShaderInput>) {
+enum class ShaderTarget(val extension: String, val inputs: Set<ShaderInput>) {
     /** The surface of a particle, a mesh or a ribbon of an effect. */
-    SURFACE(ShaderInput.entries.toSet() - ShaderInput.postInputs - ShaderInput.NODE_POSITION - ShaderInput.SCREEN_PROJECTION),
+    SURFACE(".material", ShaderInput.entries.toSet() - ShaderInput.postInputs - ShaderInput.NODE_POSITION - ShaderInput.SCREEN_PROJECTION),
 
-    POST(
+    POST(".post",
         setOf(
             ShaderInput.UV, ShaderInput.TEXTURE_UV, ShaderInput.FRAME_UV, ShaderInput.SCREEN_UV, ShaderInput.TIME,
             ShaderInput.POSITION, ShaderInput.VIEW_DIRECTION, ShaderInput.MAIN_TEXTURE, ShaderInput.SCENE_DEPTH,
-            ShaderInput.FRAGMENT_DEPTH, ShaderInput.SCENE_COLOR, ShaderInput.NODE_POSITION,
+            ShaderInput.SCENE_COLOR, ShaderInput.NODE_POSITION,
             ShaderInput.SCREEN_PROJECTION,
         ) + ShaderInput.postInputs
     ),
+    FUNCTION(".shaderfunc", ShaderInput.entries.toSet());
+
+    companion object {
+        fun fromPath(path: String): ShaderTarget? = entries.firstOrNull { path.endsWith(it.extension, true) }
+    }
 }
+
+/** [name] is the link key. A label can change independently of saved links and callers. */
+@Serializable
+data class ShaderSocket(
+    val name: String,
+    val type: ShaderType,
+    val default: List<Float> = emptyList(),
+    val optional: Boolean = false,
+    val label: String = "",
+    val fields: List<ShaderSocket> = emptyList(),
+)
 
 /**
  * One node of a graph: its kind, where it sits on the canvas, the values its unconnected inputs take
@@ -33,6 +53,8 @@ data class ShaderGraphNode(
     val options: Map<String, String> = emptyMap(),
     val preview: Boolean? = null,
     val collapsed: Boolean = false,
+    val fields: List<ShaderSocket> = emptyList(),
+    val results: List<ShaderSocket> = emptyList(),
 )
 
 /** What the previews of the editor draw a graph on. */
@@ -54,7 +76,7 @@ data class ShaderGraphPreview(
     val sceneDepth: String = DEFAULT_SCENE_DEPTH,
 ) {
     companion object {
-        const val DEFAULT_TEXTURE = "hollowengine:textures/particle/circle.png"
+        const val DEFAULT_TEXTURE = Mesh.WHITE_TEXTURE
         const val DEFAULT_SCENE = "hollowengine:textures/gui/preview/sampler_preview.png"
         const val DEFAULT_SCENE_DEPTH = "hollowengine:textures/gui/preview/depth_preview.png"
 
@@ -94,16 +116,14 @@ data class ShaderGraphProperty(
     val default: List<Float> = emptyList(),
     val texture: String = "",
     val conditions: List<ShaderCondition> = emptyList(),
+    val label: String = "",
 )
 
-/**
- * A shader as a graph: one file for both the vertex and the fragment stage. The compiler splits it
- * by what each output of the output node needs. It is stored as a `.material`, since that is what an
- * effect names: a surface with its properties.
- */
+/** Shared expression graph. The document type determines its output and available inputs. */
+@OptIn(ExperimentalSerializationApi::class)
 @Serializable
 data class ShaderGraph(
-    val version: Int = CURRENT_VERSION,
+    @EncodeDefault val version: Int = CURRENT_VERSION,
     val target: ShaderTarget = ShaderTarget.SURFACE,
     val nodes: List<ShaderGraphNode> = emptyList(),
     val links: List<ShaderGraphLink> = emptyList(),
@@ -111,8 +131,28 @@ data class ShaderGraph(
     val preview: ShaderGraphPreview = ShaderGraphPreview(),
     val groups: List<ShaderGraphGroup> = emptyList(),
     val filterLabel: String = "",
+    val state: MaterialState = MaterialState(),
 ) {
     internal val usage by lazy { ShaderConditions(properties) }
+
+    val functionPaths: Set<String> get() = nodes.asSequence()
+        .filter { it.type == ShaderNodeLibrary.FUNCTION_CALL }
+        .mapNotNull { it.options["path"] }.toCollection(linkedSetOf())
+
+    internal val shadingNode: ShaderGraphNode? by lazy {
+        val sink = nodes.firstOrNull { it.type == ShaderNodeLibrary.MATERIAL_OUTPUT } ?: return@lazy null
+        val seen = hashSetOf<String>()
+        var link = linkInto(sink.id, "Surface")
+        while (link != null && seen.add(link.from)) {
+            val source = node(link.from) ?: break
+            if (link.output == "BSDF") return@lazy source
+            if (source.type != ShaderNodeLibrary.REROUTE) break
+            link = linkInto(source.id, ShaderNodeLibrary.REROUTE_INPUT)
+        }
+        null
+    }
+
+    val isPrincipled: Boolean get() = shadingNode?.type == ShaderNodeLibrary.PRINCIPLED
 
     fun node(id: String): ShaderGraphNode? = nodes.firstOrNull { it.id == id }
 
@@ -125,8 +165,7 @@ data class ShaderGraph(
     fun property(name: String): ShaderGraphProperty? = properties.firstOrNull { it.name == name }
 
     companion object {
-        const val CURRENT_VERSION = 1
-        const val EXTENSION = ".material"
+        const val CURRENT_VERSION = 2
     }
 }
 
@@ -138,8 +177,19 @@ object ShaderGraphFormat {
         ignoreUnknownKeys = true
     }
 
-    fun read(text: String): ShaderGraph =
-        if (text.isBlank()) ShaderGraph() else json.decodeFromString(ShaderGraph.serializer(), text)
+    fun read(text: String): ShaderGraph {
+        if (text.isBlank()) return ShaderGraph()
+        val graph = json.decodeFromString(ShaderGraph.serializer(), text)
+        require(graph.version in 1..ShaderGraph.CURRENT_VERSION) { "Unsupported graph version ${graph.version}" }
+        return graph.copy(version = ShaderGraph.CURRENT_VERSION).withMaterialOutput()
+    }
 
-    fun write(graph: ShaderGraph): String = json.encodeToString(ShaderGraph.serializer(), graph)
+    fun read(text: String, path: String): ShaderGraph {
+        val target = requireNotNull(ShaderTarget.fromPath(path)) { "Unknown graph extension: $path" }
+        val graph = if (text.isBlank()) ShaderNodeLibrary.default(target) else read(text)
+        require(graph.target == target) { "Expected $target at $path, found ${graph.target}" }
+        return graph
+    }
+
+    fun write(graph: ShaderGraph): String = json.encodeToString(ShaderGraph.serializer(), graph.withMaterialOutput())
 }

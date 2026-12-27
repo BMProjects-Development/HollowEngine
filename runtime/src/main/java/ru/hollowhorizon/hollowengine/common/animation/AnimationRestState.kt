@@ -47,6 +47,8 @@ internal class AnimationRestState : SceneProjection {
     override fun enabled(node: SceneObject) = switches[node] ?: node.enabled
     override fun enabled(entry: ComponentEntry) = components[entry] ?: entry.enabled
 
+    override fun projects(entry: ComponentEntry, index: Int) = originals[entry]?.containsKey(index) == true
+
     override fun fields(entry: ComponentEntry): SchemaValues? {
         val fields = originals[entry] ?: return null
         val access = entry.data as GeneratedAccess

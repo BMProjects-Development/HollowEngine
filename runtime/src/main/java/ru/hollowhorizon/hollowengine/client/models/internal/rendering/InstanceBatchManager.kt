@@ -8,13 +8,16 @@ import ru.hollowhorizon.hollowengine.client.models.internal.PbrMaterial
 import ru.hollowhorizon.hollowengine.client.models.internal.packedLight
 import ru.hollowhorizon.hollowengine.client.models.internal.v2.MeshSurface
 import ru.hollowhorizon.hollowengine.client.render.WorldViews
+import ru.hollowhorizon.hollowengine.client.shadergraph.ShaderMaterials
 import ru.hollowhorizon.hollowengine.client.utils.InstancingEntityInfo
 import ru.hollowhorizon.hollowengine.client.utils.instancingBackend
 import ru.hollowhorizon.hollowengine.client.utils.instancingEntityInfo
 import ru.hollowhorizon.hollowengine.common.utils.math.Mat4f
 
 /** What one instanced call draws: a part of a model's geometry in one material. */
-data class StaticBatchKey(val part: StaticPart, val material: PbrMaterial)
+data class StaticBatchKey(val part: StaticPart, val material: PbrMaterial, val slot: StaticSlot? = null) {
+    val slotCount: Int get() = if (slot == null) part.slots.size else 1
+}
 
 /**
  * One instance of a [StaticPart], captured while its model was drawn.
@@ -33,9 +36,10 @@ class StaticInstance(
     val overlay: Int,
     val light: Int,
     val entityInfo: InstancingEntityInfo,
+    private val firstSlot: Int = 0,
 ) {
-    /** Squared distance of the model's origin from the camera, to draw translucent instances far to near. */
-    val sortKey: Float = modelView.m30() * modelView.m30() + modelView.m31() * modelView.m31() + modelView.m32() * modelView.m32()
+    internal fun isDrawn(slot: StaticSlot) = drawn[slot.local - firstSlot]
+    internal fun matrixOffset(slot: StaticSlot?) = ((slot?.local ?: 0) - firstSlot) * MATRIX_FLOATS
 
     /** The normal matrix the slots' own normal matrices go under, for a shader laid out as [layout] says. */
     fun baseNormal(layout: InstancedShaderLayoutMode, into: Matrix3f): Matrix3f =
@@ -43,7 +47,7 @@ class StaticInstance(
 
     /** The model-view and normal matrices of the slot at [local], for a shader laid out as [layout] says. */
     fun slotTransform(local: Int, layout: InstancedShaderLayoutMode, into: SlotTransform = SlotTransform()): SlotTransform =
-        composeSlotTransform(modelView, modelNormal, viewNormal, slotMatrices, local, layout, into)
+        composeSlotTransform(modelView, modelNormal, viewNormal, slotMatrices, local - firstSlot, layout, into)
 
     companion object {
         const val MATRIX_FLOATS = 16
@@ -91,26 +95,11 @@ enum class InstancedShaderLayoutMode {
 }
 
 object InstanceBatchManager {
-    private val batches get() = WorldViews.current.batches
+    internal val queue get() = WorldViews.current.batches
 
     fun canBatch(): Boolean = instancingBackend.canBatch()
-
-    fun submit(instance: StaticInstance) {
-        batches.getOrPut(StaticBatchKey(instance.part, instance.material)) { ArrayList() }.add(instance)
-    }
-
-    fun flush() {
-        if (batches.isEmpty()) return
-        try {
-            instancingBackend.flush(batches)
-        } finally {
-            clear()
-        }
-    }
-
-    fun clear() {
-        batches.clear()
-    }
+    fun flush() = queue.flush()
+    fun clear() = queue.clear()
 }
 
 class StaticSubmissions(geometry: StaticGeometry) {
@@ -119,15 +108,18 @@ class StaticSubmissions(geometry: StaticGeometry) {
     internal val drawn = ArrayList<Pair<StaticPart, KeptSlots>>()
     internal var poseVersion = Int.MIN_VALUE
     internal var appearanceVersion = Int.MIN_VALUE
+    internal var catalog: Any? = null
+    internal var externalMaterials = false
 }
 
 internal class KeptSlots(var material: PbrMaterial, slotCount: Int) {
+    var readers = 0
     val drawn = BooleanArray(slotCount)
     val matrices = FloatArray(slotCount * StaticInstance.MATRIX_FLOATS)
     var poseVersion = Int.MIN_VALUE
 }
 
-fun submitStatic(
+internal fun submitStatic(
     geometry: StaticGeometry,
     meshes: Array<MeshSurface?>,
     kept: StaticSubmissions,
@@ -138,34 +130,33 @@ fun submitStatic(
     overlay: Int,
     opacity: Float,
     wireframe: Boolean,
-    allowInstancing: Boolean,
+    queue: ModelDrawQueue,
+    shadow: Boolean,
 ) {
     val renderModelView = RenderSystem.getModelViewMatrix()
     val modelView = Matrix4f(renderModelView).mul(sceneToView)
     val modelNormal = normalMatrixOf(sceneToView)
     val viewNormal = normalMatrixOf(renderModelView)
     val entityInfo = instancingEntityInfo
-    val batching = allowInstancing && InstanceBatchManager.canBatch()
-    val immediate = if (batching) null else LinkedHashMap<StaticBatchKey, MutableList<StaticInstance>>()
     fun hand(part: StaticPart, slots: KeptSlots) {
+        if (shadow && !slots.material.castShadow) return
         val material = slots.material.forDraw(opacity, wireframe)
         val instance = StaticInstance(
             part, material, modelView, modelNormal, viewNormal, slots.matrices, slots.drawn,
             overlay, material.packedLight(light), entityInfo,
         )
-        if (immediate == null) {
-            InstanceBatchManager.submit(instance)
-        } else {
-            immediate.getOrPut(StaticBatchKey(part, material)) { ArrayList() }.add(instance)
-        }
+        queue.submit(instance, slots)
     }
 
-    if (kept.poseVersion == poseVersion && kept.appearanceVersion == appearanceVersion) {
+    if (!kept.externalMaterials && kept.catalog === ShaderMaterials.version &&
+        kept.poseVersion == poseVersion && kept.appearanceVersion == appearanceVersion
+    ) {
         kept.drawn.forEach { (part, slots) -> hand(part, slots) }
-        if (!immediate.isNullOrEmpty()) instancingBackend.flush(immediate)
         return
     }
     kept.drawn.clear()
+    kept.catalog = ShaderMaterials.version
+    kept.externalMaterials = false
     kept.poseVersion = poseVersion
     kept.appearanceVersion = appearanceVersion
 
@@ -174,10 +165,12 @@ fun submitStatic(
         materials.clear()
         part.slots.forEach { slot ->
             val mesh = meshes[slot.index]?.takeIf { it.isVisible } ?: return@forEach
-            if (mesh.material !in materials) materials += mesh.material
+            if (mesh.externalMaterial) kept.externalMaterials = true
+            val material = mesh.material
+            if (material !in materials) materials += material
         }
         val partKept = kept.byPart[index]
-        partKept.retainAll { it.material in materials }
+        partKept.retainAll { it.readers == 0 && it.material in materials }
 
         for (material in materials) {
             val slots = partKept.firstOrNull { it.material == material }
@@ -188,8 +181,6 @@ fun submitStatic(
             hand(part, slots)
         }
     }
-
-    if (!immediate.isNullOrEmpty()) instancingBackend.flush(immediate)
 }
 
 /** Brings [slots] up to date: which slots of [part] draw in [material], and their matrices after a new pose. */

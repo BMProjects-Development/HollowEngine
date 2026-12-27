@@ -11,8 +11,7 @@ import net.minecraft.client.player.LocalPlayer
 import net.minecraft.world.entity.Entity
 import net.minecraft.world.entity.player.Player
 import net.minecraft.world.level.Level
-import ru.hollowhorizon.hollowengine.client.models.internal.rendering.StaticBatchKey
-import ru.hollowhorizon.hollowengine.client.models.internal.rendering.StaticInstance
+import ru.hollowhorizon.hollowengine.client.models.internal.rendering.ModelDrawQueue
 import ru.hollowhorizon.hollowengine.client.render.lighting.SceneLightFrame
 import ru.hollowhorizon.hollowengine.client.scene.ensureModelsReady
 import ru.hollowhorizon.hollowengine.client.vfx.render.SceneTextureCopy
@@ -179,7 +178,7 @@ internal class WorldView(val context: WorldViewContext) : AutoCloseable {
     val frame = RenderFrame()
     val entityFrame = RenderFrame(worldGeometry = true)
     val localFrame = RenderFrame(isPreview = true)
-    val batches = linkedMapOf<StaticBatchKey, MutableList<StaticInstance>>()
+    val batches = ModelDrawQueue()
     val effects = WorldEffects(this)
     val sceneTextures = SceneTextureCopy()
     val lightmap = WorldSceneLighting()

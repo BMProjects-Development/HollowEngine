@@ -19,7 +19,7 @@ class HssScriptingAnalyzerTest {
 
     @Test
     fun `shader properties use variable paths and point diagnostics at the original argument`() {
-        val path = "test:materials/hint.material"
+        val path = "test:materials/hint.post"
         val graph = ShaderNodeLibrary.defaultPost().copy(properties = listOf(
             ShaderGraphProperty("Strength", default = listOf(0.5f)),
             ShaderGraphProperty("Offset", ShaderType.VEC2, listOf(1f, 0f)),
@@ -37,7 +37,7 @@ class HssScriptingAnalyzerTest {
             })
             val valid = start + "Offset: vec2(1, 0)); .x { filter: \$effect; }"
             assertTrue(hssDiagnostics(valid).isEmpty(), hssDiagnostics(valid).toString())
-            ShaderMaterials.changed(path, graph.copy(target = ShaderTarget.SURFACE))
+            ShaderMaterials.changed(path, null)
             assertTrue(hssDiagnostics(valid).isNotEmpty())
             assertTrue(labels(start).isEmpty())
         } finally {
@@ -47,7 +47,7 @@ class HssScriptingAnalyzerTest {
 
     @Test
     fun `texture picker in a material variable replaces only its quoted image path`() {
-        val source = "\$fx: shader(\"test:effect.material\", Noise: image(\"\"));"
+        val source = "\$fx: shader(\"test:effect.post\", Noise: image(\"\"));"
         val hints = hssInlayHints(HssDocumentModel(source))
         val action = hints.mapNotNull { it.action as? InlayAction.PickTexture }.single()
         assertEquals("\"\"", source.substring(action.start, action.end))

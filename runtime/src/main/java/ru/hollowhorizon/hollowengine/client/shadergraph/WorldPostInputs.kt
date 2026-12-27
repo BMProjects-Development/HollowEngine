@@ -84,20 +84,15 @@ object WorldPostInputs {
 
     internal fun available(inputs: Set<ShaderInput>): Set<ShaderInput> {
         if (inputs.none { it in worldInputs || it == ShaderInput.NODE_POSITION }) return inputs
-        val mc = Minecraft.getInstance()
-        val available = ShaderTarget.POST.inputs.toMutableSet()
-        available.remove(ShaderInput.NODE_POSITION)
-        if (mc.level == null) available.removeAll(worldInputs)
-        else if (inputs.any { it in worldInputs }) {
-            request(inputs)
-            if (frame != TickHandler.renderFrame) available.remove(ShaderInput.SCREEN_PROJECTION)
-            if (frame != TickHandler.renderFrame || captured and GL33.GL_COLOR_BUFFER_BIT == 0)
-                available.remove(ShaderInput.SCENE_COLOR)
-            if (frame != TickHandler.renderFrame || captured and GL33.GL_DEPTH_BUFFER_BIT == 0) {
-                available.removeAll(depthInputs)
-            }
-        }
-        return available
+        val level = Minecraft.getInstance().level != null
+        if (level) request(inputs)
+        val current = level && frame == TickHandler.renderFrame
+        return postInputs(
+            inputs,
+            color = current && captured and GL33.GL_COLOR_BUFFER_BIT != 0,
+            depth = current && captured and GL33.GL_DEPTH_BUFFER_BIT != 0,
+            projection = current,
+        )
     }
 
     internal fun bind(shader: ShaderInstance) {

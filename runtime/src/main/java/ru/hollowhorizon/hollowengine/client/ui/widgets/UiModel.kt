@@ -1,6 +1,7 @@
 package ru.hollowhorizon.hollowengine.client.ui.widgets
 
 import androidx.compose.runtime.*
+import com.mojang.blaze3d.systems.RenderSystem
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.isActive
 import net.minecraft.client.Minecraft
@@ -35,6 +36,15 @@ import ru.hollowhorizon.hollowengine.common.utils.isValidRL
 import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
 import java.util.UUID
 
+/** Snapshot shared by the preview, inspector and timeline for a single published asset. */
+internal class ModelViewerInfo(
+    val model: Model = Model.EMPTY,
+    val triangles: Int = 0,
+    val nodeCount: Int = 0,
+    val shapekeys: Int = 0,
+    val animations: List<AnimationClip> = emptyList(),
+)
+
 /**
  * Holds a model preview's mounted asset, animation playback controls, and its shared
  * [SceneViewportState] (orbit camera, display toggles, and offscreen 3D rendering).
@@ -49,12 +59,15 @@ class ModelViewerState(
         initialTargetY = INITIAL_TARGET_Y,
     ),
     private val previewMotion: Boolean = false,
-) : OrbitCamera by viewport {
+) : OrbitCamera by viewport, AutoCloseable {
     var model: String by mutableStateOf(model)
         private set
 
-    var mount: ClientModelMount by mutableStateOf(loadModel(model))
-        private set
+    private var preview by mutableStateOf(newPreview())
+    private fun newPreview() = lazy { loadModel(model) }
+    val mount: ClientModelMount get() = preview.value
+    internal val mountedRoot: SceneObject?
+        get() = preview.takeIf { it.isInitialized() }?.value?.takeIf { it.isMounted }?.sceneRoot
 
     internal val poseDriver = NodePoseDriver()
     val animator: ModelAnimator get() = poseDriver.animator
@@ -144,6 +157,19 @@ class ModelViewerState(
         private set
 
     val modelFlow: StateFlow<Model> get() = mount.flow
+
+    @Composable
+    internal fun collectInfo(): State<ModelViewerInfo> {
+        val current = mount
+        return produceState(ModelViewerInfo(), current, AnimationAssets.revision) {
+            current.flow.collect {
+                current.ensureReady()
+                value = ModelViewerInfo(
+                    current.model, current.triangles, current.scenePoseNodes.size, current.shapekeys, animations,
+                )
+            }
+        }
+    }
 
     /** One wheel notch; the camera zooms smoothly toward its target distance. */
     fun zoomBy(scrollY: Float) = viewport.zoom(scrollY)
@@ -280,15 +306,42 @@ class ModelViewerState(
         viewport.drawScene(scope, mount.sceneRoot)
     }
 
-    internal fun resetPreviewScene() {
-        val previous = mount
-        mount = loadModel(model)
+    private fun detachMount(): ClientModelMount? {
+        val previous = preview.takeIf { it.isInitialized() }?.value ?: return null
+        preview = newPreview()
         poseDriver.reset()
-        previous.close()
+        clipsFor = null
+        clipsOwner = null
+        clips = emptyList()
+        return previous
     }
 
-    /** Releases GPU resources owned by [viewport]. */
-    fun close() = viewport.close()
+    internal fun retireMount() {
+        val previous = detachMount() ?: return
+        RenderSystem.recordRenderCall { previous.close() }
+    }
+
+    internal fun resetPreviewScene() {
+        retireMount()
+        mount.ensureReady()
+    }
+
+    /** Detach only the scene and renderer captured by this tab's last frame. */
+    internal fun detach(): AutoCloseable {
+        val previous = detachMount()
+        val renderer = viewport.detachRenderer()
+        viewport.selectedNode = { null }
+        viewport.selectedComponentId = { null }
+        viewport.decalOverlay = null
+        return AutoCloseable { renderer.use { previous?.close() } }
+    }
+
+    internal fun retire() {
+        val previous = detach()
+        RenderSystem.recordRenderCall { previous.close() }
+    }
+
+    override fun close() = detach().close()
 
     /** Rebuilds only when the loaded model's animation set changes, including resource hot reloads. */
     private fun configurePreviewAnimator(animations: List<AnimationClip>) {

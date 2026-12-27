@@ -9,6 +9,7 @@ import net.minecraft.server.packs.resources.Resource
 import net.minecraft.server.packs.resources.ResourceProvider
 import org.lwjgl.opengl.GL20.glDeleteProgram
 import org.lwjgl.opengl.GL20.glDeleteShader
+import org.lwjgl.opengl.GL20.glGetUniformLocation
 import ru.hollowhorizon.hollowengine.bridge.client.GeneratedShaderBuild
 import ru.hollowhorizon.hollowengine.bridge.mixins.client.ShaderInstanceAccessor
 import java.io.ByteArrayInputStream
@@ -31,17 +32,10 @@ internal class GeneratedShaderResources(
 
     fun build(format: VertexFormat): ShaderInstance {
         val build = Build()
-        val shader = try {
+        return try {
             ShaderInstance(build, name, format)
         } catch (failure: Throwable) {
             build.abort(failure)
-            throw failure
-        }
-        try {
-            requireLinkedProgram(shader.id)
-            return shader
-        } catch (failure: Throwable) {
-            failure.cleanup(shader::close)
             throw failure
         }
     }
@@ -63,6 +57,21 @@ internal class GeneratedShaderResources(
 
         override fun onConstruct(shader: ShaderInstance) {
             instance = shader
+        }
+
+        /** The host descriptor includes inputs optimized out of this variant, including across stages. */
+        override fun onLinked(shader: ShaderInstance) {
+            val program = shader.id
+            requireLinkedProgram(program)
+            val host = shader as ShaderInstanceAccessor
+            host.samplerNames().removeIf { glGetUniformLocation(program, it) < 0 }
+            val uniforms = host.uniforms().iterator()
+            while (uniforms.hasNext()) {
+                val uniform = uniforms.next()
+                if (glGetUniformLocation(program, uniform.name) >= 0) continue
+                uniforms.remove()
+                uniform.close()
+            }
         }
 
         private inner class StageStream(stream: InputStream) : FilterInputStream(stream), GeneratedShaderBuild.StageInput {

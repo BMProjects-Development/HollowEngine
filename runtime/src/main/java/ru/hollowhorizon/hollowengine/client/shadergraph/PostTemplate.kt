@@ -9,6 +9,23 @@ internal val Set<ShaderInput>.needsPosition get() = POSITION in this || VIEW_DIR
 internal val Set<ShaderInput>.needsScreen get() = SCREEN_UV in this || needsPosition || SCENE_DEPTH in this
 internal val Set<ShaderInput>.needsSource get() = SOURCE in this || SOURCE_RGB in this || SOURCE_ALPHA in this || MAIN_TEXTURE in this
 
+/** Source UVs and the transform to screen UVs are local to the pass. World attachments are optional. */
+internal fun postInputs(
+    requested: Set<ShaderInput>,
+    color: Boolean,
+    depth: Boolean,
+    projection: Boolean = true,
+    node: Boolean = false,
+) = requested.filterTo(mutableSetOf()) {
+    when (it) {
+        SCENE_COLOR -> color
+        in depthInputs -> depth && projection
+        SCREEN_PROJECTION -> projection
+        NODE_POSITION -> node
+        else -> it in ShaderTarget.POST.inputs
+    }
+}
+
 internal fun postTemplate(source: String, inputs: Set<ShaderInput>): String {
     val position = inputs.needsPosition
     val needsScreen = inputs.needsScreen
@@ -28,7 +45,6 @@ internal fun postTemplate(source: String, inputs: Set<ShaderInput>): String {
                 return (SceneProjMat[3][2] - z * SceneProjMat[3][3]) / (SceneProjMat[2][2] - z * SceneProjMat[2][3]);
             }
         """.trimIndent())
-        if (FRAGMENT_DEPTH in inputs) appendLine("float sg_fragment_depth() { return 0.0; }")
         if (position || SCREEN_PROJECTION in inputs) appendLine("uniform vec3 ViewEye;")
         if (position) appendLine("""
             uniform mat4 InvViewProjMat;

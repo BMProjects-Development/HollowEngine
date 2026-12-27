@@ -132,9 +132,8 @@ class GraphEditorController(val canvasId: String, val state: GraphEditorState) {
         link = null
         val pin = pinAt(pending.x, pending.y, outputs = !pending.fromOutput)
         val node = nodeAt(pending.x, pending.y)?.takeIf { it != pending.node }
-        val own = scene.pins.firstOrNull { it.node == pending.node && it.name == pending.pin && it.output == pending.fromOutput }
         when {
-            pin != null && own != null -> model.connect(own, pin)
+            pin != null -> model.connect(pending.anchor(scene.pins), pin)
             node != null -> model.connectToNode(pending, node)
             cardAt(pending.x, pending.y) != null || pending.detached -> Unit
             else -> {
@@ -262,11 +261,7 @@ class GraphEditorController(val canvasId: String, val state: GraphEditorState) {
         val x = view.toCanvasX(pin.x)
         val y = view.toCanvasY(pin.y)
         val source = if (pin.output) null else model.detach(pin)
-        link = when {
-            pin.output -> GraphPendingLink(pin.node, pin.name, true, x, y, screenX, screenY)
-            source != null -> GraphPendingLink(source.node, source.name, true, x, y, screenX, screenY, detached = true)
-            else -> GraphPendingLink(pin.node, pin.name, false, x, y, screenX, screenY)
-        }
+        link = GraphPendingLink(source ?: pin, x, y, screenX, screenY, detached = source != null)
     }
 
     fun dragPin(canvasX: Float, canvasY: Float, screenX: Float, screenY: Float) {
@@ -340,6 +335,7 @@ class GraphEditorController(val canvasId: String, val state: GraphEditorState) {
             menu != null -> if (input.key == GLFW.GLFW_KEY_ESCAPE) menu = null else return false
             HollowKeys.ADD_NODE.matches(input) -> addMenu()
             HollowKeys.FIND.matches(input) -> openSearch()
+            HollowKeys.FRAME.matches(input) -> frameGraph()
             HollowKeys.NEXT_FOUND.matches(input) && search != null -> stepSearch(1)
             HollowKeys.PREVIOUS_FOUND.matches(input) && search != null -> stepSearch(-1)
             HollowKeys.DELETE.matches(input) -> deleteSelection()

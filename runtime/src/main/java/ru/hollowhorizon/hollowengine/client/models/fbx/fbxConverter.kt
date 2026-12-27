@@ -78,8 +78,7 @@ internal class FbxConverter(
                 null
             }
         }
-        val materials = allNodes.values.flatMap { it.mesh?.primitives.orEmpty() }.map { it.material }.toSet()
-        return InternalModel(0, listOf(Scene(nodes)), materials, animations)
+        return InternalModel(0, listOf(Scene(nodes)), materialCache.values.toList(), animations)
     }
 
     private fun convertChildren(parent: Long): List<NodeDefinition> =

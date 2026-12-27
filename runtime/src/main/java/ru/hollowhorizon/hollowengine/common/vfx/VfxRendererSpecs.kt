@@ -10,6 +10,7 @@ import ru.hollowhorizon.hollowengine.common.animation.AnimCurve
 import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorIcon
 import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorName
 import ru.hollowhorizon.hollowengine.common.models.BuiltInMeshIds
+import ru.hollowhorizon.hollowengine.common.models.MaterialBlend
 import ru.hollowhorizon.hollowengine.common.models.Mesh
 import ru.hollowhorizon.hollowengine.common.models.MeshGeometry
 import ru.hollowhorizon.hollowengine.common.scene.SceneAddress
@@ -172,7 +173,7 @@ enum class VfxRibbonUv {
 @SerialName("hollowengine:vfx/trail")
 @EditorCategory("hollowengine.gui.component_categories.effects")
 class VfxTrailSpec(
-    override var material: VfxMaterialSpec = VfxMaterialSpec(texture = WHITE_TEXTURE, blend = VfxBlend.ADDITIVE),
+    override var material: VfxMaterialSpec = VfxMaterialSpec(texture = WHITE_TEXTURE, blend = MaterialBlend.ADDITIVE),
     override var tint: VfxColorValue = VfxColorValue.Gradient(ColorGradient.fade()),
     /**
      * Blocks across, read from head (`p.progress` 0) to tail (1). Under an emitter the other
@@ -203,7 +204,7 @@ class VfxTrailSpec(
 @SerialName("hollowengine:vfx/beam")
 @EditorCategory("hollowengine.gui.component_categories.effects")
 class VfxBeamSpec(
-    override var material: VfxMaterialSpec = VfxMaterialSpec(texture = WHITE_TEXTURE, blend = VfxBlend.ADDITIVE),
+    override var material: VfxMaterialSpec = VfxMaterialSpec(texture = WHITE_TEXTURE, blend = MaterialBlend.ADDITIVE),
     override var tint: VfxColorValue = VfxColorValue.WHITE,
     /** The node the beam ends at; null ends it at [end]. */
     target: SceneAddress? = null,

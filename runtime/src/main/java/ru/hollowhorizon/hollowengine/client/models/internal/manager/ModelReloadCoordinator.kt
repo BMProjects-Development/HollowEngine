@@ -1,10 +1,12 @@
 package ru.hollowhorizon.hollowengine.client.models.internal.manager
 
 import net.minecraft.resources.ResourceLocation
+import ru.hollowhorizon.hollowengine.common.models.ModelMetadata
 
 data class PreparedModelUpdate<T>(
     val exists: Boolean,
     val loaded: Result<T>? = null,
+    val metadata: ModelMetadata? = null,
 )
 
 internal data class ModelSwap<T>(

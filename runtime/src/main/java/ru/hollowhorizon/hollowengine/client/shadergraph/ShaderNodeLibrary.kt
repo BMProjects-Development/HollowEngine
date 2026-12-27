@@ -6,10 +6,21 @@ import ru.hollowhorizon.hollowengine.client.shadergraph.ShaderPinType.FLOAT
 import ru.hollowhorizon.hollowengine.client.shadergraph.ShaderPinType.VEC2
 import ru.hollowhorizon.hollowengine.client.shadergraph.ShaderPinType.VEC3
 import ru.hollowhorizon.hollowengine.client.shadergraph.ShaderPinType.VEC4
+import ru.hollowhorizon.hollowengine.common.models.DEFAULT_MODEL_MATERIAL
 
 /** The kinds of node the engine ships, in the order the add menu lists them. */
 object ShaderNodeLibrary {
-    const val SURFACE_OUTPUT = "hollowengine:output/surface"
+    const val COMBINE_BUNDLE = "hollowengine:bundle/combine"
+    const val SEPARATE_BUNDLE = "hollowengine:bundle/separate"
+    const val JOIN_BUNDLE = "hollowengine:bundle/join"
+    const val FUNCTION_INPUT = "hollowengine:function/input"
+    const val FUNCTION_OUTPUT = "hollowengine:function/output"
+    const val FUNCTION_CALL = "hollowengine:function/call"
+    const val MATERIAL_OUTPUT = "hollowengine:output/material"
+    const val PRINCIPLED = "hollowengine:shading/principled"
+    const val UNLIT = "hollowengine:shading/unlit"
+    const val BASE_SURFACE = "hollowengine:input/base_surface"
+    internal const val SURFACE_OUTPUT = "hollowengine:output/surface"
     const val POST_OUTPUT = "hollowengine:output/post"
     const val PROPERTY = "hollowengine:input/property"
     const val EXPRESSION = ShaderMathNodes.EXPRESSION
@@ -18,14 +29,26 @@ object ShaderNodeLibrary {
     const val REROUTE_OUTPUT = "Out"
 
     val all: List<ShaderNodeType> by lazy {
-        inputs() + uv() + texture() + postNodes + output() + ShaderMathNodes.all + ShaderNormalNodes.all + ShaderRayNodes.all + reroute()
+        inputs() + uv() + texture() + labPbr + postNodes + output() + ShaderMathNodes.all + ShaderNormalNodes.all + ShaderRayNodes.all + reroute() +
+            ShaderInterfaceNodes.all
     }
 
     /** What a new graph of [target] starts as. */
     fun default(target: ShaderTarget): ShaderGraph = when (target) {
         ShaderTarget.SURFACE -> defaultSurface()
         ShaderTarget.POST -> defaultPost()
+        ShaderTarget.FUNCTION -> ShaderInterfaceNodes.defaultFunction()
     }
+
+    fun call(path: String, graph: ShaderGraph) = ShaderInterfaceNodes.call(path, graph)
+
+    private val bundledPbr by lazy {
+        val asset = "/assets/" + DEFAULT_MODEL_MATERIAL.replace(':', '/')
+        val source = checkNotNull(javaClass.getResourceAsStream(asset)).bufferedReader().use { it.readText() }
+        ShaderGraphFormat.read(source, DEFAULT_MODEL_MATERIAL)
+    }
+
+    fun defaultPbr(): ShaderGraph = bundledPbr
 
     /** What a new post effect starts as: the frame passed through untouched. */
     fun defaultPost() = ShaderGraph(
@@ -37,24 +60,21 @@ object ShaderNodeLibrary {
         links = listOf(ShaderGraphLink("scene", "RGB", "output", PostOutputs.COLOR)),
     )
 
-    /**
-     * What a new surface graph starts as: the material texture times the particle color, which is what
-     * a material without a graph draws, so a new graph changes nothing until it is edited.
-     */
+    /** Models and particles both supply base color and opacity in their own working color space. */
     fun defaultSurface() = ShaderGraph(
         nodes = listOf(
-            ShaderGraphNode("texture", "hollowengine:texture/sample", x = -520f, y = -40f),
-            ShaderGraphNode("color", "hollowengine:input/vertex_color", x = -520f, y = 190f),
-            ShaderGraphNode("tint", "hollowengine:math/multiply", x = -300f, y = 0f),
-            ShaderGraphNode("alpha", "hollowengine:vector/split", x = -300f, y = 190f),
-            ShaderGraphNode("output", SURFACE_OUTPUT, x = -60f, y = 0f),
+            ShaderGraphNode("base", BASE_SURFACE, -560f),
+            ShaderGraphNode("channels", SEPARATE_BUNDLE, -280f, fields = listOf(
+                ShaderSocket("BaseColor", ShaderType.VEC3), ShaderSocket("Alpha", ShaderType.FLOAT),
+            )),
+            ShaderGraphNode("unlit", UNLIT),
+            ShaderGraphNode("output", MATERIAL_OUTPUT, 280f),
         ),
         links = listOf(
-            ShaderGraphLink("texture", "RGBA", "tint", "A"),
-            ShaderGraphLink("color", "RGBA", "tint", "B"),
-            ShaderGraphLink("tint", "Out", "output", SurfaceOutputs.COLOR),
-            ShaderGraphLink("tint", "Out", "alpha", "In"),
-            ShaderGraphLink("alpha", "A", "output", SurfaceOutputs.ALPHA),
+            ShaderGraphLink("base", "Surface", "channels", "Bundle"),
+            ShaderGraphLink("channels", "BaseColor", "unlit", "BaseColor"),
+            ShaderGraphLink("channels", "Alpha", "unlit", "Alpha"),
+            ShaderGraphLink("unlit", "BSDF", "output", "Surface"),
         ),
     )
 
@@ -73,8 +93,8 @@ object ShaderNodeLibrary {
             noPreview()
             reads(ShaderInput.COLOR)
             icon(graphIcon("color"))
-            output("RGBA", VEC4) { ShaderInput.COLOR.glsl }
-            output("RGB", VEC3) { "${ShaderInput.COLOR.glsl}.rgb" }
+            output("RGBA", VEC4) { read(ShaderInput.COLOR) }
+            output("RGB", VEC3) { "${read(ShaderInput.COLOR)}.rgb" }
             output("A", FLOAT) { "${ShaderInput.COLOR.glsl}.a" }
         },
 
@@ -90,11 +110,12 @@ object ShaderNodeLibrary {
         shaderNode("hollowengine:input/scene_depth", INPUT) {
             group("scene")
             noPreview()
-            reads(ShaderInput.SCENE_DEPTH, ShaderInput.FRAGMENT_DEPTH)
             fragmentOnly()
-            output("Scene", FLOAT) { ShaderInput.SCENE_DEPTH.glsl }
-            output("Fragment", FLOAT) { ShaderInput.FRAGMENT_DEPTH.glsl }
-            output("Difference", FLOAT) { "${output("Scene")} - ${output("Fragment")}" }
+            output("Scene", FLOAT, reads = setOf(ShaderInput.SCENE_DEPTH)) { ShaderInput.SCENE_DEPTH.glsl }
+            output("Fragment", FLOAT, reads = setOf(ShaderInput.FRAGMENT_DEPTH)) { ShaderInput.FRAGMENT_DEPTH.glsl }
+            output("Difference", FLOAT, reads = setOf(ShaderInput.SCENE_DEPTH, ShaderInput.FRAGMENT_DEPTH)) {
+                "${output("Scene")} - ${output("Fragment")}"
+            }
         },
 
         shaderNode("hollowengine:input/source", INPUT) {
@@ -189,7 +210,7 @@ object ShaderNodeLibrary {
             output("RGBA", VEC4) {
                 val at = sampledUv(uv.code, uv.linked, toggle("flip_x"), toggle("flip_y"))
                 if (graph.target == ShaderTarget.POST && texture.code == ShaderInput.MAIN_TEXTURE.glsl) "sg_source($at)"
-                else if (vertex) "textureLod(${texture.code}, $at, 0.0)" else "texture(${texture.code}, $at)"
+                else sample2D(texture.code, at)
             }
             output("RGB", VEC3) { "${output("RGBA")}.rgb" }
             output("A", FLOAT) { "${output("RGBA")}.a" }
@@ -221,14 +242,6 @@ object ShaderNodeLibrary {
     }
 
     private fun output() = listOf(
-        shaderNode(SURFACE_OUTPUT, OUTPUT) {
-            master(ShaderTarget.SURFACE, SurfaceOutputs.VERTEX_OFFSET)
-            input(SurfaceOutputs.COLOR, 1f, 1f, 1f, type = VEC3, color = true)
-            input(SurfaceOutputs.ALPHA, 1f, type = FLOAT)
-            input(SurfaceOutputs.EMISSION, 0f, 0f, 0f, type = VEC3, color = true)
-            input(SurfaceOutputs.ALPHA_CLIP, 0f, type = FLOAT)
-            input(SurfaceOutputs.VERTEX_OFFSET, 0f, 0f, 0f, type = VEC3)
-        },
         shaderNode(POST_OUTPUT, OUTPUT) {
             master(ShaderTarget.POST)
             input(PostOutputs.COLOR, type = VEC3, fallback = ShaderInput.SOURCE_RGB)
@@ -272,10 +285,7 @@ object SurfaceOutputs {
     const val VERTEX_OFFSET = "Vertex Offset"
 }
 
-/**
- * The inputs of the post output node. They are named as the surface ones are, so switching a graph
- * between the two keeps what is linked into them.
- */
+/** Output names requested by the post-processing template. */
 object PostOutputs {
     const val COLOR = SurfaceOutputs.COLOR
 
@@ -285,6 +295,13 @@ object PostOutputs {
 
 /** The uniform a property reads, named so it cannot clash with anything of the engine's. */
 fun propertyUniform(property: String): String {
-    if (property.all { it in 'a'..'z' || it in 'A'..'Z' || it in '0'..'9' || it == '_' }) return "p_$property"
+    if (!property.startsWith('_') && "__" !in property && property.all { it.isGlslLetterOrDigit() || it == '_' }) return "p_$property"
     return property.toCharArray().joinToString("_", "encoded_") { it.code.toString(16) }
 }
+
+/** Strip nothing. A readable suffix never contains the separator of the encoded form. */
+internal fun outputIdentifier(name: String): String =
+    if (name.isNotEmpty() && name.all { it.isGlslLetterOrDigit() }) name
+    else name.toCharArray().joinToString("_", "u_") { it.code.toString(16) }
+
+private fun Char.isGlslLetterOrDigit() = this in 'a'..'z' || this in 'A'..'Z' || this in '0'..'9'

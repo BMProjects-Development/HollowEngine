@@ -28,6 +28,12 @@ object VfxGraphMaterials {
     fun isGraph(location: String?) = location != null && ShaderMaterials.isGraph(location)
     fun locationOf(path: String) = ShaderMaterials.locationOf(path)
 
+    internal fun accepts(location: String, target: ShaderTarget): Boolean {
+        if (target == ShaderTarget.FUNCTION || !ShaderMaterials.isGraph(location, target)) return false
+        val code = ShaderMaterials.inspect(location) ?: return false
+        return if (target == ShaderTarget.POST) code.diagnostics.isEmpty() else accepts(code)
+    }
+
     /** What an effect gives values to: a uniform per number or vector property, a sampler per texture. */
     fun declaration(graph: ShaderGraph): VfxShaderDeclaration {
         val textures = graph.properties.filter { it.type == ShaderType.TEXTURE }
@@ -44,17 +50,22 @@ object VfxGraphMaterials {
         )
     }
 
+    internal fun accepts(code: ShaderGraphCode): Boolean = code.diagnostics.isEmpty() &&
+        code.shading != ShaderNodeLibrary.PRINCIPLED && ShaderGraphTemplates.particleInputs.containsAll(code.inputs)
+
     fun program(location: String, surface: VfxSurface): ShaderInstance? =
-        ShaderMaterials.program(location, ShaderTarget.SURFACE, surface.name) { graph, code ->
-            build(location, graph, code, surface)
+        ShaderMaterials.program(location, ShaderTarget.SURFACE, surface.name) { _, code ->
+            require(code.shading != ShaderNodeLibrary.PRINCIPLED) { "Particle surfaces require an unlit material" }
+            val unavailable = code.inputs - surface.template.available
+            require(unavailable.isEmpty()) { "Unavailable particle inputs: ${unavailable.joinToString()}" }
+            build(location, code, surface)
         }
 
-    fun emits(location: String?): Boolean = location != null && isGraph(location) &&
-        ShaderMaterials.code(location)?.linkedOutputs?.contains(SurfaceOutputs.EMISSION) == true
+    fun emits(location: String?): Boolean = location != null && ShaderMaterials.isGraph(location, ShaderTarget.SURFACE) &&
+        ShaderMaterials.code(location)?.let { SurfaceOutputs.EMISSION in it.linkedOutputs && accepts(it) } == true
 
     private fun build(
         location: String,
-        graph: ShaderGraph,
         code: ShaderGraphCode,
         surface: VfxSurface,
     ): ShaderInstance? {
@@ -68,8 +79,8 @@ object VfxGraphMaterials {
             attributes = surface.format.elementAttributeNames,
             samplers = listOf(
                 "Sampler0", "Sampler2", "SceneDepth", "SceneColor"
-            ) + ShaderGraphPrograms.propertySamplers(graph.properties),
-            uniforms = uniforms(surface) + ShaderGraphPrograms.propertyUniforms(graph.properties),
+            ) + ShaderGraphPrograms.propertySamplers(code.properties),
+            uniforms = uniforms(surface) + ShaderGraphPrograms.propertyUniforms(code.properties),
         )
         return ShaderGraphPrograms.create(
             name, json, mapOf("vsh" to sources.vertex, "fsh" to sources.fragment), surface.format
@@ -88,6 +99,7 @@ object VfxGraphMaterials {
             ShaderGraphUniform("ShaderTime", "float", listOf(0f)),
             ShaderGraphUniform("ScreenSize", "float", listOf(1f, 1f)),
             ShaderGraphUniform("GlowPass", "float", listOf(0f)),
+            ShaderGraphUniform("AlphaCutoff", "float", listOf(0.5f, 0.01f)),
         )
         val perDraw = listOf(
             ShaderGraphUniform("BlendMode", "float", listOf(0f)),
@@ -95,7 +107,7 @@ object VfxGraphMaterials {
             ShaderGraphUniform("Glow", "float", listOf(0f)),
         )
         return common + when (surface) {
-            VfxSurface.PLANE -> listOf(ShaderGraphUniform("AlphaCutoff", "float", listOf(0.01f)))
+            VfxSurface.PLANE -> emptyList()
             VfxSurface.MESH -> perDraw + ShaderGraphUniform("Shaded", "float", listOf(0f))
             VfxSurface.RIBBON -> perDraw
         }

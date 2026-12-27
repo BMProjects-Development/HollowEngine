@@ -203,7 +203,7 @@ class VfxNativeAuthoringTest {
             val before = plane.editComponentData(mesh.key, syncOnly = true)
             val replacement = assertIs<ComponentConfig>(mesh.value)
                 .with(Mesh::source, MeshSource.Procedural(BuiltInMeshIds.CUBE.toString()))
-                .with(Mesh::material, MaterialRef.Inline(color = Color(0.5f, 1f, 1f)))
+                .with(Mesh::material, MaterialRef.Inline(MaterialSpec(colors = mapOf("Tint" to Color(0.5f, 1f, 1f)))))
             val edit = SceneEdit.Component(
                 plane.address, mesh.key, before, SceneComponentData.encode(replacement, enabled = true),
             )

@@ -17,7 +17,7 @@ class StylePropResolutionTest {
         val original = Color(2f, 0.5f, 0.25f, 0.75f)
         val buffer = MutableColor(original)
         val modifier = Modifier.background(buffer).foreground(buffer).tint(buffer)
-        val shader = material("test:color.material") { color("Tint", buffer) }
+        val shader = material("test:color.post") { color("Tint", buffer) }
         buffer.set(Color.BLACK)
 
         val style = resolve(modifier)

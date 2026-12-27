@@ -50,7 +50,7 @@ internal class TestPrefabSource(val namespace: String) : AssetSource {
 }
 
 internal fun assetMesh(materialName: String) = Mesh(
-    listOf(Primitive(material = PbrMaterial().apply { name = materialName })),
+    listOf(Primitive(material = PbrMaterial(name = materialName))),
     floatArrayOf(),
 )
 

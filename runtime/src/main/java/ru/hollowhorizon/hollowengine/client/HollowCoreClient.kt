@@ -86,7 +86,7 @@ object HollowCoreClient {
         event.register(ResourceManagerReloadListener { manager: ResourceManager ->
             PipelinedUiFrameBuilder.awaitPendingBuilds()
             EngineAssets.onClientReload(manager)
-            ShaderMaterials.reload(manager)
+            ShaderMaterials.reload()
             SceneUiImages.reload()
             ScenePrefabs.invalidate(LogicalSide.CLIENT)
             ScenePrefabs.notifyCatalogChanged()

@@ -6,6 +6,7 @@ import ru.hollowhorizon.hollowengine.client.models.bedrock.BedrockExpressions
 import ru.hollowhorizon.hollowengine.client.models.internal.*
 import ru.hollowhorizon.hollowengine.client.models.internal.manager.ModelLoader
 import ru.hollowhorizon.hollowengine.common.events.LogicalSide
+import ru.hollowhorizon.hollowengine.common.models.MaterialBlend
 import ru.hollowhorizon.hollowengine.common.files.EngineAssets
 import ru.hollowhorizon.hollowengine.common.utils.math.*
 
@@ -59,9 +60,9 @@ private class BlockBenchConversion(
             name = texture.name.ifBlank { "texture_$index" },
             doubleSided = texture.renderSides != "front",
             blend = when {
-                texture.renderMode == "additive" -> PbrMaterial.Blend.ADDITIVE
-                texture.forceTranslucent || content?.hasTranslucency == true -> PbrMaterial.Blend.BLEND
-                else -> PbrMaterial.Blend.OPAQUE
+                texture.renderMode == "additive" -> MaterialBlend.ADDITIVE
+                texture.forceTranslucent || content?.hasTranslucency == true -> MaterialBlend.BLEND
+                else -> MaterialBlend.OPAQUE
             },
             emissive = texture.renderMode == "emissive",
             texture = content ?: ModelTexture.MISSING,
@@ -105,7 +106,7 @@ private class BlockBenchConversion(
         return Model(
             scene = 0,
             scenes = scenes,
-            materials = (textureMaterials + untextured).toSet(),
+            materials = textureMaterials,
             animations = animations,
             constraints = BBConstraints.convert(nodes),
             textureContents = textureMaterials.map { it.texture }.filterIsInstance<BBTextureContent>(),

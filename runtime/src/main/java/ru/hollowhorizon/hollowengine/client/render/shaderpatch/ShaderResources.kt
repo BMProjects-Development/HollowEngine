@@ -27,8 +27,14 @@ sealed class ShaderInput(
     override fun toString() = name
 }
 
+sealed class ShaderSampler(name: String, type: String, glType: Int) :
+    ShaderInput(name, type, glType, false, 1)
+
+class TextureSampler internal constructor(name: String) :
+    ShaderSampler(name, "sampler2D", GL_SAMPLER_2D)
+
 class BufferSampler internal constructor(name: String, val minimumTexels: Int) :
-    ShaderInput(name, "samplerBuffer", GL_SAMPLER_BUFFER, false, 1) {
+    ShaderSampler(name, "samplerBuffer", GL_SAMPLER_BUFFER) {
     init { require(minimumTexels > 0) }
 }
 

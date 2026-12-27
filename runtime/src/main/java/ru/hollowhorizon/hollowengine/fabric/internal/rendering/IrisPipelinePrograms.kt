@@ -28,24 +28,21 @@ internal object IrisPipelinePrograms {
         }
         val programs = sources.values.distinctBy(ProgramSource::getName)
         val stages = ShaderSources(buildMap { programs.forEach { putAll(it.stages()) } })
-        val plan = ShaderPatches.pipeline(
-            ShaderBackend.IRIS, stages, Iris.getCurrentPackName(), sources.mapValues { it.value.name },
-            parents = if (parent == null) emptyMap() else stages.programs.associateWith { parent },
-        )
-        val patched = mutableMapOf<Pair<String, ShaderPatchPlan>, ProgramSource>()
+        val aliases = sources.mapValues { it.value.name }
+        val parents = if (parent == null) emptyMap() else stages.programs.associateWith { parent }
+        val plan = ShaderPatches.pipeline(ShaderBackend.IRIS, stages, Iris.getCurrentPackName(), aliases, parents)
+        val materials = MaterialPipeline(ShaderBackend.IRIS, stages, aliases, parents)
         val discard = host::`hollowengine$discardVariant`
-        ShaderVariants.install(pipeline, plan, discard) { variant ->
+        ShaderVariants.install(pipeline, plan, materials, discard) { variant ->
             val key = keys.getValue(variant.source)
             val original = sources.getValue(variant.source)
-            val source = patched.getOrPut(original.name to variant.plan) {
-                original.withStages(variant.plan.changes)
-            }
+            val required = variant.plan.resourcesByProgram[original.name].orEmpty()
+            val source = original.withStages(variant.plan.changes, required.any { it is MaterialBindings })
             val shader = LinkedShaderPatches.withPipelineBindings(emptyList()) {
                 val name = "hollowengine_variant_${shaderCounter++}"
                 if (key.isShadow) host.`hollowengine$createShadowShader`(name, Optional.of(source), key)
                 else host.`hollowengine$createShader`(name, Optional.of(source), key)
             }
-            val required = variant.plan.resourcesByProgram[original.name].orEmpty()
             ShaderVariants.link(shader, required, discard) {
                 val holder = (shader as ShaderSamplers).`hollowengine$samplers`()
                 val layout = holder.`hollowengine$layout`()

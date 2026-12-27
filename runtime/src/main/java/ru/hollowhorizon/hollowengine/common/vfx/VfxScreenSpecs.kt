@@ -37,7 +37,7 @@ data class VfxViewSettings(
 class VfxPostEffectSpec(
     /**
      * `namespace:path` of `assets/namespace/shaders/core/path.json`, or the location of a post effect
-     * made in the shader graph editor, `namespace:materials/post/vignette.material`.
+     * made in the shader graph editor, `namespace:materials/post/vignette.post`.
      */
     var shader: String = "hollowengine:vfx/post/grayscale",
     var uniforms: List<VfxUniformSpec> = listOf(VfxUniformSpec("Strength", VfxUniformValue.Scalar(VfxValue.ONE))),

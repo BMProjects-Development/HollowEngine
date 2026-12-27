@@ -3,12 +3,9 @@ package ru.hollowhorizon.hollowengine.client.models.internal.v2
 import net.minecraft.resources.ResourceLocation
 import org.joml.Matrix4fc
 import ru.hollowhorizon.hollowengine.api.schema.SchemaPath
-import ru.hollowhorizon.hollowengine.client.models.internal.ModelTexture
 import ru.hollowhorizon.hollowengine.client.models.internal.NodeDefinition
-import ru.hollowhorizon.hollowengine.client.models.internal.PbrMaterial
 import ru.hollowhorizon.hollowengine.client.models.internal.extrusion.meshExtrusionBoundsMargin
 import ru.hollowhorizon.hollowengine.client.models.internal.manager.HollowModelManager
-import ru.hollowhorizon.hollowengine.client.models.internal.manager.PbrMaterials
 import ru.hollowhorizon.hollowengine.client.models.internal.rendering.ProceduralWorldMeshes
 import ru.hollowhorizon.hollowengine.client.models.internal.rendering.modelMeshes
 import ru.hollowhorizon.hollowengine.client.render.RenderFrame
@@ -18,19 +15,14 @@ import ru.hollowhorizon.hollowengine.client.ui.panels.surfaceTexture
 import ru.hollowhorizon.hollowengine.client.utils.math.copyTo
 import ru.hollowhorizon.hollowengine.client.vfx.render.SceneMeshDraw
 import ru.hollowhorizon.hollowengine.client.vfx.render.meshes
-import ru.hollowhorizon.hollowengine.common.models.MaterialBlend
-import ru.hollowhorizon.hollowengine.common.models.MaterialRef
 import ru.hollowhorizon.hollowengine.common.models.Mesh
 import ru.hollowhorizon.hollowengine.common.models.MeshSource
-import ru.hollowhorizon.hollowengine.common.models.TexturePresets
 import ru.hollowhorizon.hollowengine.common.models.modelSource
 import ru.hollowhorizon.hollowengine.common.scene.Renderable
 import ru.hollowhorizon.hollowengine.common.scene.SceneObject
 import ru.hollowhorizon.hollowengine.common.scene.componentsOfType
-import ru.hollowhorizon.hollowengine.common.utils.Color
 import ru.hollowhorizon.hollowengine.common.utils.math.BoundsBuilder
 import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
-import ru.hollowhorizon.hollowengine.common.vfx.VfxBlend
 import ru.hollowhorizon.hollowengine.common.vfx.VfxBranch
 import ru.hollowhorizon.hollowengine.common.vfx.VfxLighting
 import ru.hollowhorizon.hollowengine.common.vfx.VfxMaterialSpec
@@ -43,6 +35,7 @@ import ru.hollowhorizon.hollowengine.client.models.internal.Model as AssetModel
  * The world and scene viewport share model programs. VFX meshes keep their own batches.
  */
 internal class ClientMesh : Mesh(), Renderable {
+    internal val binding = MeshMaterialBinding()
     private var cachedMount: ClientModelMount? = null
     private var cachedBuildVersion = -1
     private var cachedExternalModel: AssetModel? = null
@@ -60,10 +53,12 @@ internal class ClientMesh : Mesh(), Renderable {
         }
 
     override fun onEnable() {
+        binding.invalidate()
         notifyMountAppearance()
     }
 
     override fun onChanged(paths: Set<SchemaPath>) {
+        binding.invalidate()
         if (paths.any { it.rootField?.name == "source" }) invalidateSurface()
         notifyMountAppearance()
     }
@@ -82,7 +77,10 @@ internal class ClientMesh : Mesh(), Renderable {
 
         val mount = findEnclosingModelMount(node)
         val nodeDefinition = node.modelSource as? NodeDefinition
-        if (mount != null && nodeDefinition != null) {
+        if (mount != null && nodeDefinition != null &&
+            (src.model.isBlank() || src.model == mount.location?.toString()) &&
+            (src.node.isBlank() || src.node == (nodeDefinition.name ?: "Node_${nodeDefinition.index}"))
+        ) {
             val buildVersion = mount.buildVersion
             if (cachedMount === mount && cachedBuildVersion == buildVersion && cachedSurface != null) {
                 return cachedSurface
@@ -91,14 +89,12 @@ internal class ClientMesh : Mesh(), Renderable {
                 invalidateSurface()
                 return null
             }
-            val defaultMaterial = mount.materials.resolve(primitive.material)
             val surface = MeshSurface(
                 primitive = primitive,
                 owner = node,
-                defaultMaterial = defaultMaterial,
+                defaultMaterial = primitive.material,
                 poseNodes = mount::scenePoseNodes,
                 meshId = componentId,
-                resolveMaterial = mount.materials::resolveRef,
             )
             cachedMount = mount
             cachedBuildVersion = buildVersion
@@ -112,20 +108,7 @@ internal class ClientMesh : Mesh(), Renderable {
         if (cachedMount == null && cachedExternalModel === assetModel && cachedSurface != null) {
             return cachedSurface
         }
-        val definition = if (src.node.isNotBlank()) {
-            assetModel.nodes.firstOrNull { it.name == src.node }
-        } else {
-            assetModel.nodes.firstOrNull { it.mesh?.primitives?.isNotEmpty() == true }
-        } ?: return null
-        val primitive = definition.mesh?.primitives?.getOrNull(src.primitive) ?: return null
-        val surface = MeshSurface(
-            primitive = primitive,
-            owner = node,
-            defaultMaterial = primitive.material.copyForInstance(),
-            poseNodes = ::emptyMap,
-            meshId = componentId,
-            resolveMaterial = ::resolveStandaloneMaterialRef,
-        )
+        val surface = MeshSurface.external(assetModel, src, node, componentId) ?: return null
         cachedMount = null
         cachedBuildVersion = -1
         cachedExternalModel = assetModel
@@ -163,16 +146,22 @@ internal class ClientMesh : Mesh(), Renderable {
         if (frame.worldGeometry) {
             val primitive = ProceduralWorldMeshes.primitive(geom)
             val surface = cachedSurface?.takeIf { it.primitive === primitive } ?: MeshSurface(
-                primitive, owner, primitive.material, ::emptyMap, id, ::resolveStandaloneMaterialRef,
+                primitive, owner, primitive.material, ::emptyMap, id,
             ).also { cachedSurface = it }
             surface.image = surfaceTexture()
             frame.modelMeshes().submitStandalone(surface, sceneToView, light)
             return
         }
-        val (materialSpec, drawColor) = resolveProceduralMaterial(material)
-        val texture = surfaceTexture()
-        val resolved = if (texture != null) materialSpec.copy(texture = texture.toString()) else materialSpec
-        val draw = frame.meshes().submit(frame, SceneMeshDraw(resolved, geom, drawColor))
+        val resolved = resolveMaterial()
+        val materialSpec = VfxMaterialSpec(
+            texture = surfaceTexture()?.toString() ?: resolved.texture.reference ?: Mesh.WHITE_TEXTURE,
+            blend = resolved.blend,
+            lighting = if (resolved.emissive) VfxLighting.UNLIT else VfxLighting.WORLD,
+            cull = !resolved.doubleSided,
+            depthTest = resolved.depthTest,
+            depthWrite = resolved.depthWrite,
+        )
+        val draw = frame.meshes().submit(frame, SceneMeshDraw(materialSpec, geom, resolved.color))
         owner.worldTransform.copyTo(draw.matrix).mulLocal(sceneToView)
         draw.light = light
         frame.viewToPreview?.let { draw.matrix.mulLocal(it) }
@@ -209,55 +198,6 @@ internal class ClientMesh : Mesh(), Renderable {
 
     private fun notifyMountAppearance() {
         (cachedMount ?: findEnclosingModelMount(node))?.appearanceChanged()
-    }
-
-    private fun resolveProceduralMaterial(ref: MaterialRef): Pair<VfxMaterialSpec, Color> = when (ref) {
-        MaterialRef.Default, is MaterialRef.Model -> VfxMaterialSpec(
-            texture = Mesh.WHITE_TEXTURE,
-            blend = VfxBlend.OPAQUE,
-            lighting = VfxLighting.WORLD,
-            cull = true,
-            depthWrite = true,
-        ) to Color.WHITE
-
-        is MaterialRef.Pbr -> {
-            val pbr = ref.id.takeIf(String::isNotBlank)?.let(PbrMaterials::get)
-            val resolvedTexture = pbr?.texture?.takeIf { it != ModelTexture.MISSING }?.reference ?: Mesh.WHITE_TEXTURE
-            val resolvedColor = pbr?.color ?: Color.WHITE
-            val blend = when (pbr?.blend) {
-                PbrMaterial.Blend.ADDITIVE -> VfxBlend.ADDITIVE
-                PbrMaterial.Blend.BLEND -> VfxBlend.BLEND
-                PbrMaterial.Blend.OPAQUE, null -> if (resolvedColor.a < 1f) VfxBlend.BLEND else VfxBlend.OPAQUE
-            }
-            VfxMaterialSpec(
-                texture = resolvedTexture,
-                blend = blend,
-                lighting = if (pbr?.emissive == true) VfxLighting.UNLIT else VfxLighting.WORLD,
-                cull = !(pbr?.doubleSided ?: false),
-                depthWrite = blend == VfxBlend.OPAQUE,
-            ) to resolvedColor
-        }
-
-        is MaterialRef.Inline -> {
-            val trimmed = ref.texture.trim()
-            val resolvedTexture = when {
-                TexturePresets.isPreset(trimmed) -> trimmed
-                else -> trimmed.takeIf(String::isNotEmpty)?.let(ResourceLocation::tryParse)?.toString()
-                    ?: Mesh.WHITE_TEXTURE
-            }
-            val blend = when (ref.blend) {
-                MaterialBlend.ADDITIVE -> VfxBlend.ADDITIVE
-                MaterialBlend.BLEND -> VfxBlend.BLEND
-                MaterialBlend.OPAQUE -> if (ref.color.a < 1f) VfxBlend.BLEND else VfxBlend.OPAQUE
-            }
-            VfxMaterialSpec(
-                texture = resolvedTexture,
-                blend = blend,
-                lighting = if (ref.emissive) VfxLighting.UNLIT else VfxLighting.WORLD,
-                cull = !ref.doubleSided,
-                depthWrite = blend == VfxBlend.OPAQUE,
-            ) to ref.color
-        }
     }
 }
 

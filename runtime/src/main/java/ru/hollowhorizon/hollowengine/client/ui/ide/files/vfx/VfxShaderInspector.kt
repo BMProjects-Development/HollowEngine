@@ -9,6 +9,7 @@ import ru.hollowhorizon.hollowengine.client.shadergraph.ShaderTarget
 import ru.hollowhorizon.hollowengine.client.ui.*
 import ru.hollowhorizon.hollowengine.client.ui.inspector.AutoFields
 import ru.hollowhorizon.hollowengine.client.ui.inspector.InspectorIconButton
+import ru.hollowhorizon.hollowengine.client.vfx.render.VfxGraphMaterials
 import ru.hollowhorizon.hollowengine.client.vfx.render.VfxShaderDeclarations
 import ru.hollowhorizon.hollowengine.common.vfx.*
 
@@ -89,7 +90,7 @@ internal fun VfxShaderRow(
         hint = hint,
         id = id,
         candidates = { VfxShaderAssets.list(graphs) },
-        exists = VfxShaderAssets::exists,
+        exists = { VfxShaderAssets.exists(it, graphs) },
         placeholder = vfxText("shader_placeholder"),
     ) { typed -> onChange(typed.trim().ifBlank { null }) }
 }
@@ -105,7 +106,7 @@ internal object VfxShaderAssets {
         val manager = Minecraft.getInstance().resourceManager ?: return emptyList()
         return runCatching {
             val materials = if (graphs != null) {
-                ShaderMaterials.graphs.filterValues { it.target == graphs }.keys.sorted()
+                ShaderMaterials.graphs.keys.filter { VfxGraphMaterials.accepts(it, graphs) }.sorted()
             } else {
                 emptyList()
             }
@@ -117,7 +118,10 @@ internal object VfxShaderAssets {
         }.getOrDefault(emptyList())
     }
 
-    fun exists(name: String): Boolean = VfxShaderDeclarations.of(name) != null
+    fun exists(name: String, target: ShaderTarget?): Boolean {
+        if (!ShaderMaterials.isGraph(name)) return VfxShaderDeclarations.of(name) != null
+        return target != null && VfxGraphMaterials.accepts(name, target)
+    }
 }
 
 /** [authored] brought in line with what [shader] declares, or left as it is when it cannot be read. */

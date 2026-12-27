@@ -8,6 +8,9 @@ data class ModelClipPreview(val model: String, val clip: String) : UiCompletionP
     @Composable
     override fun Content() {
         val viewer = remember(model) { ModelViewerState(model).apply { showGrid = false } }
+        DisposableEffect(viewer) {
+            onDispose { viewer.retireMount() }
+        }
         val loaded by viewer.modelFlow.collectAsState()
         var frame by remember { mutableStateOf(0L) }
         LaunchedEffect(loaded, clip) { viewer.playOnly(clip) }

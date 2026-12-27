@@ -2,6 +2,7 @@ package ru.hollowhorizon.hollowengine.common.models
 
 import net.minecraft.resources.ResourceLocation
 import ru.hollowhorizon.hollowengine.client.models.internal.Model
+import ru.hollowhorizon.hollowengine.client.models.internal.ModelMaterialSlots
 import ru.hollowhorizon.hollowengine.client.models.internal.NodeDefinition
 import ru.hollowhorizon.hollowengine.common.events.LogicalSide
 import ru.hollowhorizon.hollowengine.common.files.EngineAssets
@@ -15,6 +16,7 @@ import java.util.concurrent.atomic.AtomicInteger
 /** Supplies binary [Model] assets to [ModelPrefabImporter] for a [LogicalSide]. */
 fun interface ModelAssetProvider {
     fun resolve(location: ResourceLocation): Model?
+    fun metadata(location: ResourceLocation, side: LogicalSide): ModelMetadata = ModelMetadata.read(location, side)
     fun isPending(location: ResourceLocation): Boolean = false
     fun isAsyncAvailable(location: ResourceLocation): Boolean = false
     fun lastModifiedMillis(location: ResourceLocation): Long = EngineAssets.lastModifiedMillis(location)
@@ -142,7 +144,7 @@ object ModelPrefabImporter {
             return null
         }
 
-        val imported = fromModel(location, loaded)
+        val imported = fromModel(location, loaded, provider.metadata(location, side))
         cache[location] = CachedPrefab(currentGen, mtime, loaded, imported)
         return imported
     }
@@ -156,13 +158,20 @@ object ModelPrefabImporter {
         return ScenePrefab.pendingModel(ops)
     }
 
-    fun fromModel(location: ResourceLocation, model: Model): ScenePrefab {
+    fun fromModel(location: ResourceLocation, model: Model, metadata: ModelMetadata = ModelMetadata.EMPTY): ScenePrefab {
         val assetId = location.toString()
         val paths = model.nodePaths
         val ops = ArrayList<PrefabOp>()
 
         encodeComponent(ModelArmature(assetId), enabled = true)?.let { tag ->
             ops += PrefabOp.SetComponent(emptyList(), ModelArmature.COMPONENT_ID, tag)
+        }
+
+        val materials = model.materialSlots
+        for (slot in materials.slots) {
+            encodeComponent(slot.create(metadata), enabled = true)?.let { tag ->
+                ops += PrefabOp.SetComponent(emptyList(), slot.id, tag)
+            }
         }
 
         fun visit(definition: NodeDefinition, parentPath: List<String>) {
@@ -178,7 +187,7 @@ object ModelPrefabImporter {
                 pose = SceneTransformSerializer.writePose(definition.baseTransform),
                 enabled = definition.visible,
             )
-            for ((componentId, factory) in defaultComponentsFor(assetId, definition)) {
+            for ((componentId, factory) in defaultComponentsFor(assetId, definition, materials)) {
                 encodeComponent(factory(), enabled = true)?.let { tag ->
                     ops += PrefabOp.SetComponent(nodePath, componentId, tag)
                 }
@@ -206,15 +215,21 @@ object ModelPrefabImporter {
         }
         val assetId = location?.toString().orEmpty()
         val retained = LinkedHashMap<SceneObject, Set<UUID>>()
+        val materials = model.materialSlots
+        val side = root.scene.context.side
+        val metadata = location?.let { providerFor(side).metadata(it, side) } ?: ModelMetadata.EMPTY
+        val rootIds = linkedSetOf<UUID>()
+        for (slot in materials.slots) {
+            val source = ComponentDefinition { SceneComponentData.Value(slot.create(metadata), true) }
+            if (root.setDefaultComponent(slot.id, source)) rootIds += slot.id
+        }
+        if (rootIds.isNotEmpty()) retained[root] = rootIds
+
         fun visit(node: SceneObject) {
             if (node.isRemoved) return
             val definition = node.modelSource as? NodeDefinition
-            if (definition != null) {
-                val ids = LinkedHashSet<UUID>()
-                for ((id, factory) in defaultComponentsFor(assetId, definition)) {
-                    val source = ComponentDefinition { SceneComponentData.Value(factory(), true) }
-                    if (node.setDefaultComponent(id, source)) ids += id
-                }
+            if (definition != null && !definition.isSynthetic) {
+                val ids = bindNodeComponents(node, assetId, definition, materials)
                 if (ids.isNotEmpty()) retained[node] = ids
             }
             for (child in node.physicalChildren) {
@@ -226,6 +241,16 @@ object ModelPrefabImporter {
         }
         cleanStaleDirectComponents(previous, retained)
         return retained
+    }
+
+    /** Synthetic transform nodes have no authored path. Their mesh bindings live only as long as the node. */
+    internal fun bindNodeComponents(
+        node: SceneObject, assetId: String, definition: NodeDefinition, materials: ModelMaterialSlots,
+    ): Set<UUID> = buildSet {
+        for ((id, factory) in defaultComponentsFor(assetId, definition, materials)) {
+            val source = ComponentDefinition { SceneComponentData.Value(factory(), true) }
+            if (node.setDefaultComponent(id, source)) add(id)
+        }
     }
 
     private fun cleanStaleDirectComponents(
@@ -241,15 +266,17 @@ object ModelPrefabImporter {
         }
     }
 
-    private fun defaultComponentsFor(assetId: String, definition: NodeDefinition): List<Pair<UUID, () -> Component>> = buildList {
+    private fun defaultComponentsFor(
+        assetId: String, definition: NodeDefinition, materials: ModelMaterialSlots,
+    ): List<Pair<UUID, () -> Component>> = buildList {
         val poseName = definition.name ?: "Node_${definition.index}"
         definition.mesh?.primitives?.forEachIndexed { index, primitive ->
-            val materialName = primitive.material.name
-            val material = if (materialName.isNotEmpty()) MaterialRef.Model(materialName) else MaterialRef.Default
+            val target = ComponentAddress(SceneAddress.self(), materials[primitive.material].id)
             add(assetMeshComponentId(index) to {
-                Mesh(source = MeshSource.Asset(assetId, poseName, index), material = material)
+                Mesh(source = MeshSource.Asset(assetId, poseName, index), material = MaterialRef.Instance(target))
             })
         }
+        if (definition.isSynthetic) return@buildList
         val slot = when (poseName) {
             "RightHandItem" -> RigItemSlot.MAINHAND
             "LeftHandItem" -> RigItemSlot.OFFHAND

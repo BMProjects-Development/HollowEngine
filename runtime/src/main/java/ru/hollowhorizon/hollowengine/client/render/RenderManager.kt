@@ -27,6 +27,7 @@ import ru.hollowhorizon.hollowengine.client.models.internal.manager.HollowModelM
 import ru.hollowhorizon.hollowengine.client.models.internal.rendering.InstanceBatchManager
 import ru.hollowhorizon.hollowengine.client.models.internal.rendering.MODEL_RENDER_PARAMS_KEY
 import ru.hollowhorizon.hollowengine.client.models.internal.rendering.ModelRenderParams
+import ru.hollowhorizon.hollowengine.client.models.internal.rendering.hasDisplacedMeshes
 import ru.hollowhorizon.hollowengine.client.render.lighting.SceneLightCollector
 import ru.hollowhorizon.hollowengine.client.render.lighting.SceneLights
 import ru.hollowhorizon.hollowengine.client.render.lighting.hasLightSources
@@ -125,7 +126,7 @@ object RenderManager {
         val entity: Entity,
         val root: SceneObject,
         val worldTransform: TrsTransformF,
-        val carriesVfx: Boolean,
+        val unbounded: Boolean,
         val culled: Boolean,
     )
 
@@ -172,7 +173,7 @@ object RenderManager {
             val context = root.scene.context as? ClientSceneContext
             if (context != null && context.hostEntity == null) context.hostEntity = entity
             val worldTransform = resolveNodeWorldTransform(entity, partialTick)
-            val carriesVfx = root.scene.vfxEffects?.hasDraws == true
+            val unbounded = root.scene.vfxEffects?.hasDraws == true || root.scene.hasDisplacedMeshes()
             val hasConstraints = SceneConstraintSolver.hasActiveConstraints(root.scene)
             val hasUi = root.scene.activeBindings(UiSurface::class).isNotEmpty() ||
                 root.scene.activeBindings(UiMarker::class).isNotEmpty()
@@ -180,8 +181,8 @@ object RenderManager {
                 entity = entity,
                 root = root,
                 worldTransform = worldTransform,
-                carriesVfx = carriesVfx,
-                culled = !carriesVfx && !hasConstraints && !hasUi && !root.scene.hasLightSources,
+                unbounded = unbounded,
+                culled = !unbounded && !hasConstraints && !hasUi && !root.scene.hasLightSources,
             )
             prepared += entry
             byScene[root.scene] = entry
@@ -217,7 +218,7 @@ object RenderManager {
 
         for (entry in prepared) {
             val localBounds = entry.root.calculateBounds()
-            if (entry.carriesVfx || (entry.root.scene.hasDraws && localBounds == null)) {
+            if (entry.unbounded || (entry.root.scene.hasDraws && localBounds == null)) {
                 frustumCullingDisabledHosts.add(entry.entity)
                 continue
             }
@@ -329,7 +330,7 @@ object RenderManager {
         val context = scene.context as? ClientSceneContext
         if (context != null && context.hostEntity == null) context.hostEntity = entity
 
-        val thinned = isWorldPass && scene.vfxEffects?.hasDraws != true && !scene.hasLightSources
+        val thinned = isWorldPass && scene.vfxEffects?.hasDraws != true && !scene.hasLightSources && !scene.hasDisplacedMeshes()
         poseSceneMounts(entity, scene, partialTick, worldTransform, frustum = null, culled = thinned)
 
         val drawnScene = scene.takeIf { it.hasDraws }

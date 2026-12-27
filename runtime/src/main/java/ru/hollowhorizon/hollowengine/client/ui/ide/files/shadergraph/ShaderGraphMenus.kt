@@ -5,32 +5,82 @@ import ru.hollowhorizon.hollowengine.client.ui.widgets.UiDropdownItem
 import ru.hollowhorizon.hollowengine.client.ui.widgets.UiMenuParts
 import ru.hollowhorizon.hollowengine.client.utils.lang
 
-/**
- * The add menu: a submenu per category, in the order the kinds were registered, with the kinds of one
- * group together and a line between groups. Kinds that read what [target] does not offer are left out.
- */
+/** Resolved prototypes keep a function's interface in the same link menus as built-in nodes. */
 internal fun addNodeItems(
-    target: ShaderTarget,
-    accepts: (ShaderNodeType) -> Boolean = { true },
-    onPick: (ShaderNodeType) -> Unit,
-): List<UiDropdownItem> = ShaderNodeCategory.entries.filter { it != ShaderNodeCategory.OUTPUT }.mapNotNull { category ->
-    val kinds = ShaderNodeTypes.all.filter {
-        it.category == category && it.master == null && it.id != ShaderNodeLibrary.REROUTE &&
-                target.inputs.containsAll(it.reads) && accepts(it)
+    graph: ShaderGraph,
+    owner: String,
+    accepts: (ShaderGraphNode) -> Boolean = { true },
+    onPick: (ShaderGraphNode) -> Unit,
+): List<UiDropdownItem> {
+    val items = LinkedHashMap<ShaderNodeCategory, MutableList<UiDropdownItem>>()
+    val previous = mutableMapOf<ShaderNodeCategory, String>()
+    val hasOutput = graph.nodes.any { ShaderNodeTypes.of(it)?.master?.target == graph.target }
+    for (kind in ShaderNodeTypes.all) {
+        if (kind.id == ShaderNodeLibrary.REROUTE || kind.id == ShaderNodeLibrary.FUNCTION_CALL) continue
+        if (kind.master != null && (graph.target != kind.master.target || hasOutput)) continue
+        if (kind.id == ShaderNodeLibrary.FUNCTION_INPUT &&
+            (graph.target != ShaderTarget.FUNCTION || graph.nodes.any { it.type == kind.id })) continue
+        if (graph.target == ShaderTarget.FUNCTION && kind.id == ShaderNodeLibrary.PROPERTY) continue
+        if (graph.target != ShaderTarget.SURFACE && kind.category == ShaderNodeCategory.SHADING) continue
+        if (graph.target == ShaderTarget.POST && kind.id == ShaderNodeLibrary.BASE_SURFACE) continue
+        if (!graph.target.inputs.containsAll(kind.reads) || !accepts(kind.prototype)) continue
+        val group = items.getOrPut(kind.category) { mutableListOf() }
+        val last = previous.put(kind.category, kind.group)
+        group += UiDropdownItem(
+            kind.title(), mark = UiMenuParts.icon(kind.displayIcon()),
+            separatorBefore = last != null && kind.group != last,
+        ) { onPick(kind.prototype) }
     }
-    if (kinds.isEmpty()) return@mapNotNull null
-    UiDropdownItem(
-        graphText("category.${category.name.lowercase()}"),
-        mark = UiMenuParts.icon(category.icon()),
-        children = kinds.mapIndexed { index, kind ->
-            UiDropdownItem(
-                kind.title(),
-                mark = UiMenuParts.icon(kind.displayIcon()),
-                separatorBefore = index > 0 && kind.group != kinds[index - 1].group,
-            ) { onPick(kind) }
-        },
-    )
+    val calls = mutableListOf<UiDropdownItem>()
+    for ((path, target) in ShaderMaterials.graphs.toSortedMap()) {
+        if (path == owner || target.target == ShaderTarget.POST) continue
+        if (target.target == ShaderTarget.SURFACE && graph.target == ShaderTarget.POST) continue
+        val node = ShaderNodeLibrary.call(path, target)
+        if (!accepts(node)) continue
+        calls += UiDropdownItem(path, mark = UiMenuParts.icon(graphIcon("enter"))) { onPick(node) }
+    }
+    val blank = ShaderGraphNode("call", ShaderNodeLibrary.FUNCTION_CALL)
+    if (accepts(blank)) {
+        calls += UiDropdownItem(graphText("call.select"), separatorBefore = calls.isNotEmpty()) { onPick(blank) }
+    }
+    if (calls.isNotEmpty()) items.getOrPut(ShaderNodeCategory.FUNCTION) { mutableListOf() }.addAll(calls)
+    return ShaderNodeCategory.entries.mapNotNull { category ->
+        val children = items[category] ?: return@mapNotNull null
+        UiDropdownItem(
+            graphText("category.${category.name.lowercase()}"), mark = UiMenuParts.icon(category.icon()), children = children,
+            childSearch = graphText("call.select").takeIf { category == ShaderNodeCategory.FUNCTION },
+        )
+    }
 }
+
+internal fun ShaderGraphNode.title(): String =
+    if (type == ShaderNodeLibrary.FUNCTION_CALL) options["path"]?.substringAfterLast('/')?.substringAfter(':')
+        ?.takeIf(String::isNotBlank) ?: graphText("call.select")
+    else ShaderNodeTypes.of(type)?.title() ?: type.substringAfterLast('/')
+
+internal fun ShaderType.title(): String = when (this) {
+    ShaderType.COLOR -> graphText("socket.color")
+    ShaderType.TEXTURE -> graphText("texture")
+    ShaderType.BUNDLE -> "Bundle"
+    ShaderType.BSDF -> "BSDF"
+    else -> glsl
+}
+
+/** User labels and canonical keys are independent. Built-in ports alone are translated. */
+internal fun ShaderGraphNode.pinLabel(key: String, output: Boolean): String {
+    val sockets = when {
+        type == ShaderNodeLibrary.FUNCTION_CALL -> if (output) results else fields
+        extendSide == (if (output) SocketSide.OUTPUT else SocketSide.INPUT) -> fields
+        else -> emptyList()
+    }
+    sockets.firstOrNull { it.name == key }?.let { return it.label.ifBlank { key } }
+    val path = "hollowengine.gui.shadergraph.pin.${key.lowercase().replace(' ', '_')}"
+    return path.lang.takeUnless { it == path } ?: key
+}
+
+internal fun ShaderGraphNode.canPreview(kind: ShaderNodeType): Boolean =
+    if (kind.master?.target == ShaderTarget.FUNCTION) fields.any { it.type.isVector }
+    else kind.master != null || kind.outputs.any { it.type.fixed != ShaderType.BUNDLE && it.type.fixed != ShaderType.BSDF }
 
 /** The values of a choice, each marked when it is the current one. */
 internal fun choiceItems(option: ShaderOptionSpec, current: String, onPick: (String) -> Unit): List<UiDropdownItem> =
@@ -41,15 +91,22 @@ internal fun choiceItems(option: ShaderOptionSpec, current: String, onPick: (Str
         ) { onPick(value) }
     }
 
-/** The first input of a node of this kind a value of [type] can be linked into, one of that very type first. */
-internal fun ShaderNodeType.inputFor(type: ShaderType, node: ShaderGraphNode = prototype): ShaderPinSpec? {
-    val pins = inputs(node)
-    return pins.firstOrNull { it.type.fixed == type } ?: pins.firstOrNull { it.type.accepts(type) }
+/** Prefer an exact type to an implicitly convertible pin. */
+internal fun ShaderGraphNode.inputFor(type: ShaderType, free: (String) -> Boolean = { true }): String? {
+    val pins = ShaderNodeTypes.of(this)?.inputs(this)?.filter { free(it.name) } ?: return null
+    return pins.firstOrNull { it.type.fixed == type }?.name ?: pins.firstOrNull { it.type.accepts(type) }?.name
+        ?: ExtendPin.takeIf { extendSide == SocketSide.INPUT && type in socketTypes }
 }
 
-/** The first output of this kind that can be linked into a pin of [pin]. */
-internal fun ShaderNodeType.outputFor(pin: ShaderPinType): ShaderOutputSpec? = outputs.firstOrNull { output ->
-    output.type.fixed?.let(pin::accepts) ?: (output.typeOf != null || pin != ShaderPinType.TEXTURE)
+internal fun ShaderGraphNode.outputFor(pin: ShaderPinType, types: ShaderGraphTypes? = null): String? {
+    val kind = ShaderNodeTypes.of(this) ?: return null
+    fun typeOf(output: ShaderOutputSpec) = types?.output(id, output.name) ?: output.type.fixed
+    if (pin.fixed != null) kind.outputs.firstOrNull { typeOf(it) == pin.fixed }?.let { return it.name }
+    return kind.outputs.firstOrNull { output ->
+        typeOf(output)?.let(pin::accepts) ?: (output.typeOf != null || pin.accepts(ShaderType.FLOAT))
+    }?.name ?: ExtendPin.takeIf {
+        extendSide == SocketSide.OUTPUT && (pin.fixed ?: ShaderType.FLOAT) in socketTypes
+    }
 }
 
 /** The translated name of an option, or the option made readable. */

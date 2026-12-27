@@ -9,7 +9,7 @@ import java.nio.file.Path
  *
  * A companion folder sits beside its owning asset file on disk (e.g. `door.prefab.hemeta/` beside
  * `door.prefab`, or `hero.gltf.hemeta/` beside `hero.gltf`) and holds metadata (`index.toml`) and
- * companion sub-assets (`.anim`, `.material`, `.pbr`, etc.) displayed nested under the parent file
+ * companion sub-assets (`.anim`, `.material`, `.post`, etc.) displayed nested under the parent file
  * in the IDE project tree.
  */
 object CompanionMeta {

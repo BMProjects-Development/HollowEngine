@@ -12,7 +12,7 @@ import org.lwjgl.opengl.GL20.glGetAttribLocation
 import org.lwjgl.opengl.GL20.glGetUniformLocation
 import ru.hollowhorizon.hollowengine.LOGGER
 import ru.hollowhorizon.hollowengine.bridge.client.ShaderSamplers
-import ru.hollowhorizon.hollowengine.client.models.internal.MATERIAL_SAMPLERS
+import ru.hollowhorizon.hollowengine.client.models.internal.rendering.MATERIAL_SAMPLERS
 import ru.hollowhorizon.hollowengine.client.render.shaderpatch.*
 import ru.hollowhorizon.hollowengine.fabric.internal.IrisHelper
 import ru.hollowhorizon.hollowengine.fabric.internal.accessors.IrisRenderingPipelineAccessor
@@ -117,14 +117,15 @@ internal fun ProgramSource.stages(): Map<StageKey, String> = buildMap {
     fragmentSource.ifPresent { put(StageKey(name, ShaderStage.FRAGMENT), it) }
 }
 
-internal fun ProgramSource.withStages(changes: Map<StageKey, String>): ProgramSource {
+internal fun ProgramSource.withStages(changes: Map<StageKey, String>, materialCoverage: Boolean = false): ProgramSource {
     val source = stages() + changes
     fun stage(type: ShaderStage) = source[StageKey(name, type)]
-    val properties = (parent as ProgramSetAccessor).`hollowengine$properties`()
+    val accessor = parent as ProgramSetAccessor
+    val properties = accessor.`hollowengine$properties`()
     return ProgramSource(
         name, stage(ShaderStage.VERTEX), stage(ShaderStage.GEOMETRY), stage(ShaderStage.TESS_CONTROL),
         stage(ShaderStage.TESS_EVALUATION), stage(ShaderStage.FRAGMENT), parent, properties, null,
-    ).withDirectiveOverride(directives)
+    ).withDirectiveOverride(if (materialCoverage) accessor.`hollowengine$materialDirectives`(directives) else directives)
 }
 
 private fun ProgramSet.sources(): ShaderSources {

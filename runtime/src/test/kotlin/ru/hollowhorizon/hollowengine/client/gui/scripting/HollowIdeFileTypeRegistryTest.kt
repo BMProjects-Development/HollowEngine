@@ -98,6 +98,8 @@ class HollowIdeFileTypeRegistryTest {
         assertEquals("vfx", registry.find("assets/demo/vfx/flame.vfx", byteArrayOf())?.id)
         assertEquals("anim", registry.find("assets/demo/animations/laser.anim", byteArrayOf())?.id)
         assertEquals("material", registry.find("assets/demo/materials/fire.material", byteArrayOf())?.id)
+        assertEquals("post", registry.find("assets/demo/materials/wipe.post", byteArrayOf())?.id)
+        assertEquals("shaderfunc", registry.find("assets/demo/materials/flow.shaderfunc", byteArrayOf())?.id)
         assertEquals("text", registry.find("assets/demo/other.json", "{}".toByteArray())?.id)
         assertEquals("text", registry.find("scripts/example.kts", "println(1)".toByteArray())?.id)
         assertNull(registry.find("unknown.bin", ByteArray(64) { 0 }))

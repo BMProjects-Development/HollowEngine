@@ -1,9 +1,8 @@
 package ru.hollowhorizon.hollowengine.client.ui.ide.files.scene
 
 import androidx.compose.runtime.*
-import ru.hollowhorizon.hollowengine.client.shadergraph.ShaderGraph
-import ru.hollowhorizon.hollowengine.client.shadergraph.ShaderMaterials
 import ru.hollowhorizon.hollowengine.client.shadergraph.ShaderTarget
+import ru.hollowhorizon.hollowengine.client.shadergraph.ShaderMaterials
 import ru.hollowhorizon.hollowengine.client.utils.lang
 import ru.hollowhorizon.hollowengine.client.ui.*
 import ru.hollowhorizon.hollowengine.client.ui.style.UiFilterPresets
@@ -44,7 +43,7 @@ internal fun UiFilterEffect.resetParameters(): UiFilterEffect =
 
 internal fun UiFilterEffect.displayName(): String =
     ShaderMaterials.read(graphPath)?.filterLabel?.takeIf(String::isNotBlank)?.lang
-        ?: graphPath.substringAfterLast('/').removeSuffix(ShaderGraph.EXTENSION).ifBlank { surfaceText("graph") }
+        ?: graphPath.substringAfterLast('/').removeSuffix(ShaderTarget.POST.extension).ifBlank { surfaceText("graph") }
 
 @Composable
 private fun FilterSample(effect: UiFilterEffect) {
@@ -71,7 +70,7 @@ internal fun FilterSection(state: SceneEditorState, node: SceneObject, id: UUID,
         set(if (next is UiFilterEffect.Shader && value is UiFilterEffect.Shader) value.copy(name = path) else next)
     }
     val choices = if (!open) emptyList() else ShaderMaterials.graphs.entries.asSequence()
-        .filter { (path, graph) -> graph.target == ShaderTarget.POST && graph.filterLabel.isNotBlank() &&
+        .filter { (path, graph) -> graph.filterLabel.isNotBlank() && ShaderMaterials.supportsUi(path) &&
             (!filter[UiFilter::backdrop] || UiFilterPresets.supportsBackdrop(path)) }
         .map { UiFilterPresets.create(it.key) }
         .sortedBy { it.displayName() }

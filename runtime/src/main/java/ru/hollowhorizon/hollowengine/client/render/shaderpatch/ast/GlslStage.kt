@@ -10,7 +10,7 @@ import io.github.douira.glsl_transformer.ast.node.type.struct.StructSpecifier
 import io.github.douira.glsl_transformer.ast.print.ASTPrinter
 
 /** Use BEFORE_GLOBALS for symbols referenced in host initializers. Modules may depend on host globals by default. */
-enum class GlslPlacement { BEFORE_GLOBALS, BEFORE_FUNCTIONS }
+enum class GlslPlacement { BEFORE_GLOBALS, BEFORE_FUNCTIONS, BEFORE_MAIN }
 
 /** One preprocessed translation unit. All edits target the original tree until [print] seals the stage. */
 class GlslStage private constructor(edits: GlslEdits) : GlslScope(edits, edits.unit) {

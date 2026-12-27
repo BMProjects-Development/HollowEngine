@@ -1,0 +1,247 @@
+package ru.hollowhorizon.hollowengine.client.models.internal.rendering
+
+import com.mojang.blaze3d.platform.GlStateManager
+import com.mojang.blaze3d.systems.RenderSystem
+import net.minecraft.client.renderer.GameRenderer
+import org.joml.Matrix3f
+import org.joml.Matrix4f
+import org.joml.Matrix4fc
+import org.lwjgl.opengl.GL33
+import ru.hollowhorizon.hollowengine.client.models.internal.*
+import ru.hollowhorizon.hollowengine.client.models.internal.v2.MeshSurface
+import ru.hollowhorizon.hollowengine.client.render.shaderpatch.ShaderVariants
+import ru.hollowhorizon.hollowengine.client.utils.InstancingEntityInfo
+import ru.hollowhorizon.hollowengine.client.utils.instancingBackend
+import ru.hollowhorizon.hollowengine.client.utils.instancingEntityInfo
+import ru.hollowhorizon.hollowengine.client.utils.math.copyTo
+import ru.hollowhorizon.hollowengine.client.utils.shouldOverrideShaders
+import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
+import ru.hollowhorizon.hollowengine.fabric.internal.IrisHelper
+import java.util.IdentityHashMap
+
+/** The entity frame may be gone by the time the view flushes translucent geometry. */
+internal class MeshPose(surface: MeshSurface) {
+    val primitive = surface.primitive
+    val weights = surface.morphWeights.let { if (it.isEmpty()) it else it.copyOf() }
+
+    // SkinPose transposes the joint matrices for the GPU. Preserve their row order in the snapshot.
+    val joints = if (!primitive.hasSkinning) null else {
+        val matrices = surface.skinMatrices()
+        val data = FloatArray(matrices.size * 16)
+        var i = 0
+        for (m in matrices) {
+            data[i++] = m.m00; data[i++] = m.m01; data[i++] = m.m02; data[i++] = m.m03
+            data[i++] = m.m10; data[i++] = m.m11; data[i++] = m.m12; data[i++] = m.m13
+            data[i++] = m.m20; data[i++] = m.m21; data[i++] = m.m22; data[i++] = m.m23
+            data[i++] = m.m30; data[i++] = m.m31; data[i++] = m.m32; data[i++] = m.m33
+        }
+        data
+    }
+}
+
+internal class ModelDraw(
+    val primitive: Primitive,
+    val material: PbrMaterial,
+    val modelView: Matrix4f,
+    val normal: Matrix3f,
+    val light: Int,
+    val overlay: Int,
+    val entity: InstancingEntityInfo,
+    val pose: MeshPose?,
+)
+
+/** Positive depth along the camera's forward axis, measured at the primitive's local bounds center. */
+internal fun modelDepth(transform: Matrix4fc, center: Vec3f): Float =
+    -(transform.m02() * center.x + transform.m12() * center.y + transform.m22() * center.z + transform.m32())
+
+/** Preserve depth order across both backends. Equal keys can batch only within a contiguous run. */
+internal inline fun <T, K> drawBackToFront(
+    items: MutableList<T>, crossinline depth: (T) -> Float, key: (T) -> K, draw: (K, List<T>) -> Unit,
+) {
+    items.sortByDescending { depth(it) }
+    var start = 0
+    while (start < items.size) {
+        val group = key(items[start])
+        var end = start + 1
+        while (end < items.size && key(items[end]) == group) end++
+        draw(group, items.subList(start, end))
+        start = end
+    }
+}
+
+/** Per-view queue. A preview uses the same ordering and flushes before its render target is released. */
+internal class ModelDrawQueue {
+    private sealed interface Layer {
+        val depth: Float
+        val key: StaticBatchKey?
+    }
+
+    private class Instanced(
+        override val depth: Float, override val key: StaticBatchKey, val instance: StaticInstance,
+    ) : Layer
+
+    private class Single(val draw: ModelDraw) : Layer {
+        override val depth = modelDepth(draw.modelView, draw.primitive.localBounds?.center ?: Vec3f.ZERO)
+        override val key: StaticBatchKey? get() = null
+    }
+
+    private val opaque = linkedMapOf<StaticBatchKey, MutableList<StaticInstance>>()
+    private val standalone = arrayListOf<ModelDraw>()
+    private val layers = arrayListOf<Layer>()
+    private val poses = IdentityHashMap<MeshSurface, MeshPose>()
+    private val deformations = DeformationBatch()
+    private val retained = mutableSetOf<KeptSlots>()
+    private val node = Matrix4f()
+    private val transform = Matrix4f()
+
+    fun submit(instance: StaticInstance, slots: KeptSlots) {
+        if (retained.add(slots)) slots.readers++
+        if (instance.material.isTranslucent) {
+            for (slot in instance.part.slots) if (instance.isDrawn(slot)) submitSlot(instance, slot)
+        } else submitSlot(instance, null)
+    }
+
+    private fun submitSlot(instance: StaticInstance, selected: StaticSlot?) {
+        val key = StaticBatchKey(instance.part, instance.material, selected)
+        if (!instance.material.isTranslucent) {
+            opaque.getOrPut(key) { ArrayList() }.add(instance)
+            return
+        }
+        val slot = checkNotNull(selected)
+        node.set(instance.slotMatrices, instance.matrixOffset(slot))
+        instance.modelView.mul(node, transform)
+        val depth = modelDepth(transform, slot.primitive.localBounds?.center ?: Vec3f.ZERO)
+        layers += Instanced(depth, key, instance)
+    }
+
+    fun submit(surface: MeshSurface, sceneToView: Matrix4fc, light: Int, params: ModelRenderParams) {
+        val material = surface.material.forDraw(params.opacity, params.wireframe)
+        val currentView = RenderSystem.getModelViewMatrix()
+        val model = surface.matrix.copyTo(node)
+        val modelView = Matrix4f(currentView).mul(sceneToView)
+        val modelNormal = normalMatrixOf(sceneToView)
+        surface.sharedSlot?.let { source ->
+            val geometry = checkNotNull(source.model.staticGeometry)
+            val slot = checkNotNull(geometry.slotOf(source.nodeIndex, surface.primitive))
+            val matrix = FloatArray(StaticInstance.MATRIX_FLOATS)
+            model.get(matrix)
+            submitSlot(StaticInstance(
+                geometry.parts[slot.partIndex], material, modelView, modelNormal, normalMatrixOf(currentView),
+                matrix, booleanArrayOf(true), params.overlay, material.packedLight(light), instancingEntityInfo, slot.local,
+            ), slot)
+            return
+        }
+        modelView.mul(model)
+        modelNormal.mul(normalMatrixOf(model))
+        val normal = if (IrisHelper.isShadowRendering() || shouldOverrideShaders()) {
+            normalMatrixOf(currentView).mul(modelNormal)
+        } else modelNormal
+        val pose = if (surface.primitive.isDynamic) poses.getOrPut(surface) { MeshPose(surface) } else null
+        val draw = ModelDraw(surface.primitive, material, modelView, normal, light, params.overlay, instancingEntityInfo, pose)
+        if (material.isTranslucent) layers += Single(draw) else standalone += draw
+    }
+
+    fun flush() {
+        if (opaque.isEmpty() && standalone.isEmpty() && layers.isEmpty()) return
+        try {
+            withModelRenderState {
+                if (opaque.isNotEmpty()) instancingBackend.draw(opaque.toList(), translucent = false)
+                drawStandalone(standalone, translucent = false)
+                if (layers.isEmpty()) return@withModelRenderState
+                val groups = arrayListOf<Pair<StaticBatchKey, List<StaticInstance>>>()
+                fun drawStatic() {
+                    if (groups.isEmpty()) return
+                    instancingBackend.draw(groups, translucent = true)
+                    groups.clear()
+                }
+                drawBackToFront(layers, Layer::depth, Layer::key) { key, run ->
+                    if (key == null) {
+                        drawStatic()
+                        drawStandalone(run.map { (it as Single).draw }, translucent = true)
+                    } else {
+                        groups += key to run.map { (it as Instanced).instance }
+                    }
+                }
+                drawStatic()
+            }
+        } finally {
+            clear()
+        }
+    }
+
+    private fun drawStandalone(draws: List<ModelDraw>, translucent: Boolean) {
+        if (draws.isEmpty()) return
+        val state = if (translucent) translucentShaderState() else opaqueShaderState()
+        var start = 0
+        while (start < draws.size) {
+            val first = draws[start].material
+            val shader = ShaderVariants.model(first, instanced = false)?.shader
+                ?: if (translucent && shouldOverrideShaders() && !IrisHelper.isShadowRendering()) {
+                    GameRenderer.getRendertypeEntityTranslucentShader() ?: SHADER
+                } else SHADER
+            var end = start
+            while (end < draws.size) {
+                val draw = draws[end]
+                if (draw.material.surface.graph != first.surface.graph || !deformations.include(draw.pose)) break
+                end++
+            }
+            deformations.prepare()
+            drawWithShader(shader, state) {
+                for (i in start until end) {
+                    val draw = draws[i]
+                    draw.primitive.standaloneRenderer().draw(draw)
+                }
+            }
+            start = end
+        }
+    }
+
+    fun clear() {
+        for (slots in retained) slots.readers--
+        retained.clear()
+        opaque.clear()
+        standalone.clear()
+        layers.clear()
+        poses.clear()
+        deformations.clear()
+    }
+}
+
+/** A dynamic primitive owns one transform feedback destination shared by all instances of its model. */
+internal class DeformationBatch {
+    private val pending = IdentityHashMap<Primitive, MeshPose>()
+    private val prepared = IdentityHashMap<Primitive, MeshPose>()
+
+    fun include(pose: MeshPose?): Boolean {
+        if (pose == null) return true
+        val current = pending.putIfAbsent(pose.primitive, pose)
+        return current == null || current === pose
+    }
+
+    fun consume(deform: (MeshPose) -> Unit) {
+        for ((primitive, pose) in pending) {
+            if (prepared[primitive] !== pose) {
+                deform(pose)
+                prepared[primitive] = pose
+            }
+        }
+        pending.clear()
+    }
+
+    fun prepare() {
+        if (pending.isEmpty()) return
+        val active = GlStateManager._getActiveTexture()
+        try {
+            consume { it.primitive.standaloneRenderer().deform(it) }
+        } finally {
+            GL33.glBindBuffer(GL33.GL_TEXTURE_BUFFER, 0)
+            GL33.glDisable(GL33.GL_RASTERIZER_DISCARD)
+            GL33.glActiveTexture(active)
+        }
+    }
+
+    fun clear() {
+        pending.clear()
+        prepared.clear()
+    }
+}

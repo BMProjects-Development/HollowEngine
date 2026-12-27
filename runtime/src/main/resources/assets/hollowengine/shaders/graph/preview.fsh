@@ -11,6 +11,7 @@ uniform sampler2D PreviewScene;
 uniform sampler2D PreviewDepth;
 uniform int PreviewNode;
 uniform float PreviewTime;
+uniform float sg_baseCutoff;
 // 1 on the flat quad, where the view looks straight at the surface.
 uniform float PreviewFlat;
 // 1 for a post effect: the quad is the screen.
@@ -143,5 +144,13 @@ void main() {
         sg_node_position = sg_screen_position(vec2(0.75, 0.3));
     }
 
+    vec4 sg_sample = texture(Sampler0, sg_texture_uv);
+    //#baseColor
+    float sg_baseAlpha = sg_sample.a;
+    vec3 sg_baseNormal = vec3(0.0, 0.0, 1.0);
+    float sg_baseRoughness = 0.5;
+    float sg_baseMetallic = 0.0;
+    float sg_baseOcclusion = 1.0;
+    vec3 sg_baseEmission = vec3(0.0);
     //#preview
 }

@@ -35,6 +35,7 @@ import ru.hollowhorizon.hollowengine.common.models.AnimatorComponent
 import ru.hollowhorizon.hollowengine.common.models.BuiltInMeshIds
 import ru.hollowhorizon.hollowengine.common.models.ClipAnimationLayerSpec
 import ru.hollowhorizon.hollowengine.common.models.ComponentFields
+import ru.hollowhorizon.hollowengine.common.models.MaterialBlend
 import ru.hollowhorizon.hollowengine.common.models.Mesh
 import ru.hollowhorizon.hollowengine.common.models.SharedAssetsReload
 import ru.hollowhorizon.hollowengine.common.utils.math.TrsTransformF
@@ -375,7 +376,7 @@ class VfxFormatTests {
 
         val flamePlane = flame.create("Flame Plane")
         val planeSpec = VfxPlaneSpec(
-            material = VfxMaterialSpec(blend = VfxBlend.ADDITIVE, uv = VfxUvRect(0f, 0f, 0.5f, 0.5f)),
+            material = VfxMaterialSpec(blend = MaterialBlend.ADDITIVE, uv = VfxUvRect(0f, 0f, 0.5f, 0.5f)),
             particle = VfxAppearance(
                 size = VfxVec3Value(
                     VfxValue.OverTime(

@@ -4,6 +4,7 @@ import net.minecraft.client.Minecraft
 import net.minecraft.resources.ResourceLocation
 import ru.hollowhorizon.hollowengine.client.models.internal.manager.AnimatorAssets
 import ru.hollowhorizon.hollowengine.client.models.internal.manager.HollowModelManager
+import ru.hollowhorizon.hollowengine.client.shadergraph.ShaderTarget
 import ru.hollowhorizon.hollowengine.client.sounds.SoundDecoders
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.bytes
 import ru.hollowhorizon.hollowengine.client.vfx.VfxAssets
@@ -29,8 +30,7 @@ import ru.hollowhorizon.hollowengine.common.vfx.VfxFormat
  */
 internal fun registerBuiltinEditorAssetTypes() {
     EditorAssetRegistry.register(ModelAssetType)
-    EditorAssetRegistry.register(SimpleEditorAssetType("material", listOf("material"),
-        resourceRoots = listOf("materials"), supportsVirtualResourceOpen = true))
+    for (target in ShaderTarget.entries) EditorAssetRegistry.register(ShaderGraphAssetType(target))
     EditorAssetRegistry.register(PrefabAssetType)
     EditorAssetRegistry.register(VfxAssetType)
     EditorAssetRegistry.register(AnimationAssetType)

@@ -230,8 +230,8 @@ class WorldObjectSceneTreeTest {
 
     @Test
     fun `nested SceneSource models expand inline with native SceneAddress rows and scoped lookups`() {
-        val matBody = PbrMaterial().apply { name = "body_mat" }
-        val matBlade = PbrMaterial().apply { name = "blade_mat" }
+        val matBody = PbrMaterial(name = "body_mat")
+        val matBlade = PbrMaterial(name = "blade_mat")
         val bodyMesh = AssetMesh(listOf(Primitive(material = matBody)), floatArrayOf())
         val bladeMesh = AssetMesh(listOf(Primitive(material = matBlade)), floatArrayOf())
         val asset1 = AssetModel(

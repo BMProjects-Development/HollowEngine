@@ -57,7 +57,7 @@ object IconHelper {
         listOf(".prefab") to "prefab",
         listOf(".cut") to "cutscene",
         listOf(".anim") to "anim",
-        listOf(".material") to "shader",
+        listOf(".material", ".post", ".shaderfunc") to "shader",
         listOf(".animator") to "animator",
         listOf(".story") to "story",
         listOf(".hss") to "style",

@@ -1,10 +1,7 @@
 package ru.hollowhorizon.hollowengine.client.scene
 
 import org.joml.Matrix4f
-import ru.hollowhorizon.hollowengine.client.models.internal.ModelTexture
 import ru.hollowhorizon.hollowengine.client.models.internal.NodeDefinition
-import ru.hollowhorizon.hollowengine.client.models.internal.PbrMaterial
-import ru.hollowhorizon.hollowengine.client.models.internal.manager.PbrMaterials
 import ru.hollowhorizon.hollowengine.client.models.internal.rendering.BuiltInMeshData
 import ru.hollowhorizon.hollowengine.client.models.internal.rendering.BuiltInMeshes
 import ru.hollowhorizon.hollowengine.client.models.internal.rendering.modelMeshesOrNull
@@ -16,7 +13,12 @@ import ru.hollowhorizon.hollowengine.client.vfx.render.meshesOrNull
 import ru.hollowhorizon.hollowengine.common.scene.ComponentRegistry
 import ru.hollowhorizon.hollowengine.common.scene.Scene
 import ru.hollowhorizon.hollowengine.common.models.BuiltInMeshIds
+import ru.hollowhorizon.hollowengine.common.models.MaterialInstance
 import ru.hollowhorizon.hollowengine.common.models.MaterialRef
+import ru.hollowhorizon.hollowengine.common.models.MaterialSpec
+import ru.hollowhorizon.hollowengine.common.models.MaterialState
+import ru.hollowhorizon.hollowengine.common.scene.componentAddressOf
+import ru.hollowhorizon.hollowengine.common.scene.TestComponentTypes
 import ru.hollowhorizon.hollowengine.common.models.Mesh
 import ru.hollowhorizon.hollowengine.common.models.MeshGeometry
 import ru.hollowhorizon.hollowengine.common.models.ProceduralMeshRegistry
@@ -73,7 +75,7 @@ class SceneMeshTest {
 
                     val tint = Color(1f, 0f, 0f, 0.5f)
                     val next = SceneComponentData.encode(
-                        mesh.edited { material = MaterialRef.Inline(color = tint) },
+                        mesh.edited { material = MaterialRef.Inline(MaterialSpec(colors = mapOf("Tint" to tint))) },
                         true,
                         syncOnly = true,
                     )
@@ -126,33 +128,26 @@ class SceneMeshTest {
     }
 
     @Test
-    fun `procedural mesh resolves texture, color, blend and lighting from PbrMaterials`() {
-        val type = "test:scene_mesh_mat".rl
-        val matId = "test:gold".rl
-        ComponentRegistry.register(type, Mesh::class, synced = true)
-        PbrMaterials.register(
-            matId,
-            PbrMaterial(
-                texture = ModelTexture.of("test:textures/gold.png".rl),
-                color = Color.fromHex("#FFAA00"),
-                doubleSided = true,
-                emissive = true,
-            ),
-        )
-        try {
-            val context = ClientSceneContext()
-            Scene(context).use { scene ->
+    fun `procedural mesh resolves the referenced instance and its render settings`() {
+        TestComponentTypes().use { types ->
+            types.register(MaterialInstance::class)
+            types.register("test:scene_mesh_mat".rl, Mesh::class, synced = true)
+            Scene(ClientSceneContext()).use { scene ->
                 val node = scene.create("bar")
-                node.attach(Mesh(BuiltInMeshIds.CUBE, material = MaterialRef.Pbr(matId.toString())))
+                val slot = MaterialInstance("gold", MaterialSpec(
+                    textures = mapOf("Albedo" to "test:textures/gold.png"),
+                    colors = mapOf("Tint" to Color.fromHex("#FFAA00")),
+                    state = MaterialState(cull = false, depthWrite = false),
+                ))
+                node.attach(slot)
+                node.attach(Mesh(BuiltInMeshIds.CUBE, material = MaterialRef.Instance(node.componentAddressOf(slot))))
                 val draw = collect(scene).single()
                 assertEquals("test:textures/gold.png", draw.material.texture)
                 assertEquals(1f, draw.color.r, 0.01f)
                 assertEquals(0f, draw.color.b, 0.01f)
                 assertEquals(false, draw.material.cull)
+                assertEquals(false, draw.material.depthWrite)
             }
-        } finally {
-            PbrMaterials.unregister(matId)
-            ComponentRegistry.unregister(type)
         }
     }
 

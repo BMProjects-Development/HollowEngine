@@ -45,7 +45,7 @@ class UiHierarchyTest : UiSceneFixture() {
             val node = carrier.create("widget")
             node.attach(UiBox())
             val id = UUID.randomUUID()
-            node.attach(UiFilter(material("test:a.material") { float("Speed", 0f) }), id)
+            node.attach(UiFilter(material("test:a.post") { float("Speed", 0f) }), id)
             val clock = requireNotNull(node.componentSet.entry(id)?.clipClock)
             val track = PropertyAnimationTrack(componentId = id, property = "effect.arguments.Speed",
                 curves = listOf(TrackCurve(channel = 0, keys = listOf(CurveKey(value = 2f)))))

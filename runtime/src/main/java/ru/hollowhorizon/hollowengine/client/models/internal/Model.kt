@@ -14,12 +14,14 @@ import ru.hollowhorizon.hollowengine.common.utils.math.Bounds3f
 data class Model(
     val scene: Int,
     val scenes: List<Scene>,
-    val materials: Set<PbrMaterial>,
+    val materials: Collection<PbrMaterial>,
     val animations: List<AnimationClip> = emptyList(),
     val constraints: List<ModelPoseConstraint> = emptyList(),
     val textureContents: List<ModelTexture> = emptyList(),
     val molangDefaults: MolangDefaults = MolangDefaults.EMPTY,
 ) {
+    internal val materialSlots by lazy { ModelMaterialSlots(this) }
+
     /** Clips by name, which is how a layer names the animation it plays. */
     val animationsByName: Map<String, AnimationClip> by lazy { animations.associateBy { it.name } }
 

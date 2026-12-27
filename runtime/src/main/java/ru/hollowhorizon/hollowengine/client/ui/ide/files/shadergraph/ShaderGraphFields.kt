@@ -32,6 +32,7 @@ internal fun OptionField(
     val id = "gn-option-${node.id}-${option.name}"
     when (option.kind) {
         ShaderOptionKind.TOGGLE -> Row(
+            id = id,
             tags = listOf("gn-toggle"),
             modifier = Modifier.size(0.px, UiLength.Auto).grow(1f).alignItems(vertical = UiAlign.CENTER)
                 .input(hoverable = true, clickable = true).onClick { event ->
@@ -65,12 +66,13 @@ internal fun OptionField(
 
         ShaderOptionKind.PROPERTY -> {
             val names = graph.properties.map { it.name }
-            Chip(id, current.ifEmpty { graphText("pick_property") }) { x, y ->
+            val label = graph.property(current)?.label?.ifBlank { current } ?: current.ifEmpty { graphText("pick_property") }
+            Chip(id, label) { x, y ->
                 val items = if (names.isEmpty()) {
                     listOf(UiDropdownItem(graphText("no_properties"), enabled = false))
                 } else {
                     names.map { name ->
-                        UiDropdownItem(name, mark = UiMenuParts.radio(name == current)) {
+                        UiDropdownItem(graph.property(name)?.label?.ifBlank { name } ?: name, mark = UiMenuParts.radio(name == current)) {
                             actions.setOption(node.id, option.name, name)
                         }
                     }

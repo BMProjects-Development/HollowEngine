@@ -27,6 +27,7 @@ class StaticSlot(
     val local: Int,
     val firstIndex: Int,
     val indexCount: Int,
+    val partIndex: Int,
 )
 
 /** The slots a model gives one material: one range of indices, drawn by one call for every instance. */
@@ -75,7 +76,7 @@ class StaticGeometry private constructor(model: Model) {
                 primitive.putVertices(vertexData, local)
                 primitive.putIndices(indexData, baseVertex)
                 baseVertex += primitive.positions?.size ?: 0
-                StaticSlot(node, primitive, allSlots.size, local, firstIndex, indexData.position() - firstIndex)
+                StaticSlot(node, primitive, allSlots.size, local, firstIndex, indexData.position() - firstIndex, allParts.size)
                     .also { allSlots += it; slotsByNode[SlotKey(node, primitive)] = it }
             }
             allParts += StaticPart(this, material, partSlots, partFirstIndex, indexData.position() - partFirstIndex)
@@ -98,33 +99,36 @@ class StaticGeometry private constructor(model: Model) {
      * Splits oversized draws on instance boundaries so gl_InstanceID starts at zero for each upload.
      */
     internal fun drawInstanced(
-        part: StaticPart, material: PbrMaterial, program: ShaderVariantProgram,
+        key: StaticBatchKey, program: ShaderVariantProgram,
         instances: List<StaticInstance>, layout: InstancedShaderLayoutMode,
     ) {
+        val (part, material, slot) = key
         val shader = program.shader
         val inputs = program.bindings
         val binding = bindings.getOrPut(shader) { bind(inputs) }
-        material.bind(MaterialBindContext(shader, binding.colorLocation))
+        material.bind(shader, binding.colorLocation)
 
-        GL33.glUniform1i(inputs.uniformLocation(SLOT_COUNT_UNIFORM), part.slots.size)
+        GL33.glUniform1i(inputs.uniformLocation(SLOT_COUNT_UNIFORM), key.slotCount)
         RenderSystem.glBindVertexArray(binding.vao)
-        val limit = StaticInstanceData.batchLimit(part.slots.size, inputs.maxBufferTexels)
+        val limit = StaticInstanceData.batchLimit(key.slotCount, inputs.maxBufferTexels)
         for (first in instances.indices step limit) {
             val count = minOf(limit, instances.size - first)
-            StaticInstanceData.upload(part, instances, layout, first, count)
+            StaticInstanceData.upload(key, instances, layout, first, count)
             GL33.glDrawElementsInstanced(
-                GL33.GL_TRIANGLES, part.indexCount, GL33.GL_UNSIGNED_INT, part.firstIndex * Int.SIZE_BYTES.toLong(), count,
+                GL33.GL_TRIANGLES, slot?.indexCount ?: part.indexCount, GL33.GL_UNSIGNED_INT,
+                (slot?.firstIndex ?: part.firstIndex) * Int.SIZE_BYTES.toLong(), count,
             )
         }
         RenderSystem.glBindVertexArray(0)
     }
 
     /**
-     * Draws [instances] of [part] slot by slot with a shader that takes one model-view matrix, for when a shader pack
+     * Draws [instances] of a part slot by slot with a shader that takes one model-view matrix, for when a shader pack
      * program could not be made to read the buffer texture.
      */
-    fun drawEach(part: StaticPart, material: PbrMaterial, shader: ShaderInstance, instances: List<StaticInstance>, layout: InstancedShaderLayoutMode) {
-        material.bind(MaterialBindContext(shader, FIXED_COLOR_LOCATION))
+    fun drawEach(key: StaticBatchKey, shader: ShaderInstance, instances: List<StaticInstance>, layout: InstancedShaderLayoutMode) {
+        val (part, material, selected) = key
+        material.bind(shader, FIXED_COLOR_LOCATION)
         RenderSystem.glBindVertexArray(fixedVao())
         val normalUniform = shader.getUniform("NormalMat")
         instances.forEach { instance ->
@@ -133,8 +137,10 @@ class StaticGeometry private constructor(model: Model) {
             if (ENTITY_LOCATION != -1) {
                 GL33.glVertexAttribI3i(ENTITY_LOCATION, instance.entityInfo.entity, instance.entityInfo.blockEntity, instance.entityInfo.item)
             }
-            part.slots.forEach { slot ->
-                if (!instance.drawn[slot.local]) return@forEach
+            val first = selected?.local ?: 0
+            for (index in first until first + key.slotCount) {
+                val slot = part.slots[index]
+                if (!instance.isDrawn(slot)) continue
                 val transform = instance.slotTransform(slot.local, layout)
                 shader.MODEL_VIEW_MATRIX?.set(transform.modelView)
                 shader.MODEL_VIEW_MATRIX?.upload()

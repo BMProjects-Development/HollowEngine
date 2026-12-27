@@ -1,13 +1,19 @@
+import androidx.compose.runtime.SideEffect
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.jupiter.api.Test
 import ru.hollowhorizon.hollowengine.client.models.internal.*
 import ru.hollowhorizon.hollowengine.client.models.internal.Mesh
 import ru.hollowhorizon.hollowengine.client.models.internal.animations.AnimationClip
 import ru.hollowhorizon.hollowengine.client.models.internal.animator.*
-import ru.hollowhorizon.hollowengine.client.models.internal.v2.ModelInstanceMaterials
+import ru.hollowhorizon.hollowengine.common.scene.TestComponentTypes
 import ru.hollowhorizon.hollowengine.client.models.internal.v2.poseChildren
 import ru.hollowhorizon.hollowengine.client.models.renderModelNode
 import ru.hollowhorizon.hollowengine.client.scene.*
+import ru.hollowhorizon.hollowengine.client.ui.HollowUiSurface
+import ru.hollowhorizon.hollowengine.client.ui.inspector.InspectorSelection
+import ru.hollowhorizon.hollowengine.client.ui.inspector.InspectorTarget
+import ru.hollowhorizon.hollowengine.client.ui.inspector.PublishInspector
+import ru.hollowhorizon.hollowengine.client.ui.widgets.ModelViewerInfo
 import ru.hollowhorizon.hollowengine.client.ui.widgets.ModelViewerState
 import ru.hollowhorizon.hollowengine.common.animation.*
 import ru.hollowhorizon.hollowengine.common.scene.ComponentRegistry
@@ -25,11 +31,13 @@ import ru.hollowhorizon.hollowengine.common.scene.Scene as ObjectScene
 
 class ModelInstanceIsolationTests {
     private val meshId = "test:isolation_mesh".rl
+    private val types = TestComponentTypes()
     private var registeredMesh = false
     private var registeredArmature = false
 
     @BeforeTest
     fun setUp() {
+        types.register(MaterialInstance::class)
         if (ComponentRegistry.ofOrNull(MeshComponent::class) == null) {
             ComponentRegistry.register(meshId, MeshComponent::class, synced = true)
             registeredMesh = true
@@ -42,6 +50,7 @@ class ModelInstanceIsolationTests {
 
     @AfterTest
     fun tearDown() {
+        types.close()
         if (registeredArmature) ComponentRegistry.unregister(ModelArmature.TYPE_ID)
         if (registeredMesh) ComponentRegistry.unregister(meshId)
     }
@@ -165,6 +174,86 @@ class ModelInstanceIsolationTests {
         assertTrue(root.isRemoved)
         assertNull(mount.findNode("Root"))
         mount.close()
+    }
+
+    @Test
+    fun `an already open inspector follows model loading and replacement without reselecting it`() {
+        val source = "test:models/inspection.gltf"
+        val flow = MutableStateFlow(Model.EMPTY)
+        val previous = testModelFlowResolver
+        testModelFlowResolver = { path -> flow.takeIf { path == source } }
+        try {
+            val viewer = ModelViewerState(source)
+            viewer.mount.use {
+                HollowUiSurface().use { surface ->
+                    lateinit var shown: ModelViewerInfo
+                    surface.setContent {
+                        val info = viewer.collectInfo()
+                        PublishInspector(source, Unit) {
+                            InspectorTarget(source, source) {
+                                val current = info.value
+                                SideEffect { shown = current }
+                            }
+                        }
+                        InspectorSelection.current?.takeIf { it.id == source }?.content?.invoke()
+                    }
+                    var tick = 0L
+                    fun frames() = repeat(4) { surface.frame(400f, 250f, -1f, -1f, ++tick * 16_000_000L) }
+                    frames()
+                    val target = assertNotNull(InspectorSelection.current)
+                    assertEquals(0, shown.nodeCount)
+                    val material = PbrMaterial()
+                    val primitive = Primitive(
+                        positions = arrayOf(Vec3f.ZERO, Vec3f.X_AXIS, Vec3f.Y_AXIS), material = material,
+                        morphTargets = listOf(emptyMap()), weights = floatArrayOf(0f),
+                    )
+                    val bone = NodeDefinition(0, "root", mutableListOf(), TrsTransformF(), Mesh(listOf(primitive), floatArrayOf(0f)))
+                    flow.value = Model(
+                        0, listOf(Scene(listOf(bone))), setOf(material),
+                        listOf(AnimationClip(name = "idle", nodes = emptyMap(), duration = 1f)),
+                    )
+                    frames()
+                    assertSame(target, InspectorSelection.current)
+                    assertEquals(1, shown.nodeCount)
+                    assertEquals(1, shown.triangles)
+                    assertEquals(1, shown.shapekeys)
+                    assertEquals(listOf("idle"), shown.animations.map { it.name })
+                    flow.value = modelWith(material, floatArrayOf())
+                    frames()
+                    assertSame(flow.value, shown.model)
+                    assertEquals(0, shown.shapekeys)
+                    assertTrue(shown.animations.isEmpty())
+                }
+            }
+        } finally {
+            InspectorSelection.release(source)
+            testModelFlowResolver = previous
+        }
+    }
+
+    @Test
+    fun `retiring a preview releases its old material instances without closing a reopened model`() {
+        val source = "test:models/reopen.gltf"
+        val flow = MutableStateFlow(modelWith(PbrMaterial(name = "skin"), floatArrayOf()))
+        val previous = testModelFlowResolver
+        testModelFlowResolver = { path -> flow.takeIf { path == source } }
+        try {
+            ModelViewerState(source).use { viewer ->
+                val old = viewer.mount.sceneRoot
+                assertTrue(old.components.values.any { it is MaterialInstance })
+                val detached = viewer.detach()
+                assertNull(viewer.mountedRoot)
+                val reopened = viewer.mount.sceneRoot
+                detached.close()
+                assertTrue(old.scene.isClosed)
+                assertNull(ClientModelMount.ofRoot(old))
+                assertSame(viewer.mount, ClientModelMount.ofRoot(reopened))
+                assertTrue(reopened.components.values.any { it is MaterialInstance })
+                assertFalse(reopened.scene.isClosed)
+            }
+        } finally {
+            testModelFlowResolver = previous
+        }
     }
 
     @Test
@@ -322,14 +411,17 @@ class ModelInstanceIsolationTests {
     fun `material changes stay inside one model instance`() {
         val sourceMaterial = PbrMaterial(texture = ModelTexture.of("test:source".rl))
         val model = modelWith(sourceMaterial, floatArrayOf())
-        val first = ModelInstanceMaterials(model)
-        val second = ModelInstanceMaterials(model)
-
-        first.values.single().texture = ModelTexture.of("test:replacement".rl)
-
-        assertNotSame(sourceMaterial, first.values.single())
-        assertEquals(ModelTexture.of("test:source".rl), sourceMaterial.texture)
-        assertEquals(ModelTexture.of("test:source".rl), second.values.single().texture)
+        mountModelFlow(MutableStateFlow(model)).use { first ->
+            mountModelFlow(MutableStateFlow(model)).use { second ->
+                val slot = model.materialSlots.slots.single()
+                val instance = assertIs<MaterialInstance>(first.sceneRoot.component(slot.id))
+                val other = assertIs<MaterialInstance>(second.sceneRoot.component(slot.id))
+                assertNotSame(instance, other)
+                instance.material = instance.material.copy(textures = mapOf("Albedo" to "test:replacement"))
+                assertEquals("test:source", other.material.textures["Albedo"])
+                assertEquals(ModelTexture.of("test:source".rl), sourceMaterial.texture)
+            }
+        }
     }
 
     @Test

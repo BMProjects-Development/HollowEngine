@@ -2,9 +2,12 @@ package ru.hollowhorizon.hollowengine.common.scripting.story.functions.entities
 
 import net.minecraft.world.entity.Entity
 import ru.hollowhorizon.hollowengine.common.attachments.api.sceneObjectOrNull
+import ru.hollowhorizon.hollowengine.common.models.MaterialInstance
 import ru.hollowhorizon.hollowengine.common.models.MaterialRef
+import ru.hollowhorizon.hollowengine.common.models.MaterialSpec
 import ru.hollowhorizon.hollowengine.common.models.Mesh
 import ru.hollowhorizon.hollowengine.common.models.TexturePresets
+import ru.hollowhorizon.hollowengine.common.scene.ComponentConfig
 import ru.hollowhorizon.hollowengine.common.scene.SceneObject
 import ru.hollowhorizon.hollowengine.common.scene.createDefaultComponent
 
@@ -17,38 +20,56 @@ fun cape(player: String? = null): String = TexturePresets.cape(player)
 /** Returns a dynamic player elytra texture preset (`#elytra` for local player, or `#elytra:<player>`). */
 fun elytra(player: String? = null): String = TexturePresets.elytra(player)
 
-/** Replaces [Mesh.material] on active [Mesh] components in this branch (optionally filtered by model slot [slot]). */
-fun SceneObject.setMaterial(material: MaterialRef, slot: String? = null) {
+/** Resolve the authored slot even when a previous override replaced the mesh reference. */
+private fun SceneObject.editMaterials(slot: String?, material: MaterialRef?) {
     if (isRemoved) return
-    for ((id, component) in components) {
-        if (component !is Mesh) continue
-        if (slot != null && (component.material as? MaterialRef.Model)?.name != slot) continue
-        if (component.material != material) component.material = material
+    val replaced = mutableSetOf<MaterialInstance>()
+    fun visit(node: SceneObject) {
+        for ((id, mesh) in node.components) {
+            if (mesh !is Mesh) continue
+            val default = when (val value = node.createDefaultComponent(id)?.data) {
+                is Mesh -> value.material
+                is ComponentConfig -> value[Mesh::material]
+                else -> null
+            }
+            val ref = (default as? MaterialRef.Instance) ?: mesh.material as? MaterialRef.Instance
+            val instance = ref?.target?.resolve<MaterialInstance>(node)
+            if (slot != null && instance?.name != slot) continue
+            val target = instance?.sceneObject
+            if (target != null && target.isInBranch(this@editMaterials) && material !is MaterialRef.Instance) {
+                val original = when (val value = target.createDefaultComponent(instance.componentId)?.data) {
+                    is MaterialInstance -> value.material
+                    is ComponentConfig -> value[MaterialInstance::material]
+                    else -> null
+                }
+                val next = when (material) {
+                    is MaterialRef.Resource -> MaterialSpec(graph = material.id)
+                    is MaterialRef.Inline -> material.material
+                    else -> original
+                }
+                if (next != null) {
+                    if (replaced.add(instance) && instance.material != next) instance.material = next
+                    if (mesh.material != ref) mesh.material = ref
+                    continue
+                }
+            }
+            val next = material ?: default ?: MaterialRef.Default
+            if (mesh.material != next) mesh.material = next
+        }
+        for (child in node.physicalChildren) visit(child)
     }
-    for (child in physicalChildren) child.setMaterial(material, slot)
+    visit(this)
 }
 
-/** Replaces [Mesh.material] on active [Mesh] components inside this entity's scene hierarchy. */
+/** A branch override never mutates a shared instance owned outside that branch. */
+fun SceneObject.setMaterial(material: MaterialRef, slot: String? = null) = editMaterials(slot, material)
+
 fun Entity.setMaterial(material: MaterialRef, slot: String? = null) {
     sceneObjectOrNull?.setMaterial(material, slot)
 }
 
-/** Restores overridden [Mesh.material] values in this branch back to their default materials. */
-fun SceneObject.resetMaterials(slot: String? = null) {
-    if (isRemoved) return
-    for ((id, component) in components) {
-        if (component !is Mesh) continue
-        val defaultMesh = createDefaultComponent(id)?.data as? Mesh
-        val targetMaterial = defaultMesh?.material ?: MaterialRef.Default
-        if (slot != null && (defaultMesh?.material as? MaterialRef.Model)?.name != slot &&
-            (component.material as? MaterialRef.Model)?.name != slot
-        ) continue
-        if (component.material != targetMaterial) component.material = targetMaterial
-    }
-    for (child in physicalChildren) child.resetMaterials(slot)
-}
+fun SceneObject.resetMaterials(slot: String? = null) = editMaterials(slot, null)
 
-/** Restores overridden [Mesh.material] values inside this entity's scene hierarchy. */
 fun Entity.resetMaterials(slot: String? = null) {
     sceneObjectOrNull?.resetMaterials(slot)
 }

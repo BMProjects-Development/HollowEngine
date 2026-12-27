@@ -14,6 +14,7 @@ import ru.hollowhorizon.hollowengine.client.ui.ide.files.vfx.*
 import ru.hollowhorizon.hollowengine.client.ui.inspector.*
 import ru.hollowhorizon.hollowengine.client.utils.lang
 import ru.hollowhorizon.hollowengine.common.events.LogicalSide
+import ru.hollowhorizon.hollowengine.common.models.MaterialInstance
 import ru.hollowhorizon.hollowengine.common.models.poseName
 import ru.hollowhorizon.hollowengine.common.scene.*
 import ru.hollowhorizon.hollowengine.common.utils.math.TrsTransformF
@@ -22,7 +23,14 @@ import ru.hollowhorizon.hollowengine.common.utils.math.eulerDegreesXyz
 import ru.hollowhorizon.hollowengine.common.utils.math.eulerRotationXyz
 import ru.hollowhorizon.hollowengine.common.vfx.*
 
+internal fun Any.materialSlotName(): String? = when (this) {
+    is MaterialInstance -> name
+    is ComponentConfig if isType<MaterialInstance>() -> this[MaterialInstance::name.name] as? String
+    else -> null
+}
+
 internal fun componentLabel(value: Any): String {
+    value.materialSlotName()?.takeIf(String::isNotBlank)?.let { return it }
     val type = ComponentRegistry.typeOf(value)
     return type?.let { ComponentLabels.componentName(it.id, it.codec.descriptor) }
         ?: value::class.simpleName.orEmpty()

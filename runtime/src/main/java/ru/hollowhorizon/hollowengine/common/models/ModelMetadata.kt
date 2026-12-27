@@ -5,6 +5,9 @@ import kotlinx.serialization.Serializable
 import net.minecraft.resources.ResourceLocation
 import net.peanuuutz.tomlkt.Toml
 import ru.hollowhorizon.hollowengine.HollowEngine
+import ru.hollowhorizon.hollowengine.common.events.LogicalSide
+import ru.hollowhorizon.hollowengine.common.files.CompanionMeta
+import ru.hollowhorizon.hollowengine.common.files.EngineAssets
 import ru.hollowhorizon.hollowengine.common.utils.nbt.ForResourceLocation
 
 /**
@@ -35,7 +38,7 @@ data class ModelMetadata(
     val animationController: @Serializable(ForResourceLocation::class) ResourceLocation? = null,
 
     /**
-     * New name for a material of the model, keyed by the name it already has.
+     * Maps a display name to the original material name.
      */
     val materials: Map<String, String> = emptyMap(),
 ) {
@@ -47,6 +50,19 @@ data class ModelMetadata(
         val EMPTY = ModelMetadata()
 
         private val toml = Toml { ignoreUnknownKeys = true }
+
+        fun read(location: ResourceLocation, side: LogicalSide): ModelMetadata =
+            read(location) { EngineAssets.readBytes(it, side) }
+
+        internal fun read(location: ResourceLocation, readBytes: (ResourceLocation) -> ByteArray?): ModelMetadata {
+            for (file in listOf(CompanionMeta.indexLocation(location), CompanionMeta.legacyMetadataLocation(location))) {
+                val bytes = runCatching { readBytes(file) }
+                    .onFailure { HollowEngine.LOGGER.warn("Could not read model metadata '{}'", file, it) }
+                    .getOrNull() ?: continue
+                return parse(bytes.decodeToString(), location.toString())
+            }
+            return EMPTY
+        }
 
         /** Parses [source]; anything unreadable is reported and treated as no metadata at all. */
         fun parse(source: String, name: String): ModelMetadata {

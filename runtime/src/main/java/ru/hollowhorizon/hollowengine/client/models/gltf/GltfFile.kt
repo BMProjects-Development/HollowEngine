@@ -32,25 +32,13 @@ suspend fun loadGltf(location: ResourceLocation, side: LogicalSide = LogicalSide
                     m.buffers.filter { it.uri != null }.map {
                         async {
                             val uri = it.uri!!
-                            val bufferUri = if (uri.startsWith("data:", true)) {
-                                when {
-                                    uri.startsWith("data:application/octet-stream;base64,") -> {
-                                        it.data = Uint8Buffer(Base64.getDecoder().decode(uri.substring(37)))
-                                    }
-
-                                    uri.startsWith("data:image/png;base64,") -> {
-                                        it.data = Uint8Buffer(Base64.getDecoder().decode(uri.substring(22)))
-                                    }
-
-                                    else -> throw IllegalStateException("Unknown data format: $uri")
-                                }
-                                return@async
-                            } else resolveGltfResource(location, uri)
-                            it.data = Uint8Buffer(bufferUri.readModelBytes(side))
+                            val bytes = if (uri.startsWith("data:", true)) decodeGltfDataUri(uri)
+                            else resolveGltfResource(location, uri).readModelBytes(side)
+                            it.data = Uint8Buffer(bytes)
                         }
                     }.awaitAll()
                     m.images.filter { it.uri != null }.forEach {
-                        if (it.uri?.startsWith("data:") == false) {
+                        if (it.uri?.startsWith("data:", true) == false) {
                             it.uri = resolveGltfResource(location, it.uri!!).toString()
                         }
                     }
@@ -62,6 +50,14 @@ suspend fun loadGltf(location: ResourceLocation, side: LogicalSide = LogicalSide
     } catch (t: Throwable) {
         Result.failure(t)
     }
+}
+
+internal fun decodeGltfDataUri(uri: String): ByteArray {
+    val comma = uri.indexOf(',')
+    require(uri.startsWith("data:", true) && comma >= 5 && uri.substring(5, comma).endsWith(";base64", true)) {
+        "Expected a Base64-encoded glTF data URI"
+    }
+    return Base64.getDecoder().decode(uri.substring(comma + 1))
 }
 
 /** Resolves a relative glTF URI against the model folder; resource paths may not contain `..` segments. */

@@ -3,10 +3,16 @@ package ru.hollowhorizon.hollowengine.client.render.shaderpatch.ast
 import io.github.douira.glsl_transformer.ast.node.abstract_node.ASTNode
 import io.github.douira.glsl_transformer.ast.node.declaration.TypeAndInitDeclaration
 import io.github.douira.glsl_transformer.ast.node.expression.Expression
+import io.github.douira.glsl_transformer.ast.node.expression.LiteralExpression
 import io.github.douira.glsl_transformer.ast.node.expression.ReferenceExpression
+import io.github.douira.glsl_transformer.ast.node.expression.binary.AssignmentExpression
+import io.github.douira.glsl_transformer.ast.node.expression.binary.GreaterThanExpression
+import io.github.douira.glsl_transformer.ast.node.expression.binary.MultiplicationExpression
 import io.github.douira.glsl_transformer.ast.node.expression.unary.FunctionCallExpression
 import io.github.douira.glsl_transformer.ast.node.expression.unary.GroupingExpression
+import io.github.douira.glsl_transformer.ast.node.expression.unary.MemberAccessExpression
 import io.github.douira.glsl_transformer.ast.node.external_declaration.FunctionDefinition
+import io.github.douira.glsl_transformer.ast.node.statement.selection.SelectionStatement
 import io.github.douira.glsl_transformer.ast.node.statement.terminal.DeclarationStatement
 import io.github.douira.glsl_transformer.ast.node.type.initializer.ExpressionInitializer
 import io.github.douira.glsl_transformer.ast.print.ASTPrinter
@@ -28,6 +34,27 @@ abstract class GlslScope internal constructor(
     fun references(name: String): List<GlslExpression> = edits.references[name].orEmpty()
         .filter { it.hasAncestor(scope) }
         .map { GlslExpression(edits, it) }
+
+    /** Right-hand sides of direct writes to the variable or a named member, excluding compound assignments. */
+    fun assignmentValues(name: String, member: String? = null): List<GlslExpression> =
+        edits.references[name].orEmpty().mapNotNull { reference ->
+            if (!reference.hasAncestor(scope)) return@mapNotNull null
+            val left = if (member == null) reference else {
+                val access = reference.parent as? MemberAccessExpression ?: return@mapNotNull null
+                if (access.member.name != member) return@mapNotNull null
+                access
+            }
+            val assignment = left.parent as? AssignmentExpression ?: return@mapNotNull null
+            if (assignment.left !== left) return@mapNotNull null
+            GlslExpression(edits, assignment.right)
+        }
+
+    fun products(left: String, right: String): List<GlslExpression> = edits.references[left].orEmpty().mapNotNull { ref ->
+        if (!ref.hasAncestor(scope)) return@mapNotNull null
+        val product = ref.parent as? MultiplicationExpression ?: return@mapNotNull null
+        if (product.left !== ref || (product.right as? ReferenceExpression)?.identifier?.name != right) return@mapNotNull null
+        GlslExpression(edits, product)
+    }
 
     fun replaceReferences(name: String, expression: String): Int {
         val references = references(name)
@@ -67,6 +94,9 @@ class GlslFunction internal constructor(
 
     fun prepend(code: String) = edits.insert(definition.body, 0, code)
 
+    /** Replace a complete entry point only when the patch owns that function. */
+    fun body(code: String) = edits.body(definition, code)
+
     fun append(code: String) = edits.insert(definition.body, definition.body.statements.size, code)
 }
 
@@ -81,11 +111,34 @@ open class GlslExpression internal constructor(
             return (value as? ReferenceExpression)?.identifier?.name
         }
 
+    fun isMember(variable: String, member: String): Boolean {
+        val access = expression as? MemberAccessExpression ?: return false
+        return access.member.name == member && (access.operand as? ReferenceExpression)?.identifier?.name == variable
+    }
+
+    /** Direct comparisons in enclosing true branches. Compound guards must be handled explicitly. */
+    fun thresholds(): List<GlslThreshold> = buildList {
+        var child: ASTNode = expression
+        while (true) {
+            val parent = child.parent ?: break
+            if (parent is SelectionStatement && parent.ifTrue === child) {
+                val test = parent.condition as? GreaterThanExpression
+                val bound = test?.right as? LiteralExpression
+                if (test != null && bound != null && bound.isFloatingPoint) {
+                    add(GlslThreshold(GlslExpression(edits, test), GlslExpression(edits, test.left), bound.floating))
+                }
+            }
+            child = parent
+        }
+    }
+
     fun replace(expression: String) = edits.replace(this.expression, expression)
 
     fun before(code: String) = edits.insertAtStatement(expression, code, after = false)
     fun after(code: String) = edits.insertAtStatement(expression, code, after = true)
 }
+
+class GlslThreshold internal constructor(val condition: GlslExpression, val value: GlslExpression, val minimum: Double)
 
 class GlslCall internal constructor(
     edits: GlslEdits,

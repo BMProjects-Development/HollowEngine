@@ -61,8 +61,7 @@ object ShaderGraphPrograms {
     /** The uniform or sampler each property of a graph becomes. */
     fun propertyUniforms(properties: List<ShaderGraphProperty>): List<ShaderGraphUniform> =
         properties.filter { it.type.isVector }.map { property ->
-            val defaults = (0 until property.type.width).map { property.default.getOrElse(it) { property.default.lastOrNull() ?: 0f } }
-            ShaderGraphUniform(propertyUniform(property.name), "float", defaults)
+            ShaderGraphUniform(propertyUniform(property.name), "float", property.defaults())
         }
 
     fun propertySamplers(properties: List<ShaderGraphProperty>): List<String> =

@@ -8,6 +8,7 @@ import ru.hollowhorizon.hollowengine.api.schema.SchemaCopyable
 import ru.hollowhorizon.hollowengine.api.Registerable
 import ru.hollowhorizon.hollowengine.api.Syncable
 import ru.hollowhorizon.hollowengine.client.models.internal.v2.ClientMesh
+import ru.hollowhorizon.hollowengine.common.animation.ClipTimed
 import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorIcon
 import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorName
 import ru.hollowhorizon.hollowengine.common.events.LogicalSide
@@ -122,7 +123,7 @@ open class Mesh(
     var source: MeshSource = MeshSource.Procedural(),
     @EditorName("hollowengine.gui.scene_mesh.material")
     var material: MaterialRef = MaterialRef.Default,
-) : Component(), Bounded {
+) : Component(), Bounded, ClipTimed {
     /** When set, supplies the material's base color texture. */
     var surface: UiSurface? by componentRef()
 
