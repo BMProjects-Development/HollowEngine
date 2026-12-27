@@ -2,10 +2,26 @@ package ru.hollowhorizon.hollowengine.common.scene
 
 import net.minecraft.nbt.CompoundTag
 import net.minecraft.resources.ResourceLocation
+import ru.hollowhorizon.hollowengine.common.events.ServerEvent
+import ru.hollowhorizon.hollowengine.common.events.factory.EventHandler
 import ru.hollowhorizon.hollowengine.common.models.modelSource
 import ru.hollowhorizon.hollowengine.common.scene.pose.poseEngineOrNull
 import ru.hollowhorizon.hollowengine.common.utils.math.TrsTransformF
 import java.util.UUID
+
+/**
+ * A scene resource was mounted on the logical server, before restoring persistent component
+ * state and starting component lifecycles. [owner] is the mounted object or scene, while
+ * [stateOwner] identifies the placement whose pending state is supplied by [state].
+ */
+class SceneSourceMountedEvent(
+    val owner: ComponentOwner,
+    val source: SceneSource,
+    val stateOwner: ComponentOwner,
+    val state: CompoundTag?,
+) : ServerEvent {
+    companion object : EventHandler<SceneSourceMountedEvent>()
+}
 
 /**
  * Mount-root state for a [SceneObject] that references an external prefab or model asset.
@@ -217,7 +233,9 @@ internal fun SceneObject.mountSceneSource() {
         if (reload) PrefabOverrides.retainSourceOverrides(this)
         PrefabOpApplier.mount(this, evaluated)
         scene.extensionOrNull<SceneWorldState>()?.requestRestore(this)
-        if (reload) generateSequence(this) { it.parent }.last().let { it.worldVariant?.applyPatches(it) }
+        val batch = scene.extensionOrNull<ComponentLoad>()
+        if (reload || sourceReady) batch?.patchVariant(placementRoot())
+        batch?.sourceMounted(this, current, evaluated)
     }
 }
 
@@ -360,7 +378,10 @@ fun Scene.setSceneSource(source: SceneSource?) {
         PrefabOpApplier.mountScene(this, next ?: EvaluatedPrefab(EvaluatedNode(), emptyList(), emptySet(), false))
         if (source != sceneSource) extensionOrNull<SceneWorldState>()?.linkedOverrides = CompoundTag()
         prefabMount.source = source
-        if (source != null) extensionOrNull<SceneWorldState>()?.ownerVariant?.mountOwner(this)
+        if (source != null) {
+            extensionOrNull<SceneWorldState>()?.ownerVariant?.mountOwner(this)
+            extensionOrNull<ComponentLoad>()?.sourceMounted(this, source, requireNotNull(next))
+        }
         prefabMount.problem = null
         hierarchyChanged(true)
     }
@@ -382,5 +403,6 @@ internal fun Scene.reloadSceneSource() {
             state.ownerVariant?.mountOwner(this)
             extensionOrNull<ComponentLoad>()?.restoreWorld(this)
         }
+        extensionOrNull<ComponentLoad>()?.sourceMounted(this, source, asset)
     }
 }

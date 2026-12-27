@@ -1,6 +1,7 @@
 package ru.hollowhorizon.hollowengine.common.scene
 
 import net.minecraft.nbt.CompoundTag
+import ru.hollowhorizon.hollowengine.common.events.LogicalSide
 
 /** Nested prefab mounts and component packets join the current branch load. */
 internal fun Scene.loadComponents(block: () -> Unit) {
@@ -24,6 +25,8 @@ internal class ComponentLoad {
     private val sections = linkedMapOf<Component, CompoundTag>()
 
     private val placements = linkedSetOf<ComponentOwner>()
+    private val variantRoots = linkedSetOf<SceneObject>()
+    private val mounts = linkedMapOf<ComponentOwner, SceneSource>()
     private val scopes = linkedMapOf<ComponentOwner, Boolean>()
 
     fun scopeChanged(owner: ComponentOwner, recursive: Boolean) {
@@ -34,9 +37,42 @@ internal class ComponentLoad {
         placements.add(root)
     }
 
+    /** Apply authored variant patches once, after all nested sources and structure are present. */
+    fun patchVariant(root: SceneObject) {
+        if (root.worldVariant == null) return
+        if (!root.scene.context.runsLifecycles) root.worldVariant?.applyPatches(root)
+        else variantRoots += root
+    }
+
+    fun sourceMounted(owner: ComponentOwner, source: SceneSource, evaluated: EvaluatedPrefab) {
+        if (owner.scene.context.side != LogicalSide.SERVER || evaluated.pending ||
+            evaluated.diagnostics.any { it.op == null }) return
+        mounts[owner] = source
+    }
+
     fun prepare(scene: Scene) {
-        val state = scene.extensionOrNull<SceneWorldState>() ?: return
-        for (root in placements) state.restore(root, this)
+        while (true) {
+            val root = variantRoots.firstOrNull()
+            if (root != null) {
+                variantRoots.remove(root)
+                if (!root.isRemoved) root.worldVariant?.applyPatches(root)
+                continue
+            }
+            val (owner, source) = mounts.entries.firstOrNull() ?: break
+            mounts.remove(owner)
+            if (owner.isRemoved) continue
+            val current = when (owner) {
+                is SceneObject -> owner.sceneSource.takeIf { owner.sourceReady }
+                is Scene -> owner.sceneSource.takeIf { owner.prefabMount.sourceReady }
+                else -> null
+            }
+            if (current != source) continue
+            val stateOwner = (owner as? SceneObject)?.placementRoot() ?: owner
+            val state = scene.extensionOrNull<SceneWorldState>()
+            SceneSourceMountedEvent.post(SceneSourceMountedEvent(owner, source, stateOwner, state?.pendingState(stateOwner)))
+        }
+        val state = scene.extensionOrNull<SceneWorldState>()
+        if (state != null) for (root in placements) state.restore(root, this)
     }
 
     fun stage(entry: ComponentEntry) {

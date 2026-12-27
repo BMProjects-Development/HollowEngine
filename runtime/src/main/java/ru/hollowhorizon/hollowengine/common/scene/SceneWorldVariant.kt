@@ -59,7 +59,7 @@ internal class SceneWorldVariant private constructor(val id: String, val documen
         root.setSceneSource(prefab.base?.let(::SceneSource))
         val structure = prefab.ops.filterNot { it is PrefabOp.SetComponent && it.component.getBoolean("patch") }
         ScenePrefab.of(ops = structure).applyTo(root, syncOnly = false, preserveIds = true)
-        applyPatches(root)
+        requireNotNull(root.scene.extensionOrNull<ComponentLoad>()).patchVariant(root)
     }
 
     fun applyPatches(root: SceneObject) {

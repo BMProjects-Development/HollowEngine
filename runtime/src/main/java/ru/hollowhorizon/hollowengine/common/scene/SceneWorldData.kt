@@ -242,6 +242,9 @@ internal class SceneWorldState {
 
     fun unresolved(root: ComponentOwner): CompoundTag? = pending[root]?.copy()
 
+    /** Borrowed only for a synchronous SceneSourceMountedEvent before restore. */
+    fun pendingState(root: ComponentOwner): CompoundTag? = pending[root]
+
     fun save(root: ComponentOwner, projection: SceneProjection?): CompoundTag {
         val state = unresolved(root) ?: CompoundTag()
         roots[root]?.let { saveIndex(root, projection, it, state) }
