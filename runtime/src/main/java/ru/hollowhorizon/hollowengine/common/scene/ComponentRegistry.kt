@@ -59,7 +59,7 @@ annotation class Runtime(
  * authored template rather than live world instances.
  *
  * Template children remain editable and serializable, but stay inactive (`isActive == false`, `isTemplate == true`)
- * for standard scene systems while the owning component is active.
+ * until the owner is detached. Disabling it must not reveal a stray instance of the template.
  */
 interface TemplateChildrenOwner : SceneScope {
     val isolatesChildren: Boolean get() = true

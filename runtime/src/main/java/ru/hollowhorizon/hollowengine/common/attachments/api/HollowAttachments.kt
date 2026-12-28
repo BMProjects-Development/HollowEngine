@@ -162,7 +162,7 @@ class HollowAttachments internal constructor(entity: Entity) {
     internal fun applySceneUpdate(update: SceneSyncUpdate) {
         update.applyTo(scene)
         if (update.nodes != null) sceneRoot = scene.children.find { it.name == update.primary }
-        if (update.nodes != null) (entity as? WorldObjectEntity)?.onComponentsChanged()
+        if (update.nodes != null || update.components.isNotEmpty()) (entity as? WorldObjectEntity)?.onComponentsChanged()
     }
 
     /** The script storage, or null when nothing has ever been written to it. Creates nothing. */

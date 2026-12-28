@@ -58,7 +58,8 @@ internal class ComponentEntry(
 
     fun refresh(ownerActive: Boolean, failures: SceneFailures) {
         if (waitingForLoad) return
-        val next = enabled && ownerActive && ComponentHierarchy.permitsActivation(owner, data)
+        val shared = data is SharedTemplateComponent && owner is SceneObject && owner.branchEnabled && owner.isTemplate
+        val next = enabled && (ownerActive || shared) && ComponentHierarchy.permitsActivation(owner, data)
         if (active == next) return
         active = next
         val context = owner.scene.context
@@ -90,7 +91,10 @@ internal class ComponentEntry(
     }
 
     private fun destroy(failures: SceneFailures) {
-        refresh(false, failures)
+        if (active) {
+            active = false
+            suspend(owner.scene.context, failures)
+        }
         failures.capture { component?.destroyComponent() }
         failures.capture { owner.scene.context.onComponentStateChanged(owner, id, data, ComponentActivity.REMOVED) }
     }

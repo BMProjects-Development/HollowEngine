@@ -135,11 +135,15 @@ class SceneVfxEffects(internal val offscreen: Boolean = false) : AutoCloseable, 
     val isFinished: Boolean
         get() {
             ensureTopology()
-            return when {
-                isStopping -> orderedBehaviors.all { it.isIdle }
-                orderedEmitters.isNotEmpty() -> orderedEmitters.all { it.isFinished }
-                else -> orderedBehaviors.all { it.isIdle }
+            if (isPaused && !isStopping) return false
+            if (isStopping) return activeBehaviors.all { !it.isNodeActive || it.isIdle }
+            var emitting = false
+            for (behavior in activeBehaviors) {
+                if (behavior !is VfxEmitter || !behavior.isNodeActive) continue
+                emitting = true
+                if (!behavior.isFinished) return false
             }
+            return emitting || activeBehaviors.all { !it.isNodeActive || it.isIdle }
         }
 
     override fun shouldRemove(): Boolean = !hasDraws
@@ -151,7 +155,7 @@ class SceneVfxEffects(internal val offscreen: Boolean = false) : AutoCloseable, 
 
     fun register(behavior: VfxBehaviorComponent<*>) {
         val wasInactive = activeBehaviors.isEmpty()
-        activeBehaviors.add(behavior)
+        if (activeBehaviors.add(behavior)) topologyDirty = true
         if (registered.add(behavior)) {
             behavior.runtime = this
             behavior.seed = computeNodeSeed(behavior.owner, registered.size)
@@ -164,9 +168,9 @@ class SceneVfxEffects(internal val offscreen: Boolean = false) : AutoCloseable, 
     }
 
     internal fun onBehaviorSuspended(behavior: VfxBehaviorComponent<*>) {
-        if (activeBehaviors.remove(behavior) && activeBehaviors.isEmpty()) {
-            ActiveSceneVfx.unregister(this)
-        }
+        if (!activeBehaviors.remove(behavior)) return
+        topologyDirty = true
+        if (activeBehaviors.isEmpty()) ActiveSceneVfx.unregister(this)
     }
 
     fun unregister(behavior: VfxBehaviorComponent<*>) {
@@ -277,21 +281,6 @@ class SceneVfxEffects(internal val offscreen: Boolean = false) : AutoCloseable, 
         }
     }
 
-    internal fun collectInWorld(into: VfxDrawList, placement: Matrix4f, viewCamera: Vec3) {
-        val x = camera.x
-        val y = camera.y
-        val z = camera.z
-        setCamera(viewCamera)
-        ensureTopology()
-        orderedBehaviors.forEach { it.fillContext(this) }
-        try {
-            collect(into, placement)
-        } finally {
-            camera.set(x, y, z)
-            orderedBehaviors.forEach { it.fillContext(this) }
-        }
-    }
-
     fun seek(
         from: Float,
         to: Float,
@@ -326,7 +315,6 @@ class SceneVfxEffects(internal val offscreen: Boolean = false) : AutoCloseable, 
     }
 
     fun lightAt(emitter: VfxEmitter, slot: Int): Int {
-        if (!readsLightFlag) return LightTexture.FULL_BRIGHT
         val point = emitter.toWorldOffset(emitter.particles.positionX[slot], emitter.particles.positionY[slot],
             emitter.particles.positionZ[slot], lightCursor)
         return environment.lightAt(origin.x + point.x, origin.y + point.y, origin.z + point.z)
@@ -459,7 +447,7 @@ class SceneVfxEffects(internal val offscreen: Boolean = false) : AutoCloseable, 
                 }
             }
         }
-        readsLightFlag = sorted.any { it.readsLight }
+        readsLightFlag = activeBehaviors.any { it.readsLight }
         sorted.forEach { behavior ->
             behavior.runtime = this
             behavior.ensureBound()

@@ -13,10 +13,12 @@ import ru.hollowhorizon.hollowengine.client.render.collectDraws
 import ru.hollowhorizon.hollowengine.client.scene.ClientSceneContext
 import ru.hollowhorizon.hollowengine.client.scene.sceneAnimatorComponent
 import ru.hollowhorizon.hollowengine.client.vfx.render.VfxDrawList
+import ru.hollowhorizon.hollowengine.client.models.internal.rendering.modelMeshesOrNull
 import ru.hollowhorizon.hollowengine.common.animation.*
 import ru.hollowhorizon.hollowengine.common.decals.Decal
 import ru.hollowhorizon.hollowengine.common.models.*
 import ru.hollowhorizon.hollowengine.common.scene.*
+import ru.hollowhorizon.hollowengine.common.scene.pose.evaluatePoses
 import ru.hollowhorizon.hollowengine.common.utils.Color
 import ru.hollowhorizon.hollowengine.common.utils.math.TrsTransformF
 import ru.hollowhorizon.hollowengine.common.utils.math.MutableVec3f
@@ -42,6 +44,104 @@ class VfxSceneHierarchyTest {
     }
 
     @Test
+    fun templateAnimationAndParticleChannelsComposeWithoutDuplicatingTheBranch() {
+        TestComponentTypes().use { types ->
+            types.register(Driver::class)
+            Scene(ClientSceneContext()).use { scene ->
+                val root = scene.create("host")
+                val id = root.attach(VfxEmitterSpec(emission = VfxEmission(rate = VfxValue.ZERO, burst = 2)))
+                val pivot = root.create("pivot")
+                val scale = DriverProperty(pivot.addressOf(pivot), DriverTransform.SCALE, 0)
+                val driverId = pivot.attach(Driver(scale, "time + 1"))
+                pivot.attach(ParticleAppearance(
+                    particle = VfxAppearance(size = VfxVec3Value.all(0.5f),
+                        color = VfxColorValue.Solid(Color(0.75f, 0.5f, 1f, 1f))),
+                    uv = VfxUvRect(0.25f, 0f, 0.75f, 1f),
+                ))
+                val mesh = pivot.create("mesh")
+                mesh.localTransform.set(TrsTransformF().translate(1f, 0f, 0f))
+                mesh.attach(Mesh(BuiltInMeshIds.CUBE))
+                val runtime = assertNotNull(scene.vfxEffects)
+                scene.evaluatePoses { AnimatorEvaluationContext().apply { driverTime = 3f } }
+                runtime.update(0.05f)
+                val emitter = runtime.emitters.single()
+                val stream = emitter.meshBranches.single().instances(Matrix4f(), Matrix4f(), 0)
+                assertEquals(2, stream.count)
+                assertEquals(2f, stream.transforms[12] - emitter.particles.positionX[0], 0.001f)
+                assertContentEquals(floatArrayOf(0.75f, 0.5f, 1f, 1f), stream.colors.copyOfRange(4, 8))
+                assertContentEquals(floatArrayOf(0.25f, 0f, 0.5f, 1f), stream.uv.copyOfRange(0, 4))
+                assertEquals(1, pivot.children.size)
+                val driver = assertIs<Driver>(pivot.component(driverId))
+                assertTrue(driver.isActive)
+                root.setComponentEnabled(id, false)
+                assertFalse(driver.isActive)
+                assertFalse(mesh.isActive)
+                root.setComponentEnabled(id, true)
+                assertTrue(driver.isActive)
+            }
+        }
+    }
+
+    @Test
+    fun subEmittersWaitBetweenBurstsAndDrainAfterTheLastDeath() {
+        Scene(ClientSceneContext()).use { scene ->
+            val root = scene.create("fireworks")
+            root.attach(VfxEmitterSpec(
+                emission = VfxEmission(rate = VfxValue.Const(5f), duration = 0.3f, loop = false),
+                spawn = VfxSpawn(lifetime = VfxValue.Const(0.1f)),
+            ))
+            val burst = root.create("burst")
+            burst.attach(VfxEmitterSpec(
+                subEmission = VfxSubEmission(event = VfxParticleEvent.DEATH, count = VfxValue.ONE),
+                spawn = VfxSpawn(lifetime = VfxValue.Const(0.5f)),
+            ))
+            burst.create("spark").attach(Mesh(BuiltInMeshIds.PLANE))
+            val runtime = assertNotNull(scene.vfxEffects)
+            runtime.update(0.05f)
+            assertFalse(runtime.isFinished)
+            repeat(8) { runtime.update(0.05f) }
+            assertTrue(runtime.emitters.last().particles.count > 0)
+            assertFalse(runtime.isFinished)
+            repeat(12) { runtime.update(0.05f) }
+            assertTrue(runtime.isFinished)
+        }
+    }
+
+    @Test
+    fun nestedMeshesShareOneSimulationAndInheritTheWholeAnimatedBranch() {
+        TestComponentTypes().use { types ->
+            types.register(Driver::class)
+            Scene(ClientSceneContext()).use { scene ->
+                val root = scene.create("host")
+                val emitterNode = root.create("emitter")
+                emitterNode.attach(VfxEmitterSpec(emission = VfxEmission(rate = VfxValue.ZERO, burst = 3)))
+                val group = emitterNode.create("group")
+                val child = group.create("child")
+                group.attach(Mesh(BuiltInMeshIds.CUBE))
+                child.attach(Mesh(BuiltInMeshIds.SPHERE))
+                child.localTransform.set(TrsTransformF().translate(1f, 0f, 0f))
+                val rotation = DriverProperty(root.addressOf(group), DriverTransform.ROTATION, 2)
+                root.attach(Driver(rotation, "time * 90"))
+                scene.evaluatePoses { AnimatorEvaluationContext().apply { driverTime = 1f } }
+                val runtime = assertNotNull(scene.vfxEffects)
+                runtime.update(0.05f)
+                val emitter = runtime.emitters.single()
+                assertEquals(2, emitter.meshBranches.size)
+                val (body, part) = emitter.meshBranches.map { it.instances(Matrix4f(), Matrix4f(), 0) }
+                assertEquals(3, part.count)
+                repeat(part.count) {
+                    val offset = it * 16
+                    assertEquals(body.transforms[offset + 12], part.transforms[offset + 12], 0.001f)
+                    assertEquals(body.transforms[offset + 13] + 1f, part.transforms[offset + 13], 0.001f)
+                }
+                group.enabled = false
+                assertTrue(emitter.meshBranches.none { it.visible })
+                assertEquals(3, emitter.particles.count)
+            }
+        }
+    }
+
+    @Test
     fun `emitter restrictions cover nested groups and check both attachment orders`() {
         Scene(SceneContext.SERVER_DATA).use { scene ->
             val root = scene.create("root")
@@ -50,11 +150,11 @@ class VfxSceneHierarchyTest {
             emitter.attachLocal(ChildOf())
             val group = emitter.create("group")
             val plane = group.create("plane")
-            plane.attach(VfxPlaneSpec())
+            plane.attach(ParticleAppearance())
             plane.attach(Mesh(BuiltInMeshIds.PLANE))
             group.create("nested").attach(VfxEmitterSpec())
             assertFailsWith<IllegalArgumentException> { plane.attachLocal(ChildOf()) }
-            assertFalse(SceneEdit.Source(plane.address, null, SceneSource("test:model.gltf")).applyTo(root))
+            assertTrue(ComponentHierarchy.allowsModelSource(plane))
             val other = root.create("other")
             val branch = other.create("branch")
             branch.create("child").attachLocal(ChildOf())
@@ -142,7 +242,7 @@ class VfxSceneHierarchyTest {
     }
 
     @Test
-    fun `standalone emitter and renderer on a plain SceneObject simulate and submit to VfxRenderBucket`() {
+    fun `standalone emitter and renderer on a plain SceneObject submit to the model bucket`() {
         Scene(ClientSceneContext()).use { scene ->
             val prop = scene.create("torch")
             prop.localTransform.translate(4f, 1f, 0f)
@@ -155,7 +255,7 @@ class VfxSceneHierarchyTest {
                 id = VfxBranch.settingsId,
             )
             val planeNode = emitterNode.create("quad")
-            planeNode.attach(VfxPlaneSpec(), id = VfxBranch.settingsId)
+            planeNode.attach(ParticleAppearance(), id = VfxBranch.settingsId)
             planeNode.attach(Mesh(BuiltInMeshIds.PLANE), id = VfxBranch.meshId)
 
             val runtime = assertNotNull(scene.vfxEffects)
@@ -164,12 +264,9 @@ class VfxSceneHierarchyTest {
 
             val frame = RenderFrame(isPreview = true)
             scene.collectDraws(frame, Matrix4f())
-            val bucket = assertNotNull(frame.vfxOrNull())
-            assertTrue(bucket.entries.any { it.behavior.owner === planeNode })
-
-            val draws = VfxDrawList()
-            runtime.collect(draws, Matrix4f())
-            assertTrue(draws.quads.isNotEmpty())
+            assertFalse(assertNotNull(frame.modelMeshesOrNull()).isEmpty)
+            assertTrue(frame.vfxOrNull()?.isEmpty != false)
+            assertSame(planeNode, runtime.emitters.single().meshBranches.single().owner)
         }
     }
 
@@ -188,7 +285,7 @@ class VfxSceneHierarchyTest {
                 id = VfxBranch.settingsId,
             )
             val planeNode = emitterNode.create("plane")
-            planeNode.attach(VfxPlaneSpec(), id = VfxBranch.settingsId)
+            planeNode.attach(ParticleAppearance(), id = VfxBranch.settingsId)
 
             val runtime = assertNotNull(model.sceneRoot.scene.vfxEffects)
             runtime.update(0.1f)
@@ -271,7 +368,7 @@ class VfxSceneHierarchyTest {
                 id = VfxBranch.settingsId,
             )
             val planeNode = emitterNode.create("plane")
-            planeNode.attach(VfxPlaneSpec(), id = VfxBranch.settingsId)
+            planeNode.attach(ParticleAppearance(), id = VfxBranch.settingsId)
             planeNode.attach(Mesh(BuiltInMeshIds.PLANE), id = VfxBranch.meshId)
 
             val runtime = assertNotNull(scene.vfxEffects)
@@ -421,7 +518,7 @@ class VfxSceneHierarchyTest {
                     VfxEmitterSpec(emission = VfxEmission(rate = VfxValue.Const(0f), burst = 1)),
                 )
                 val planeNode = emitterNode.create("plane")
-                val planeId = planeNode.attach(VfxPlaneSpec())
+                val planeId = planeNode.attach(ParticleAppearance())
                 val meshId = planeNode.attach(Mesh(BuiltInMeshIds.PLANE))
                 val trailNode = emitterNode.create("trail")
                 trailNode.attach(VfxTrailSpec())
@@ -436,7 +533,7 @@ class VfxSceneHierarchyTest {
                     ),
                 )
                 val subPlane = subNode.create("sub_plane")
-                subPlane.attach(VfxPlaneSpec())
+                subPlane.attach(ParticleAppearance())
                 subPlane.attach(Mesh(BuiltInMeshIds.PLANE))
                 root.attach(
                     AnimatorComponent(
@@ -446,7 +543,7 @@ class VfxSceneHierarchyTest {
 
                 assertTrue(planeNode.isTemplate)
                 assertFalse(planeNode.isActive)
-                assertTrue(scene.activeBindings(VfxPlaneSpec::class).none { it.owner === planeNode })
+                assertTrue(scene.activeBindings(ParticleAppearance::class).none { it.owner === planeNode })
                 assertTrue(scene.activeBindings(VfxEmitterSpec::class).none { it.owner === subNode })
 
                 val runtime = assertNotNull(scene.vfxEffects)
@@ -456,22 +553,18 @@ class VfxSceneHierarchyTest {
                 assertEquals(2, runtime.emitters.size)
                 assertEquals(2, runtime.emitters[1].particles.count)
 
-                val initialDraws = VfxDrawList()
-                runtime.collect(initialDraws, Matrix4f())
-                assertEquals(2, initialDraws.quads.size)
-                assertEquals(3, initialDraws.quads.sumOf { it.batch.particles.count })
+                assertEquals(2, runtime.emitters.sumOf { it.meshBranches.size })
+                assertEquals(3, runtime.emitters.sumOf { it.meshBranches.size * it.particles.count })
 
                 // Animated child template transform affects rendered particle offsets.
                 val animator = assertNotNull(root.sceneAnimatorComponent())
                 animator.advance(AnimatorEvaluationContext().apply { time = 0f }, frame = 1L)
                 animator.advance(AnimatorEvaluationContext().apply { time = 10f }, frame = 2L) // 0.5s -> x = 2.5
                 assertEquals(2.5f, planeNode.localTransform.translation.x, 0.01f)
-                val animatedDraws = VfxDrawList()
-                runtime.collect(animatedDraws, Matrix4f())
-                assertEquals(2, animatedDraws.quads.size)
-                assertEquals(2.5f, animatedDraws.quads.first().batch.offset.x, 0.01f)
+                val animated = emitter.meshBranches.single().instances(Matrix4f(), Matrix4f(), 0)
+                assertEquals(2.5f + emitter.particles.positionX[0], animated.transforms[12], 0.001f)
 
-                // Mesh edit & parametric VfxPlaneSpec edit keep emitter particles alive.
+                // Mesh edit & parametric ParticleAppearance edit keep emitter particles alive.
                 val liveCountBeforeEdit = emitter.particles.count
                 planeNode.setComponent(
                     meshId,
@@ -479,36 +572,217 @@ class VfxSceneHierarchyTest {
                 )
                 planeNode.setComponent(
                     planeId,
-                    VfxPlaneSpec(tint = VfxColorValue.Solid(Color(0.5f, 0.6f, 0.7f, 1f))),
+                    ParticleAppearance(facing = VfxFacing.CAMERA),
                 )
                 runtime.update(0.05f)
                 assertEquals(liveCountBeforeEdit, emitter.particles.count)
-                val editedDraws = VfxDrawList()
-                runtime.collect(editedDraws, Matrix4f())
-                assertTrue(editedDraws.meshes.any { it.geometry.id == BuiltInMeshIds.CUBE })
+                emitter.syncChildren()
+                val edited = emitter.meshBranches.single().mesh
+                assertEquals(BuiltInMeshIds.CUBE, edited.geometry?.id)
+                assertEquals(Color(0.2f, 0.4f, 0.9f, 1f), assertIs<MaterialRef.Inline>(edited.material).material.colors["Tint"])
 
                 // Disabling child plane hides only its draws while keeping emitter active.
                 planeNode.enabled = false
-                val disabledChildDraws = VfxDrawList()
-                runtime.collect(disabledChildDraws, Matrix4f())
-                assertTrue(disabledChildDraws.meshes.isEmpty())
-                assertTrue(disabledChildDraws.quads.isNotEmpty()) // sub-emitter still draws
+                assertFalse(emitter.meshBranches.single().visible)
+                assertTrue(runtime.emitters[1].meshBranches.single().visible)
 
                 // Re-enabling plane and removing Mesh hides meshes; disabling emitter hides all draws.
                 planeNode.enabled = true
                 planeNode.detach(meshId)
-                val noMeshDraws = VfxDrawList()
-                runtime.collect(noMeshDraws, Matrix4f())
-                assertTrue(noMeshDraws.meshes.isEmpty())
+                emitter.syncChildren()
+                assertTrue(emitter.meshBranches.isEmpty())
 
                 emitterNode.setComponentEnabled(emitterId, false)
-                val disabledEmitterDraws = VfxDrawList()
-                runtime.collect(disabledEmitterDraws, Matrix4f())
-                assertTrue(disabledEmitterDraws.quads.isEmpty())
-                assertTrue(disabledEmitterDraws.meshes.isEmpty())
+                assertFalse(emitter.hasDraws)
             }
         } finally {
             AnimationAssets.put(animId, AnimationAsset())
+        }
+    }
+}
+
+class VfxEmitterLifecycleTest {
+    private val handles = registerVfxDescriptorsForTest(Mesh::class.java)
+
+    @AfterTest
+    fun unregisterDescriptors() = handles.forEach(ExtensionHandle::close)
+
+    @Test
+    fun disabledLoopDoesNotKeepAFinitePlaybackAlive() {
+        Scene(ClientSceneContext()).use { scene ->
+            val root = scene.create("host")
+            root.attach(VfxEmitterSpec(emission = VfxEmission(rate = VfxValue.ZERO, duration = 0.1f, loop = false)))
+            val child = root.create("loop")
+            child.attach(VfxEmitterSpec(emission = VfxEmission(rate = VfxValue.ZERO, burst = 1)))
+            val runtime = assertNotNull(scene.vfxEffects)
+            runtime.update(0.2f)
+            assertFalse(runtime.isFinished)
+            child.enabled = false
+            runtime.update(0f)
+            assertTrue(runtime.isFinished)
+        }
+    }
+
+    @Test
+    fun gracefulStopIgnoresFrozenParticlesButWaitsForActiveOnes() {
+        Scene(ClientSceneContext()).use { scene ->
+            val root = scene.create("host")
+            val burst = VfxEmission(rate = VfxValue.ZERO, burst = 1)
+            root.attach(VfxEmitterSpec(emission = burst, spawn = VfxSpawn(lifetime = VfxValue.Const(0.3f))))
+            val child = root.create("loop")
+            val id = child.attach(VfxEmitterSpec(emission = burst, spawn = VfxSpawn(lifetime = VfxValue.Const(5f))))
+            val runtime = assertNotNull(scene.vfxEffects)
+            runtime.update(0.05f)
+            assertEquals(2, runtime.particleCount)
+            child.setComponentEnabled(id, false)
+            runtime.stop(immediate = false)
+            assertFalse(runtime.isFinished)
+            runtime.update(0.4f)
+            assertTrue(runtime.isFinished)
+        }
+    }
+
+    @Test
+    fun pausedPreviewResamplesEditedAndReactivatedChannelsWithoutAdvancingTime() {
+        Scene(ClientSceneContext()).use { scene ->
+            val root = scene.create("host")
+            root.attach(VfxEmitterSpec(emission = VfxEmission(rate = VfxValue.ZERO, burst = 2)))
+            val child = root.create("sprite")
+            child.attach(Mesh(BuiltInMeshIds.PLANE))
+            val id = child.attach(ParticleAppearance())
+            val runtime = assertNotNull(scene.vfxEffects)
+            runtime.update(0.05f)
+            runtime.pause()
+            val emitter = runtime.emitters.single()
+            val age = emitter.particles.age[0]
+            fun edit(color: Color) {
+                child.setComponent(id, ParticleAppearance(particle = VfxAppearance(color = VfxColorValue.Solid(color))))
+                runtime.repose()
+            }
+            fun sampled() = emitter.meshBranches.single().instances(Matrix4f(), Matrix4f(), 0).colors.copyOfRange(4, 8)
+            edit(Color.RED)
+            assertContentEquals(floatArrayOf(1f, 0f, 0f, 1f), sampled())
+            child.enabled = false
+            runtime.update(0f)
+            edit(Color.BLUE)
+            child.enabled = true
+            runtime.update(0f)
+            assertContentEquals(floatArrayOf(0f, 0f, 1f, 1f), sampled())
+            assertEquals(age, emitter.particles.age[0])
+            assertEquals(2, emitter.particles.count)
+            assertFalse(runtime.isFinished)
+            runtime.resume()
+            runtime.update(0.05f)
+            assertTrue(emitter.particles.age[0] > age)
+        }
+    }
+
+    @Test
+    fun onlyTheEmitterWithALitRendererSamplesWorldLight() {
+        Scene(ClientSceneContext()).use { scene ->
+            val host = scene.create("host")
+            val emission = VfxEmission(rate = VfxValue.ZERO, burst = 3)
+            host.attach(VfxEmitterSpec(emission = emission))
+            host.create("unlit").attach(VfxTrailSpec())
+            val nested = host.create("nested")
+            nested.attach(VfxEmitterSpec(emission = emission))
+            nested.create("lit").attach(Mesh(BuiltInMeshIds.PLANE))
+            val runtime = assertNotNull(scene.vfxEffects)
+            var samples = 0
+            runtime.environment = object : VfxEnvironment by VfxEnvironment.EMPTY {
+                override fun lightAt(x: Double, y: Double, z: Double): Int = ++samples
+            }
+            runtime.update(0.001f)
+            assertEquals(6, runtime.particleCount)
+            assertEquals(3, samples)
+            nested.enabled = false
+            runtime.update(0.001f)
+            assertEquals(3, samples)
+        }
+    }
+
+    @Test
+    fun ribbonGraphAndActivationUpdateWorldLightingWithoutRespawning() {
+        Scene(ClientSceneContext()).use { scene ->
+            val host = scene.create("host")
+            host.attach(VfxEmitterSpec(emission = VfxEmission(rate = VfxValue.ZERO, burst = 1)))
+            val ribbon = host.create("trail")
+            val id = ribbon.attach(VfxTrailSpec())
+            val runtime = assertNotNull(scene.vfxEffects)
+            runtime.update(0.05f)
+            val particles = runtime.emitters.single().particles
+            assertFalse(runtime.readsLight)
+            ribbon.setComponent(id, VfxTrailSpec(material = MaterialSpec()))
+            assertTrue(runtime.readsLight)
+            ribbon.setComponentEnabled(id, false)
+            assertFalse(runtime.readsLight)
+            ribbon.setComponentEnabled(id, true)
+            assertTrue(runtime.readsLight)
+            ribbon.setComponent(id, VfxTrailSpec())
+            assertFalse(runtime.readsLight)
+            assertSame(particles, runtime.emitters.single().particles)
+            assertEquals(1, particles.count)
+        }
+    }
+
+    @Test
+    fun changingTrailLengthKeepsLiveParticlesAndRebuildsTheirHistory() {
+        Scene(ClientSceneContext()).use { scene ->
+            val root = scene.create("host")
+            root.attach(VfxEmitterSpec(emission = VfxEmission(rate = VfxValue.ZERO, burst = 3, maxParticles = 3)))
+            val trail = root.create("trail")
+            val id = trail.attach(VfxTrailSpec(maxPoints = 2))
+            val runtime = assertNotNull(scene.vfxEffects)
+            runtime.update(0.05f)
+            val particles = runtime.emitters.single().particles
+            for (limit in listOf(16, 3)) {
+                trail.setComponent(id, VfxTrailSpec(maxPoints = limit, minDistance = 0f))
+                repeat(4) { runtime.update(0.05f) }
+                val draws = VfxDrawList()
+                runtime.collect(draws, Matrix4f())
+                assertTrue(draws.ribbons.isNotEmpty())
+                assertSame(particles, runtime.emitters.single().particles)
+                assertEquals(3, particles.count)
+            }
+        }
+    }
+
+    @Test
+    fun standaloneTrailDrainsAfterGracefulStop() {
+        Scene(ClientSceneContext()).use { scene ->
+            scene.create("trail").attach(VfxTrailSpec(lifetime = 0.1f))
+            val runtime = assertNotNull(scene.vfxEffects)
+            runtime.update(0.05f)
+            runtime.stop(immediate = false)
+            assertFalse(runtime.isFinished)
+            repeat(4) { runtime.update(0.05f) }
+            assertTrue(runtime.isFinished)
+        }
+    }
+
+    @Test
+    fun capacityEditWhileDisabledRebindsTheTemplateAndSubEmitter() {
+        Scene(ClientSceneContext()).use { scene ->
+            val root = scene.create("host")
+            val emission = VfxEmission(rate = VfxValue.ZERO, burst = 2, maxParticles = 2)
+            val id = root.attach(VfxEmitterSpec(emission = emission))
+            val sprite = root.create("sprite")
+            sprite.attach(Mesh(BuiltInMeshIds.PLANE))
+            sprite.attach(ParticleAppearance())
+            root.create("child").attach(VfxEmitterSpec(
+                subEmission = VfxSubEmission(event = VfxParticleEvent.SPAWN, count = VfxValue.ONE),
+            ))
+            val runtime = assertNotNull(scene.vfxEffects)
+            runtime.update(0.05f)
+            val emitter = runtime.emitters.first()
+            assertEquals(2, emitter.particles.count)
+            root.setComponentEnabled(id, false)
+            root.setComponent(id, VfxEmitterSpec(emission = emission.copy(maxParticles = 5, burst = 5)))
+            root.setComponentEnabled(id, true)
+            runtime.update(0.05f)
+            assertEquals(5, emitter.particles.count)
+            assertEquals(5, runtime.emitters.last().particles.count)
+            assertEquals(5, emitter.meshBranches.single().instances(Matrix4f(), Matrix4f(), 0).count)
         }
     }
 }

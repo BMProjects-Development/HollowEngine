@@ -12,6 +12,7 @@ import ru.hollowhorizon.hollowengine.common.animation.ClipTimed
 import ru.hollowhorizon.hollowengine.common.attachments.editor.*
 import ru.hollowhorizon.hollowengine.common.scene.AllowMultiple
 import ru.hollowhorizon.hollowengine.common.scene.Component
+import ru.hollowhorizon.hollowengine.common.scene.SharedTemplateComponent
 import ru.hollowhorizon.hollowengine.common.scene.ComponentAddress
 import ru.hollowhorizon.hollowengine.common.scene.ComponentConfig
 import ru.hollowhorizon.hollowengine.common.scene.cloneConfig
@@ -64,7 +65,7 @@ data class MaterialSpec(
 class MaterialInstance(
     @EditorName("hollowengine.gui.material_ref.name") @EditorNotAnimated var name: String = "",
     @EditorName("hollowengine.gui.material_ref.material") var material: MaterialSpec = MaterialSpec(),
-) : Component(), ClipTimed {
+) : Component(), SharedTemplateComponent, ClipTimed {
     @Local
     internal var revision = 0
         private set

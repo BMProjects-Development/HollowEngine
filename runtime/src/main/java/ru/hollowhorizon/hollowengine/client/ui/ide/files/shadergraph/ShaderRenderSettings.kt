@@ -45,7 +45,7 @@ internal fun ShaderRenderSettings(
         val animated = if (statePath == null) null else LocalAnimatedFields.current
         @Composable
         fun field(name: String, editor: @Composable () -> Unit) {
-            if (statePath == null) editor() else AnimatedField(animated, "$statePath.$name", editor)
+            if (statePath == null) editor() else AnimatedField(animated, "$statePath.$name", editor = editor)
         }
         field(MaterialState::blend.name) {
             StateChoice("$id-blend", "blend", shown.blend, MaterialBlend.entries, { graphText("render.${it.name.lowercase()}") }) {

@@ -7,8 +7,7 @@ import ru.hollowhorizon.hollowengine.client.shadergraph.*
 /** Effect geometry supplies its own albedo, UV window, vertex tint and light map. */
 internal object EffectSurface {
     fun parameters(graph: ShaderGraph, code: ShaderGraphCode): List<ShaderGraphProperty> {
-        if (code.shading != ShaderNodeLibrary.PRINCIPLED) return code.properties
-        val supplied = setOf(ModelProperties.ALBEDO, ModelProperties.TINT, ModelProperties.ENVIRONMENT_MAP)
+        val supplied = setOf(ModelProperties.ALBEDO, ModelProperties.ENVIRONMENT_MAP)
         return graph.modelParameters(code, null).filter { it.name !in supplied || graph.property(it.name) != null }
     }
 
@@ -32,6 +31,9 @@ internal object EffectSurface {
         fun param(name: String, default: String) = if (properties.any { it.name == name }) propertyUniform(name) else default
         fun sample(name: String, default: String) = if (properties.any { it.name == name })
             "texture(${propertyUniform(name)}, sg_texture_uv)" else default
+        if (properties.any { it.name == ModelProperties.TINT } && code.properties.none { it.name == ModelProperties.TINT }) {
+            appendLine("sg_color *= ${propertyUniform(ModelProperties.TINT)};")
+        }
         if (ShaderInput.BASE_COLOR in code.inputs || ShaderInput.BASE_ALPHA in code.inputs) {
             appendLine("vec4 sg_baseSample = texture(Sampler0, sg_texture_uv);")
             appendLine(if (lit) "vec3 sg_baseColor = he_EffectLinear(sg_baseSample.rgb) * sg_color.rgb;"
@@ -51,7 +53,7 @@ internal object EffectSurface {
                 appendLine("float sg_baseOcclusion = mix(1.0, ${sample(OCCLUSION_MAP, "vec4(1.0)")}.r, ${param(OCCLUSION_STRENGTH, "1.0")});")
             }
             if (ShaderInput.BASE_EMISSION in code.inputs) {
-                appendLine("vec3 sg_baseEmission = he_EffectLinear(${sample(EMISSION_MAP, "vec4(1.0)")}.rgb) * ${param(EMISSION, "vec4(0.0)")}.rgb * ${param(EMISSION_STRENGTH, "1.0")};")
+                appendLine("vec3 sg_baseEmission = he_EffectLinear(${sample(EMISSION_MAP, "vec4(1.0)")}.rgb) * vertexColor.rgb * ${param(EMISSION, "vec4(0.0)")}.rgb * ${param(EMISSION_STRENGTH, "1.0")};")
             }
         }
         appendLine(code.fragment.text)

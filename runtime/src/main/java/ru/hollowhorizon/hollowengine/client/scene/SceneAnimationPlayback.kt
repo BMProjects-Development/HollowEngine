@@ -24,6 +24,7 @@ import ru.hollowhorizon.hollowengine.common.scene.pose.ScenePoseEngine
 import ru.hollowhorizon.hollowengine.common.scene.pose.poseDriverOrNull
 import ru.hollowhorizon.hollowengine.common.ui.scene.UiSceneView
 import ru.hollowhorizon.hollowengine.common.vfx.DEFAULT_MAX_STEP
+import kotlin.math.abs
 
 internal inline fun Scene.forEachSceneEffect(action: (SceneVfxEffects) -> Unit) {
     vfxEffects?.let(action)
@@ -73,6 +74,7 @@ class SceneAnimationPlayback(
     private var source: AnimationClip? = null
     private var inputs: Map<String, Float>? = null
     private var simulatedStep = 0
+    private var elapsedOffset = 0f
     private val controlled = mutableSetOf<SceneVfxEffects>()
 
     fun invalidate() {
@@ -99,16 +101,16 @@ class SceneAnimationPlayback(
     /** Unrecorded edits at the playhead affect only the final pose, never the history of the simulation. */
     fun seek(
         target: SceneObject, animation: AnimationAsset, seconds: Float, data: Map<String, Float> = emptyMap(),
-        displayed: AnimationAsset = animation, batch: Batch? = null,
+        displayed: AnimationAsset = animation, batch: Batch? = null, elapsed: Float = seconds,
     ) {
         val clip = source?.takeIf { it.asset === animation } ?: AuthoredAnimationClip(animation.previewTarget, animation)
         val frame = if (displayed === animation) clip else AuthoredAnimationClip(displayed.previewTarget, displayed)
-        seek(target, clip, seconds, data, frame, batch)
+        seek(target, clip, seconds, data, frame, batch, elapsed)
     }
 
     fun seek(
         target: SceneObject, animation: AnimationClip, seconds: Float, data: Map<String, Float> = emptyMap(),
-        displayed: AnimationClip = animation, batch: Batch? = null,
+        displayed: AnimationClip = animation, batch: Batch? = null, elapsed: Float = seconds,
     ) {
         require(seconds.isFinite())
         if (target !== root) close()
@@ -116,14 +118,16 @@ class SceneAnimationPlayback(
         root = target
         val scene = target.scene
         if (blend?.finished == true) blend = null
-        val frame = SceneAnimationSample(target, displayed, seconds, data, transition)
+        val frame = SceneAnimationSample(target, displayed, seconds, data, transition, elapsed)
+        val offset = elapsed - seconds
         scene.extension(::ClipClock).sample(this, frame.seconds)
         val targetStep = (frame.seconds / DEFAULT_MAX_STEP + STEP_EPSILON).toInt()
-        val reset = source !== animation || inputs !== data || targetStep < simulatedStep
+        val reset = source !== animation || inputs !== data || targetStep < simulatedStep || abs(offset - elapsedOffset) > STEP_EPSILON
         controlled.removeAll { it.isClosed }
         if (reset) {
             simulatedStep = 0
-            if (targetStep > 0) SceneAnimationSample(target, animation, 0f, data).evaluate()
+            elapsedOffset = offset
+            if (targetStep > 0) SceneAnimationSample(target, animation, 0f, data, elapsed = offset).evaluate()
             scene.forEachSceneEffect { controlled.add(it) }
             controlled.forEach { it.restart() }
         }
@@ -139,7 +143,7 @@ class SceneAnimationPlayback(
         for (i in 1..count) {
             val next = start + (remaining.toLong() * i / count).toInt()
             val time = simulatedStep * DEFAULT_MAX_STEP
-            if (!reset || i != 1) SceneAnimationSample(target, animation, time, data).evaluate()
+            if (!reset || i != 1) SceneAnimationSample(target, animation, time, data, elapsed = offset + time).evaluate()
             val dt = (next - simulatedStep) * DEFAULT_MAX_STEP
             scene.forEachSceneEffect { effects ->
                 controlled.add(effects)

@@ -80,3 +80,6 @@ fun <T : Component> T.cloneConfig(): T = (this as GeneratedComponentConfig).heCo
 
 /** Returns a detached configuration copy of this component modified by [block]. */
 inline fun <T : Component> T.edited(block: T.() -> Unit): T = cloneConfig().apply(block)
+
+/** Runs once on the shared template, independently of per-instance rendering. */
+interface SharedTemplateComponent

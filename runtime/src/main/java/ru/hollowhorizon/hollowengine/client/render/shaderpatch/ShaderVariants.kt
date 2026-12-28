@@ -5,7 +5,7 @@ import net.minecraft.client.renderer.ShaderInstance
 import ru.hollowhorizon.hollowengine.LOGGER
 import ru.hollowhorizon.hollowengine.bridge.client.ShaderBindingHolder
 import ru.hollowhorizon.hollowengine.client.models.internal.PbrMaterial
-import ru.hollowhorizon.hollowengine.client.models.internal.rendering.StaticGeometry
+import ru.hollowhorizon.hollowengine.client.models.internal.rendering.InstancedGeometry
 import ru.hollowhorizon.hollowengine.client.shadergraph.ShaderGraphsChangedEvent
 import ru.hollowhorizon.hollowengine.client.shadergraph.ShaderMaterials
 import ru.hollowhorizon.hollowengine.client.shadergraph.ShaderTarget
@@ -87,7 +87,7 @@ object ShaderVariants {
 
         fun dispose(old: Collection<ShaderVariantProgram>) {
             if (old.isEmpty()) return
-            StaticGeometry.invalidateBindings(old.map { it.shader })
+            InstancedGeometry.invalidateBindings(old.map { it.shader })
             for (program in old) {
                 writers.remove(program.shader)
                 try {

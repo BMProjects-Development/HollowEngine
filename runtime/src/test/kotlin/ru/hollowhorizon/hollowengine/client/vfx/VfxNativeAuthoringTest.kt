@@ -13,6 +13,7 @@ import net.minecraft.server.packs.resources.MultiPackResourceManager
 import net.minecraft.server.packs.resources.ResourceManager
 import net.minecraft.world.phys.Vec3
 import org.joml.Matrix4f
+import ru.hollowhorizon.hollowengine.client.models.internal.rendering.modelMeshesOrNull
 import ru.hollowhorizon.hollowengine.api.extensions.ExtensionHandle
 import ru.hollowhorizon.hollowengine.client.models.internal.NodeDefinition
 import ru.hollowhorizon.hollowengine.client.render.RenderFrame
@@ -22,7 +23,6 @@ import ru.hollowhorizon.hollowengine.client.ui.ide.HollowIdeFileDrag
 import ru.hollowhorizon.hollowengine.client.ui.ide.SceneAssetDrop
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.HollowIdeVfxDocument
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.vfx.VfxPreviewState
-import ru.hollowhorizon.hollowengine.client.vfx.render.VfxDrawList
 import ru.hollowhorizon.hollowengine.common.animation.*
 import ru.hollowhorizon.hollowengine.common.events.LogicalSide
 import ru.hollowhorizon.hollowengine.common.files.DirectoryManager
@@ -106,9 +106,9 @@ class VfxNativeAuthoringTest {
                     id = VfxBranch.settingsId,
                 )
                 val plane = emitter.create("plane")
-                val spec = VfxPlaneSpec()
+                val spec = ParticleAppearance()
                 plane.attach(spec, id = VfxBranch.settingsId)
-                VfxBranch.mesh(spec)?.let { plane.attach(it, id = VfxBranch.meshId) }
+                plane.attach(Mesh(BuiltInMeshIds.PLANE), id = VfxBranch.meshId)
             }
             Scene.reloadDependentSources(LogicalSide.CLIENT, prefabId)
             HollowIdeVfxDocument(saved).use { reopened ->
@@ -173,9 +173,9 @@ class VfxNativeAuthoringTest {
                 val local = linked.create("local")
                 val updated = captureVfxPrefab { updateRoot ->
                     val node = updateRoot.create("updated")
-                    val spec = VfxPlaneSpec()
+                    val spec = ParticleAppearance()
                     node.attach(spec, id = VfxBranch.settingsId)
-                    VfxBranch.mesh(spec)?.let { node.attach(it, id = VfxBranch.meshId) }
+                    node.attach(Mesh(BuiltInMeshIds.PLANE), id = VfxBranch.meshId)
                 }
                 Files.newOutputStream(path).use(updated::write)
                 ScenePrefabs.reloadEffect(location, LogicalSide.CLIENT)
@@ -235,9 +235,7 @@ class VfxNativeAuthoringTest {
                     preview.sync(reopened, "editor:native")
                     val runtime = assertNotNull(preview.runtime)
                     runtime.update(0.2f)
-                    val draws = VfxDrawList()
-                    runtime.collect(draws, Matrix4f())
-                    assertEquals(BuiltInMeshIds.CUBE, draws.meshes.single().geometry.id)
+                assertEquals(BuiltInMeshIds.CUBE, runtime.emitters.single().meshBranches.single().mesh.geometry?.id)
                 } finally {
                     preview.close()
                 }
@@ -266,8 +264,8 @@ class VfxNativeAuthoringTest {
             system.updatePreview(0.25f)
             val frame = RenderFrame(isPreview = true)
             scene.collectDraws(frame, Matrix4f())
-            val entries = frame.vfxOrNull()!!.entries
-            assertEquals(2, entries.size)
+            assertFalse(assertNotNull(frame.modelMeshesOrNull()).isEmpty)
+            assertEquals(2, system.emitters.sumOf { it.meshBranches.size })
             assertEquals(2, system.emitters.size)
             assertTrue(system.emitters.all { it.particles.count > 0 })
 
@@ -318,19 +316,14 @@ class VfxNativeAuthoringTest {
 
             emitter.setComponentEnabled(emitterBinding, false)
             runtime.update(0.2f)
-            val drawList = VfxDrawList()
-            runtime.collect(drawList, Matrix4f())
-            assertTrue(drawList.quads.isEmpty())
+            assertFalse(assertNotNull(emitter.vfxEmitter()).hasDraws)
 
             emitter.setComponentEnabled(emitterBinding, true)
 
             val authorPlane = emitter.children.single()
-            authorPlane.detach(assertNotNull(VfxBranch.meshBinding(authorPlane)))
-            assertNull(VfxBranch.meshBinding(authorPlane))
+            authorPlane.detach(VfxBranch.meshId)
             runtime.update(0.05f)
-            drawList.clear()
-            runtime.collect(drawList, Matrix4f())
-            assertTrue(drawList.quads.isEmpty())
+            assertTrue(runtime.emitters.single().meshBranches.isEmpty())
         }
     }
 
@@ -373,22 +366,14 @@ class VfxNativeAuthoringTest {
         Scene(ClientSceneContext()).use { scene ->
             val root = scene.create("root")
 
-            val plain = root.create("prop")
-            val plainMesh = plain.attach(Mesh(BuiltInMeshIds.CUBE))
-            assertFalse(VfxBranch.drawsMesh(plain, plainMesh))
-
-            val group = root.create("group")
-            val groupMesh = group.attach(Mesh(BuiltInMeshIds.SPHERE))
-            assertFalse(VfxBranch.drawsMesh(group, groupMesh))
-
-            val surface = root.create("surface")
-            surface.attach(VfxPlaneSpec())
-            val surfaceMesh = surface.attach(Mesh(BuiltInMeshIds.PLANE))
-            assertTrue(VfxBranch.drawsMesh(surface, surfaceMesh))
-
-            assertNull(VfxBranch.settings(plain))
-            assertNull(VfxBranch.settings(group))
-            assertIs<VfxPlaneSpec>(VfxBranch.settings(surface))
+            val prop = root.create("prop")
+            prop.attach(Mesh(BuiltInMeshIds.CUBE))
+            val marker = root.create("marker")
+            marker.attach(ParticleAppearance(facing = VfxFacing.CAMERA))
+            marker.attach(Mesh(BuiltInMeshIds.PLANE))
+            assertNull(VfxBranch.settings(prop))
+            assertNull(VfxBranch.settings(marker))
+            assertFalse(marker.isTemplate)
         }
     }
 
@@ -404,8 +389,9 @@ class VfxNativeAuthoringTest {
             system.updatePreview(0.25f)
             val initialFrame = RenderFrame(isPreview = true)
             scene.collectDraws(initialFrame, Matrix4f())
-            val entry = initialFrame.vfxOrNull()!!.entries.single()
-            assertSame(planeObj, entry.behavior.owner)
+            val entry = system.emitters.single()
+            assertSame(planeObj, entry.meshBranches.single().owner)
+            assertFalse(assertNotNull(initialFrame.modelMeshesOrNull()).isEmpty)
             assertFalse(system.isClosed)
             assertFalse(scene.isClosed)
 
@@ -413,12 +399,13 @@ class VfxNativeAuthoringTest {
             assertFalse(system.isClosed)
             val suspendedFrame = RenderFrame(isPreview = true)
             scene.collectDraws(suspendedFrame, Matrix4f())
-            assertTrue(suspendedFrame.vfxOrNull()?.entries.orEmpty().isEmpty())
+            assertTrue(suspendedFrame.modelMeshesOrNull()?.isEmpty != false)
 
             plain.enabled = true
             val resumedFrame = RenderFrame(isPreview = true)
             scene.collectDraws(resumedFrame, Matrix4f())
-            assertSame(entry.behavior, resumedFrame.vfxOrNull()!!.entries.single().behavior)
+            assertSame(entry, system.emitters.single())
+            assertFalse(assertNotNull(resumedFrame.modelMeshesOrNull()).isEmpty)
             assertFalse(system.isClosed)
 
             plain.remove()
@@ -512,9 +499,9 @@ class VfxNativeAuthoringTest {
                     id = VfxBranch.settingsId,
                 )
                 val plane = emitter.create("plane")
-                val spec = VfxPlaneSpec()
+                val spec = ParticleAppearance()
                 plane.attach(spec, id = VfxBranch.settingsId)
-                VfxBranch.mesh(spec)?.let { plane.attach(it, id = VfxBranch.meshId) }
+                plane.attach(Mesh(BuiltInMeshIds.PLANE), id = VfxBranch.meshId)
             }
             return ByteArrayOutputStream().also(prefab::write).toByteArray()
         }
@@ -552,7 +539,7 @@ class VfxNativeAuthoringTest {
                 system.updatePreview(0.1f)
                 val beforeFrame = RenderFrame(isPreview = true)
                 scene.collectDraws(beforeFrame, Matrix4f())
-                val initialBoundBehavior = beforeFrame.vfxOrNull()!!.entries.single().behavior
+            val initialBoundBehavior = system.emitters.single()
                 Scene(ClientSceneContext()).use { tempScene ->
                     val tempRoot = tempScene.create("loaded")
                     assertNotNull(VfxAssets.prefab(hotId)).applyTo(tempRoot)
@@ -591,7 +578,7 @@ class VfxNativeAuthoringTest {
                 system.updatePreview(0.1f)
                 val afterFrame = RenderFrame(isPreview = true)
                 scene.collectDraws(afterFrame, Matrix4f())
-                val updatedBoundBehavior = afterFrame.vfxOrNull()!!.entries.single().behavior
+            val updatedBoundBehavior = system.emitters.single()
                 assertSame(initialBoundBehavior, updatedBoundBehavior)
                 assertEquals(VfxValue.Const(77f), system.emitters.single().spec.emission.rate)
                 assertEquals(
@@ -620,9 +607,9 @@ class VfxNativeAuthoringTest {
             val emitterA = root.create("A")
             emitterA.attach(VfxEmitterSpec(), id = VfxBranch.settingsId)
             val childP = emitterA.create("shared")
-            val planeSpec = VfxPlaneSpec()
+            val planeSpec = ParticleAppearance()
             childP.attach(planeSpec, id = VfxBranch.settingsId)
-            VfxBranch.mesh(planeSpec)?.let { childP.attach(it, id = VfxBranch.meshId) }
+            childP.attach(Mesh(BuiltInMeshIds.PLANE), id = VfxBranch.meshId)
 
             val emitterB = root.create("shared")
             val emitterBSettings = UUID.randomUUID()
@@ -695,9 +682,9 @@ class VfxNativeAuthoringTest {
             )
             val marker = group.create("marker")
             marker.localTransform.set(TrsTransformF().translate(2f, 0f, 0f))
-            val spec = VfxPlaneSpec()
+            val spec = ParticleAppearance()
             marker.attach(spec, id = VfxBranch.settingsId)
-            VfxBranch.mesh(spec)?.let { marker.attach(it, id = VfxBranch.meshId) }
+            marker.attach(Mesh(BuiltInMeshIds.PLANE), id = VfxBranch.meshId)
         }
         val context = ClientSceneContext()
         Scene(context).use { scene ->
@@ -719,15 +706,13 @@ class VfxNativeAuthoringTest {
             system.updatePreview(0.2f)
             val frame1 = RenderFrame(isPreview = true)
             scene.collectDraws(frame1, Matrix4f())
-            val entry = frame1.vfxOrNull()!!.entries.single()
-            assertSame(marker, entry.behavior.owner)
+            val entry = assertNotNull(frame1.modelMeshesOrNull())
+            assertFalse(entry.isEmpty)
             assertEquals(2f, marker.localTransform.translation.x)
             assertEquals(0, saveEvents)
             assertEquals(initialChildrenCount, group.children.size)
 
-            val draws1 = VfxDrawList()
-            entry.behavior.collect(draws1, Matrix4f(entry.placement))
-            assertEquals(12f, draws1.quads.single().batch.matrix.m30(), 1e-4f)
+            assertEquals(12f, marker.worldTransform.m03, 1e-4f)
             assertTrue(system.particleCount > 0)
 
             // Move animated bone via localTransform and confirm playback tracks without triggering saving.
@@ -736,15 +721,12 @@ class VfxNativeAuthoringTest {
             system.updatePreview(0.45f)
             val frame2 = RenderFrame(isPreview = true)
             scene.collectDraws(frame2, Matrix4f())
-            val entry2 = frame2.vfxOrNull()!!.entries.single()
-            assertSame(entry.behavior, entry2.behavior)
+            assertFalse(assertNotNull(frame2.modelMeshesOrNull()).isEmpty)
             assertTrue(system.particleCount > countBeforeMove)
             assertEquals(0, saveEvents)
             assertEquals(initialChildrenCount, group.children.size)
 
-            val draws2 = VfxDrawList()
-            entry2.behavior.collect(draws2, Matrix4f(entry2.placement))
-            assertEquals(27f, draws2.quads.single().batch.matrix.m30(), 1e-4f)
+            assertEquals(27f, marker.worldTransform.m03, 1e-4f)
         }
     }
 
@@ -823,7 +805,7 @@ class VfxNativeAuthoringTest {
             val added = assertNotNull(
                 document.addChildNode(
                     parent = null,
-                    spec = ComponentConfig.of<VfxPlaneSpec>(),
+                    spec = ComponentConfig.of<ParticleAppearance>(),
                     name = "emitter",
                     transform = VfxTransform(position = Vec3f(1f, 2f, 3f)),
                 ),
@@ -872,9 +854,9 @@ class VfxNativeAuthoringTest {
         val emitter = root.create("emitter")
         emitter.attach(VfxEmitterSpec(emission = VfxEmission(rate = VfxValue.Const(24f), burst = 4)), VfxBranch.settingsId)
         val plane = emitter.create("plane")
-        val spec = VfxPlaneSpec()
+        val spec = ParticleAppearance()
         plane.attach(spec, VfxBranch.settingsId)
-        plane.attach(checkNotNull(VfxBranch.mesh(spec)), VfxBranch.meshId)
+        plane.attach(Mesh(BuiltInMeshIds.PLANE), VfxBranch.meshId)
 
         val id = "test:emitter.anim"
         val position = NodeAnimationTrack(

@@ -18,7 +18,7 @@ import ru.hollowhorizon.hollowengine.common.ui.scene.*
 import ru.hollowhorizon.hollowengine.common.utils.math.TrsTransformF
 import ru.hollowhorizon.hollowengine.common.utils.rl
 import ru.hollowhorizon.hollowengine.common.vfx.VfxEmitterSpec
-import ru.hollowhorizon.hollowengine.common.vfx.VfxPlaneSpec
+import ru.hollowhorizon.hollowengine.common.vfx.ParticleAppearance
 import java.util.UUID
 import kotlin.test.*
 
@@ -41,7 +41,7 @@ class PrefabPlacementTest {
     @BeforeTest
     fun setup() {
         for (type in listOf(Value::class, UiSurface::class, UiButton::class, UiPadding::class, UiText::class,
-                NoAi::class, ChildOf::class, VfxEmitterSpec::class, VfxPlaneSpec::class, Mesh::class)) types.register(type)
+                NoAi::class, ChildOf::class, VfxEmitterSpec::class, ParticleAppearance::class, Mesh::class)) types.register(type)
         source.register()
     }
 
@@ -149,7 +149,7 @@ class PrefabPlacementTest {
             assertTrue(doc.ops.none { it is PrefabOp.AddNode })
             val node = host.create("particle")
             doc.applyTo(node)
-            assertNotNull(node.componentOfType<VfxPlaneSpec>())
+            assertNotNull(node.componentOfType<ParticleAppearance>())
             assertTrue(node.isTemplate)
         }
     }

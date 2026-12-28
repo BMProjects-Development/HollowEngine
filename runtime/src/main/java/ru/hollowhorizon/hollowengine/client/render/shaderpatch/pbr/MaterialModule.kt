@@ -3,6 +3,10 @@ package ru.hollowhorizon.hollowengine.client.render.shaderpatch.pbr
 import ru.hollowhorizon.hollowengine.client.render.shaderpatch.ast.GlslStage
 import org.joml.Vector2f
 import org.joml.Vector3f
+import org.joml.Vector4f
+import com.mojang.blaze3d.systems.RenderSystem
+import ru.hollowhorizon.hollowengine.client.render.WorldViews
+import ru.hollowhorizon.hollowengine.client.models.internal.ModelTexture
 import org.lwjgl.opengl.GL33.*
 import ru.hollowhorizon.hollowengine.client.models.internal.PbrMaterial
 import ru.hollowhorizon.hollowengine.client.models.internal.hasNormalMap
@@ -21,19 +25,24 @@ internal fun ShaderPatchScope.materialModule(
     val bindings = MaterialBindings()
     bindings.properties(code)
     bindings.extra()
-    val fragmentBody = code.materialFragment(stage(program, ShaderStage.FRAGMENT), bindings, viewDirection)
+    val uv = MaterialUv(code)
+    val frameInputs = uv.register(bindings)
+    val fragmentBody = code.materialFragment(stage(program, ShaderStage.FRAGMENT), bindings, viewDirection, uv)
     val slots = bindings.register(this)
     val fragment = stage(program, ShaderStage.FRAGMENT)
-    fragment.declare(*slots.toTypedArray())
+    val vertex = stage(program, ShaderStage.VERTEX)
+    val offset = SurfaceOutputs.VERTEX_OFFSET in code.linkedOutputs
+    if (offset) vertex.declare(*slots.toTypedArray())
+    else if (uv.enabled) vertex.declare(*frameInputs.toTypedArray())
+    uv.install(vertex, fragment, backend)
+    fragment.declare(*slots.filterNot { it in frameInputs }.toTypedArray())
     fragment.declare(fragmentBody)
-    if (SurfaceOutputs.VERTEX_OFFSET in code.linkedOutputs) {
-        val vertex = stage(program, ShaderStage.VERTEX)
-        vertex.declare(*slots.toTypedArray())
+    if (offset) {
         vertex.declare(buildString {
             code.vertexLibraries.forEach { appendLine(it.code) }
-            appendLine("vec2 sg_frame_uv(vec2 uv) { return uv; }")
             appendLine("vec3 he_MaterialOffset(vec2 sg_uv, vec4 sg_color, vec3 sg_position, vec3 sg_normal, vec3 sg_object_position, sampler2D Sampler0) {")
-            appendLine("vec2 sg_texture_uv = sg_uv; vec3 sg_view_direction = $viewDirection;")
+            val textureUv = if (uv.enabled) "sg_frame_uv(sg_uv)" else "sg_uv"
+            appendLine("vec2 sg_texture_uv = $textureUv; vec3 sg_view_direction = $viewDirection;")
             appendLine(code.vertex.text)
             appendLine("return ${code.outputs.getValue(SurfaceOutputs.VERTEX_OFFSET)}; }")
         })
@@ -41,19 +50,50 @@ internal fun ShaderPatchScope.materialModule(
 }
 
 private fun ShaderGraphCode.materialFragment(
-    stage: GlslStage, bindings: MaterialBindings, viewDirection: String,
+    stage: GlslStage, bindings: MaterialBindings, viewDirection: String, uv: MaterialUv,
 ) = buildString {
     val sample = ShaderGlslVersions.textureFunction(stage.version)
+    if (Input.SCENE_DEPTH in inputs || Input.FRAGMENT_DEPTH in inputs) {
+        bindings.sharedUniform<Vector4f>("he_DepthProjection") { location ->
+            val p = RenderSystem.getProjectionMatrix()
+            glUniform4f(location, p.m22(), p.m32(), p.m23(), p.m33())
+        }
+        appendLine("""
+            float he_LinearDepth(float depth) {
+                vec4 p = he_DepthProjection;
+                float z = depth * 2.0 - 1.0;
+                return (p.y - z * p.w) / (p.x - z * p.z);
+            }
+            float sg_fragment_depth() { return he_LinearDepth(gl_FragCoord.z); }
+        """.trimIndent())
+    }
+    if (Input.SCENE_DEPTH in inputs) {
+        bindings.sharedTexture("he_GraphDepth") {
+            WorldViews.current.reflections.scene.depthTexture.takeIf { it != 0 } ?: ModelTexture.MISSING.textureId()
+        }
+        bindings.sharedUniform<Vector4f>("he_DepthViewport") { location ->
+            val camera = WorldViews.current.reflections
+            val scene = camera.scene
+            glUniform4f(location, camera.originX.toFloat(), camera.originY.toFloat(),
+                scene.width.toFloat(), scene.height.toFloat())
+        }
+        appendLine("""
+            float sg_scene_depth() {
+                if (he_DepthViewport.z <= 0.0) return 1e6;
+                vec2 uv = (gl_FragCoord.xy - he_DepthViewport.xy) / he_DepthViewport.zw;
+                return he_LinearDepth($sample(he_GraphDepth, uv).r);
+            }
+        """.trimIndent())
+    }
     fragmentLibraries.forEach { appendLine(it.code) }
     appendLine(Principled.surface)
     appendLine("""
-        vec2 sg_frame_uv(vec2 uv) { return uv; }
         vec3 he_Linear(vec3 rgb) {
             return mix(rgb / 12.92, pow(max((rgb + 0.055) / 1.055, vec3(0.0)), vec3(2.4)), step(vec3(0.04045), rgb));
         }
-        HeSurface he_EvaluateMaterial(vec2 sg_uv, vec4 texel, vec4 sg_color, vec3 sg_position,
+        HeSurface he_EvaluateMaterial(vec2 sg_texture_uv, vec4 texel, vec4 sg_color, vec3 sg_position,
                                       vec3 sg_normal, vec3 sg_object_position, sampler2D Sampler0) {
-            vec2 sg_texture_uv = sg_uv;
+            vec2 sg_uv = ${uv.localInput};
             vec3 sg_view_direction = $viewDirection;
             vec3 sg_baseColor = he_Linear(texel.rgb) * sg_color.rgb;
             float sg_baseAlpha = texel.a * sg_color.a;
@@ -68,7 +108,7 @@ private fun ShaderGraphCode.materialFragment(
                 m.surface.arguments[ModelProperties.ROUGHNESS] ?: ModelProperties.DEFAULT_ROUGHNESS)
         }
         bindings.sampler("sg_mrMap", ModelProperties.METALLIC_ROUGHNESS_MAP)
-        appendLine("vec2 sg_mr = $sample(sg_mrMap, sg_uv).bg * sg_metalRough;")
+        appendLine("vec2 sg_mr = $sample(sg_mrMap, sg_texture_uv).bg * sg_metalRough;")
         appendLine("float sg_baseRoughness = sg_mr.y; float sg_baseMetallic = sg_mr.x;")
     }
     if (Input.BASE_OCCLUSION in inputs) {
@@ -76,7 +116,7 @@ private fun ShaderGraphCode.materialFragment(
             glUniform1f(location, m.surface.arguments[ModelProperties.OCCLUSION_STRENGTH] ?: ModelProperties.DEFAULT_OCCLUSION_STRENGTH)
         }
         bindings.sampler("sg_aoMap", ModelProperties.OCCLUSION_MAP)
-        appendLine("float sg_baseOcclusion = mix(1.0, $sample(sg_aoMap, sg_uv).r, sg_aoStrength);")
+        appendLine("float sg_baseOcclusion = mix(1.0, $sample(sg_aoMap, sg_texture_uv).r, sg_aoStrength);")
     }
     if (Input.BASE_EMISSION in inputs) {
         bindings.sampler("sg_emissionMap", ModelProperties.EMISSION_MAP)
@@ -90,14 +130,14 @@ private fun ShaderGraphCode.materialFragment(
                 (c?.b ?: v?.getOrNull(2) ?: 0f) * scale,
             )
         }
-        appendLine("vec3 sg_baseEmission = he_Linear($sample(sg_emissionMap, sg_uv).rgb) * sg_emissionFactor;")
+        appendLine("vec3 sg_baseEmission = he_Linear($sample(sg_emissionMap, sg_texture_uv).rgb) * sg_emissionFactor;")
     }
     if (Input.BASE_NORMAL in inputs) {
         bindings.uniform<Float>("sg_normalScale") { location, m ->
             glUniform1f(location, m.normalScale())
         }
         bindings.sampler("sg_normalMap", ModelProperties.NORMAL_MAP)
-        appendLine("vec3 sg_baseNormal = ($sample(sg_normalMap, sg_uv).xyz * 2.0 - 1.0) * vec3(sg_normalScale, sg_normalScale, 1.0);")
+        appendLine("vec3 sg_baseNormal = ($sample(sg_normalMap, sg_texture_uv).xyz * 2.0 - 1.0) * vec3(sg_normalScale, sg_normalScale, 1.0);")
     }
     appendLine(fragment.text)
     val surface = Principled.construct { name, fallback ->

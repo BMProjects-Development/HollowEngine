@@ -7,10 +7,8 @@ import net.minecraft.resources.ResourceLocation
 import net.minecraft.world.entity.Entity
 import net.minecraft.world.level.Level
 import net.minecraft.world.phys.Vec3
-import org.joml.Matrix4f
 import ru.hollowhorizon.hollowengine.client.handlers.TickHandler
 import ru.hollowhorizon.hollowengine.client.models.internal.animator.AnimatorEvaluationContext
-import ru.hollowhorizon.hollowengine.client.vfx.render.VfxDrawList
 import ru.hollowhorizon.hollowengine.common.data.NbtDataStore
 import ru.hollowhorizon.hollowengine.common.events.LogicalSide
 import ru.hollowhorizon.hollowengine.common.scene.*
@@ -100,6 +98,8 @@ class VfxPlayback(
         position = next
         scene.evaluatePoses(frame = TickHandler.renderFrame, scopeRoot = root) {
             AnimatorEvaluationContext().also {
+                it.driverTime = host.time
+                it.data = host.data
                 it.time = gameTime
                 it.partialTick = partialTick
                 it.gameTime = gameTime / 20f
@@ -113,9 +113,6 @@ class VfxPlayback(
         host.updateFrame()
     }
 
-    internal fun collectInWorld(frame: VfxDrawList, placement: Matrix4f, viewCamera: Vec3) {
-        runtime.collectInWorld(frame, placement, viewCamera)
-    }
 }
 
 /**

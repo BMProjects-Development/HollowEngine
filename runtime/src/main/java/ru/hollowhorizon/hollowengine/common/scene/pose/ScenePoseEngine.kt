@@ -2,6 +2,7 @@ package ru.hollowhorizon.hollowengine.common.scene.pose
 
 import ru.hollowhorizon.hollowengine.client.models.internal.animator.AnimatorEvaluationContext
 import ru.hollowhorizon.hollowengine.client.models.internal.animator.PosePipeline
+import ru.hollowhorizon.hollowengine.common.animation.DriverGraph
 import ru.hollowhorizon.hollowengine.common.scene.*
 import ru.hollowhorizon.hollowengine.common.utils.math.TrsTransformF
 import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
@@ -20,6 +21,10 @@ internal class ScenePoseEngine : AutoCloseable {
     private val animators = LinkedHashSet<ScenePoseAnimator>()
     private val drivers = IdentityHashMap<SceneObject, NodePoseDriver>()
     private val boundRoots = linkedMapOf<SceneObject, Int>()
+    var propertyDrivers: DriverGraph? = null
+        private set
+
+    fun propertyDrivers(scene: Scene) = propertyDrivers ?: DriverGraph(scene).also { propertyDrivers = it }
 
     /** Plain subtrees may have no model or AnimatorComponent to put them in the frame. */
     fun retainAnimationRoot(root: SceneObject): AutoCloseable {
@@ -40,6 +45,7 @@ internal class ScenePoseEngine : AutoCloseable {
     fun restPoses(): Map<SceneObject, TrsTransformF> {
         val poses = IdentityHashMap<SceneObject, TrsTransformF>()
         for (driver in drivers.values) driver.activeTarget?.collectRestPoses(poses)
+        propertyDrivers?.transforms?.collectRestPoses(poses)
         return poses
     }
 
@@ -49,11 +55,12 @@ internal class ScenePoseEngine : AutoCloseable {
             drivers[root]?.activeTarget?.animatedRestPose(node)?.let { return it }
             root = root.physicalParent
         }
-        return null
+        return propertyDrivers?.transforms?.rest(node)
     }
 
     /** Discard the previous rest transform without releasing unrelated animation layers or attachments. */
     fun forgetRestPose(node: SceneObject) {
+        propertyDrivers?.transforms?.forget(node)
         var root: SceneObject? = node
         while (root != null) {
             drivers[root]?.activeTarget?.forgetRestPose(node)
@@ -177,6 +184,11 @@ internal class ScenePoseEngine : AutoCloseable {
         beforePose: ((target: SceneObject, driver: NodePoseDriver, model: ScenePoseModel?) -> Unit)? = null,
         makeContext: (target: SceneObject) -> AnimatorEvaluationContext,
     ): ScenePoseBatch? {
+        val properties = propertyDrivers?.prepare(scopeRoot, makeContext)
+        fun finish(batch: ScenePoseBatch? = null): ScenePoseBatch? {
+            properties?.finish()
+            return batch
+        }
         val animatorDriven = Collections.newSetFromMap(IdentityHashMap<SceneObject, Boolean>())
         val targets = ArrayList<SceneObject>(models.size + animators.size + extraTargets.size)
         val seenTargets = Collections.newSetFromMap(IdentityHashMap<SceneObject, Boolean>())
@@ -214,7 +226,7 @@ internal class ScenePoseEngine : AutoCloseable {
             }
         }
 
-        if (targets.isEmpty()) return null
+        if (targets.isEmpty()) return finish()
 
         val hasConstraints = SceneConstraintSolver.hasActiveConstraints(scene)
         val candidates = ArrayList<Participant>(targets.size)
@@ -228,7 +240,7 @@ internal class ScenePoseEngine : AutoCloseable {
             candidates += Participant(target, driver, model, wants)
         }
 
-        if (candidates.isEmpty() || !anyWantsPose) return null
+        if (candidates.isEmpty() || !anyWantsPose) return finish()
 
         val selected = if (hasConstraints) candidates else candidates.filter { it.wantsPose }
         val liveEffects = hasLiveEffects?.invoke() == true
@@ -252,7 +264,7 @@ internal class ScenePoseEngine : AutoCloseable {
             handle.driver.evaluatePreConstraint(handle)
         }
 
-        return ScenePoseBatch(this, pending, liveEffects)
+        return finish(ScenePoseBatch(this, pending, liveEffects))
     }
 
     internal fun finishPending(batch: ScenePoseBatch) {
@@ -274,6 +286,8 @@ internal class ScenePoseEngine : AutoCloseable {
         models.clear()
         animators.clear()
         boundRoots.clear()
+        propertyDrivers?.close()
+        propertyDrivers = null
         hasLiveEffects = null
     }
 

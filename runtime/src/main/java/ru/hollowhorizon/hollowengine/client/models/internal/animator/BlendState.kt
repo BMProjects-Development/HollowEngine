@@ -50,7 +50,7 @@ class BlendState(private var spec: BlendStateSpec) : AnimationState {
             val along = if (spec.motions[i].speed < 0f) 1f - phase else phase
             val sampleTime = along * clip.duration
             val pose = clip.sampleAt(target, context, sampleTime, allowed, weights[i] / total,
-                this to i, if (cycle > 0f) speed * clip.duration / cycle else 0f, playback.loops)
+                this to i, if (cycle > 0f) speed * clip.duration / cycle else 0f, playback.loops, elapsed = playback.elapsed * clip.duration)
             context.playedMotion(clip.asset, target)?.let { motion ->
                 if (cycle > 0f) playback.collect(motion, clip.duration, spec.motions[i].speed < 0f)
                 pose.motion = motion.delta

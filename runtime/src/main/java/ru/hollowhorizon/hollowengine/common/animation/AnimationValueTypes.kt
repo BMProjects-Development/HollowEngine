@@ -47,6 +47,25 @@ class NumericType<T : Any>(
 
     internal fun channels(value: Any) = decompose(cast(value))
 
+    internal fun drivenBase(rest: Any, current: Any, mask: Int): T {
+        val original = cast(rest)
+        if (mask == 0) return original
+        val values = decompose(original)
+        if (values.size == 1) return cast(current)
+        val driven = channels(current)
+        for (i in values.indices) if (mask and (1 shl i) != 0) values[i] = driven[i]
+        return compose(original, values, mask)
+    }
+
+    internal fun replaceChannel(source: Any, index: Int, value: Float): T? {
+        val original = cast(source)
+        val channels = decompose(original)
+        if (index !in channels.indices) return null
+        if (channels[index] == value) return original
+        channels[index] = value
+        return compose(original, channels, 1 shl index)
+    }
+
     internal fun interpolate(from: FloatArray, target: Any, weight: Float): T {
         val value = cast(target)
         val channels = decompose(value)

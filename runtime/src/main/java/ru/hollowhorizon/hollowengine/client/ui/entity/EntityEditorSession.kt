@@ -241,6 +241,19 @@ internal class EntityEditorSession(
         applySceneEdit(SceneEdit.Component(node.ownerAddress, instanceId, before, after))
     }
 
+    internal var driverToOpen by mutableStateOf<UUID?>(null)
+        private set
+
+    internal fun openDriver(node: SceneObject, id: UUID, config: ComponentConfig?) {
+        if (node.scene !== mirrorScene || node.isRemoved) return
+        if (config != null && !applySceneEdit(SceneEdit.Component(node.ownerAddress, id, null, config.encode(true)))) return
+        selectNode(node.address)
+        query = ""
+        driverToOpen = id
+    }
+
+    internal fun driverOpened() { driverToOpen = null }
+
     fun add(descriptor: ComponentType<*>) {
         val node = selectedNode ?: mirrorScene
         val instanceId = UUID.randomUUID()

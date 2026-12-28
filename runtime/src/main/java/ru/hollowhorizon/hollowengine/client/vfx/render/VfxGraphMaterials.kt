@@ -1,29 +1,13 @@
 package ru.hollowhorizon.hollowengine.client.vfx.render
 
 import com.mojang.blaze3d.vertex.DefaultVertexFormat
-import com.mojang.blaze3d.vertex.VertexFormat
 import net.minecraft.client.renderer.ShaderInstance
 import ru.hollowhorizon.hollowengine.client.shadergraph.*
 import ru.hollowhorizon.hollowengine.client.render.lighting.LocalLightInputs
 import ru.hollowhorizon.hollowengine.client.render.shaderpatch.ShaderBindings
 import ru.hollowhorizon.hollowengine.client.render.shaderpatch.pbr.EffectSurface
 import ru.hollowhorizon.hollowengine.bridge.client.ShaderBindingHolder
-import ru.hollowhorizon.hollowengine.common.models.DEFAULT_MODEL_MATERIAL
 
-/**
- * Kinds of surface an effect draws, each with the vertex layout its programs read and the
- * template a material graph is put into for it.
- */
-enum class VfxSurface(val format: VertexFormat, internal val template: ShaderGraphTemplate) {
-    /** Billboards and other planes, one instanced quad per particle. */
-    PLANE(DefaultVertexFormat.POSITION_TEX, ShaderGraphTemplates.PARTICLE),
-
-    /** The built-in meshes, instanced. */
-    MESH(DefaultVertexFormat.POSITION_TEX, ShaderGraphTemplates.MESH),
-
-    /** Trails and beams, built every frame in the vanilla particle format. */
-    RIBBON(DefaultVertexFormat.PARTICLE, ShaderGraphTemplates.RIBBON),
-}
 
 /**
  * Materials made in the shader graph editor, as effects use them: a material or a post effect names
@@ -58,21 +42,17 @@ object VfxGraphMaterials {
 
     internal fun accepts(code: ShaderGraphCode): Boolean = code.diagnostics.isEmpty() &&
         (code.shading == ShaderNodeLibrary.UNLIT || code.shading == ShaderNodeLibrary.PRINCIPLED) &&
-                ShaderGraphTemplates.particleInputs.containsAll(code.inputs)
+                ShaderGraphTemplates.RIBBON.available.containsAll(code.inputs)
 
-    internal fun engine(surface: VfxSurface): ShaderInstance? = program(DEFAULT_MODEL_MATERIAL, surface, builtin = true)
-
-    fun program(location: String, surface: VfxSurface): ShaderInstance? = program(location, surface, builtin = false)
-
-    private fun program(location: String, surface: VfxSurface, builtin: Boolean): ShaderInstance? {
-        val variant = if (builtin) "default_${surface.name}" else surface.name
+    fun program(location: String): ShaderInstance? {
+        val variant = "ribbon"
         return ShaderMaterials.program(location, ShaderTarget.SURFACE, variant) { graph, inspected ->
             require(accepts(inspected)) { "Unsupported effect surface" }
             val code = if (inspected.shading == ShaderNodeLibrary.PRINCIPLED)
-                ShaderGraphCompiler.compile(graph, surface.template.available, linearColor = true) else inspected
+                ShaderGraphCompiler.compile(graph, ShaderGraphTemplates.RIBBON.available, linearColor = true) else inspected
             require(accepts(code)) { code.diagnostics.joinToString() }
-            val properties = if (builtin) code.properties else EffectSurface.parameters(graph, code)
-            build(location, code, surface, properties, variant)
+            val properties = EffectSurface.parameters(graph, code)
+            build(location, code, properties, variant)
         }
     }
 
@@ -86,25 +66,24 @@ object VfxGraphMaterials {
     private fun build(
         location: String,
         code: ShaderGraphCode,
-        surface: VfxSurface,
         properties: List<ShaderGraphProperty>,
         variant: String,
     ): ShaderInstance? {
         if (code.outputs.isEmpty()) return null
-        val sources = ShaderGraphTemplates.surface(code, surface.template, properties)
+        val sources = ShaderGraphTemplates.surface(code, ShaderGraphTemplates.RIBBON, properties)
         val name = ShaderMaterials.programName(location, variant)
         val stage = ShaderGraphPrograms.stage(name)
         val json = ShaderGraphPrograms.json(
             vertex = stage,
             fragment = stage,
-            attributes = surface.format.elementAttributeNames,
+            attributes = DefaultVertexFormat.PARTICLE.elementAttributeNames,
             samplers = listOf(
                 "Sampler0", "Sampler2", "SceneDepth", "SceneColor"
             ) + ShaderGraphPrograms.propertySamplers(properties),
-            uniforms = uniforms(surface) + ShaderGraphPrograms.propertyUniforms(properties),
+            uniforms = uniforms() + ShaderGraphPrograms.propertyUniforms(properties),
         )
         return ShaderGraphPrograms.create(
-            name, json, mapOf("vsh" to sources.vertex, "fsh" to sources.fragment), surface.format
+            name, json, mapOf("vsh" to sources.vertex, "fsh" to sources.fragment), DefaultVertexFormat.PARTICLE
         ).getOrNull()?.also { shader ->
             if (code.shading == ShaderNodeLibrary.PRINCIPLED) {
                 try {
@@ -119,7 +98,7 @@ object VfxGraphMaterials {
     }
 
     /** What the renderer of [surface] sets on its programs, as the engine's own program for it declares. */
-    private fun uniforms(surface: VfxSurface): List<ShaderGraphUniform> {
+    private fun uniforms(): List<ShaderGraphUniform> {
         val common = listOf(
             ShaderGraphUniform("ModelViewMat", "matrix4x4", Identity),
             ShaderGraphUniform("ProjMat", "matrix4x4", Identity),
@@ -130,20 +109,14 @@ object VfxGraphMaterials {
             ShaderGraphUniform("ShaderTime", "float", listOf(0f)),
             ShaderGraphUniform("ScreenSize", "float", listOf(1f, 1f)),
             ShaderGraphUniform("HdrTarget", "float", listOf(0f)),
-            ShaderGraphUniform("WorldLit", "float", listOf(0f)),
             ShaderGraphUniform("GlowPass", "float", listOf(0f)),
             ShaderGraphUniform("AlphaCutoff", "float", listOf(0.5f, 0.01f)),
         )
         val perDraw = listOf(
             ShaderGraphUniform("BlendMode", "float", listOf(0f)),
             ShaderGraphUniform("Softness", "float", listOf(0f)),
-            ShaderGraphUniform("Glow", "float", listOf(0f)),
         )
-        return common + when (surface) {
-            VfxSurface.PLANE -> emptyList()
-            VfxSurface.MESH -> perDraw + ShaderGraphUniform("Shaded", "float", listOf(0f))
-            VfxSurface.RIBBON -> perDraw
-        }
+        return common + perDraw
     }
 
     private val Identity = listOf(1f, 0f, 0f, 0f, 0f, 1f, 0f, 0f, 0f, 0f, 1f, 0f, 0f, 0f, 0f, 1f)

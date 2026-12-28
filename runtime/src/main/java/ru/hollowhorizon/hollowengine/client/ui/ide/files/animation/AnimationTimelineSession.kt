@@ -64,7 +64,7 @@ internal class AnimationTimelineSession(
     val audio = AnimationAudioLanes(this)
     internal val actorLabels get() = attachments.actorLabels
     internal val actorRoots get() = attachments.actors
-    private val tracks = AnimationTimelineTracks(timeline, document, clips, attachments, audio, colors)
+    internal val tracks = AnimationTimelineTracks(timeline, document, clips, attachments, audio, colors)
     val listing: AnimationTrackListing = AnimationTrackListing(timeline, clips, tracks, audio)
     private val recorder = AnimationKeyRecorder(listing, timeline, tracks, preview, attachments)
     private var builtFor = -1
@@ -75,6 +75,7 @@ internal class AnimationTimelineSession(
     private var lastSeek = 0
     private var lastLoop = 0
     val time: Float get() = timeline.currentTime
+    val elapsed: Float get() = timeline.elapsedTime
 
     val isRecording: Boolean get() = timeline.isRecording
 
@@ -170,7 +171,16 @@ internal class AnimationTimelineSession(
 
     fun addressFor(node: SceneObject, rootOverride: SceneObject? = currentSceneRoot()) = tracks.addressFor(node, rootOverride)
 
-    private fun sampled() = animation.channelView(time, client = true)
+    internal fun setExpression(id: String, channel: Int, expression: String) {
+        val track = tracks.propertyOf(id) ?: return
+        if (document.readOnly || timeline.isLocked(track) || track.type is DiscretePropertyType) return
+        val curve = track.curves.getOrNull(channel) ?: return
+        if (expression == curve.expression) return
+        preview.clear()
+        timeline.edit(TimelineEdits.EDIT_VALUE) { curve.expression = expression }
+    }
+
+    private fun sampled() = animation.channelView(time, client = true, elapsed = elapsed)
 
     private fun keyedSpec(key: AnimationComponentKey, base: Any): Any {
         timeline.observeKeys()
@@ -535,7 +545,7 @@ internal class AnimationTimelineSession(
 
     fun evaluate(playback: SceneAnimationPlayback, root: SceneObject, data: Map<String, Float>) {
         val asset = animation
-        playback.seek(root, asset, time, data, withHeldAnimation(asset))
+        playback.seek(root, asset, time, data, withHeldAnimation(asset), elapsed = elapsed)
         evaluateAudio(playback, root)
     }
 

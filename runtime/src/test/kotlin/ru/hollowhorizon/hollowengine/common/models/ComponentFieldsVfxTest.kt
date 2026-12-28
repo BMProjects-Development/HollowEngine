@@ -19,6 +19,7 @@ import ru.hollowhorizon.hollowengine.common.vfx.*
 import ru.hollowhorizon.hollowengine.common.vfx.modules.VfxForceSpec
 import java.util.*
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
@@ -91,20 +92,23 @@ class ComponentFieldsVfxTest {
     }
 
     @Test
+    fun ribbonAlphaAnimationPreservesTheOtherLengthChannels() {
+        val color = VfxColorValue.Channels(r = VfxValue.Const(1f), g = VfxValue.Range(0.2f, 0.8f),
+            b = VfxValue.Const(0.5f), a = VfxValue.Const(1f))
+        val beam = VfxBeamSpec(lengthColor = color)
+        val track = PropertyAnimationTrack(componentId = UUID.randomUUID(), property = "lengthColor",
+            curves = listOf(TrackCurve(3, keys = listOf(CurveKey(0f, 0.25f, CurveInterpolation.LINEAR)))))
+        val driven = assertIs<VfxBeamSpec>(ComponentFields.driveAll(beam, listOf(track), 0f, 1f))
+        assertEquals(color.copy(a = VfxValue.Const(0.25f)), driven.lengthColor)
+    }
+
+    @Test
     fun `discovers and drives VfxColorValue, uniforms, decal, and sound specs`() {
-        val plane = VfxPlaneSpec(
-            material = VfxMaterialSpec(
-                shader = "test:fx",
-                uniforms = listOf(
-                    VfxUniformSpec("Amount", VfxUniformValue.Scalar(VfxValue.Const(0.5f))),
-                    VfxUniformSpec("Tint", VfxUniformValue.Color(VfxColorValue.Solid(Color(0.1f, 0.2f, 0.3f, 1f)))),
-                ),
-            ),
-            tint = VfxColorValue.Channels(
-                r = VfxValue.Const(1f),
-                g = VfxValue.Range(0.2f, 0.8f),
-                b = VfxValue.Const(0.5f),
-                a = VfxValue.Const(1f),
+        val plane = VfxTrailSpec(
+            material = MaterialSpec(
+                graph = "test:fx",
+                arguments = mapOf("Amount" to 0.5f),
+                colors = mapOf("Tint" to Color(0.1f, 0.2f, 0.3f, 1f)),
             ),
             particle = VfxAppearance(
                 color = VfxColorValue.Gradient(
@@ -114,21 +118,16 @@ class ComponentFieldsVfxTest {
         )
 
         val fields = ComponentFields.animatable(plane).associateBy { it.name }
-        assertEquals(ComponentFields.Kind.COLOR, fields["tint"]?.kind)
+        assertFalse("tint" in fields || "options.glow" in fields)
         assertEquals(ComponentFields.Kind.COLOR, fields["particle.color"]?.kind)
-        assertEquals(ComponentFields.Kind.NUMBER, fields["material.uniforms.0.value"]?.kind)
-        assertEquals(ComponentFields.Kind.COLOR, fields["material.uniforms.1.value"]?.kind)
+        assertEquals(ComponentFields.Kind.NUMBER, fields["material.arguments.Amount"]?.kind)
+        assertEquals(ComponentFields.Kind.COLOR, fields["material.colors.Tint"]?.kind)
 
         val id = UUID.randomUUID()
-        val drivenPlane = assertIs<VfxPlaneSpec>(
+        val drivenPlane = assertIs<VfxTrailSpec>(
             ComponentFields.driveAll(
                 plane,
                 listOf(
-                    PropertyAnimationTrack(
-                        componentId = id,
-                        property = "tint",
-                        curves = listOf(TrackCurve(3, keys = listOf(CurveKey(0f, 0.25f, CurveInterpolation.LINEAR)))),
-                    ),
                     PropertyAnimationTrack(
                         componentId = id,
                         property = "particle.color",
@@ -141,12 +140,12 @@ class ComponentFieldsVfxTest {
                     ),
                     PropertyAnimationTrack(
                         componentId = id,
-                        property = "material.uniforms.0.value",
+                        property = "material.arguments.Amount",
                         curves = listOf(TrackCurve(0, keys = listOf(CurveKey(0f, 2.5f, CurveInterpolation.LINEAR)))),
                     ),
                     PropertyAnimationTrack(
                         componentId = id,
-                        property = "material.uniforms.1.value",
+                        property = "material.colors.Tint",
                         curves = listOf(TrackCurve(0, keys = listOf(CurveKey(0f, 0.9f, CurveInterpolation.LINEAR)))),
                     ),
                 ),
@@ -155,18 +154,9 @@ class ComponentFieldsVfxTest {
             )
         )
 
-        val drivenTint = assertIs<VfxColorValue.Channels>(drivenPlane.tint)
-        assertEquals(VfxValue.Range(0.2f, 0.8f), drivenTint.g)
-        assertEquals(VfxValue.Const(0.25f), drivenTint.a)
         assertEquals(VfxColorValue.Solid(Color(0.2f, 0.4f, 0.6f, 0.8f)), drivenPlane.particle.color)
-        assertEquals(
-            VfxUniformValue.Scalar(VfxValue.Const(2.5f)),
-            drivenPlane.material.uniforms[0].value,
-        )
-        assertEquals(
-            VfxUniformValue.Color(VfxColorValue.Solid(Color(0.9f, 0.2f, 0.3f, 1f))),
-            drivenPlane.material.uniforms[1].value,
-        )
+        assertEquals(2.5f, drivenPlane.material.arguments["Amount"])
+        assertEquals(Color(0.9f, 0.2f, 0.3f, 1f), drivenPlane.material.colors["Tint"])
 
         val decal = Decal()
         val decalFields = ComponentFields.animatable(decal).associateBy { it.name }
@@ -223,7 +213,7 @@ class ComponentFieldsVfxTest {
             )
             val binding = emitterNode.attach(initialSpec)
             val planeNode = emitterNode.create("plane")
-            planeNode.attach(VfxPlaneSpec())
+            planeNode.attach(VfxTrailSpec())
 
             val runtime = assertNotNull(scene.vfxEffects)
             runtime.update(0.1f)

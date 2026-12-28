@@ -1,3 +1,5 @@
+import ru.hollowhorizon.hollowengine.common.animation.AnimationFormat
+import ru.hollowhorizon.hollowengine.common.animation.evaluateChannels
 
 import ru.hollowhorizon.hollowengine.client.models.renderModelNode
 import org.junit.jupiter.api.AfterEach
@@ -259,7 +261,9 @@ class AnimatorRuntimeTests {
     fun `standard player preset expressions evaluate through kotlite`() {
         val animator = StandardPlayerAnimatorPreset.create()
         val controller = animator.layers.filterIsInstance<AnimationControllerLayerSpec>().single()
-        val procedural = animator.layers.filterIsInstance<ProceduralLayerSpec>().single()
+        val clip = animator.layers.filterIsInstance<ClipAnimationLayerSpec>().single()
+        val path = "/assets/" + clip.animation.replace(':', '/')
+        val look = AnimationFormat.read(checkNotNull(javaClass.getResourceAsStream(path)).use { it.readBytes() })
         val evaluator = AnimatorExpressionEvaluator
         evaluator.prepareNow(animator)
         val context = animationContext(
@@ -282,19 +286,18 @@ class AnimatorRuntimeTests {
         val idleTransition = controller.transitions.single { it.to == "idle" }
         val walkState = controller.states.single { it.id == "walk" } as ClipStateSpec
         val runState = controller.states.single { it.id == "run" } as ClipStateSpec
-        val headTransform = procedural.transforms.single { it.bone == "Head" }
-        val leftEyeTransform = procedural.transforms.single { it.bone == "LeftEye" }
-        val rightEyeTransform = procedural.transforms.single { it.bone == "RightEye" }
+        val tracks = look.evaluateChannels(0f, 0f, 1f, context).nodes.associateBy { it.node }
+        fun offset(node: String) = tracks.getValue(node).valueAt(0f)
 
         assertTrue(evaluator.boolean(runTransition.condition, context))
         assertFalse(evaluator.boolean(idleTransition.condition, context))
         assertEquals(-1.2f / 1.43f, evaluator.float(walkState.speed, context), 0.0001f)
         assertEquals(-1.2f / 3.19f, evaluator.float(runState.speed, context), 0.0001f)
-        assertEquals(6.5f, evaluator.vector(headTransform.rotation!!, context).x, 0.0001f)
-        assertEquals(-18.6f, evaluator.vector(headTransform.rotation, context).y, 0.0001f)
-        assertEquals(0f, evaluator.vector(leftEyeTransform.translation!!, context).x, 0.0001f)
-        assertEquals(0.0648f, evaluator.vector(rightEyeTransform.translation!!, context).x, 0.0001f)
-        assertEquals(-0.01f, evaluator.vector(leftEyeTransform.translation, context).y, 0.0001f)
+        assertEquals(6.5f, offset("Head").x, 0.0001f)
+        assertEquals(-18.6f, offset("Head").y, 0.0001f)
+        assertEquals(0f, offset("LeftEye").x, 0.0001f)
+        assertEquals(0.0648f, offset("RightEye").x, 0.0001f)
+        assertEquals(-0.01f, offset("LeftEye").y, 0.0001f)
     }
 
     @Test

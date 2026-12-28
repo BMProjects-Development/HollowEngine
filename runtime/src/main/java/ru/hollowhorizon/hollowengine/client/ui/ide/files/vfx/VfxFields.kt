@@ -3,6 +3,7 @@ package ru.hollowhorizon.hollowengine.client.ui.ide.files.vfx
 import androidx.compose.runtime.*
 import ru.hollowhorizon.hollowengine.client.ui.*
 import ru.hollowhorizon.hollowengine.client.ui.inspector.InspectorButton
+import ru.hollowhorizon.hollowengine.client.ui.inspector.driverMenu
 import ru.hollowhorizon.hollowengine.client.ui.inspector.InspectorIconButton
 import ru.hollowhorizon.hollowengine.client.ui.layout.UiRect
 import ru.hollowhorizon.hollowengine.client.ui.style.UiPaint
@@ -124,7 +125,7 @@ fun VfxValueRow(
 ) {
     val driven = property?.let { LocalVfxDriven.current(it) }?.takeIf { it.drives(channel) }
 
-    Row(modifier = Modifier.size(100.percent).gap(3.px).alignItems(vertical = UiAlign.CENTER)) {
+    Row(modifier = Modifier.size(100.percent).gap(3.px).alignItems(vertical = UiAlign.CENTER).driverMenu(property)) {
         VfxFieldLabel(label, hint)
         if (driven != null) {
             DrivenCell(driven, property, channel)
@@ -169,7 +170,7 @@ fun VfxVec3Row(
     }
 
     val driven = property?.let { LocalVfxDriven.current(it) }
-    Row(modifier = Modifier.size(100.percent).gap(3.px).alignItems(vertical = UiAlign.CENTER)) {
+    Row(modifier = Modifier.size(100.percent).gap(3.px).alignItems(vertical = UiAlign.CENTER).driverMenu(property)) {
         VfxFieldLabel(label, hint, VectorLabelWidth)
         AxisNumber(
             "X", value.x.value, property, driven, 0
@@ -201,7 +202,7 @@ fun VfxFloat3Row(
     onChange: (Vec3f) -> Unit,
 ) {
     val driven = property?.let { LocalVfxDriven.current(it) }
-    Row(modifier = Modifier.size(100.percent).gap(3.px).alignItems(vertical = UiAlign.CENTER)) {
+    Row(modifier = Modifier.size(100.percent).gap(3.px).alignItems(vertical = UiAlign.CENTER).driverMenu(property)) {
         VfxFieldLabel(label, hint, VectorLabelWidth)
         AxisNumber("X", value.x, property, driven, 0, step) { onChange(Vec3f(it, value.y, value.z)) }
         AxisNumber("Y", value.y, property, driven, 1, step) { onChange(Vec3f(value.x, it, value.z)) }
@@ -247,7 +248,7 @@ fun VfxScaleRow(
         }
     }
 
-    Row(modifier = Modifier.size(100.percent).gap(3.px).alignItems(vertical = UiAlign.CENTER)) {
+    Row(modifier = Modifier.size(100.percent).gap(3.px).alignItems(vertical = UiAlign.CENTER).driverMenu(property)) {
         Row(
             modifier = Modifier.size(VectorLabelWidth.px, UiLength.Fit).gap(4.px)
                 .alignItems(vertical = UiAlign.CENTER),
@@ -286,9 +287,10 @@ fun VfxNumberRow(
     hint: String? = null,
     min: Float = -Float.MAX_VALUE,
     max: Float = Float.MAX_VALUE,
+    property: String? = null,
     onChange: (Float) -> Unit,
 ) {
-    Row(modifier = Modifier.size(100.percent).gap(3.px).alignItems(vertical = UiAlign.CENTER)) {
+    Row(modifier = Modifier.size(100.percent).gap(3.px).alignItems(vertical = UiAlign.CENTER).driverMenu(property)) {
         VfxFieldLabel(label, hint)
         NumberCell(value, null, whole = false) { onChange(it.coerceIn(min, max)) }
     }
@@ -305,7 +307,7 @@ fun VfxIntRow(
     onChange: (Int) -> Unit,
 ) {
     val driven = property?.let { LocalVfxDriven.current(it) }?.takeIf { it.drives(0) }
-    Row(modifier = Modifier.size(100.percent).gap(3.px).alignItems(vertical = UiAlign.CENTER)) {
+    Row(modifier = Modifier.size(100.percent).gap(3.px).alignItems(vertical = UiAlign.CENTER).driverMenu(property)) {
         VfxFieldLabel(label, hint)
         NumberCell(driven?.value(0) ?: value.toFloat(), property, whole = true) {
             val next = it.toInt().coerceIn(min, max)

@@ -178,6 +178,7 @@ internal fun SceneAddressField(
     nullable: Boolean,
     id: String,
     type: KClass<*>? = null,
+    allowExternal: Boolean = true,
     onChange: (SceneAddress?) -> Unit,
 ) {
     val owner = LocalInspectorSceneOwner.current
@@ -214,6 +215,7 @@ internal fun SceneAddressField(
             owner = owner,
             type = type,
             selected = value,
+            allowExternal = allowExternal,
             nullable = nullable,
             onDismiss = { open = false },
         ) { picked ->
@@ -232,11 +234,12 @@ private fun SceneAddressPopup(
     owner: ComponentOwner?,
     type: KClass<*>?,
     selected: SceneAddress?,
+    allowExternal: Boolean,
     nullable: Boolean,
     onDismiss: () -> Unit,
     onPick: (SceneAddress?) -> Unit,
 ) {
-    val canPickExternal = owner?.scene?.extensionOrNull<Entity>() != null || selected?.isExternal == true
+    val canPickExternal = allowExternal && (owner?.scene?.extensionOrNull<Entity>() != null || selected?.isExternal == true)
     var scope by remember(id) {
         mutableStateOf(
             if (selected?.isExternal == true && canPickExternal) AddressPickScope.EXTERNAL else AddressPickScope.LOCAL,

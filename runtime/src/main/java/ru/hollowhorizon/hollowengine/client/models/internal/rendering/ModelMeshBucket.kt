@@ -4,6 +4,10 @@ import net.minecraft.client.renderer.texture.OverlayTexture
 import org.joml.Matrix4f
 import org.joml.Matrix4fc
 import ru.hollowhorizon.hollowengine.client.models.internal.v2.MeshSurface
+import ru.hollowhorizon.hollowengine.client.models.internal.v2.ClientMesh
+import ru.hollowhorizon.hollowengine.common.models.Mesh
+import ru.hollowhorizon.hollowengine.common.scene.SceneObject
+import java.util.UUID
 import ru.hollowhorizon.hollowengine.client.render.*
 import ru.hollowhorizon.hollowengine.client.scene.ClientModelMount
 import ru.hollowhorizon.hollowengine.common.models.poseIndex
@@ -47,7 +51,7 @@ class ModelMeshBucket : RenderBucket {
         val light: Int,
     )
 
-    private class StandaloneDraw(
+    internal class StandaloneDraw(
         val surface: MeshSurface,
         val sceneToView: Matrix4f,
         val light: Int,
@@ -59,9 +63,17 @@ class ModelMeshBucket : RenderBucket {
         val light: Int,
     )
 
+    private class InstanceDraw(val owner: SceneObject, val id: UUID, val mesh: Mesh, val stream: (Matrix4fc) -> MeshInstanceStream)
+    private val instances = ArrayList<InstanceDraw>()
+
+    internal fun submitInstances(owner: SceneObject, id: UUID, mesh: Mesh, stream: (Matrix4fc) -> MeshInstanceStream) {
+        instances += InstanceDraw(owner, id, mesh, stream)
+    }
+
     private val preparations = ArrayList<() -> Unit>()
     private val mountedDraws = ArrayList<MountedDraw>()
     private val standaloneDraws = ArrayList<StandaloneDraw>()
+    internal val standalone: List<StandaloneDraw> get() = standaloneDraws
     private val lazyDraws = ArrayList<LazyStandaloneDraw>()
     private val frustum = ModelFrustum()
     private val localQueue = ModelDrawQueue()
@@ -70,7 +82,7 @@ class ModelMeshBucket : RenderBucket {
     override val passes: Set<RenderPass> = PASSES
 
     override val isEmpty: Boolean
-        get() = preparations.isEmpty() && mountedDraws.isEmpty() && standaloneDraws.isEmpty() && lazyDraws.isEmpty()
+        get() = instances.isEmpty() && preparations.isEmpty() && mountedDraws.isEmpty() && standaloneDraws.isEmpty() && lazyDraws.isEmpty()
 
     /** Registers a pre-draw step executed before visibility and geometry submission (e.g. mesh extrusion build). */
     fun addPreparation(action: () -> Unit) {
@@ -130,6 +142,18 @@ class ModelMeshBucket : RenderBucket {
         }
 
         val queue = if (params.allowInstancing && InstanceBatchManager.canBatch()) InstanceBatchManager.queue else localQueue
+        for (draw in instances) {
+            val mesh = draw.mesh
+            if (draw.owner.component(draw.id) !== mesh) continue
+            val surface = if (mesh is ClientMesh) mesh.renderSurface() else mesh.geometry?.let { geometry ->
+                val primitive = ProceduralWorldMeshes.primitive(geometry)
+                MeshSurface(primitive, draw.owner, primitive.material, ::emptyMap, draw.id)
+            }
+            if (surface == null || !surface.isInstanceVisible || view.isShadow && !surface.material.castShadow) continue
+            val stream = draw.stream(view.modelView)
+            surface.applyStretch(stream)
+            queue.submitInstances(surface, stream, params)
+        }
         for (group in staticGroups.values) {
             submitStatic(
                 geometry = group.geometry,
@@ -163,6 +187,7 @@ class ModelMeshBucket : RenderBucket {
     override fun clear() {
         localQueue.clear()
         visibleMounts.clear()
+        instances.clear()
         preparations.clear()
         mountedDraws.clear()
         standaloneDraws.clear()

@@ -4,6 +4,7 @@ import androidx.compose.runtime.*
 import kotlinx.serialization.descriptors.elementNames
 import ru.hollowhorizon.hollowengine.client.ui.entity.ComponentEditors
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.animation.AnimationComponentKey
+import ru.hollowhorizon.hollowengine.client.ui.ide.files.animation.ComponentExpressions
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.vfx.LocalVfxDriven
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.vfx.LocalVfxFieldFocus
 import ru.hollowhorizon.hollowengine.client.ui.inspector.*
@@ -35,6 +36,17 @@ class SceneComponentScope<T : Component> internal constructor(
     }
 }
 
+internal fun SceneEditorState.driverEditor(): OpenDriver? {
+    if (prefabDocument.readOnly) return null
+    return { node, id, config ->
+        if (!node.isRemoved && (config == null ||
+                prefabDocument.edit(SceneEdit.Component(node.ownerAddress, id, null, config.encode(true))))) {
+            generateSequence(node) { it.parent }.forEach { revealNode(if (it === root) null else it.address) }
+            selectComponent(node.address, id)
+        }
+    }
+}
+
 @Composable
 internal fun SceneComponentFields(
     state: SceneEditorState, node: SceneObject, id: UUID, current: ComponentConfig,
@@ -50,11 +62,13 @@ internal fun SceneComponentFields(
         }
     }
     CompositionLocalProvider(LocalInspectorSceneOwner provides node, LocalAnimatedFields provides animated,
+        LocalDriverMenu provides driverMenu(node, id, current, state.driverEditor()),
         LocalVfxFieldFocus provides { state.animations.focusField(node, id, it) },
         LocalVfxDriven provides { state.animations.drivenValue(node, id, it) },
     ) {
         val scope = SceneComponentScope<Component>(state, node, id, current)
         val editor = if (current.complete) ComponentEditors.sceneEditor(current) else null
         if (editor == null) scope.Fields() else with(editor) { scope.Content() }
+        session?.ComponentExpressions(AnimationComponentKey(PrefabOpEditor.relativePath(state.root, node), id))
     }
 }

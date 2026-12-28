@@ -19,6 +19,7 @@ class SceneAnimationSample(
     seconds: Float,
     private val data: Map<String, Float> = emptyMap(),
     private val transition: AnimationTransition? = null,
+    internal val elapsed: Float = seconds,
 ) {
     val seconds = seconds.coerceIn(0f, animation.duration)
     val client = root.scene.context.side == LogicalSide.CLIENT
@@ -35,10 +36,10 @@ class SceneAnimationSample(
 
     internal fun apply(target: PoseTarget, context: AnimatorEvaluationContext) {
         (root.scene.transformParent as? SceneMotionPreview)?.let { preview ->
-            val motion = animation.asset?.let { SceneTrajectory(target, client).sample(it, seconds) } ?: SceneMotion.NONE
+            val motion = animation.asset?.let { SceneTrajectory(target, client, context).sample(it, seconds) } ?: SceneMotion.NONE
             preview.show(transition?.motion(motion) ?: motion)
         }
-        val pose = animation.sampleAt(target, context, seconds, target.poseNodesByIndex.keys, 1f)
+        val pose = animation.sampleAt(target, context, seconds, target.poseNodesByIndex.keys, 1f, elapsed = elapsed)
         target.apply(transition?.sample(root, pose, context.animations) ?: pose, LayerBlendMode.Override, 1f)
     }
 }

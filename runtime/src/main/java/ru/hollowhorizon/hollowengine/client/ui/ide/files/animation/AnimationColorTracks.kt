@@ -26,8 +26,8 @@ internal class AnimationColorTracks {
                 when {
                     combined == null -> channel.name
                     track == null -> field.name
-                    combined.curves.none { it.channel == index && it.visible && it.keys.isNotEmpty() } -> channel.name
-                    track.curves.none { it.visible && it.keys.isNotEmpty() } -> field.name
+                    combined.curves.none { it.channel == index && it.visible && it.hasSource } -> channel.name
+                    track.curves.none { it.visible && it.hasSource } -> field.name
                     stored.keys.indexOf(channel.name) > stored.keys.indexOf(field.name) -> channel.name
                     else -> field.name
                 }

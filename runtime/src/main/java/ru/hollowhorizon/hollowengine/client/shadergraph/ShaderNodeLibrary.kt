@@ -277,7 +277,7 @@ object SurfaceOutputs {
     const val COLOR = "Color"
     const val ALPHA = "Alpha"
 
-    /** What glows in the glow pass; left unlinked, the color does, as with a material that has no graph. */
+    /** Linear radiance contributed by the surface. An unlinked output emits no light. */
     const val EMISSION = "Emission"
 
     /** Fragments with less alpha than this are dropped. */

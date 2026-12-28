@@ -64,6 +64,7 @@ internal data class PropertySnapshot(
     val state: PropertyState,
     val curves: List<ChannelCurve>,
     val keys: List<List<KeyframeState>>,
+    val expressions: List<String>,
 )
 
 internal data class TimelineSnapshot(

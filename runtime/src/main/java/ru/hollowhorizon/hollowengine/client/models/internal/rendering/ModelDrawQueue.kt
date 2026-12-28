@@ -11,6 +11,8 @@ import ru.hollowhorizon.hollowengine.client.models.internal.*
 import ru.hollowhorizon.hollowengine.client.models.internal.v2.MeshSurface
 import ru.hollowhorizon.hollowengine.client.render.shaderpatch.ShaderVariants
 import ru.hollowhorizon.hollowengine.client.render.WorldViews
+import ru.hollowhorizon.hollowengine.client.shadergraph.ShaderMaterials
+import ru.hollowhorizon.hollowengine.client.shadergraph.ShaderInput
 import ru.hollowhorizon.hollowengine.client.vfx.render.VfxGlow
 import ru.hollowhorizon.hollowengine.client.utils.InstancingEntityInfo
 import ru.hollowhorizon.hollowengine.client.utils.instancingBackend
@@ -22,7 +24,7 @@ import ru.hollowhorizon.hollowengine.fabric.internal.IrisHelper
 import java.util.IdentityHashMap
 
 /** The entity frame may be gone by the time the view flushes translucent geometry. */
-internal class MeshPose(surface: MeshSurface) {
+class MeshPose internal constructor(surface: MeshSurface) {
     val primitive = surface.primitive
     val weights = surface.morphWeights.let { if (it.isEmpty()) it else it.copyOf() }
 
@@ -96,9 +98,21 @@ internal class ModelDrawQueue {
     private val layers = arrayListOf<Layer>()
     private val poses = IdentityHashMap<MeshSurface, MeshPose>()
     private val deformations = DeformationBatch()
+    private val streams = ArrayList<MeshInstanceStream>()
     private val retained = mutableSetOf<KeptSlots>()
     private val node = Matrix4f()
     private val transform = Matrix4f()
+
+    fun readsDepth(): Boolean {
+        var previous: String? = null
+        fun reads(material: PbrMaterial): Boolean {
+            val graph = material.surface.graph
+            if (previous == graph) return false
+            previous = graph
+            return ShaderMaterials.inspect(graph)?.inputs?.contains(ShaderInput.SCENE_DEPTH) == true
+        }
+        return anyOpaqueMaterial(::reads) || layers.any { reads(it.material) }
+    }
 
     fun anyOpaqueMaterial(accept: (PbrMaterial) -> Boolean): Boolean =
         opaque.keys.any { accept(it.material) } || standalone.any { accept(it.material) }
@@ -116,11 +130,46 @@ internal class ModelDrawQueue {
             opaque.getOrPut(key) { ArrayList() }.add(instance)
             return
         }
-        val slot = checkNotNull(selected)
+        submitLayer(key, instance)
+    }
+
+    private fun submitLayer(key: StaticBatchKey, instance: StaticInstance) {
+        val slot = checkNotNull(key.slot)
         node.set(instance.slotMatrices, instance.matrixOffset(slot))
         instance.modelView.mul(node, transform)
         val depth = modelDepth(transform, slot.primitive.localBounds?.center ?: Vec3f.ZERO)
         layers += Instanced(depth, key, instance)
+    }
+
+    internal fun submitInstances(surface: MeshSurface, stream: MeshInstanceStream, params: ModelRenderParams) {
+        val material = surface.material.forDraw(params.opacity, params.wireframe)
+        val current = RenderSystem.getModelViewMatrix()
+        val view = Matrix4f(current).mul(stream.placement)
+        val normal = normalMatrixOf(stream.placement)
+        val viewNormal = normalMatrixOf(current)
+        val source = surface.sharedSlot
+        val part: StaticPart
+        val slot: StaticSlot
+        if (source != null) {
+            val geometry = checkNotNull(source.model.staticGeometry)
+            slot = checkNotNull(geometry.slotOf(source.nodeIndex, surface.primitive))
+            part = geometry.parts[slot.partIndex]
+        } else {
+            part = surface.primitive.standaloneRenderer().instancePart
+            slot = part.slots.single()
+        }
+        val pose = if (surface.primitive.isDynamic) poses.getOrPut(surface) { MeshPose(surface) } else null
+        val drawn = booleanArrayOf(true)
+        val info = instancingEntityInfo
+        val key = StaticBatchKey(part, material, slot, pose)
+        val group = if (material.isTranslucent) null else opaque.getOrPut(key) { ArrayList(stream.count) }
+        stream.readers++
+        streams += stream
+        for (index in 0 until stream.count) {
+            val instance = StaticInstance(part, material, view, normal, viewNormal, stream.transforms, drawn,
+                params.overlay, material.packedLight(stream.lights[index]), info, slot.local, stream, index)
+            if (group == null) submitLayer(key, instance) else group.add(instance)
+        }
     }
 
     fun submit(surface: MeshSurface, sceneToView: Matrix4fc, light: Int, params: ModelRenderParams) {
@@ -166,13 +215,13 @@ internal class ModelDrawQueue {
 
     private fun drawBatches() {
         withModelRenderState {
-            if (opaque.isNotEmpty()) instancingBackend.draw(opaque.toList(), translucent = false)
+            if (opaque.isNotEmpty()) drawInstances(opaque.toList(), false)
             drawStandalone(standalone, translucent = false)
             if (layers.isEmpty()) return@withModelRenderState
             val groups = arrayListOf<Pair<StaticBatchKey, List<StaticInstance>>>()
             fun drawStatic() {
                 if (groups.isEmpty()) return
-                instancingBackend.draw(groups, translucent = true)
+                drawInstances(groups, true)
                 groups.clear()
             }
             drawBackToFront(layers, Layer::depth, Layer::key) { key, run ->
@@ -184,6 +233,17 @@ internal class ModelDrawQueue {
                 }
             }
             drawStatic()
+        }
+    }
+
+    private fun drawInstances(groups: List<Pair<StaticBatchKey, List<StaticInstance>>>, translucent: Boolean) {
+        var start = 0
+        while (start < groups.size) {
+            var end = start
+            while (end < groups.size && deformations.include(groups[end].first.pose)) end++
+            deformations.prepare()
+            instancingBackend.draw(groups.subList(start, end), translucent)
+            start = end
         }
     }
 
@@ -215,6 +275,8 @@ internal class ModelDrawQueue {
     }
 
     fun clear() {
+        for (stream in streams) stream.readers--
+        streams.clear()
         for (slots in retained) slots.readers--
         retained.clear()
         opaque.clear()

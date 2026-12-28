@@ -226,7 +226,10 @@ class SceneNodeScriptTest {
             scene(client).use { local ->
                 val mirror = local.create("seller")
                 val baseline = assertNotNull(queue.drain(owner))
-                val record = baseline.nodes.orEmpty().single().components.getCompound(id.toString())
+                assertNull(baseline.nodes)
+                val added = baseline.components.single()
+                assertEquals(id, added.id)
+                val record = assertNotNull(added.state)
                 assertEquals(program.key.toString(), record.getString("type"))
                 assertEquals(setOf("balance", "visible"), record.getCompound("data").allKeys)
                 assertFalse(record.contains("state"))

@@ -183,7 +183,6 @@ internal class SceneViewportRenderer {
                             .map(DecalDraw::asOverlay)
                     }
 
-                    renderFrame.meshesOrNull()?.draws?.let(vfxFrame.meshes::addAll)
                     renderFrame.vfxOrNull()?.entries?.forEach { entry ->
                         entry.behavior.collect(vfxFrame, entry.placement)
                     }
@@ -205,7 +204,7 @@ internal class SceneViewportRenderer {
                     (vfxFrame.decals.isNotEmpty() || sceneDecals.isNotEmpty())
                 ) drawFloorDepth()
                 if (sceneDecals.isNotEmpty()) DecalRenderer.render(sceneDecals, vfxView)
-                if (!vfxFrame.isEmpty) VfxFrameRenderer.render(vfxFrame, vfxView, offscreen)
+                if (!vfxFrame.isEmpty) VfxFrameRenderer.renderSurfaces(vfxFrame, vfxView, offscreen)
 
                 val remainingPasses =
                     renderFrame.activePasses(isPreview = true) { it.order > RenderPasses.OPAQUE.order }

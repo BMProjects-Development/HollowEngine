@@ -16,7 +16,6 @@ object AnimatorLayerFactories {
     init {
         register("hollowengine:animator/clip") { ClipLayer(it as ClipAnimationLayerSpec) }
         register("hollowengine:animator/controller") { ControllerLayer(it as AnimationControllerLayerSpec) }
-        register("hollowengine:animator/procedural") { ProceduralLayer(it as ProceduralLayerSpec) }
     }
 
     fun register(typeId: String, factory: AnimatorLayerFactory): ExtensionHandle = point.register(typeId.rl, factory)

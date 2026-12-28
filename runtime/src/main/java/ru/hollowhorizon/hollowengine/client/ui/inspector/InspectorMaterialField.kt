@@ -2,6 +2,8 @@ package ru.hollowhorizon.hollowengine.client.ui.inspector
 
 import androidx.compose.runtime.*
 import net.minecraft.resources.ResourceLocation
+import ru.hollowhorizon.hollowengine.client.vfx.render.VfxShaderDeclarations
+import ru.hollowhorizon.hollowengine.client.ui.ide.files.vfx.VfxShaderRow
 import kotlinx.serialization.json.JsonElement
 import ru.hollowhorizon.hollowengine.client.models.gltf.resolveEmbeddedTextures
 import ru.hollowhorizon.hollowengine.client.models.internal.NodeDefinition
@@ -99,18 +101,28 @@ private fun materialText(key: String) = "hollowengine.gui.material_ref.$key".lan
 internal fun MaterialSpecEditor(
     id: String, value: MaterialSpec, defaults: MaterialSpec?, prefix: String = "",
     tracks: List<String> = emptyList(), sampled: MaterialSpec? = null, query: String = "",
-    effectSurface: Boolean = false,
+    effectSurface: Boolean = false, shaderHint: String? = null,
     edit: (MaterialSpec) -> Unit,
 ) {
-    val graph = ShaderMaterials.read(value.graph)
+    val core = effectSurface && !ShaderMaterials.isGraph(value.graph)
+    val graph = if (!core) ShaderMaterials.read(value.graph) else {
+        val declaration = VfxShaderDeclarations.of(value.graph)
+        remember(declaration) { declaration?.materialDefinition() }
+    }
     val preview = sampled?.takeIf { it.graph == value.graph }
     Column(id = "material-editor-$id", tags = listOf("material-editor")) {
-        Label(materialText("graph"))
-        GraphPicker(id, value.graph, ShaderTarget.SURFACE) { edit(value.copy(graph = it)) }
+        if (shaderHint != null) {
+            VfxShaderRow(value.graph, shaderHint, "$id-shader", ShaderTarget.SURFACE) {
+                edit(value.copy(graph = it ?: DEFAULT_MODEL_MATERIAL))
+            }
+        } else {
+            Label(materialText("graph"))
+            GraphPicker(id, value.graph, ShaderTarget.SURFACE) { edit(value.copy(graph = it)) }
+        }
         if (graph?.target != ShaderTarget.SURFACE) {
             Hint(surfaceText(if (graph == null) "missing_graph" else "wrong_graph"))
         } else {
-            val definition = remember(ShaderMaterials.version, value.graph, defaults, effectSurface) {
+            val definition = if (core) graph else remember(ShaderMaterials.version, value.graph, defaults, effectSurface) {
                 val parameters = ShaderMaterials.modelParameters(value.graph, defaults)
                 graph.copy(properties = if (effectSurface) parameters.filterNot {
                     it.name == ModelProperties.ENVIRONMENT_MAP && graph.property(it.name) == null

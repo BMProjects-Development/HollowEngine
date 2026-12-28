@@ -11,6 +11,7 @@ import ru.hollowhorizon.hollowengine.common.scene.ComponentConfig
 import ru.hollowhorizon.hollowengine.common.scene.componentClass
 import ru.hollowhorizon.hollowengine.common.scene.SceneObject
 import ru.hollowhorizon.hollowengine.common.scene.cloneConfig
+import ru.hollowhorizon.hollowengine.common.scene.pose.poseEngineOrNull
 import ru.hollowhorizon.hollowengine.common.utils.Color
 
 object ComponentFields {
@@ -195,6 +196,34 @@ object ComponentFields {
         return result
     }
 
+    /** A configuration copy can carry sampled channels alongside an authored edit. */
+    internal fun rebase(
+        initial: Any?, edited: List<String>, before: Any?, after: Any?, sampled: Collection<String>,
+    ): Any? {
+        var result = replace(initial, edited, 0, after)
+        if (initial == null || before == null || after == null) return result
+        for (path in sampled) {
+            val keys = if (path.isEmpty()) emptyList() else path.split('.')
+            if (keys.take(edited.size) != edited) continue
+            val tail = keys.drop(edited.size)
+            val original = at(initial, keys) ?: continue
+            val old = at(before, tail) ?: continue
+            val next = at(after, tail) ?: continue
+            val authored = if (old == next) original else {
+                val type = AnimationValueTypes.of(next) as? NumericType<*> ?: continue
+                if (!type.type.isInstance(original) || !type.type.isInstance(old)) continue
+                val previous = type.channels(old)
+                val current = type.channels(next)
+                if (previous.size != current.size || current.size < 2) continue
+                var mask = 0
+                for (i in current.indices) if (previous[i] != current[i]) mask = mask or (1 shl i)
+                type.drivenBase(original, next, mask)
+            }
+            result = replace(result, keys, 0, authored)
+        }
+        return result
+    }
+
     private fun preview(spec: Any): Any = when {
         spec !is Component -> spec
         spec is GeneratedComponentConfig -> spec.cloneConfig()
@@ -203,6 +232,32 @@ object ComponentFields {
 
     fun drive(spec: Any, property: String, time: Float, track: PropertyAnimationTrack, weight: Float): Any? =
         applyTrack(preview(spec), property, time, track, weight)
+
+    /** Resolved once when binding a driver. The source value may be replaced by animation every frame. */
+    internal class Channel(name: String, private val index: Int, private val type: NumericType<*>) {
+        private val keys = name.split('.')
+        private val tail = keys.drop(1)
+
+        private fun readAt(value: Any?) = value?.takeIf(type.type::isInstance)?.let(type::channels)?.getOrNull(index)
+
+        fun read(spec: Any) = readAt(at(spec, keys))
+
+        fun initial(field: Any) = readAt(at(field, tail))
+
+        fun restore(spec: GeneratedAccess, field: Any, values: Map<Int, Float>) {
+            var next = at(field, tail)?.takeIf(type.type::isInstance) ?: return
+            for ((channel, value) in values) next = type.replaceChannel(next, channel, value) ?: return
+            replace(spec, keys, 0, next)
+        }
+
+        fun write(spec: GeneratedAccess, value: Float, retain: () -> Unit): Boolean {
+            val current = at(spec, keys)?.takeIf(type.type::isInstance) ?: return false
+            val next = type.replaceChannel(current, index, value) ?: return false
+            retain()
+            if (next != current) replace(spec, keys, 0, next)
+            return true
+        }
+    }
 
     internal fun transition(
         spec: Any, name: String, from: FloatArray, target: Any?, weight: Float, retain: (Int) -> Any?,
@@ -235,12 +290,18 @@ object ComponentFields {
         if (track.valueType.isNotEmpty() && type.id != track.valueType) return null
         if (track.curves.none { it.visible && it.keys.isNotEmpty() }) return spec
         val base = initial?.invoke(name)
-        val source = when {
+        val rest = when {
             base == null || weight >= 1f && track.curves.all { it.influence >= 1f } -> current
             keys.size == 1 -> base
             else -> at(base, keys.drop(1)) ?: current
         }
-        if (!type.type.isInstance(source)) return null
+        if (!type.type.isInstance(rest)) return null
+        val graph = if (base == null) null else entry?.owner?.scene?.poseEngineOrNull?.propertyDrivers
+        val source = if (graph == null || entry == null) rest else {
+            val index = spec.animationSchema()?.get(keys.first())?.index ?: return null
+            val field = AnimationRestState.Field(entry, index, name.substringAfter('.', ""))
+            type.drivenBase(rest, current, graph.channels(field))
+        }
         if (transition != null && type.kind != Kind.TOGGLE) {
             transition.accumulate(checkNotNull(entry), name, current, type) { previous ->
                 type.sample(if (base != null) source else previous, track, time, weight)

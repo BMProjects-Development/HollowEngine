@@ -37,7 +37,7 @@ import ru.hollowhorizon.hollowengine.common.utils.math.TrsTransformF
 import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
 import ru.hollowhorizon.hollowengine.common.utils.rl
 import ru.hollowhorizon.hollowengine.common.vfx.VfxBranch
-import ru.hollowhorizon.hollowengine.common.vfx.VfxPlaneSpec
+import ru.hollowhorizon.hollowengine.common.vfx.VfxBeamSpec
 import java.util.*
 import kotlin.test.*
 import ru.hollowhorizon.hollowengine.client.models.internal.Mesh as AssetMesh
@@ -60,8 +60,8 @@ class WorldObjectSceneTreeTest {
         @BeforeAll
         fun registerComponents() {
             types.forEach { (id, type) -> ComponentRegistry.register(id, type) }
-            if (ComponentRegistry.ofOrNull(VfxPlaneSpec::class) == null) {
-                annotatedHandles += ComponentRegistry.registerAnnotated(VfxPlaneSpec::class.java)
+            if (ComponentRegistry.ofOrNull(VfxBeamSpec::class) == null) {
+                annotatedHandles += ComponentRegistry.registerAnnotated(VfxBeamSpec::class.java)
             }
         }
 
@@ -125,7 +125,7 @@ class WorldObjectSceneTreeTest {
         Scene(context).use { scene ->
             val node = scene.create("effect")
             node.localTransform.translate(2f, 0f, 0f)
-            val spec = VfxPlaneSpec()
+            val spec = VfxBeamSpec()
             val id = node.attach(spec)
             val system = checkNotNull(scene.vfxEffects)
             system.updatePreview(0.25f)
@@ -162,7 +162,7 @@ class WorldObjectSceneTreeTest {
             val entityUuid = UUID.randomUUID()
             val root = scene.create("root")
             val soundId = root.attach(Sound())
-            val vfxId = root.attach(VfxPlaneSpec())
+            val vfxId = root.attach(VfxBeamSpec())
             assertFalse(WorldObjectParts.isModelLoading(root))
 
             val rows = buildList {
@@ -207,7 +207,7 @@ class WorldObjectSceneTreeTest {
     @Test
     fun `scene effects belong to bones and stay separate from object level rows`() {
         val sound = Sound()
-        val vfx = VfxPlaneSpec()
+        val vfx = VfxBeamSpec()
         ClientSceneContext.registerSystem(Sound::class, ::SceneSounds).use {
             renderModel(NodeDefinition(0, "speaker", mutableListOf(), TrsTransformF())).use { instance ->
                 val entityUuid = UUID.randomUUID()
@@ -572,7 +572,7 @@ class WorldObjectSceneTreeTest {
             assertEquals(5f, mount.localTransform.translation.y, 0.001f)
 
             // Attaching a standalone VFX node spec activates live preview in place.
-            val planeTag = checkNotNull(SceneComponentData.encode(VfxPlaneSpec(), enabled = true))
+            val planeTag = checkNotNull(SceneComponentData.encode(VfxBeamSpec(), enabled = true))
             assertTrue(prefabDoc.edit(SceneEdit.Component(mount.address, VfxBranch.settingsId, null, planeTag)))
             assertTrue(state.hasLivePreview)
 

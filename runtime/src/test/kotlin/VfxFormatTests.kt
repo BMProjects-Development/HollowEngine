@@ -7,7 +7,6 @@ import net.minecraft.server.packs.PackType
 import net.minecraft.server.packs.PathPackResources
 import net.minecraft.server.packs.repository.PackSource
 import net.minecraft.server.packs.resources.MultiPackResourceManager
-import net.minecraft.server.packs.resources.ResourceManager
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
@@ -35,7 +34,7 @@ import ru.hollowhorizon.hollowengine.common.models.AnimatorComponent
 import ru.hollowhorizon.hollowengine.common.models.BuiltInMeshIds
 import ru.hollowhorizon.hollowengine.common.models.ClipAnimationLayerSpec
 import ru.hollowhorizon.hollowengine.common.models.ComponentFields
-import ru.hollowhorizon.hollowengine.common.models.MaterialBlend
+import ru.hollowhorizon.hollowengine.common.models.*
 import ru.hollowhorizon.hollowengine.common.models.Mesh
 import ru.hollowhorizon.hollowengine.common.models.SharedAssetsReload
 import ru.hollowhorizon.hollowengine.common.utils.math.TrsTransformF
@@ -72,6 +71,7 @@ class VfxFormatTests {
     @BeforeEach
     fun registerDescriptors() {
         registeredHandles += registerVfxDescriptorsForTest(
+            Driver::class.java,
             Mesh::class.java,
             Decal::class.java,
         )
@@ -297,6 +297,21 @@ class VfxFormatTests {
             val root = scene.create("effect")
             prefab.applyTo(root)
             assertTrue(root.children.isNotEmpty(), "${file.name} has no nodes")
+            val surfaces = root.collectAll { node -> node.components.values.filterIsInstance<Mesh>().firstOrNull() }
+                .mapNotNull { (it.second.material as? MaterialRef.Inline)?.material }
+            when (file.nameWithoutExtension) {
+                "magic_shield" -> {
+                    val driver = root.components.values.filterIsInstance<Driver>().single()
+                    val target = assertNotNull(root.resolveOwner(driver.output.target.node))
+                    val plane = assertIs<Mesh>(target.component(assertNotNull(driver.output.target.id)))
+                    assertEquals(0.35f, assertIs<MaterialRef.Inline>(plane.material).material.colors["Tint"]?.a)
+                    val field = surfaces.single { it.graph == "hollowengine:materials/force_field.material" }
+                    assertEquals(2.5f, field.arguments["FresnelPower"])
+                    assertEquals(0.7f, field.colors["FieldColor"]?.g)
+                }
+                "fireworks" -> assertEquals(3f, surfaces.maxOf { it.arguments["EmissionStrength"] ?: 0f })
+                "example" -> assertTrue(surfaces.any { it.graph == DEFAULT_MODEL_MATERIAL })
+            }
 
             if (file.nameWithoutExtension !in setOf("example", "fireworks")) {
                 val animator = root.components.values.filterIsInstance<AnimatorComponent>().single()
@@ -375,8 +390,8 @@ class VfxFormatTests {
         flame.attach(flameSpec, id = flameSettingsId)
 
         val flamePlane = flame.create("Flame Plane")
-        val planeSpec = VfxPlaneSpec(
-            material = VfxMaterialSpec(blend = MaterialBlend.ADDITIVE, uv = VfxUvRect(0f, 0f, 0.5f, 0.5f)),
+        val planeSpec = ParticleAppearance(
+            uv = VfxUvRect(0f, 0f, 0.5f, 0.5f),
             particle = VfxAppearance(
                 size = VfxVec3Value(
                     VfxValue.OverTime(
@@ -397,26 +412,24 @@ class VfxFormatTests {
             ),
         )
         flamePlane.attach(planeSpec, id = VfxBranch.settingsId)
-        flamePlane.attach(Mesh(BuiltInMeshIds.PLANE), id = VfxBranch.meshId)
+        flamePlane.attach(Mesh(BuiltInMeshIds.PLANE, material = MaterialRef.Inline(
+            particleMaterial(blend = MaterialBlend.ADDITIVE))), id = VfxBranch.meshId)
 
         val trail = flame.create("Flame Trail")
         trail.attach(VfxTrailSpec(maxPoints = 12), id = VfxBranch.settingsId)
 
         val field = core.create("Field")
         val fieldSettingsId = UUID.randomUUID()
-        val fieldSpec = VfxMeshSpec(
-            material = VfxMaterialSpec(
-                shader = "hollowengine:vfx/force_field",
-                uniforms = listOf(
-                    VfxUniformSpec("FieldColor", VfxUniformValue.Color(VfxColorValue.Solid(Color(0.3f, 0.7f, 1f)))),
-                    VfxUniformSpec("FresnelPower", VfxUniformValue.Scalar(VfxValue.Expr("2 + n.camera_distance"))),
-                    VfxUniformSpec("Offset", VfxUniformValue.Vector(VfxVec3Value.all(0.5f))),
-                ),
-                samplers = listOf(VfxSamplerSpec("Pattern", "hollowengine:textures/particle/circle.png")),
+        val fieldSpec = Mesh(BuiltInMeshIds.SPHERE, segments = 32, material = MaterialRef.Inline(
+            MaterialSpec(
+                graph = "hollowengine:materials/force_field.material",
+                colors = mapOf("FieldColor" to Color(0.3f, 0.7f, 1f)),
+                arguments = mapOf("FresnelPower" to 2f),
+                vectors = mapOf("Offset" to List(3) { 0.5f }),
+                textures = mapOf("Pattern" to "hollowengine:textures/particle/circle.png"),
             ),
-        )
+        ))
         field.attach(fieldSpec, id = fieldSettingsId)
-        field.attach(Mesh(BuiltInMeshIds.SPHERE, segments = 32), id = VfxBranch.meshId)
 
         val smoke = root.create("Smoke")
         smoke.attach(
@@ -439,7 +452,7 @@ class VfxFormatTests {
                     PropertyAnimationTrack(
                         target = SceneAddress.self("Core", "Field"),
                         componentId = fieldSettingsId,
-                        property = "material.uniforms.0.value",
+                        property = "material.material.colors.FieldColor",
                         curves = listOf(TrackCurve(channel = 3, keys = listOf(CurveKey(0f, 1f), CurveKey(1f, 0f)))),
                     ),
                 ),

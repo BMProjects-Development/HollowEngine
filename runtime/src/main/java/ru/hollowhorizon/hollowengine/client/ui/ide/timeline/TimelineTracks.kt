@@ -60,7 +60,7 @@ internal class TimelineTracks(
             for (curve in property.curves) {
                 if (graph && !curve.spec.supportsCurveEditor) continue
                 if (!keep) {
-                    if (!curve.isListed || keyed && curve.keyframes.isEmpty()) continue
+                    if (!curve.isListed || keyed && curve.keyframes.isEmpty() && curve.expression.isBlank()) continue
                     if (time != null && curve.keyAt(time) == null) continue
                     if (remaining(rest, curve.name).isNotEmpty()) continue
                 }

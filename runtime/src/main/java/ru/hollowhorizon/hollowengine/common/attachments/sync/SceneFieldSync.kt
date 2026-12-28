@@ -23,7 +23,18 @@ data class SceneFieldDelta(
     val version: String? = null,
 )
 
-/** A structural update lists nodes in parent-first order. Null nodes means a field-only batch. */
+/** A component snapshot, a standalone enabled flag, or a removal when both are absent. */
+@Serializable
+data class SceneComponentDelta(
+    val target: SceneAddress,
+    val id: UUID,
+    val state: CompoundTag? = null,
+    val enabled: Boolean? = null,
+    val removedDefault: Boolean = false,
+    val click: UUID? = null,
+)
+
+/** A structural update lists nodes in parent-first order. */
 @Serializable
 data class SceneNodeSync(
     val path: List<String>,
@@ -44,6 +55,7 @@ data class SceneSyncUpdate(
     val sceneComponents: CompoundTag = CompoundTag(),
     val removedSceneComponents: List<UUID> = emptyList(),
     val primary: String? = null,
+    val components: List<SceneComponentDelta> = emptyList(),
 ) {
     internal fun applyTo(scene: Scene) {
         if (nodes != null) {
@@ -58,7 +70,7 @@ data class SceneSyncUpdate(
                 SceneComponentData.apply(scene, sceneComponents, true, removedSceneComponents.toSet())
             }
         }
-        applyFields(scene)
+        applyChanges(scene)
     }
 
     internal fun applyTo(root: SceneObject) {
@@ -68,7 +80,7 @@ data class SceneSyncUpdate(
                 SceneComponentData.apply(root.scene, sceneComponents, true, removedSceneComponents.toSet())
             }
         }
-        applyFields(root.scene, root)
+        applyChanges(root.scene, root)
     }
 
     private fun reconcile(root: SceneObject, incoming: List<SceneNodeSync>) {
@@ -83,8 +95,7 @@ data class SceneSyncUpdate(
                 if (node.isImported && state?.overrideSource != true) node.resetSceneSourceOverride()
                 else node.setSceneSourceState(state?.source?.let(::SceneSource), state?.overrideSource)
             }
-            SceneConstraintSolver.restore(node)
-            node.localTransform.set(state?.pose?.let(SceneTransformSerializer::readPose) ?: node.baseTransform())
+            node.applyAuthoredPose(state?.pose?.let(SceneTransformSerializer::readPose) ?: node.baseTransform(), replicate = false)
             node.enabled = state?.enabled ?: node.defaultEnabled
             node.scene.extensionOrNull<SceneProjection>()?.received(node)
             node.unresolvedOps = null
@@ -120,6 +131,74 @@ data class SceneSyncUpdate(
         }
         for (key in components.allKeys) out += PrefabOp.SetComponent(path, UUID.fromString(key), components.getCompound(key))
         for (id in removed) out += PrefabOp.RemoveComponent(path, id)
+    }
+
+    private fun applyChanges(scene: Scene, branch: SceneObject? = null) {
+        if (components.isNotEmpty()) scene.loadComponents {
+            for (delta in components) {
+                val address = delta.target
+                if (address.isExternal) continue
+                val root = if (address.isScene) null else {
+                    val name = address.path.firstOrNull() ?: continue
+                    if (branch != null && name != branch.name) continue
+                    scene.children.find { it.name == name } ?: continue
+                }
+                val owner = if (root == null) scene else root.resolveEditTarget(address)
+                if (owner == null && root != null) {
+                    mergePending(root, delta)
+                    continue
+                }
+                if (owner == null || owner.isLocal(delta.id)) continue
+                if (owner is SceneObject && delta.enabled == null) {
+                    if (delta.click != null) scene.extension(::SceneWidgetInput).receive(owner, delta.click)
+                    else scene.extensionOrNull<SceneWidgetInput>()?.receive(owner, null)
+                }
+                val current = owner.component(delta.id)
+                if (current != null && !SceneComponentData.synced(current)) continue
+                when {
+                    delta.state != null -> {
+                        if (current != null && SceneComponentData.typeOf(delta.state) != ComponentRegistry.typeOf(current))
+                            owner.detachInternal(delta.id, recordDefaultRemoval = false)
+                        if (!delta.state.contains("version")) scene.extensionOrNull<NodeReplicas>()?.remove(owner, delta.id)
+                        SceneComponentData.applyEntry(owner, delta.id, delta.state, syncOnly = true)
+                    }
+                    delta.enabled != null -> {
+                        if (current == null) continue
+                        owner.setComponentEnabled(delta.id, delta.enabled)
+                        owner.componentSet.entry(delta.id)?.let {
+                            scene.extensionOrNull<SceneProjection>()?.received(it, emptySet(), structural = true)
+                        }
+                    }
+                    else -> {
+                        scene.extensionOrNull<NodeReplicas>()?.remove(owner, delta.id)
+                        owner.detachInternal(delta.id, recordDefaultRemoval = false)
+                        if (delta.removedDefault) owner.recordDefaultRemovalOnDetach(delta.id)
+                        else owner.clearRemovedDefaultOnAttach(delta.id)
+                    }
+                }
+            }
+        }
+        applyFields(scene, branch)
+    }
+
+    private fun mergePending(root: SceneObject, delta: SceneComponentDelta) {
+        var mount = root
+        for (name in delta.target.path.drop(1)) mount = mount.child(name) ?: break
+        if (mount.unresolvedOps == null && (mount.sceneSource == null || mount.sourceReady)) return
+        val path = delta.target.path.drop(mount.address.path.size)
+        val pending = mount.unresolvedOps.orEmpty()
+        val previous = pending.filterIsInstance<PrefabOp.SetComponent>().lastOrNull { it.path == path && it.id == delta.id }
+        val state = if (delta.enabled == null) delta.state else previous?.component?.copy()?.apply {
+            putBoolean("enabled", delta.enabled)
+        } ?: return
+        val next = pending.filterNot {
+            it is PrefabOp.SetComponent && it.id == delta.id && it.path == path ||
+                    it is PrefabOp.RemoveComponent && it.id == delta.id && it.path == path
+        }.toMutableList()
+        if (state != null) next += PrefabOp.SetComponent(path, delta.id, state)
+        else if (delta.removedDefault) next += PrefabOp.RemoveComponent(path, delta.id)
+        mount.unresolvedOps = next.ifEmpty { null }
+        mount.deferredSyncOnly = true
     }
 
     private fun mergePending(root: SceneObject, delta: SceneFieldDelta) {
@@ -166,7 +245,16 @@ data class SceneSyncUpdate(
 internal class SceneFieldSync {
     private var structural = false
     private val dirty = linkedMapOf<SceneComponentRef<ComponentOwner>, MutableSet<String>>()
-    val pending get() = structural || dirty.isNotEmpty()
+    private enum class Change { STATE, ENABLED }
+    private val components = linkedMapOf<SceneComponentRef<ComponentOwner>, Change>()
+    val pending get() = structural || dirty.isNotEmpty() || components.isNotEmpty()
+
+    private fun component(ref: SceneComponentRef<ComponentOwner>, flagOnly: Boolean = false) {
+        if (structural) return
+        val pendingFields = dirty.remove(ref)
+        val flag = flagOnly && pendingFields == null && components[ref] != Change.STATE
+        components[ref] = if (flag) Change.ENABLED else Change.STATE
+    }
 
     fun record(event: SceneChangedEvent): Boolean {
         val node = event.owner
@@ -193,12 +281,24 @@ internal class SceneFieldSync {
                     val field = path.rootField ?: continue
                     if (!field.synced) continue
                     selected = true
-                    if (!structural) dirty.getOrPut(ref) { linkedSetOf() }.add(field.key)
+                    if (!structural) {
+                        if (ref in components) component(ref)
+                        else dirty.getOrPut(ref) { linkedSetOf() }.add(field.key)
+                    }
                 }
                 return selected
             }
+            val current = node.component(event.id)
+            if (current != null && !SceneComponentData.synced(current) && change != ComponentChange.Replaced) return false
+            component(ref, change is ComponentChange.Enabled)
+            return true
+        }
+        if (event is SceneChangedEvent.RemovedDefaults) {
+            for (id in event.ids) component(SceneComponentRef(node, id))
+            return true
         }
         structural = true
+        components.clear()
         dirty.clear()
         return true
     }
@@ -283,14 +383,34 @@ internal class SceneFieldSync {
         )
     }
 
+    private fun snapshot(ref: SceneComponentRef<ComponentOwner>, change: Change): SceneComponentDelta? {
+        val (owner, id) = ref
+        if (owner.isRemoved) return null
+        val entry = owner.componentSet.entry(id)
+        val projection = owner.scene.extensionOrNull<SceneProjection>()
+        if (change == Change.ENABLED && entry != null && !owner.isLocal(id) && projection?.includes(entry) != false &&
+            entry.data is Component && ComponentRegistry.typeOf(entry.data)?.factory == null &&
+            (owner !is SceneObject || !owner.isImported)) {
+            return SceneComponentDelta(owner.ownerAddress, id, enabled = projection?.enabled(entry) ?: entry.enabled)
+        }
+        val state = SceneComponentData.network(owner, id, projection)
+        val removed = id in owner.removedDefaults.orEmpty() &&
+                owner.createDefaultComponent(id)?.data?.let(SceneComponentData::synced) != false
+        val click = (owner as? SceneObject)?.let { it.scene.extensionOrNull<SceneWidgetInput>()?.token(it) }
+        return SceneComponentDelta(owner.ownerAddress, id, state, removedDefault = removed, click = click)
+    }
+
     fun drain(root: SceneObject) = drain(root.scene, root, listOf(root))
 
     fun drain(scene: Scene, primary: SceneObject? = null, roots: List<SceneObject> = scene.children): SceneSyncUpdate? {
         if (!pending) return null
         val update = if (structural) baseline(scene, primary, roots) else SceneSyncUpdate(
+            components = components.entries.sortedBy { (ref, _) -> ref.owner.component(ref.id) != null }
+                .mapNotNull { (ref, change) -> snapshot(ref, change) },
             fields = dirty.mapNotNull { (ref, keys) -> encode(ref, keys) }
         )
         structural = false
+        components.clear()
         dirty.clear()
         return update
     }

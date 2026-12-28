@@ -194,6 +194,7 @@ private fun BoneFields(state: AnimationEditorState, path: List<String>) {
                 }
             }
         }
+        session.BoneExpressions(nodeAddress)
     }
 }
 
@@ -313,6 +314,7 @@ internal fun AnimationComponentFields(
             session.editComponentSpec(key, entry, changed, mergeKey = "comp-${key.storageKey()}")
         }
     }
+    session.ComponentExpressions(key)
     if (descriptor.type == ChildOf::class && (!key.isScene || key.owner != null)) {
         val node = host
         val targetAddress = entry.targetAddress(shown)

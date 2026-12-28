@@ -106,9 +106,22 @@ private class PrefixedAnimatedFields(private val parent: AnimatedFields, private
 val LocalAnimatedFields = compositionLocalOf<AnimatedFields?> { null }
 
 @Composable
-internal fun AnimatedField(animated: AnimatedFields?, name: String, editor: @Composable () -> Unit) {
-    val state = animated?.isAnimated(name) ?: return editor()
-    KeyedField(name, state, onToggle = { animated.toggle(name) }, editor = editor)
+internal fun AnimatedField(
+    animated: AnimatedFields?, name: String, driverDefaults: String? = null, prepareDriver: (() -> Unit)? = null,
+    editor: @Composable () -> Unit,
+) {
+    val state = animated?.isAnimated(name)
+    val content: @Composable () -> Unit = {
+        if (state == null) editor() else KeyedField(name, state, onToggle = { animated.toggle(name) }, editor = editor)
+    }
+    val drivers = LocalDriverMenu.current ?: return content()
+    val prefix = LocalDriverPath.current
+    val path = if (prefix.isEmpty()) name else "$prefix.$name"
+    val menu = Modifier.driverMenu(name, defaults = driverDefaults, prepare = prepareDriver)
+    CompositionLocalProvider(LocalDriverPath provides path) {
+        if (menu === Modifier) content()
+        else Column(id = "driver-field-${drivers.componentId}-$path", modifier = Modifier.size(100.percent).then(menu)) { content() }
+    }
 }
 
 /** A field with a key button beside it, lit while a timeline animates the field. */
@@ -569,6 +582,7 @@ internal fun Vec3Row(
     description: String? = null,
     step: Double? = null,
     uniformLockable: Boolean = false,
+    driverPath: String? = null,
     onChange: (Vec3f) -> Unit,
 ) {
     val numbers = floatArrayOf(value.x, value.y, value.z)
@@ -577,6 +591,7 @@ internal fun Vec3Row(
         label = label,
         description = description,
         path = path,
+        driverPath = driverPath,
         components = numbers.indices.map { index ->
             VectorComponent(VectorAxes[index], PrimitiveKind.FLOAT, numbers[index].toDouble(), step) { next ->
                 val nextFloat = next.toFloat()
@@ -627,8 +642,9 @@ internal fun VectorRow(
     path: String,
     components: List<VectorComponent>,
     headerTail: HollowUiContent? = null,
+    driverPath: String? = null,
 ) {
-    Column(tags = listOf("insp-field")) {
+    Column(modifier = Modifier.driverMenu(driverPath), tags = listOf("insp-field")) {
         if (headerTail != null) {
             Row(tags = listOf("insp-field-head")) {
                 FieldLabel(label, description)

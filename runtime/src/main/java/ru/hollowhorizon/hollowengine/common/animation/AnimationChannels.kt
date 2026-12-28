@@ -1,6 +1,7 @@
 package ru.hollowhorizon.hollowengine.common.animation
 
 import ru.hollowhorizon.hollowengine.client.models.internal.animator.PoseTarget
+import ru.hollowhorizon.hollowengine.client.models.internal.animator.AnimatorEvaluationContext
 import ru.hollowhorizon.hollowengine.common.models.ComponentFields
 import ru.hollowhorizon.hollowengine.common.models.LayerBlendMode
 import java.util.Collections
@@ -13,20 +14,22 @@ internal val AnimationClipPlacement.overridesChannels: Boolean
 /** Evaluate inserted channels at their own clock before composing the owner's transforms. */
 internal fun AnimationAsset.channelView(
     time: Float, client: Boolean, target: PoseTarget? = null, depth: Int = 0,
+    evaluation: AnimatorEvaluationContext? = null, elapsed: Float = time, weight: Float = 1f,
 ): AnimationAsset {
-    if (clips.none { it.overridesChannels }) return this
+    if (clips.none { it.overridesChannels }) return evaluateChannels(time, elapsed, weight, evaluation)
     val stack = Collections.newSetFromMap(IdentityHashMap<AnimationAsset, Boolean>())
-    return channelView(time, client, target, depth, stack)
+    return channelView(time, client, target, depth, stack, evaluation, elapsed, weight)
 }
 
 private class Contribution(val asset: AnimationAsset, val time: Float, val weight: Float, val start: Float, val order: Int)
 
 private fun AnimationAsset.channelView(
     time: Float, client: Boolean, target: PoseTarget?, depth: Int, stack: MutableSet<AnimationAsset>,
+    evaluation: AnimatorEvaluationContext?, elapsed: Float, contribution: Float,
 ): AnimationAsset {
-    if (depth >= AnimationNla.MAX_NESTING_DEPTH || clips.none { it.overridesChannels }) return this
+    var result = evaluateChannels(time, elapsed, contribution, evaluation)
+    if (depth >= AnimationNla.MAX_NESTING_DEPTH || clips.none { it.overridesChannels }) return result
     stack.add(this)
-    var result = this
     for (row in clips.groupBy { it.row }.toSortedMap().values) {
         if (row.none { it.overridesChannels }) continue
         val samples = AnimationNla.evaluateRow(row, time).mapNotNull { (placement, weight) ->
@@ -34,7 +37,8 @@ private fun AnimationAsset.channelView(
             val asset = placement.resolveClip(target, client)?.asset ?: return@mapNotNull null
             if (asset in stack) return@mapNotNull null
             val local = placement.localTimeAt(time, asset.duration) ?: return@mapNotNull null
-            val frame = asset.channelView(local, client, target, depth + 1, stack)
+            val frame = asset.channelView(local, client, target, depth + 1, stack, evaluation,
+                placement.elapsedAt(time), contribution * weight)
             val masked = frame.copy(nodes = frame.nodes.mapNotNull { it.maskedBy(placement.mask) })
             Contribution(masked, local, weight, placement.start,
                 row.indexOfFirst { it === placement })

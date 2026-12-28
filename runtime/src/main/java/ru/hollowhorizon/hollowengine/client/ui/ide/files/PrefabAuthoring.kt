@@ -6,7 +6,6 @@ import ru.hollowhorizon.hollowengine.common.scene.*
 import ru.hollowhorizon.hollowengine.common.ui.scene.UiButton
 import ru.hollowhorizon.hollowengine.common.vfx.VfxBranch
 import ru.hollowhorizon.hollowengine.common.vfx.VfxEmitterSpec
-import ru.hollowhorizon.hollowengine.common.vfx.VfxPlaneSpec
 import java.util.UUID
 
 internal enum class PrefabTemplate(val fileName: String) {
@@ -17,10 +16,9 @@ internal enum class PrefabTemplate(val fileName: String) {
         SCENE -> ScenePrefab.of(ownerType = PrefabOwner.SCENE)
         WIDGET -> ScenePrefab.of(ops = listOf(ComponentConfig.of<UiButton>().operation()))
         PARTICLE -> {
-            val plane = requireNotNull(ComponentRegistry.ofOrNull(VfxPlaneSpec::class))
             val emitter = requireNotNull(ComponentRegistry.idFor(VfxEmitterSpec::class))
             ScenePrefab.of(
-                ops = VfxBranch.singleNodePrefab(plane).ops,
+                ops = VfxBranch.particlePlane(),
                 conditions = listOf(PrefabCondition(listOf(emitter.toString()), ComponentSearch.PARENT)),
             )
         }

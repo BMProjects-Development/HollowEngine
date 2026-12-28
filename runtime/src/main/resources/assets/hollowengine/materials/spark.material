@@ -1,0 +1,20 @@
+{
+    "version": 2,
+    "nodes": [
+        {"id":"base","type":"hollowengine:input/base_surface","x":-496,"y":-320},
+        {"id":"channels","type":"hollowengine:bundle/separate","x":-248,"y":-320,"fields":[{"name":"BaseColor","type":"VEC3"},{"name":"Alpha","type":"FLOAT"},{"name":"Emission","type":"VEC3"}]},
+        {"id":"vertex","type":"hollowengine:input/vertex_color","x":-248,"y":0},
+        {"id":"energy","type":"hollowengine:math/multiply","x":0,"y":0},
+        {"id":"unlit","type":"hollowengine:shading/unlit","x":496,"y":-320},
+        {"id":"output","type":"hollowengine:output/material","x":744,"y":-320}
+    ],
+    "links": [
+        {"from":"base","output":"Surface","to":"channels","input":"Bundle"},
+        {"from":"channels","output":"Emission","to":"energy","input":"A"},
+        {"from":"vertex","output":"RGB","to":"energy","input":"B"},
+        {"from":"channels","output":"Alpha","to":"unlit","input":"Alpha"},
+        {"from":"channels","output":"BaseColor","to":"unlit","input":"BaseColor"},
+        {"from":"energy","output":"Out","to":"unlit","input":"Emission"},
+        {"from":"unlit","output":"BSDF","to":"output","input":"Surface"}
+    ]
+}

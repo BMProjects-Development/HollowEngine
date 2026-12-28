@@ -6,7 +6,6 @@ import ru.hollowhorizon.hollowengine.HollowEngine
 import ru.hollowhorizon.hollowengine.common.coroutines.scopeAsync
 import ru.hollowhorizon.hollowengine.common.models.*
 import ru.hollowhorizon.hollowengine.common.utils.expressions.*
-import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
 import java.util.concurrent.ConcurrentHashMap
 
 private typealias Ctx = MembersBuilder<AnimatorEvaluationContext>
@@ -31,8 +30,15 @@ private fun Ctx.contextFloat(name: String, read: (AnimatorEvaluationContext) -> 
     float(name, read = read)
 }
 
-val AnimationDeclarations: Declarations<AnimatorEvaluationContext> = Declarations {
+val AnimationDeclarations = animationDeclarations<AnimatorEvaluationContext>()
+
+internal fun <C : AnimatorEvaluationContext> animationDeclarations(): Declarations<C> = Declarations {
     val query = struct("query") {
+        contextFloat("time") { it.channelTime }
+        contextFloat("elapsed") { it.channelElapsed }
+        contextFloat("duration") { it.channelDuration }
+        contextFloat("weight") { it.channelWeight }
+        contextFloat("progress") { if (it.channelDuration > 0f) it.channelTime / it.channelDuration else 0f }
         contextFloat("partial_tick") { it.partialTick }
         contextFloat("game_time") { it.gameTime }
         contextFloat("life_time") { it.time }
@@ -171,13 +177,15 @@ val AnimationDeclarations: Declarations<AnimatorEvaluationContext> = Declaration
     receiver("math")
 }
 
-val AnimationExpressionLanguage: Expression<AnimatorEvaluationContext> = Expression {
+val AnimationExpressionLanguage = animationLanguage(AnimationDeclarations)
+
+internal fun <C : AnimatorEvaluationContext> animationLanguage(fields: Declarations<C>): Expression<C> = Expression {
     options {
         unresolvedReferences(
             References.warnWithDefault(0f)
         )
     }
-    declarations(AnimationDeclarations)
+    declarations(fields)
 }
 
 /**
@@ -218,11 +226,6 @@ object AnimatorExpressionEvaluator {
         return ready.eval(context)
     }
 
-    fun vector(expression: AnimationVectorExpression, context: AnimatorEvaluationContext): Vec3f = Vec3f(
-        float(expression.x, context),
-        float(expression.y, context),
-        float(expression.z, context),
-    )
 
     /** Bakes every expression of [layers] in one background pass. */
     fun prepare(layers: List<AnimatorLayerSpec>) {

@@ -8,8 +8,7 @@ import ru.hollowhorizon.hollowengine.client.models.internal.rendering.modelMeshe
 import ru.hollowhorizon.hollowengine.client.models.renderModel
 import ru.hollowhorizon.hollowengine.client.render.RenderFrame
 import ru.hollowhorizon.hollowengine.client.render.collectDraws
-import ru.hollowhorizon.hollowengine.client.vfx.render.SceneMeshDraw
-import ru.hollowhorizon.hollowengine.client.vfx.render.meshesOrNull
+import ru.hollowhorizon.hollowengine.client.models.internal.rendering.ModelMeshBucket
 import ru.hollowhorizon.hollowengine.common.scene.ComponentRegistry
 import ru.hollowhorizon.hollowengine.common.scene.Scene
 import ru.hollowhorizon.hollowengine.common.models.BuiltInMeshIds
@@ -26,7 +25,6 @@ import ru.hollowhorizon.hollowengine.common.scene.SceneComponentData
 import ru.hollowhorizon.hollowengine.common.scene.SceneEdit
 import ru.hollowhorizon.hollowengine.common.scene.ScenePrefab
 import ru.hollowhorizon.hollowengine.common.scene.applyTo
-import ru.hollowhorizon.hollowengine.api.schema.ComponentCodec
 import ru.hollowhorizon.hollowengine.common.scene.edited
 import ru.hollowhorizon.hollowengine.common.scene.editComponentData
 import ru.hollowhorizon.hollowengine.common.utils.Color
@@ -53,12 +51,11 @@ class SceneMeshTest {
                 val binding = node.attach(mesh)
                 val bytes = ByteArrayOutputStream().also(ScenePrefab.capture(node)::write).toByteArray()
                 val prefab = ScenePrefab.read(bytes.inputStream())
-                assertEquals(BuiltInMeshIds.PLANE, collect(scene).single().geometry.id)
+                assertSame(node, collect(scene).single().surface.owner)
                 val world = RenderFrame(worldGeometry = true)
                 scene.collectDraws(world, Matrix4f(), 71)
                 assertTrue(world.modelMeshesOrNull()?.isEmpty == false)
-                assertTrue(world.meshesOrNull()?.draws.isNullOrEmpty())
-                assertEquals(BuiltInMeshIds.PLANE, collect(scene).single().geometry.id)
+                assertSame(collect(scene).single().surface.primitive, world.modelMeshesOrNull()?.standalone?.single()?.surface?.primitive)
 
                 renderModel(NodeDefinition(0, "hand", mutableListOf(), TrsTransformF().translate(3f, 0f, 0f))).use { model ->
                     val bone = model.sceneRoot.children.single()
@@ -67,7 +64,8 @@ class SceneMeshTest {
                     assertEquals(mesh.source, (bone.component(binding) as Mesh).source)
 
                     val first = collect(modelScene).single()
-                    assertEquals(3f, first.matrix.m30())
+                    assertEquals(3f, first.surface.matrix.m03)
+                    assertEquals(2f, first.sceneToView.m30())
                     assertEquals(71, first.light)
 
                     val tint = Color(1f, 0f, 0f, 0.5f)
@@ -78,9 +76,9 @@ class SceneMeshTest {
                     )
                     val edit = SceneEdit.Component(bone.address, binding, bone.editComponentData(binding, true), next)
                     assertTrue(edit.applyTo(model.sceneRoot, syncOnly = true))
-                    assertEquals(tint, collect(modelScene).single().color)
+                    assertEquals(tint, collect(modelScene).single().surface.material.color)
                     assertTrue(edit.inverse().applyTo(model.sceneRoot, syncOnly = true))
-                    assertEquals(Color.WHITE, collect(modelScene).single().color)
+                    assertEquals(Color.WHITE, collect(modelScene).single().surface.material.color)
 
                     bone.enabled = false
                     assertTrue(collect(modelScene).isEmpty())
@@ -139,19 +137,20 @@ class SceneMeshTest {
                 node.attach(slot)
                 node.attach(Mesh(BuiltInMeshIds.CUBE, material = MaterialRef.Instance(node.componentAddressOf(slot))))
                 val draw = collect(scene).single()
-                assertEquals("test:textures/gold.png", draw.material.texture)
-                assertEquals(1f, draw.color.r, 0.01f)
-                assertEquals(0f, draw.color.b, 0.01f)
-                assertEquals(false, draw.material.cull)
-                assertEquals(false, draw.material.depthWrite)
+                val material = draw.surface.material
+                assertEquals("test:textures/gold.png", material.texture.reference)
+                assertEquals(1f, material.color.r, 0.01f)
+                assertEquals(0f, material.color.b, 0.01f)
+                assertTrue(material.doubleSided)
+                assertEquals(false, material.depthWrite)
             }
         }
     }
 
-    private fun collect(scene: Scene): List<SceneMeshDraw> {
+    private fun collect(scene: Scene): List<ModelMeshBucket.StandaloneDraw> {
         val toPanel = Matrix4f().translation(2f, 0f, 0f)
         val frame = RenderFrame(isPreview = true, viewToPreview = Matrix4f(toPanel).invert())
         scene.collectDraws(frame, toPanel, 71)
-        return frame.meshesOrNull()?.draws.orEmpty().filterIsInstance<SceneMeshDraw>()
+        return frame.modelMeshesOrNull()?.standalone.orEmpty()
     }
 }

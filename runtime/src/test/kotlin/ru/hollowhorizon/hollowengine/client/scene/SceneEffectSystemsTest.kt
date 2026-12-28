@@ -24,7 +24,7 @@ import ru.hollowhorizon.hollowengine.common.sounds.SoundPlayback
 import ru.hollowhorizon.hollowengine.common.sounds.SoundSource
 import ru.hollowhorizon.hollowengine.common.utils.math.TrsTransformF
 import ru.hollowhorizon.hollowengine.common.utils.rl
-import ru.hollowhorizon.hollowengine.common.vfx.VfxPlaneSpec
+import ru.hollowhorizon.hollowengine.common.vfx.VfxBeamSpec
 import kotlin.test.*
 
 class SceneEffectSystemsTest {
@@ -108,7 +108,7 @@ class SceneEffectSystemsTest {
         Scene(context).use { scene ->
             val node = scene.create("vfx")
             assertEquals(before, ActiveSceneVfx.activeCount)
-            val id = node.attach(VfxPlaneSpec())
+            val id = node.attach(VfxBeamSpec())
             val system = checkNotNull(scene.vfxEffects)
             assertTrue(system.hasDraws)
             assertEquals(before + 1, ActiveSceneVfx.activeCount)
@@ -121,7 +121,7 @@ class SceneEffectSystemsTest {
             node.detach(id)
             assertFalse(system.hasDraws)
             assertEquals(before, ActiveSceneVfx.activeCount)
-            node.attach(VfxPlaneSpec())
+            node.attach(VfxBeamSpec())
             assertEquals(before + 1, ActiveSceneVfx.activeCount)
         }
         assertEquals(before, ActiveSceneVfx.activeCount)
@@ -150,7 +150,7 @@ class SceneEffectSystemsTest {
     companion object {
         private val types = listOf(
             "test:audio_system".rl to Sound::class,
-            "test:vfx_system".rl to VfxPlaneSpec::class,
+            "test:vfx_system".rl to VfxBeamSpec::class,
         )
 
         @JvmStatic

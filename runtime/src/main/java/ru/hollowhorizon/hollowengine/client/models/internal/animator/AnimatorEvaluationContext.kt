@@ -13,7 +13,7 @@ import ru.hollowhorizon.hollowengine.common.utils.math.TrsTransformF
 import kotlin.math.abs
 
 /** Entity queries shared by animator conditions, imported Molang and particle effects. */
-class AnimatorEvaluationContext() : Query {
+open class AnimatorEvaluationContext() : Query {
     constructor(entity: Entity, partialTick: Float = 0f) : this() {
         fillAnimationVariables(this, entity, partialTick)
     }
@@ -30,6 +30,12 @@ class AnimatorEvaluationContext() : Query {
 
     var layerTime: Float = 0f
     var layerAge: Float = 0f
+    internal var driverTime: Float? = null
+    internal var channelTime = 0f
+    internal var channelElapsed = 0f
+    internal var channelDuration = 0f
+    internal var channelWeight = 1f
+    internal var driverInputs: Map<String, Float> = emptyMap()
     var layerWeight: Float = 0f
     var stateTime: Float = 0f
 
@@ -78,6 +84,7 @@ class AnimatorEvaluationContext() : Query {
 
     internal fun sample(frame: SceneAnimationSample, values: Map<String, Float>) {
         sceneSample = frame
+        driverTime = frame.elapsed
         sampleAt(frame.seconds, frame.root.scene.context.side, values)
     }
 

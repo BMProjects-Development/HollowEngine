@@ -12,9 +12,7 @@ import ru.hollowhorizon.hollowengine.client.render.RenderFrame
 import ru.hollowhorizon.hollowengine.client.scene.ClientModelMount
 import ru.hollowhorizon.hollowengine.client.scene.findEnclosingModelMount
 import ru.hollowhorizon.hollowengine.client.ui.panels.surfaceTexture
-import ru.hollowhorizon.hollowengine.client.utils.math.copyTo
-import ru.hollowhorizon.hollowengine.client.vfx.render.SceneMeshDraw
-import ru.hollowhorizon.hollowengine.client.vfx.render.meshes
+import ru.hollowhorizon.hollowengine.client.vfx.ParticleBranch
 import ru.hollowhorizon.hollowengine.common.models.Mesh
 import ru.hollowhorizon.hollowengine.common.models.MeshSource
 import ru.hollowhorizon.hollowengine.common.models.modelSource
@@ -23,24 +21,29 @@ import ru.hollowhorizon.hollowengine.common.scene.SceneObject
 import ru.hollowhorizon.hollowengine.common.scene.componentsOfType
 import ru.hollowhorizon.hollowengine.common.utils.math.BoundsBuilder
 import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
-import ru.hollowhorizon.hollowengine.common.vfx.VfxBranch
-import ru.hollowhorizon.hollowengine.common.vfx.VfxLighting
-import ru.hollowhorizon.hollowengine.common.vfx.VfxMaterialSpec
 import java.util.*
 import ru.hollowhorizon.hollowengine.client.models.internal.Model as AssetModel
 
 /**
  * Unified client-side [Renderable] implementation of [Mesh].
  *
- * The world and scene viewport share model programs. VFX meshes keep their own batches.
+ * The world, emitter templates and scene viewport share model geometry and materials.
  */
 internal class ClientMesh : Mesh(), Renderable {
     private var localBinding: MeshMaterialBinding? = null
     internal fun materialBinding() = localBinding ?: MeshMaterialBinding().also { localBinding = it }
-    private var cachedMount: ClientModelMount? = null
-    private var cachedBuildVersion = -1
-    private var cachedExternalModel: AssetModel? = null
-    private var cachedSurface: MeshSurface? = null
+
+    /** Inactive templates can change source without receiving onChanged. */
+    private class Binding(
+        val source: MeshSource,
+        val surface: MeshSurface,
+        val mount: ClientModelMount? = null,
+        val external: AssetModel? = null,
+    ) {
+        val version = mount?.buildVersion
+    }
+
+    private var binding: Binding? = null
 
     private val node: SceneObject get() = owner as SceneObject
 
@@ -60,7 +63,7 @@ internal class ClientMesh : Mesh(), Renderable {
 
     override fun onChanged(paths: Set<SchemaPath>) {
         localBinding = null
-        if (paths.any { it.rootField?.name == "source" }) invalidateSurface()
+        if (paths.any { it.rootField?.name == "source" }) binding = null
         notifyMountAppearance()
     }
 
@@ -69,12 +72,13 @@ internal class ClientMesh : Mesh(), Renderable {
     }
 
     override fun onDestroy() {
-        invalidateSurface()
+        binding = null
     }
 
     /** Resolves and caches the runtime [MeshSurface] for an asset-backed [Mesh], or null for procedural/missing meshes. */
     fun surface(): MeshSurface? {
         val src = source as? MeshSource.Asset ?: return null
+        val cached = binding?.takeIf { it.source == src }
 
         val mount = findEnclosingModelMount(node)
         val nodeDefinition = node.modelSource as? NodeDefinition
@@ -82,12 +86,11 @@ internal class ClientMesh : Mesh(), Renderable {
             (src.model.isBlank() || src.model == mount.location?.toString()) &&
             (src.node.isBlank() || src.node == (nodeDefinition.name ?: "Node_${nodeDefinition.index}"))
         ) {
-            val buildVersion = mount.buildVersion
-            if (cachedMount === mount && cachedBuildVersion == buildVersion && cachedSurface != null) {
-                return cachedSurface
+            if (cached != null && cached.mount === mount && cached.version == mount.buildVersion) {
+                return cached.surface
             }
             val primitive = nodeDefinition.mesh?.primitives?.getOrNull(src.primitive) ?: run {
-                invalidateSurface()
+                binding = null
                 return null
             }
             val surface = MeshSurface(
@@ -96,24 +99,17 @@ internal class ClientMesh : Mesh(), Renderable {
                 defaultMaterial = primitive.material,
                 poseNodes = mount::scenePoseNodes,
                 meshId = componentId,
+                sharedSlot = if (primitive.isDynamic) null else MeshSurface.AssetSlot(mount.model, nodeDefinition.index),
             )
-            cachedMount = mount
-            cachedBuildVersion = buildVersion
-            cachedExternalModel = null
-            cachedSurface = surface
+            binding = Binding(src, surface, mount = mount)
             return surface
         }
 
         val location = src.model.takeIf(String::isNotBlank)?.let(ResourceLocation::tryParse) ?: return null
         val assetModel = HollowModelManager.getOrCreate(location).value
-        if (cachedMount == null && cachedExternalModel === assetModel && cachedSurface != null) {
-            return cachedSurface
-        }
+        if (cached != null && cached.external === assetModel) return cached.surface
         val surface = MeshSurface.external(assetModel, src, node, componentId) ?: return null
-        cachedMount = null
-        cachedBuildVersion = -1
-        cachedExternalModel = assetModel
-        cachedSurface = surface
+        binding = Binding(src, surface, external = assetModel)
         return surface
     }
 
@@ -129,60 +125,13 @@ internal class ClientMesh : Mesh(), Renderable {
 
     override fun collect(owner: SceneObject, id: UUID, frame: RenderFrame, sceneToView: Matrix4fc, light: Int) {
         if (!isActive || !owner.isActive || !owner.isVisible) return
-        when (source) {
-            is MeshSource.Procedural -> collectProcedural(owner, id, frame, sceneToView, light)
-            is MeshSource.Asset -> collectAsset(owner, id, frame, sceneToView, light)
-        }
-    }
-
-    private fun collectProcedural(
-        owner: SceneObject,
-        id: UUID,
-        frame: RenderFrame,
-        sceneToView: Matrix4fc,
-        light: Int,
-    ) {
-        if (VfxBranch.drawsMesh(owner, id)) return
-        val geom = geometry ?: return
-        if (frame.worldGeometry) {
-            val primitive = ProceduralWorldMeshes.primitive(geom)
-            val surface = cachedSurface?.takeIf { it.primitive === primitive } ?: MeshSurface(
-                primitive, owner, primitive.material, ::emptyMap, id,
-            ).also { cachedSurface = it }
-            surface.image = surfaceTexture()
-            frame.modelMeshes().submitStandalone(surface, sceneToView, light)
+        val instance = ParticleBranch.standalone(owner, id, this)
+        if (instance != null) {
+            instance.submit(frame, sceneToView, light)
             return
         }
-        val resolved = resolveMaterial()
-        val materialSpec = VfxMaterialSpec(
-            texture = surfaceTexture()?.toString() ?: resolved.texture.reference ?: Mesh.WHITE_TEXTURE,
-            blend = resolved.blend,
-            lighting = if (resolved.emissive) VfxLighting.UNLIT else VfxLighting.WORLD,
-            cull = !resolved.doubleSided,
-            depthTest = resolved.depthTest,
-            depthWrite = resolved.depthWrite,
-        )
-        val draw = frame.meshes().submit(frame, SceneMeshDraw(materialSpec, geom, resolved.color))
-        owner.worldTransform.copyTo(draw.matrix).mulLocal(sceneToView)
-        draw.light = light
-        frame.viewToPreview?.let { draw.matrix.mulLocal(it) }
-    }
-
-    private fun collectAsset(
-        owner: SceneObject,
-        id: UUID,
-        frame: RenderFrame,
-        sceneToView: Matrix4fc,
-        light: Int,
-    ) {
-        val surface = surface() ?: return
-        val image = surfaceTexture()
-        if (surface.image != image) {
-            surface.image = image
-            notifyMountAppearance()
-        }
-
-        val mount = cachedMount
+        val surface = renderSurface() ?: return
+        val mount = binding?.mount
         if (mount != null) {
             frame.modelMeshes().submitMounted(mount, surface, sceneToView, light)
         } else {
@@ -190,15 +139,24 @@ internal class ClientMesh : Mesh(), Renderable {
         }
     }
 
-    private fun invalidateSurface() {
-        cachedMount = null
-        cachedBuildVersion = -1
-        cachedExternalModel = null
-        cachedSurface = null
+    internal fun renderSurface(): MeshSurface? {
+        val src = source
+        val surface = if (src is MeshSource.Procedural) {
+            val primitive = ProceduralWorldMeshes.primitive(geometry ?: return null)
+            binding?.takeIf { it.source == src && it.surface.primitive === primitive }?.surface ?: MeshSurface(
+                primitive, node, primitive.material, ::emptyMap, componentId,
+            ).also { binding = Binding(src, it) }
+        } else surface() ?: return null
+        val image = surfaceTexture()
+        if (surface.image != image) {
+            surface.image = image
+            notifyMountAppearance()
+        }
+        return surface
     }
 
     private fun notifyMountAppearance() {
-        (cachedMount ?: findEnclosingModelMount(node))?.appearanceChanged()
+        (binding?.mount ?: findEnclosingModelMount(node))?.appearanceChanged()
     }
 }
 

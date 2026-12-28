@@ -86,11 +86,6 @@ private fun LayerSection(
             }
         }
 
-        is ProceduralLayerSpec -> Section(animatorText("section_procedural")) {
-            layer.transforms.forEach { transform -> Readonly(animatorText("bone"), transform.bone) }
-            if (layer.transforms.isEmpty()) Hint(animatorText("no_transforms"))
-        }
-
         else -> Section(layer.kindName()) {
             if (layer is UnknownAnimatorLayerSpec) Hint(animatorText("unknown_layer"))
             else Hint(animatorText("no_layer_editor"))

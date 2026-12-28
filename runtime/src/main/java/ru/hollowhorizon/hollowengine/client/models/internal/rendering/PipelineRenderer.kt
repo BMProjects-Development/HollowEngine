@@ -8,13 +8,14 @@ import ru.hollowhorizon.hollowengine.client.models.internal.packedLight
 import ru.hollowhorizon.hollowengine.client.models.internal.utils.VboWrapper
 import ru.hollowhorizon.hollowengine.client.models.internal.utils.toFloatBuffer
 import ru.hollowhorizon.hollowengine.client.utils.InstancingEntityInfo
+import ru.hollowhorizon.hollowengine.client.render.shaderpatch.ShaderBindings
 import ru.hollowhorizon.hollowengine.fabric.internal.IrisHelper
 import java.nio.FloatBuffer
 
 /**
  * Draws a standalone primitive. [GpuDeformer] supplies the animated vertex attributes when needed.
  */
-class PipelineRenderer(private val primitive: Primitive) {
+class PipelineRenderer(private val primitive: Primitive) : InstancedGeometry() {
     private var vao = -1
 
     private var posBuffer: VboWrapper? = null
@@ -103,6 +104,34 @@ class PipelineRenderer(private val primitive: Primitive) {
         GL33.glEnableVertexAttribArray(location)
     }
 
+    internal val instancePart = run {
+        val count = primitive.indices?.size ?: primitive.positionsCount / 3
+        val slot = StaticSlot(0, primitive, 0, 0, 0, count, 0)
+        StaticPart(this, primitive.material, listOf(slot), 0, count)
+    }
+
+    override val indexed get() = indexBuffer != null
+    internal override fun fixedVao() = vao
+
+    internal override fun restoreUv() {
+        uvBuffer?.bind()
+        bindFloatAttribute(FIXED_UV_LOCATION, 2)
+    }
+
+    internal override fun pointVertices(inputs: ShaderBindings) {
+        fun point(buffer: VboWrapper?, name: String, size: Int) {
+            if (buffer == null) return
+            buffer.bind()
+            bindFloatAttribute(inputs.attributeLocation(name), size)
+        }
+        point(posBuffer, "Position", 3)
+        point(norBuffer, "Normal", 3)
+        point(uvBuffer, "UV0", 2)
+        point(midBuffer, "mc_midTexCoord", 2)
+        point(tanBuffer, "at_tangent", 4)
+        indexBuffer?.bind()
+    }
+
     internal fun deform(pose: MeshPose) {
         deformer?.compute(pose)
     }
@@ -142,6 +171,7 @@ class PipelineRenderer(private val primitive: Primitive) {
     }
 
     fun destroy() {
+        clearBindings()
         GL33.glDeleteVertexArrays(vao)
         posBuffer?.delete()
         norBuffer?.delete()

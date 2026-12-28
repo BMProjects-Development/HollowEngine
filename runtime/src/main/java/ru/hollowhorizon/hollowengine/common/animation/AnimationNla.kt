@@ -7,6 +7,7 @@ import ru.hollowhorizon.hollowengine.client.models.internal.animations.Animation
 import ru.hollowhorizon.hollowengine.client.models.internal.animator.AnimationPose
 import ru.hollowhorizon.hollowengine.client.models.internal.animator.BonePose
 import ru.hollowhorizon.hollowengine.client.models.internal.animator.PoseTarget
+import ru.hollowhorizon.hollowengine.client.models.internal.animator.AnimatorEvaluationContext
 import ru.hollowhorizon.hollowengine.client.utils.math.conjugate
 import ru.hollowhorizon.hollowengine.common.models.AnimationPlayMode
 import ru.hollowhorizon.hollowengine.common.models.BoneMask
@@ -55,6 +56,7 @@ data class AnimationClipPlacement(
     }
 
     val end: Float get() = start + length
+    internal fun elapsedAt(time: Float) = trimIn.coerceAtLeast(0f) + (time - start).coerceAtLeast(0f) * safeSpeed
     val safeSpeed: Float get() = speed.coerceIn(MIN_SPEED, MAX_SPEED)
 
     /**
@@ -65,7 +67,7 @@ data class AnimationClipPlacement(
     fun localTimeAt(time: Float, sourceDuration: Float): Float? {
         if (length <= DURATION_EPSILON || time < start - TIME_EPSILON || time > end + TIME_EPSILON) return null
         val offset = (time - start).coerceAtLeast(0f)
-        val raw = trimIn.coerceAtLeast(0f) + offset * safeSpeed
+        val raw = elapsedAt(time)
         if (sourceDuration <= DURATION_EPSILON) return 0f
         return when (playMode) {
             AnimationPlayMode.Once -> if (raw > sourceDuration + TIME_EPSILON) null else raw.coerceIn(0f, sourceDuration)
@@ -193,6 +195,7 @@ object AnimationNla {
         visited: MutableSet<AnimationAsset>? = null,
         depth: Int = 0,
         includeChannels: Boolean = true,
+        evaluation: AnimatorEvaluationContext? = null, elapsed: Float = time, weight: Float = 1f,
     ) {
         if (depth >= MAX_NESTING_DEPTH) return
         val guard = visited ?: Collections.newSetFromMap(IdentityHashMap<AnimationAsset, Boolean>())
@@ -212,7 +215,7 @@ object AnimationNla {
 
             val rootTracks = ArrayList<NodeAnimationTrack>()
             val nestedTracks = LinkedHashMap<ScenePoseModel, MutableList<Pair<SceneObject, NodeAnimationTrack>>>()
-            val tracks = if (includeChannels) asset.channelView(time, client, target, depth).nodes else emptyList()
+            val tracks = if (includeChannels) asset.channelView(time, client, target, depth, evaluation, elapsed, weight).nodes else emptyList()
             for (track in tracks) {
                 if (track.target?.isExternal == true || track.target?.isScene == true) continue
                 val nestedTarget = resolveTrackNestedModel(target.root, track)
@@ -235,6 +238,7 @@ object AnimationNla {
                     visited = guard,
                     depth = depth,
                     resolveRelativePaths = true,
+                    evaluation = evaluation, parentWeight = weight,
                 )
             }
             if (rootTracks.isNotEmpty()) {
@@ -261,6 +265,7 @@ object AnimationNla {
                         visited = guard,
                         depth = depth,
                         resolveRelativePaths = false,
+                        evaluation = evaluation, parentWeight = weight,
                     )
                 }
 
@@ -287,6 +292,7 @@ object AnimationNla {
         visited: MutableSet<AnimationAsset>,
         depth: Int,
         resolveRelativePaths: Boolean,
+        evaluation: AnimatorEvaluationContext?, parentWeight: Float,
     ) {
         val byRow = clips.groupBy { it.row }.toSortedMap()
         for ((_, rowClips) in byRow) {
@@ -303,6 +309,7 @@ object AnimationNla {
                 visited = visited,
                 depth = depth,
                 resolveRelativePaths = resolveRelativePaths,
+                evaluation = evaluation, parentWeight = parentWeight,
             )
         }
     }
@@ -348,10 +355,11 @@ object AnimationNla {
         client: Boolean,
         out: MutableList<AnimationMoment>,
         scopePath: List<String> = emptyList(),
+        evaluation: AnimatorEvaluationContext? = null, elapsed: Float = time,
     ) {
         if (weight <= WEIGHT_EPSILON) return
         val visited = Collections.newSetFromMap(IdentityHashMap<AnimationAsset, Boolean>())
-        collectMomentsRecursive(asset, time, weight, target, client, out, scopePath, visited, depth = 0)
+        collectMomentsRecursive(asset, time, weight, target, client, out, scopePath, visited, depth = 0, evaluation = evaluation, elapsed = elapsed)
     }
 
     private fun collectMomentsRecursive(
@@ -367,6 +375,7 @@ object AnimationNla {
         contributions: List<ClipContribution> = emptyList(),
         additive: Boolean = false,
         includeChannels: Boolean = true,
+        evaluation: AnimatorEvaluationContext?, elapsed: Float,
     ) {
         if (weight <= WEIGHT_EPSILON || depth > MAX_NESTING_DEPTH || !visited.add(asset)) return
         try {
@@ -401,12 +410,13 @@ object AnimationNla {
                             nestedAsset, localTime, combinedWeight, clipTarget, client, out, childScope, visited,
                             depth + 1, contributions + contribution, additive || placement.blendMode == LayerBlendMode.Additive,
                             includeChannels = !placement.overridesChannels,
+                            evaluation = evaluation, elapsed = placement.elapsedAt(time),
                         )
                     }
                 }
             }
             if (!includeChannels && asset.attachments.isEmpty()) return
-            val frame = if (includeChannels) asset.channelView(time, client, target, depth)
+            val frame = if (includeChannels) asset.channelView(time, client, target, depth, evaluation, elapsed, weight)
                 else asset.copy(nodes = emptyList(), properties = emptyList())
             out += AnimationMoment(frame, time, weight, scopePath).also {
                 it.contributions = contributions
@@ -434,6 +444,7 @@ object AnimationNla {
         visited: MutableSet<AnimationAsset>,
         depth: Int,
         resolveRelativePaths: Boolean,
+        evaluation: AnimatorEvaluationContext?, parentWeight: Float,
     ) {
         val sampled = ArrayList<SampledRowClip>(active.size)
         for ((placement, weight) in active) {
@@ -446,7 +457,8 @@ object AnimationNla {
             if (effectiveAllowed.isEmpty() && clipTarget.poseNodesByIndex.isNotEmpty()) continue
 
             val pose = sampleClipWithGuard(
-                resolved, clipTarget, localTime, effectiveAllowed, context, client, visited, depth + 1, !placement.overridesChannels
+                resolved, clipTarget, localTime, effectiveAllowed, context, client, visited, depth + 1, !placement.overridesChannels,
+                evaluation, placement.elapsedAt(time), parentWeight * weight,
             )
             if (!pose.isEmpty) {
                 sampled += SampledRowClip(placement, pose, weight)
@@ -549,11 +561,12 @@ object AnimationNla {
         visited: MutableSet<AnimationAsset>,
         depth: Int,
         includeChannels: Boolean,
+        evaluation: AnimatorEvaluationContext?, elapsed: Float, weight: Float,
     ): AnimationPose {
         val authored = clip.asset ?: return clip.samplePose(target, localTime, allowedNodes, context)
         if (authored in visited || depth > MAX_NESTING_DEPTH) return AnimationPose()
         val pose = AnimationPose()
-        sampleAssetInto(authored, pose, target, localTime, allowedNodes, context, client, visited, depth, includeChannels)
+        sampleAssetInto(authored, pose, target, localTime, allowedNodes, context, client, visited, depth, includeChannels, evaluation, elapsed, weight)
         return pose
     }
 

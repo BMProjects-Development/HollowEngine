@@ -8,6 +8,10 @@ import ru.hollowhorizon.hollowengine.HollowEngine
 import ru.hollowhorizon.hollowengine.client.shadergraph.ShaderTarget
 import ru.hollowhorizon.hollowengine.client.shadergraph.ShaderMaterials
 import ru.hollowhorizon.hollowengine.client.shadergraph.canonical
+import ru.hollowhorizon.hollowengine.client.shadergraph.ShaderGraph
+import ru.hollowhorizon.hollowengine.client.shadergraph.ShaderGraphProperty
+import ru.hollowhorizon.hollowengine.client.shadergraph.ShaderType
+import ru.hollowhorizon.hollowengine.common.models.MaterialSpec
 import ru.hollowhorizon.hollowengine.common.utils.Color
 import ru.hollowhorizon.hollowengine.common.vfx.*
 
@@ -48,6 +52,21 @@ class VfxShaderDeclaration(
     /** No discard or destination reads. Every pixel is replaced at full weight. */
     internal val fullScreenOverwrite: Boolean = false,
 ) {
+    internal fun materialDefinition() = ShaderGraph(properties = buildList {
+        add(ShaderGraphProperty(MaterialSpec.ALBEDO, ShaderType.TEXTURE))
+        for (uniform in uniforms) {
+            val type = when (uniform.count) {
+                1 -> ShaderType.FLOAT
+                2 -> ShaderType.VEC2
+                3 -> ShaderType.VEC3
+                4 -> ShaderType.COLOR
+                else -> continue
+            }
+            add(ShaderGraphProperty(uniform.name, type, uniform.defaults.toList()))
+        }
+        for (name in samplers) add(ShaderGraphProperty(name, ShaderType.TEXTURE))
+    })
+
     fun uniform(name: String): VfxShaderUniform? = uniforms.firstOrNull { it.name == name }
 
     /** What [name] is called in the GLSL: a material graph names its properties `p_<name>` there. */
@@ -68,7 +87,7 @@ class VfxShaderDeclaration(
             "ModelViewMat", "ProjMat", "IViewRotMat", "TextureMat", "ColorModulator", "Light0_Direction",
             "Light1_Direction", "FogStart", "FogEnd", "FogColor", "FogShape", "LineWidth", "GameTime",
             "ScreenSize", "GlintAlpha", "ChunkOffset", "Shaded", "BlendMode", "SkyCenter", "NodeOffset", "EffectTime",
-            "Softness", "Glow", "GlowPass", "ShaderTime",
+            "Softness", "GlowPass", "ShaderTime",
         )
 
         /** The material texture, the light map and the scene copies. */

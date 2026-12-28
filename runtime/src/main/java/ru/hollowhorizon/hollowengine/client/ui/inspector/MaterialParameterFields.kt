@@ -107,7 +107,8 @@ internal fun MaterialParameterRow(
                 }
                 key in value.colors -> {
                     val shown = sampled.colors[key] ?: value.colors.getValue(key)
-                    AnimatedField(LocalAnimatedFields.current, path) {
+                    AnimatedField(LocalAnimatedFields.current, path, driverDefaults = "RGBA",
+                        prepareDriver = if (effect.overridesParameter(key)) null else ({ set(value) })) {
                         InspectorColorSwatch("material-$id-$key", label, shown, showAlpha = property.type.width == 4,
                             showChannels = true) { next ->
                             if (next != null) {
@@ -118,7 +119,7 @@ internal fun MaterialParameterRow(
                         }
                     }
                 }
-                else -> ParameterNumbers(id, property, path, value, sampled, set)
+                else -> ParameterNumbers(id, property, path, value, sampled, set, effect.overridesParameter(key))
             }
         }
         if (tracked != null) IconButton("hollowengine:textures/gui/icons/timeline/filter.svg", label, "track-$id-$key") {
@@ -134,6 +135,7 @@ internal fun MaterialParameterRow(
 @Composable
 private fun ParameterNumbers(
     id: String, property: ShaderGraphProperty, path: String, value: Shader, sampled: Shader, set: (Shader) -> Unit,
+    overridden: Boolean,
 ) {
     val key = property.name
     val vector = value.vectors[key]
@@ -166,7 +168,8 @@ private fun ParameterNumbers(
     for (channels in values.indices.chunked(2)) Row(tags = listOf("insp-input-row")) {
         for (channel in channels) Box(modifier = Modifier.size(0.px).grow(1f)) {
             val field = if (vector == null) path else "$path.$channel"
-            AnimatedField(LocalAnimatedFields.current, field) {
+            AnimatedField(LocalAnimatedFields.current, field, driverDefaults = "",
+                prepareDriver = if (overridden) null else ({ set(value) })) {
                 MaterialNumberField(
                     values[channel], "material-$id-$field", if (vector == null) property.title else "XYZW"[channel].toString(),
                     property.min, property.max, property.step, focus = { focus(field) },

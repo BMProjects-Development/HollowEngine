@@ -1,5 +1,9 @@
 package ru.hollowhorizon.hollowengine.client.ui.entity
 
+import androidx.compose.runtime.CompositionLocalProvider
+import ru.hollowhorizon.hollowengine.client.ui.inspector.LocalDriverMenu
+import ru.hollowhorizon.hollowengine.client.ui.inspector.driverMenu
+
 import androidx.compose.runtime.*
 import ru.hollowhorizon.hollowengine.client.ui.*
 import ru.hollowhorizon.hollowengine.client.ui.ide.SceneSourceSection
@@ -163,30 +167,35 @@ private fun SelectedNodeProperties(session: EntityEditorSession, node: SceneObje
             }
         }
         Text(EntityEditorLang.nodeTransform, tags = listOf("insp-hint"))
-        Vec3Row(
-            label = EntityEditorLang.nodePosition,
-            value = Vec3f(pose.translation),
-            path = "/entity/node/$address/pos",
-        ) { next ->
-            session.setNodePose(node, TrsTransformF().setCompositionOf(next, pose.rotation, pose.scale))
-        }
-        Vec3Row(
-            label = EntityEditorLang.nodeRotation,
-            value = pose.rotation.eulerDegreesXyz(),
-            path = "/entity/node/$address/rot",
-            step = 1.0,
-        ) { next ->
-            session.setNodePose(
-                node,
-                TrsTransformF().setCompositionOf(pose.translation, eulerRotationXyz(next), pose.scale),
-            )
-        }
-        Vec3Row(
-            label = EntityEditorLang.nodeScale,
-            value = Vec3f(pose.scale),
-            path = "/entity/node/$address/scale",
-        ) { next ->
-            session.setNodePose(node, TrsTransformF().setCompositionOf(pose.translation, pose.rotation, next))
+        CompositionLocalProvider(LocalDriverMenu provides driverMenu(node, null, null, session::openDriver)) {
+            Vec3Row(
+                label = EntityEditorLang.nodePosition,
+                driverPath = "position",
+                value = Vec3f(pose.translation),
+                path = "/entity/node/$address/pos",
+            ) { next ->
+                session.setNodePose(node, TrsTransformF().setCompositionOf(next, pose.rotation, pose.scale))
+            }
+            Vec3Row(
+                label = EntityEditorLang.nodeRotation,
+                driverPath = "rotation",
+                value = pose.rotation.eulerDegreesXyz(),
+                path = "/entity/node/$address/rot",
+                step = 1.0,
+            ) { next ->
+                session.setNodePose(
+                    node,
+                    TrsTransformF().setCompositionOf(pose.translation, eulerRotationXyz(next), pose.scale),
+                )
+            }
+            Vec3Row(
+                label = EntityEditorLang.nodeScale,
+                driverPath = "scale",
+                value = Vec3f(pose.scale),
+                path = "/entity/node/$address/scale",
+            ) { next ->
+                session.setNodePose(node, TrsTransformF().setCompositionOf(pose.translation, pose.rotation, next))
+            }
         }
     }
 }

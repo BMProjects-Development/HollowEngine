@@ -231,7 +231,7 @@ class SceneSourceAndTemplateTest {
             assertTrue(particle.isTemplate)
             assertTrue(particle.enabled)
             assertFalse(particle.isActive)
-            assertFalse(scene.hasDraws)
+            assertTrue(scene.hasDraws)
 
             particle.attach(Decal())
             assertTrue(scene.hasDraws)
@@ -239,12 +239,12 @@ class SceneSourceAndTemplateTest {
             scene.collectDraws(frame, Matrix4f())
             assertTrue(frame.decalsOrNull()?.draws.orEmpty().isEmpty())
 
-            // Disabling the emitter component releases template isolation on its children.
+            // A disabled emitter must not leave a stray mesh or decal at the origin.
             emitter.setComponentEnabled(emitterId, false)
-            assertFalse(emitter.isolatesChildren)
-            assertFalse(particle.isTemplate)
-            assertTrue(particle.isActive)
-            assertTrue(scene.hasDraws)
+            assertTrue(emitter.isolatesChildren)
+            assertTrue(particle.isTemplate)
+            assertFalse(particle.isActive)
+            assertFalse(scene.hasDraws)
 
             emitter.setComponentEnabled(emitterId, true)
             assertFalse(particle.isActive)

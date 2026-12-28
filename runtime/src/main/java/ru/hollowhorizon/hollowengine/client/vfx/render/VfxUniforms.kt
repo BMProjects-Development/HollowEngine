@@ -69,6 +69,10 @@ class VfxUniformValues(
                 program.setSampler(propertyUniform(name), (ModelTexture.parse(path) ?: ModelTexture.of(fallback)).textureId())
             }
         } else {
+            for (name in declaration?.samplers.orEmpty()) {
+                val path = inherited?.textures?.get(name) ?: continue
+                ModelTexture.parse(path)?.let { program.setSampler(name, it.textureId()) }
+            }
             for ((name, texture) in named) program.setSampler(name, textures.getTexture(texture.rl).id)
         }
     }
@@ -78,6 +82,7 @@ class VfxUniformValues(
         val vector = inherited?.vectors?.get(input.name)
         val color = inherited?.colors?.get(input.name)
         when {
+            scalar != null && input.count == 1 && input.isInt -> program.safeGetUniform(name).set(scalar.toInt())
             scalar != null && input.count == 1 -> program.safeGetUniform(name).set(scalar)
             color != null && input.count in 3..4 -> program.safeGetUniform(name).setSafe(color.r, color.g, color.b, color.a)
             vector != null && vector.size == input.count && input.count in 2..4 -> program.safeGetUniform(name).setSafe(
@@ -117,10 +122,10 @@ class VfxUniformBinding(
 
     private val readers: List<Reader> = authored.map { uniform -> reader(uniform, node) }
 
-    fun evaluate(context: VfxEvalContext, inherited: MaterialSpec? = null): VfxUniformValues {
+    fun evaluate(context: VfxEvalContext): VfxUniformValues {
         val values = FloatArray(names.size * 4)
         readers.forEachIndexed { index, reader -> reader.read(context, values, index * 4) }
-        return VfxUniformValues(shader, names, values, samplers, inherited)
+        return VfxUniformValues(shader, names, values, samplers)
     }
 
     private fun reader(uniform: VfxUniformSpec, node: VfxBehaviorComponent<*>): Reader {

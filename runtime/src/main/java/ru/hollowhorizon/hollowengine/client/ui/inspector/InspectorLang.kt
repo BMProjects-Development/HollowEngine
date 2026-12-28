@@ -27,6 +27,8 @@ object InspectorLang {
 }
 
 internal object InspectorIcons {
+    const val DRIVER = "hollowengine:textures/gui/icons/driver.svg"
+    const val CURVE = "hollowengine:textures/gui/icons/curve.svg"
     const val ADD = "hollowengine:textures/gui/icons/add.svg"
     const val REMOVE = "hollowengine:textures/gui/icons/remove.svg"
     const val FOLDER = "hollowengine:textures/gui/icons/folder.svg"

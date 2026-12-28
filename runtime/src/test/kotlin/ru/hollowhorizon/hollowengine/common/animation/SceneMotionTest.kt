@@ -26,6 +26,15 @@ class SceneMotionTest {
         ))),
     )
 
+    @Test
+    fun expressionsIntegrateFromBothEndpointsAndRespectSceneData() {
+        val frame = AnimatorEvaluationContext().apply { data = mapOf("speed" to 3f) }
+        val trajectory = SceneTrajectory(evaluation = frame)
+        val asset = AnimationAsset(nodes = listOf(track().copy(curves = listOf(TrackCurve(expression = "time * data.speed + 1")))))
+        assertEquals(2.5, trajectory.sample(asset, 0.5f).offset.x, 1e-6)
+        assertEquals(1.5, trajectory.between(asset, 0.25f, 0.75f).offset.x, 1e-6)
+    }
+
     private val walk = AnimationAsset(nodes = listOf(track()))
     private fun placed(asset: AnimationAsset, placement: AnimationClipPlacement) =
         placement.bound(null, AuthoredAnimationClip(placement.clip, asset))
@@ -241,7 +250,7 @@ class SceneMotionTest {
             val target = PoseTarget.forHierarchy(scene.create("body"))
             fun sample(tick: Long, clip: ClipAnimationLayerSpec, asset: AnimationAsset = walk): Double {
                 val context = AnimatorEvaluationContext().apply { gameTicks = tick }
-                val played = PlayedMotion(asset, target)
+                val played = PlayedMotion(asset, target, context)
                 clock.advance(clip, asset, context, 1f, played)
                 return played.delta.offset.x
             }
@@ -262,7 +271,7 @@ class SceneMotionTest {
             val clock = ClipPlayback()
             fun step(by: Float, reversed: Boolean): Double {
                 clock.advance(1f, AnimationPlayMode.PingPong, 1f, by)
-                val part = PlayedMotion(walk, target)
+                val part = PlayedMotion(walk, target, AnimatorEvaluationContext())
                 clock.collect(part, backwards = reversed)
                 return part.delta.offset.x
             }

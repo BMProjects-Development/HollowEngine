@@ -2,9 +2,11 @@ package ru.hollowhorizon.hollowengine.client.vfx
 
 import org.joml.Matrix4f
 import org.joml.Matrix4fc
+import ru.hollowhorizon.hollowengine.api.schema.SchemaPath
 import ru.hollowhorizon.hollowengine.client.render.RenderFrame
 import ru.hollowhorizon.hollowengine.client.vfx.render.VfxDrawList
 import ru.hollowhorizon.hollowengine.common.events.factory.EventSubscription
+import ru.hollowhorizon.hollowengine.common.scene.ComponentChange
 import ru.hollowhorizon.hollowengine.common.scene.ComponentHierarchy
 import ru.hollowhorizon.hollowengine.common.scene.Scene
 import ru.hollowhorizon.hollowengine.common.scene.SceneChangedEvent
@@ -22,6 +24,7 @@ internal class VfxEmitterBlueprints {
     private data class FoundSpec(val node: SceneObject, val bindingId: UUID, val spec: VfxNodeSpec)
 
     private val entries = LinkedHashMap<BlueprintKey, VfxBehaviorComponent<*>>()
+    private val changes = mutableMapOf<BlueprintKey, MutableSet<SchemaPath>>()
 
     var behaviors: List<VfxBehaviorComponent<*>> = emptyList()
         private set
@@ -37,20 +40,41 @@ internal class VfxEmitterBlueprints {
         dirty = true
     }
 
-    val hasDraws: Boolean get() = behaviors.any { it.hasDraws }
+    internal var meshes = emptyList<ParticleBranch>()
+        private set
 
-    val readsLight: Boolean get() = behaviors.any { it.isNodeActive && it.readsLight }
+    val hasDraws: Boolean get() = meshes.any { it.visible } || behaviors.any { it.hasDraws }
 
-    val isIdle: Boolean get() = behaviors.all { it.isIdle }
+    val readsLight: Boolean get() = needsParticleLight || emitters.any { it.isNodeActive && it.readsLight }
+
+    /** Nested emitters sample their own particles in their own simulation space. */
+    val needsParticleLight: Boolean get() = meshes.any { it.visible } ||
+        behaviors.any { it !is VfxEmitter && it.isNodeActive && it.readsLight }
+
+    val isIdle: Boolean get() = behaviors.all { !it.isNodeActive || it.isIdle }
 
     val isFinished: Boolean get() = emitters.all { !it.isNodeActive || it.isFinished }
 
-    private fun watch(scene: Scene) {
+    private fun watch(root: SceneObject) {
+        val scene = root.scene
         if (watchedScene === scene) return
         unwatch()
         watchedScene = scene
         sceneSubscription = scene.onChanged.register { event ->
-            if (event !is SceneChangedEvent.Transform) dirty = true
+            if (event is SceneChangedEvent.Transform) return@register
+            if (event is SceneChangedEvent.Component && event.change is ComponentChange.Properties) {
+                val node = event.owner as? SceneObject ?: return@register
+                if (node.component(event.id) !is VfxNodeSpec) return@register
+                val key = BlueprintKey(node, event.id)
+                if (key in entries) changes.getOrPut(key) { linkedSetOf() }.addAll(event.change.paths)
+                return@register
+            }
+            if (dirty) return@register
+            if (event !is SceneChangedEvent.Hierarchy) {
+                val node = event.owner as? SceneObject ?: return@register
+                if (!node.isInBranch(root)) return@register
+            }
+            dirty = true
         }
     }
 
@@ -60,10 +84,16 @@ internal class VfxEmitterBlueprints {
         watchedScene = null
     }
 
-    fun sync(emitter: VfxEmitter, host: SceneVfxEffects) {
+    /** Returns true when particle channels may need sampling before the next simulation step. */
+    fun sync(emitter: VfxEmitter, host: SceneVfxEffects): Boolean {
         val owner = emitter.owner
-        watch(owner.scene)
-        if (!dirty) return
+        watch(owner)
+        if (!dirty) {
+            if (changes.isEmpty()) return false
+            for ((key, paths) in changes) entries[key]?.onSpecChanged(paths)
+            changes.clear()
+            return true
+        }
         dirty = false
 
         val found = ArrayList<FoundSpec>()
@@ -81,10 +111,10 @@ internal class VfxEmitterBlueprints {
                 ComponentHierarchy.permitsActivation(item.node, item.spec)
             val existing = entries[key]
             val behavior = if (existing != null && existing.spec === item.spec) {
-                val wasActive = existing.isNodeActive
-                existing.onSpecChanged(null)
-                if (childEnabled) existing.resumeBlueprint(host, emitter) else existing.suspendBlueprint()
-                if (wasActive != existing.isNodeActive) topologyChanged = true
+                if (childEnabled) {
+                    changes[key]?.let(existing::onSpecChanged)
+                    existing.resumeBlueprint(host, emitter)
+                } else existing.suspendBlueprint()
                 existing
             } else {
                 if (existing != null) {
@@ -121,10 +151,15 @@ internal class VfxEmitterBlueprints {
             }
         }
 
+        changes.clear()
         if (behaviors != nextBehaviors) topologyChanged = true
+        val nextMeshes = ParticleBranch.collect(emitter, nextBehaviors)
+        if (meshes.isEmpty() != nextMeshes.isEmpty()) topologyChanged = true
+        meshes = nextMeshes
         behaviors = nextBehaviors
         emitters = nextEmitters
         if (topologyChanged) host.markTopologyDirty()
+        return true
     }
 
     fun invalidateBindings() {
@@ -162,6 +197,7 @@ internal class VfxEmitterBlueprints {
     }
 
     fun submitToBucket(frame: RenderFrame, sceneToView: Matrix4fc) {
+        for (mesh in meshes) mesh.submit(frame, sceneToView)
         for (behavior in behaviors) {
             if (behavior is VfxEmitter) {
                 behavior.submitBlueprintDraws(frame, sceneToView)
@@ -188,6 +224,8 @@ internal class VfxEmitterBlueprints {
         unwatch()
         behaviors.forEach(VfxBehaviorComponent<*>::removeBlueprint)
         entries.clear()
+        changes.clear()
+        meshes = emptyList()
         behaviors = emptyList()
         emitters = emptyList()
         dirty = true
@@ -215,7 +253,7 @@ internal class VfxEmitterBlueprints {
     }
 
     private fun collectSpecs(parent: SceneObject, out: MutableList<FoundSpec>) {
-        for (child in parent.children) {
+        for (child in parent.physicalChildren) {
             if (child.isRemoved) continue
             var childIsEmitter = false
             for ((id, component) in child.components) {

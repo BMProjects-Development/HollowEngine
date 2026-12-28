@@ -27,7 +27,7 @@ internal val NodeAnimationTrack.isMotionSource: Boolean
             target?.isScene != true && curves.any(TrackCurve::active)
 
 internal val AnimationAsset.hasSceneMotion: Boolean
-    get() = nodes.any { it.target == SceneAddress.scene() && it.curves.any { curve -> curve.keys.isNotEmpty() } }
+    get() = nodes.any { it.target == SceneAddress.scene() && it.curves.any { curve -> curve.hasSource } }
 
 /** Bind only direct authored channels. Nested clips keep their own masks, timing and trajectories. */
 internal class RootMotionExtraction(
@@ -76,7 +76,7 @@ internal class RootMotionExtraction(
             val found = nodes.filter { it.target == address && it.property == property }
             val old = found.singleOrNull()
             if (found.size > 1 || old != null && (old.rotationChannels != RotationChannels.XYZ ||
-                    old.curves.any { existing -> existing.keys.isNotEmpty() && curves.any { it.channel == existing.channel } }))
+                    old.curves.any { existing -> existing.hasSource && curves.any { it.channel == existing.channel } }))
                 throw MotionExtractionException(MotionProblem.CONFLICT)
             if (old?.editing?.locked == true) throw MotionExtractionException(MotionProblem.LOCKED)
             val keep = old?.curves.orEmpty().filter { existing -> curves.none { it.channel == existing.channel } }
@@ -114,6 +114,7 @@ private class MotionJoint(val node: SceneObject, val rest: TrsTransformF, tracks
     val curves = tracks.flatMap { it.curves }.filter(TrackCurve::active)
 
     init {
+        if (tracks.any { it.curves.any { curve -> curve.expression.isNotBlank() } }) throw MotionExtractionException(MotionProblem.CONFLICT)
         if (channels.size != tracks.size || tracks.any { track ->
             track.curves.distinctBy { it.channel }.size != track.curves.size
         }) throw MotionExtractionException(MotionProblem.AMBIGUOUS)

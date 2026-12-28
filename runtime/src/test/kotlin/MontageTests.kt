@@ -25,7 +25,7 @@ import ru.hollowhorizon.hollowengine.common.sounds.Sound
 import ru.hollowhorizon.hollowengine.common.utils.math.TrsTransformF
 import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
 import ru.hollowhorizon.hollowengine.common.utils.rl
-import ru.hollowhorizon.hollowengine.common.vfx.VfxPlaneSpec
+import ru.hollowhorizon.hollowengine.common.vfx.VfxBeamSpec
 import java.util.*
 import kotlin.test.*
 
@@ -33,7 +33,7 @@ class MontageTests {
     private val types = listOf(
         "test:montage_unit_ik".rl to IkChain::class,
         "test:montage_unit_sound".rl to Sound::class,
-        "test:montage_unit_vfx".rl to VfxPlaneSpec::class,
+        "test:montage_unit_vfx".rl to VfxBeamSpec::class,
     )
     private val registered = ArrayList<ResourceLocation>()
 
@@ -180,7 +180,7 @@ class MontageTests {
             val hand = root.create("hand")
             val chainId = hand.attach(IkChain(weight = AnimationExpression("0.2")))
             val vfxId = UUID.randomUUID()
-            val vfxTag = checkNotNull(SceneComponentData.encode(VfxPlaneSpec(), enabled = true))
+            val vfxTag = checkNotNull(SceneComponentData.encode(VfxBeamSpec(), enabled = true))
             val handPath = listOf("hand")
 
             val asset = AnimationAsset(
@@ -207,7 +207,7 @@ class MontageTests {
             assertEquals("0.6", (hand.component(chainId) as IkChain).weight.source)
 
             player.apply(root, target = null, moments = listOf(AnimationMoment(asset, 1f, 0.5f)))
-            assertNotNull(hand.component(vfxId) as? VfxPlaneSpec)
+            assertNotNull(hand.component(vfxId) as? VfxBeamSpec)
 
             val loaded = AnimationFormat.read(AnimationFormat.write(asset))
             assertEquals(asset, loaded)

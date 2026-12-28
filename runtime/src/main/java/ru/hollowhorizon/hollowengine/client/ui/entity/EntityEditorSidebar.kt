@@ -10,6 +10,7 @@ import ru.hollowhorizon.hollowengine.common.scene.ComponentConfig
 import ru.hollowhorizon.hollowengine.common.scene.Scene
 import ru.hollowhorizon.hollowengine.client.ui.*
 import ru.hollowhorizon.hollowengine.client.ui.inspector.*
+import ru.hollowhorizon.hollowengine.client.ui.ide.componentLabel
 import ru.hollowhorizon.hollowengine.client.ui.widgets.UiTextFieldMode
 import ru.hollowhorizon.hollowengine.client.ui.widgets.tooltipOnHover
 import ru.hollowhorizon.hollowengine.common.attachments.editor.ScriptEditorInfo
@@ -126,7 +127,10 @@ private fun ComponentsTab(session: EntityEditorSession) {
         val owner = session.selectedNode ?: session.sceneOwner
         val entryKey = (if (owner is Scene) "scene-" else "") + (entry.instanceId?.toString() ?: entry.id.toString())
         key(entryKey) {
-            CompositionLocalProvider(LocalInspectorSceneOwner provides owner) { ComponentCard(session, entry, query, entryKey) }
+            CompositionLocalProvider(
+                LocalInspectorSceneOwner provides owner,
+                LocalDriverMenu provides driverMenu(owner, entry.instanceId, entry.value, session::openDriver),
+            ) { ComponentCard(session, entry, query, entryKey) }
         }
     }
 }
@@ -134,7 +138,7 @@ private fun ComponentsTab(session: EntityEditorSession) {
 private fun matchesComponent(entry: ComponentEntry, query: String): Boolean {
     if (query.isBlank()) return true
     val descriptor = entry.serializer.descriptor
-    val name = ComponentLabels.componentName(entry.id, descriptor)
+    val name = if (entry.value.driverOutput() != null) componentLabel(entry.value) else ComponentLabels.componentName(entry.id, descriptor)
     if (name.contains(query, ignoreCase = true) || entry.id.toString().contains(query, ignoreCase = true)) return true
     val value = entry.value.takeIf { it is GeneratedAccess || it is ComponentConfig } ?: entry.json
     return matchesInspectorFields(entry.id, descriptor, value, query)
@@ -146,9 +150,15 @@ private fun ComponentCard(session: EntityEditorSession, entry: ComponentEntry, q
     if (ComponentLabels.isHidden(descriptor)) return
 
     var expanded by remember(entryKey) { mutableStateOf(false) }
+    if (entry.instanceId != null && entry.instanceId == session.driverToOpen) {
+        SideEffect {
+            expanded = true
+            session.driverOpened()
+        }
+    }
     var draft by remember(entryKey) { mutableStateOf<JsonObject?>(null) }
 
-    val name = ComponentLabels.componentName(entry.id, descriptor)
+    val name = if (entry.value.driverOutput() != null) componentLabel(entry.value, session.selectedNode) else ComponentLabels.componentName(entry.id, descriptor)
     val icon = ComponentLabels.componentIcon(descriptor) ?: EntityEditorIcons.COMPONENT
     val nameMatches = query.isBlank() || name.contains(query, ignoreCase = true) || entry.id.toString()
         .contains(query, ignoreCase = true)

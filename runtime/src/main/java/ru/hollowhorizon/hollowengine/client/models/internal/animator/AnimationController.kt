@@ -163,7 +163,7 @@ class ClipState(private var spec: ClipStateSpec) : AnimationState {
         val sampleTime = playback.advance(animation.duration, spec.playMode, speed, context.deltaTime)
         playback.collect(motion)
         currentTime = playback.time
-        return animation.sampleAt(target, context, sampleTime, allowed, 1f, this, speed, playback.loops).also {
+        return animation.sampleAt(target, context, sampleTime, allowed, 1f, this, speed, playback.loops, elapsed = playback.elapsed).also {
             if (motion != null) it.motion = motion.delta
         }
     }

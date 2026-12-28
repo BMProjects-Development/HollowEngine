@@ -13,7 +13,6 @@ import ru.hollowhorizon.hollowengine.client.decals.decalsOrNull
 import ru.hollowhorizon.hollowengine.client.render.*
 import ru.hollowhorizon.hollowengine.client.utils.shouldOverrideShaders
 import ru.hollowhorizon.hollowengine.client.vfx.VFX_VIEW_KEY
-import ru.hollowhorizon.hollowengine.client.vfx.VfxPlayback
 import ru.hollowhorizon.hollowengine.client.vfx.VfxScenes
 import ru.hollowhorizon.hollowengine.client.vfx.vfxOrNull
 import ru.hollowhorizon.hollowengine.common.events.ClientOnly
@@ -40,7 +39,7 @@ object VfxWorldRenderer {
         when (event.stage) {
             RenderStage.AFTER_SKY -> view.frame.clear()
 
-            RenderStage.AFTER_WEATHER -> view.effects.drawEffects(event.camera.position, event.poseStack.last().pose())
+            RenderStage.AFTER_WEATHER -> view.effects.drawEffects(event.camera.position)
             else -> Unit
         }
     }
@@ -119,9 +118,7 @@ internal class WorldEffects(private val worldView: WorldView) : AutoCloseable {
                 val hdrView = VfxView(view.modelView, view.projection, view.right, view.up, view.eye, view.time,
                     view.decalGround, hdr = true)
                 VfxFrameRenderer.drawGeometry(frame, hdrView)
-                frame.meshes.clear()
                 frame.ribbons.clear()
-                frame.quads.clear()
             }
         }
     }
@@ -157,24 +154,18 @@ internal class WorldEffects(private val worldView: WorldView) : AutoCloseable {
         return CameraEffects(context, posts).world(worldView)
     }
 
-    fun drawEffects(camera: Vec3, levelPose: Matrix4f) {
+    fun drawEffects(camera: Vec3) {
         val world = worldView.frame
-        val scene = VfxScenes.current()
         frame.clear()
         frame.posts.addAll(posts)
         posts.clear()
         activePasses.clear()
-        world.meshesOrNull()?.draws?.let(frame.meshes::addAll)
         world.decalsOrNull()?.draws?.let(frame.decals::addAll)
         val boundEntries = world.vfxOrNull()?.entries?.takeIf { it.isNotEmpty() }?.let(::ArrayList).orEmpty()
         activePasses.absorbCommandsFrom(world)
         world.clear()
         deferred = false
         frameView = null
-        scene?.forEachPlayback { playback ->
-            if (!worldView.visibility.shows(playback.entity)) return@forEachPlayback
-            playback.collectInWorld(frame, placeInWorld(playback, levelPose, camera.x, camera.y, camera.z), camera)
-        }
         boundEntries.forEach { entry -> entry.behavior.collectInWorld(frame, entry.placement, camera) }
         val main = Minecraft.getInstance().mainRenderTarget
         if (frame.isEmpty && activePasses.isEmpty && !VfxGlow.pending(main)) return
@@ -195,22 +186,10 @@ internal class WorldEffects(private val worldView: WorldView) : AutoCloseable {
         val depthWrite = GL33.glGetBoolean(GL33.GL_DEPTH_WRITEMASK)
         try {
             deferred = worldView.visibility.world && shouldOverrideShaders()
-            VfxFrameRenderer.renderModels(frame.models)
             if (!deferred) drawSurfaces(view)
         } finally {
             RenderSystem.depthMask(depthWrite)
         }
     }
 
-    private fun placeInWorld(
-        playback: VfxPlayback,
-        levelPose: Matrix4f,
-        cameraX: Double,
-        cameraY: Double,
-        cameraZ: Double,
-    ): Matrix4f = Matrix4f(levelPose).translate(
-        (playback.position.x - cameraX).toFloat(),
-        (playback.position.y - cameraY).toFloat(),
-        (playback.position.z - cameraZ).toFloat(),
-    )
 }

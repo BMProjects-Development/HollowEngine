@@ -17,8 +17,8 @@ internal class SceneMotionFrame {
     }
 }
 
-internal class PlayedMotion(private val asset: AnimationAsset, target: PoseTarget) {
-    private val trajectory = SceneTrajectory(target)
+internal class PlayedMotion(private val asset: AnimationAsset, target: PoseTarget, context: AnimatorEvaluationContext) {
+    private val trajectory = SceneTrajectory(target, context.isClientSide, context)
     var delta = SceneMotion.NONE
         private set
 
@@ -29,10 +29,12 @@ internal class PlayedMotion(private val asset: AnimationAsset, target: PoseTarge
 
 internal fun AnimatorEvaluationContext.playedMotion(asset: AnimationAsset?, target: PoseTarget): PlayedMotion? =
     if (motionFrame != null && asset != null && (asset.clips.isNotEmpty() || asset.nodes.any { it.target?.isScene == true }))
-        PlayedMotion(asset, target) else null
+        PlayedMotion(asset, target, this) else null
 
 /** Game-time clips may be re-anchored by an event. Only the new suffix contributes movement. */
 internal class AnchoredClock {
+    var elapsedTime = 0f
+        private set
     private var previousTick: Long? = null
     private var previousPartial = 0f
     private var audioOrigin: Long? = null
@@ -64,6 +66,7 @@ internal class AnchoredClock {
 
         if (elapsed > before) motion?.span(start + before, start + elapsed, layer.playMode)
         val time = start + elapsed
+        elapsedTime = time
         if (context.isClientSide) {
             val current = if (layer.playMode == AnimationPlayMode.Loop && asset.duration > 0f)
                 (time / asset.duration).toInt() else 0

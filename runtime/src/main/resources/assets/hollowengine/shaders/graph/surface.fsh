@@ -18,10 +18,8 @@ uniform float FogEnd;
 uniform float BlendMode;
 uniform vec2 AlphaCutoff;
 uniform float Softness;
-uniform float Glow;
 uniform float GlowPass;
 uniform float HdrTarget;
-uniform float WorldLit;
 uniform mat4 ModelViewMat;
 uniform vec2 ScreenSize;
 uniform float ShaderTime;
@@ -82,7 +80,7 @@ void main() {
 
     //#fragment
 
-    vec4 color = vec4(he_EffectColor(sg_out_color, sg_out_emission, Glow, mode == 3), sg_out_alpha);
+    vec4 color = vec4(he_EffectColor(sg_out_color, sg_out_emission, mode == 3), sg_out_alpha);
     if (color.a < sg_out_alpha_clip) discard;
     if (mode == 2) color.a = 1.0;
 

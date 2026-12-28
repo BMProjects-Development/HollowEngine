@@ -7,6 +7,8 @@ import ru.hollowhorizon.hollowengine.client.models.internal.NodeDefinition
 import ru.hollowhorizon.hollowengine.client.models.internal.PbrMaterial
 import ru.hollowhorizon.hollowengine.client.models.internal.Primitive
 import ru.hollowhorizon.hollowengine.client.models.internal.SkinPose
+import ru.hollowhorizon.hollowengine.client.models.internal.rendering.MeshInstanceStream
+import ru.hollowhorizon.hollowengine.client.models.internal.rendering.StaticInstance
 import ru.hollowhorizon.hollowengine.common.models.MaterialRef
 import ru.hollowhorizon.hollowengine.common.models.Mesh
 import ru.hollowhorizon.hollowengine.common.models.MeshSource
@@ -75,8 +77,11 @@ class MeshSurface(
         if (morphWeights.isNotEmpty()) baseMorphWeights.copyInto(morphWeights)
     }
 
-    val isVisible: Boolean
-        get() = owner.isActive && owner.isVisible && suppressedBy.isNullOrEmpty() && isMeshBindingEnabled()
+    val isVisible: Boolean get() = owner.isActive && isInstanceVisible
+
+    /** Templates have inactive owners, but the same mesh modifiers and visibility rules. */
+    internal val isInstanceVisible: Boolean
+        get() = owner.branchEnabled && owner.isVisible && suppressedBy.isNullOrEmpty() && isMeshBindingEnabled()
 
     private var skinPose: SkinPose? = null
 
@@ -101,6 +106,20 @@ class MeshSurface(
         val normalized = scale?.takeUnless { it.x == 1f && it.y == 1f && it.z == 1f }
         if (stretchScale == normalized) return
         stretchScale = normalized
+    }
+
+    /** Apply the same mesh-local scale as [matrix] after composing the complete particle path. */
+    internal fun applyStretch(stream: MeshInstanceStream) {
+        val scale = stretchScale ?: return
+        val data = stream.transforms
+        for (index in 0 until stream.count) {
+            val base = index * StaticInstance.MATRIX_FLOATS
+            for (row in 0..3) {
+                data[base + row] *= scale.x
+                data[base + 4 + row] *= scale.y
+                data[base + 8 + row] *= scale.z
+            }
+        }
     }
 
     fun skinMatrices(): Array<Mat4f> {

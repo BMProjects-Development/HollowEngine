@@ -11,6 +11,7 @@ import org.lwjgl.system.MemoryStack
 import ru.hollowhorizon.hollowengine.client.models.internal.ModelTexture
 import ru.hollowhorizon.hollowengine.client.models.internal.PbrMaterial
 import ru.hollowhorizon.hollowengine.client.shadergraph.ModelProperties
+import ru.hollowhorizon.hollowengine.client.render.shaderpatch.pbr.FRAME_UNIFORM
 import ru.hollowhorizon.hollowengine.client.shadergraph.ShaderGraphCode
 import ru.hollowhorizon.hollowengine.client.shadergraph.ShaderGraphProperty
 import ru.hollowhorizon.hollowengine.client.shadergraph.ShaderInput as GraphInput
@@ -88,7 +89,8 @@ internal class MaterialBindings : ShaderResource {
             val action: (PbrMaterial) -> Unit = { material -> write(location, material) }
             action
         }
-        return MaterialWriter(setup, actions, units.toIntArray(), readsScene.takeIf { sceneInputs.none(inactive::contains) }, emits)
+        val window = if (FRAME_UNIFORM in bindings.activeUniforms) bindings.uniformLocation(FRAME_UNIFORM) else null
+        return MaterialWriter(setup, actions, units.toIntArray(), readsScene.takeIf { sceneInputs.none(inactive::contains) }, emits, window)
     }
 
     fun properties(code: ShaderGraphCode) {
@@ -142,6 +144,7 @@ internal class MaterialWriter(
     private val units: IntArray,
     val readsScene: ((PbrMaterial) -> Boolean)?,
     val emits: ((PbrMaterial) -> Boolean)?,
+    val window: Int?,
 ) {
     fun write(material: PbrMaterial) {
         for (i in actions.indices) actions[i](material)

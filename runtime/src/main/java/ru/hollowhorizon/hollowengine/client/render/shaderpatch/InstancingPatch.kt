@@ -3,6 +3,7 @@ package ru.hollowhorizon.hollowengine.client.render.shaderpatch
 import ru.hollowhorizon.hollowengine.client.models.internal.rendering.StaticInstanceData
 import ru.hollowhorizon.hollowengine.client.render.shaderpatch.ast.GlslFunction
 import ru.hollowhorizon.hollowengine.client.render.shaderpatch.ast.GlslStage
+import ru.hollowhorizon.hollowengine.client.render.shaderpatch.pbr.FRAME_FUNCTION
 
 internal const val SLOT_ATTRIBUTE = "_he_Slot"
 internal const val SLOT_COUNT_UNIFORM = "_he_SlotCount"
@@ -23,6 +24,7 @@ internal val vanillaInstancing = shaderPatch("hollowengine:vanilla_instancing", 
         main.prepend("mat4 he_ObjectToView = $INSTANCE_MODEL_VIEW();")
         main.replaceInput("ModelViewMat", "he_ObjectToView")
         main.replaceInput("NormalMat", "_he_NormalMat()")
+        if (!hasMaterialWindow) main.replaceReferences("UV0", "_he_InstanceUV(UV0)")
         main.replaceInput("UV1", "InstanceUV1")
         main.replaceInput("UV2", "InstanceUV2")
     }
@@ -32,6 +34,8 @@ private fun GlslFunction.replaceInput(name: String, expression: String) {
     require(replaceReferences(name, expression) > 0) { "Missing instanced vertex input '$name'" }
 }
 
+internal val GlslStage.hasMaterialWindow get() = functions(FRAME_FUNCTION).isNotEmpty()
+
 internal fun ShaderPatchScope.instancedPrograms(edit: GlslStage.() -> Unit) {
     val transforms = samplerBuffer(TRANSFORMS_UNIFORM, StaticInstanceData.HEADER_TEXELS + StaticInstanceData.SLOT_TEXELS)
     val slotCount = uniform<Int>(SLOT_COUNT_UNIFORM)
@@ -39,6 +43,7 @@ internal fun ShaderPatchScope.instancedPrograms(edit: GlslStage.() -> Unit) {
     for (id in programs) program(id, ShaderStage.VERTEX) {
         declare(transforms, slotCount, slot)
         declare(instanceTransforms)
+        if (hasMaterialWindow) function(FRAME_FUNCTION, emptyList()).body("return _he_InstanceWindow();")
         function("main", emptyList()).prepend("""
             if (_he_SlotMat()[3].w == 0.0) {
                 gl_Position = vec4(2.0, 0.0, 0.0, 1.0);
@@ -52,6 +57,13 @@ internal fun ShaderPatchScope.instancedPrograms(edit: GlslStage.() -> Unit) {
 private val instanceTransforms = """
     int _he_InstanceBase() {
         return gl_InstanceID * (${StaticInstanceData.HEADER_TEXELS} + ${StaticInstanceData.SLOT_TEXELS} * $SLOT_COUNT_UNIFORM);
+    }
+    vec4 _he_InstanceWindow() {
+        return texelFetch($TRANSFORMS_UNIFORM, _he_InstanceBase() + ${StaticInstanceData.UV_TEXEL});
+    }
+    vec2 _he_InstanceUV(vec2 uv) {
+        vec4 window = _he_InstanceWindow();
+        return window.xy + uv * window.zw;
     }
     mat4 _he_SlotMat() {
         int slot = $SLOT_COUNT_UNIFORM == 1 ? 0 : int($SLOT_ATTRIBUTE + 0.5);

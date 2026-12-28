@@ -203,7 +203,7 @@ data class ScenePrefab private constructor(
             projectScene: Boolean = false,
         ): ScenePrefab =
             of(root.sceneSource?.location, PrefabOverrides.captureOps(root, projection, includeScene, projectScene))
-                .placed(if (projection == ComponentProjection.TRANSFER) root.restPose() else SceneConstraintSolver.unconstrainedPose(root),
+                .placed(root.restPose(),
                     if (projection == ComponentProjection.TRANSFER) root.scene.extensionOrNull<SceneProjection>()?.enabled(root) ?: root.enabled
                     else root.enabled)
 

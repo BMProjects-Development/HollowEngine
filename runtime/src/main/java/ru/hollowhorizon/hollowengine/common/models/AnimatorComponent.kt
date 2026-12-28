@@ -15,6 +15,7 @@ import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorNotAnimated
 import ru.hollowhorizon.hollowengine.common.events.LogicalSide
 import ru.hollowhorizon.hollowengine.common.scene.AllowMultiple
 import ru.hollowhorizon.hollowengine.common.scene.Component
+import ru.hollowhorizon.hollowengine.common.scene.SharedTemplateComponent
 import ru.hollowhorizon.hollowengine.common.scene.Runtime
 import ru.hollowhorizon.hollowengine.common.scene.SceneAddress
 import ru.hollowhorizon.hollowengine.common.scene.SceneObject
@@ -42,7 +43,7 @@ open class AnimatorComponent(
     @EditorHidden
     @EditorNotAnimated
     var layers: List<AnimatorLayerSpec> = emptyList(),
-) : Component(), UiCompatible {
+) : Component(), SharedTemplateComponent, UiCompatible {
     @EditorDescription("hollowengine.component.hollowengine.animator.target.hint")
     @EditorNotAnimated
     var target: SceneObject? by nodeRef(target)
@@ -92,7 +93,7 @@ internal fun AnimatorComponent.resolveTarget(owner: SceneObject): SceneObject? {
 /** Whether any active node in this [SceneObject] subtree carries an enabled [AnimatorComponent] with layers or a controller. */
 internal fun SceneObject.hasActiveAnimators(): Boolean {
     if (isRemoved || !isActive) return false
-    if (scene.poseEngineOrNull?.hasBoundAnimation(this) == true) return true
+    if (scene.poseEngineOrNull?.let { it.hasBoundAnimation(this) || it.propertyDrivers?.hasIn(this) == true } == true) return true
     for (ref in scene.activeBindings(AnimatorComponent::class)) {
         val node = ref.owner as? SceneObject ?: continue
         if (node.isRemoved || !node.isInBranch(this)) continue

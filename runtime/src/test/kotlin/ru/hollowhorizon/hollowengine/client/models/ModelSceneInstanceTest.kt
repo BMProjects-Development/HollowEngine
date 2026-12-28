@@ -166,7 +166,7 @@ class ModelSceneInstanceTest {
     }
 
     @Test
-    fun `animator applies clips masks and procedural layers to scene objects`() {
+    fun `animator applies clips masks and channel expressions to scene objects`() {
         val hand = NodeDefinition(0, "hand", mutableListOf(), TrsTransformF())
         val leg = NodeDefinition(1, "leg", mutableListOf(), TrsTransformF())
         val translation = object : Interpolator<Vec3f> {
@@ -196,17 +196,11 @@ class ModelSceneInstanceTest {
                     )
                 )
             )
-            add(
-                ProceduralLayer(
-                    ProceduralLayerSpec(
-                        id = "procedural", transforms = listOf(
-                            ProceduralBoneTransformSpec(
-                                "hand", translation = AnimationVectorExpression(x = AnimationExpression("3"))
-                            )
-                        )
-                    )
-                )
-            )
+            val id = "test:animations/hand.anim"
+            AnimationAssets.put(id, AnimationAsset(nodes = listOf(
+                NodeAnimationTrack("hand", NodeTrackProperty.POSITION, listOf(TrackCurve(expression = "3")))
+            )))
+            add(ClipLayer(ClipAnimationLayerSpec(id = "hand", animation = id, blendMode = LayerBlendMode.Additive)))
         }
 
         first.resetPose()

@@ -4,6 +4,7 @@ import kotlinx.serialization.SerialName
 import ru.hollowhorizon.hollowengine.common.models.BuiltInMeshIds
 import ru.hollowhorizon.hollowengine.common.models.Mesh
 import ru.hollowhorizon.hollowengine.common.models.MeshSource
+import ru.hollowhorizon.hollowengine.common.models.MaterialRef
 import ru.hollowhorizon.hollowengine.common.utils.math.TrsTransformF
 import ru.hollowhorizon.hollowengine.common.scene.*
 import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
@@ -19,14 +20,6 @@ internal object VfxBranch {
 
     fun requiresOwnNode(type: KClass<*>): Boolean =
         VfxNodeSpec::class.java.isAssignableFrom(type.java) && !VfxAttachment::class.java.isAssignableFrom(type.java)
-
-    fun drawsMesh(node: SceneObject, binding: UUID): Boolean = renderedMeshBinding(node) == binding
-
-    fun renderedMeshBinding(node: SceneObject): UUID? =
-        settingsBinding(node)?.let(node::component)?.takeIf { it.hasComponentType<VfxPlaneSpec>() || it.hasComponentType<VfxMeshSpec>() }
-            ?.let { meshBinding(node) }
-
-    fun meshBinding(node: SceneObject): UUID? = node.components.entries.firstOrNull { it.value.hasComponentType<Mesh>() }?.key
 
     internal fun settingsBinding(node: SceneObject): UUID? {
         val components = node.components
@@ -68,33 +61,27 @@ internal object VfxBranch {
     internal fun singleNodePrefab(descriptor: ComponentType<*>) =
         singleNodePrefab(ComponentConfig(descriptor), defaultTransform(descriptor.type))
 
-    private fun meshSource(config: ComponentConfig): MeshSource.Procedural? = when {
-        config.isType<VfxPlaneSpec>() -> MeshSource.Procedural(BuiltInMeshIds.PLANE.toString())
-        config.isType<VfxMeshSpec>() -> MeshSource.Procedural()
-        else -> null
-    }
+    internal fun particlePlane(path: List<String> = emptyList()) = listOf(
+        ComponentConfig.of<Mesh>()
+            .with(Mesh::source, MeshSource.Procedural(BuiltInMeshIds.PLANE.toString()))
+            .with(Mesh::material, MaterialRef.Inline(particleMaterial()))
+            .operation(path, meshId),
+        ComponentConfig.of<ParticleAppearance>()
+            .with(ParticleAppearance::facing, VfxFacing.CAMERA)
+            .with(ParticleAppearance::particle, VfxAppearance())
+            .operation(path, settingsId),
+    )
 
     internal fun singleNodePrefab(config: ComponentConfig, transform: VfxTransform): ScenePrefab {
         val pose = TrsTransformF().setCompositionOf(transform.position, eulerRotationXyz(transform.rotation), transform.scale)
         return ScenePrefab.of(ops = buildList {
-            fun node(config: ComponentConfig, path: List<String>) {
-                add(config.operation(path, settingsId))
-                val source = meshSource(config) ?: return
-                add(ComponentConfig.of<Mesh>().with("source", source).operation(path, meshId))
-            }
-            node(config, emptyList())
+            add(config.operation(emptyList(), settingsId))
             if (config.isType<VfxEmitterSpec>()) {
-                val name = defaultNodeName(VfxPlaneSpec::class)
+                val name = BuiltInMeshIds.PLANE.path.replaceFirstChar(Char::uppercaseChar)
                 add(PrefabOp.AddNode(name = name))
-                node(ComponentConfig.of<VfxPlaneSpec>(), listOf(name))
+                addAll(particlePlane(listOf(name)))
             }
         }).placed(pose, true)
-    }
-
-    internal fun mesh(spec: VfxNodeSpec?): Mesh? = when (spec) {
-        is VfxPlaneSpec -> Mesh(BuiltInMeshIds.PLANE)
-        is VfxMeshSpec -> Mesh()
-        else -> null
     }
 
     private fun bindingId(name: String): UUID = UUID.nameUUIDFromBytes("hollowengine:vfx/$name".encodeToByteArray())

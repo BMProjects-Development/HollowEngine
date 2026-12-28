@@ -1,6 +1,7 @@
 package ru.hollowhorizon.hollowengine.client.ui.ide.files.vfx
 
 import androidx.compose.runtime.*
+import ru.hollowhorizon.hollowengine.client.ui.inspector.driverMenu
 import ru.hollowhorizon.hollowengine.client.ui.*
 import ru.hollowhorizon.hollowengine.client.ui.inspector.InspectorButton
 import ru.hollowhorizon.hollowengine.client.ui.inspector.InspectorIconButton
@@ -42,7 +43,7 @@ fun VfxColorRow(
             if (driven.drives(3)) driven.value(3) else authored[3],
         )
         val recording = driven.recording
-        Row(modifier = Modifier.size(100.percent).gap(3.px).alignItems(vertical = UiAlign.CENTER)) {
+        Row(modifier = Modifier.size(100.percent).gap(3.px).alignItems(vertical = UiAlign.CENTER).driverMenu(property)) {
             VfxFieldLabel(label, hint)
             Box(
                 modifier = Modifier.size(0.px, CurveCellHeight.px).grow(1f).onPlaced { anchor = it }
@@ -72,7 +73,7 @@ fun VfxColorRow(
     }
 
     Column(modifier = Modifier.size(100.percent).gap(2.px)) {
-        Row(modifier = Modifier.size(100.percent).gap(3.px).alignItems(vertical = UiAlign.CENTER)) {
+        Row(modifier = Modifier.size(100.percent).gap(3.px).alignItems(vertical = UiAlign.CENTER).driverMenu(property)) {
             VfxFieldLabel(label, hint)
             if (value is VfxColorValue.Channels) {
                 Text(

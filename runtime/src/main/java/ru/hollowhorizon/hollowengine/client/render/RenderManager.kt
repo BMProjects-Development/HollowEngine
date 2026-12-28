@@ -17,6 +17,7 @@ import net.minecraft.world.phys.AABB
 import net.minecraft.world.phys.Vec3
 import org.joml.Matrix4f
 import org.joml.Matrix4fc
+import ru.hollowhorizon.hollowengine.client.vfx.VfxScenes
 import org.joml.Quaternionf
 import org.joml.Vector3d
 import ru.hollowhorizon.hollowengine.client.handlers.TickHandler
@@ -383,6 +384,17 @@ object RenderManager {
         val level = Minecraft.getInstance().level ?: return
         val shadows = isShadowPass
         view.lightmap.clear()
+        VfxScenes.current()?.forEachPlayback { playback ->
+            if (!view.visibility.shows(playback.entity) || playback.scene.isClosed) return@forEachPlayback
+            val point = playback.position
+            val matrix = Matrix4f(stack.last().pose()).translate(
+                (point.x - x).toFloat(), (point.y - y).toFloat(), (point.z - z).toFloat())
+            val sample: ((SceneObject) -> Int)? = if (shadows) null else { node ->
+                val world = node.worldTransform
+                playback.runtime.environment.lightAt(point.x + world.m03, point.y + world.m13, point.z + world.m23)
+            }
+            submitScene(playback.scene, matrix, LightTexture.FULL_BRIGHT, OverlayTexture.NO_OVERLAY, 1f, true, sample)
+        }
         for ((scene, space) in view.cameraScenes ?: view.prepareScenes()) {
             if (scene.isClosed || !scene.hasDraws) continue
             val matrix = space.relativeTo(stack.last().pose(), x, y, z)

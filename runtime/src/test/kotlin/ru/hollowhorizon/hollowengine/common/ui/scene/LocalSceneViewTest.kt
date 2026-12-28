@@ -150,6 +150,8 @@ class LocalSceneViewTest : UiSceneFixture() {
                 val spec = emitter.addComponent<VfxEmitterSpec>()
                 emitter.setComponentEnabled(spec.componentId, false)
                 emitter.create("mesh").addComponent<Mesh>()
+                assertFalse(scene.hasDraws)
+                emitter.setComponentEnabled(spec.componentId, true)
                 assertTrue(scene.hasDraws)
                 emitter.reparent(root)
                 assertFalse(scene.hasDraws)

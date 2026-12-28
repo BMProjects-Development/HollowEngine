@@ -1,6 +1,7 @@
 package ru.hollowhorizon.hollowengine.client.models.internal.rendering
 
 import com.mojang.blaze3d.systems.RenderSystem
+import org.lwjgl.opengl.GL33
 import org.joml.Matrix3f
 import org.joml.Matrix4f
 import org.joml.Matrix4fc
@@ -15,7 +16,7 @@ import ru.hollowhorizon.hollowengine.client.utils.instancingEntityInfo
 import ru.hollowhorizon.hollowengine.common.utils.math.Mat4f
 
 /** What one instanced call draws: a part of a model's geometry in one material. */
-data class StaticBatchKey(val part: StaticPart, val material: PbrMaterial, val slot: StaticSlot? = null) {
+data class StaticBatchKey(val part: StaticPart, val material: PbrMaterial, val slot: StaticSlot? = null, internal val pose: MeshPose? = null) {
     val slotCount: Int get() = if (slot == null) part.slots.size else 1
 }
 
@@ -37,9 +38,26 @@ class StaticInstance(
     val light: Int,
     val entityInfo: InstancingEntityInfo,
     private val firstSlot: Int = 0,
+    internal val stream: MeshInstanceStream? = null,
+    internal val index: Int = 0,
 ) {
+    internal fun color(channel: Int): Float {
+        val tint = material.color
+        val base = when (channel) {
+            0 -> tint.r
+            1 -> tint.g
+            2 -> tint.b
+            else -> tint.a
+        }
+        return base * (stream?.colors?.get(index * 4 + channel) ?: 1f)
+    }
+
+    internal fun bindColor(location: Int) {
+        GL33.glVertexAttrib4f(location, color(0), color(1), color(2), color(3))
+    }
+
     internal fun isDrawn(slot: StaticSlot) = drawn[slot.local - firstSlot]
-    internal fun matrixOffset(slot: StaticSlot?) = ((slot?.local ?: 0) - firstSlot) * MATRIX_FLOATS
+    internal fun matrixOffset(slot: StaticSlot?) = (index + (slot?.local ?: 0) - firstSlot) * MATRIX_FLOATS
 
     /** The normal matrix the slots' own normal matrices go under, for a shader laid out as [layout] says. */
     fun baseNormal(layout: InstancedShaderLayoutMode, into: Matrix3f): Matrix3f =
@@ -47,7 +65,7 @@ class StaticInstance(
 
     /** The model-view and normal matrices of the slot at [local], for a shader laid out as [layout] says. */
     fun slotTransform(local: Int, layout: InstancedShaderLayoutMode, into: SlotTransform = SlotTransform()): SlotTransform =
-        composeSlotTransform(modelView, modelNormal, viewNormal, slotMatrices, local - firstSlot, layout, into)
+        composeSlotTransform(modelView, modelNormal, viewNormal, slotMatrices, index + local - firstSlot, layout, into)
 
     companion object {
         const val MATRIX_FLOATS = 16

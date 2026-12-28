@@ -66,7 +66,7 @@ abstract class VfxNodeSpec : Component() {
  * place anywhere else.
  */
 interface VfxParticleRendererSpec {
-    /** What the node gives each particle it draws; a node drawing itself does not read it. */
+    /** Standalone meshes, planes and models also use the rotation offset in degrees. */
     var particle: VfxAppearance
 
     fun withParticle(particle: VfxAppearance): VfxNodeSpec =

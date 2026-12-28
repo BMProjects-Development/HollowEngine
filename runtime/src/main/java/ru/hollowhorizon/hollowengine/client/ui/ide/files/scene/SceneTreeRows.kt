@@ -114,7 +114,7 @@ internal class SceneTreeRows(
             components[componentKey] = node to id
             if (expandAll) index(componentKey, value)
             add(UiTreeItem(
-                id = componentKey, label = componentLabel(value), depth = depth + 1, payload = null,
+                id = componentKey, label = componentLabel(value, node), depth = depth + 1, payload = null,
                 icon = componentIcon(value),
                 selected = state.selectedComponent == id &&
                     (state.selectedAddress == address || root && state.selectedAddress == null),

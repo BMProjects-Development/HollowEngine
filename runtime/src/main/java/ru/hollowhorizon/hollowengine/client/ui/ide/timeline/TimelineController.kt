@@ -224,6 +224,8 @@ class TimelineController(override val history: UndoHistory = UndoHistory()) : Un
 
     internal var seekGeneration = 0
         private set
+    private var playedBeforeLoop by mutableStateOf(0f)
+    internal val elapsedTime get() = playedBeforeLoop + currentTime
     internal var loopCount = 0
         private set
 
@@ -234,11 +236,14 @@ class TimelineController(override val history: UndoHistory = UndoHistory()) : Un
             when {
                 next < end -> setPlayhead(next)
                 end > 0f && playbackMode.value == PlaybackMode.LOOP -> {
-                    loopCount += (next / end).toInt()
+                    val loops = (next / end).toInt()
+                    playedBeforeLoop += loops * end
+                    loopCount += loops
                     setPlayhead(next % end)
                 }
                 else -> {
                     isPlaying = false
+                    playedBeforeLoop = 0f
                     setPlayhead(0f)
                 }
             }
@@ -254,7 +259,8 @@ class TimelineController(override val history: UndoHistory = UndoHistory()) : Un
     }
 
     fun applyCurrentTime(time: Float) {
-        if (time != currentTime) seekGeneration++
+        if (time != currentTime || playedBeforeLoop != 0f) seekGeneration++
+        playedBeforeLoop = 0f
         setPlayhead(time)
     }
 
@@ -269,6 +275,7 @@ class TimelineController(override val history: UndoHistory = UndoHistory()) : Un
     fun followPlayhead(time: Float) {
         val end = workAreaEnd
         currentTime = if (end > 0f) time.mod(end) else time.coerceAtLeast(0f)
+        playedBeforeLoop = (time - currentTime).coerceAtLeast(0f)
         allProperties().forEach { it.update(currentTime) }
     }
 
@@ -963,6 +970,7 @@ class TimelineController(override val history: UndoHistory = UndoHistory()) : Un
                 type = property.type,
                 state = PropertyState.of(property),
                 curves = property.curves,
+                expressions = property.curves.map { it.expression },
                 keys = property.curves.map { curve -> curve.keyframes.map { KeyframeState.of(it) } },
             )
         },
@@ -982,6 +990,7 @@ class TimelineController(override val history: UndoHistory = UndoHistory()) : Un
             } else propertySnapshot.curves
             propertySnapshot.state.applyTo(property)
             curves.forEachIndexed { index, curve ->
+                curve.expression = propertySnapshot.expressions[index]
                 val keys = propertySnapshot.keys.getOrNull(index).orEmpty()
                 if (curve.keyframes.size == keys.size) {
                     curve.keyframes.forEachIndexed { key, keyframe -> keys[key].applyTo(keyframe) }
@@ -999,6 +1008,7 @@ class TimelineController(override val history: UndoHistory = UndoHistory()) : Un
         keyChanges.markChanged()
         val liveCurves = allCurves()
         focusedCurves.retainAll { curve -> liveCurves.any { it === curve } }
+        if (snapshot.currentTime != currentTime) playedBeforeLoop = 0f
         currentTime = snapshot.currentTime
         workAreaEnd = snapshot.workAreaEnd
         restoreExtraState?.invoke(snapshot.extra)

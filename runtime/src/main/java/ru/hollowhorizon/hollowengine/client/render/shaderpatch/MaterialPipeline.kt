@@ -146,7 +146,7 @@ internal class MaterialPipeline(
     private companion object {
         val coverageOutputs = setOf(SurfaceOutputs.ALPHA, SurfaceOutputs.ALPHA_CLIP, SurfaceOutputs.VERTEX_OFFSET)
         val modelInputs = ShaderTarget.SURFACE.inputs - setOf(
-            GraphInput.SCENE_COLOR, GraphInput.SCENE_DEPTH, GraphInput.FRAGMENT_DEPTH, GraphInput.SCREEN_UV
+            GraphInput.SCENE_COLOR, GraphInput.SCREEN_UV
         )
     }
 }

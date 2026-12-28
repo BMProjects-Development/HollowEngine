@@ -36,8 +36,8 @@ internal fun VfxNodeSpecFields(
     node: ComponentConfig,
     underEmitter: Boolean,
 ) {
-    if (node.complete && node.isType<VfxParticleRendererSpec>() && underEmitter) {
-        ParticleFields(document, state, node)
+    if (node.complete && node.isType<VfxParticleRendererSpec>()) {
+        if (underEmitter) ParticleFields(document, state, node)
     }
 
     if (!node.complete) {
@@ -46,9 +46,7 @@ internal fun VfxNodeSpecFields(
     }
     when {
         node.isType<VfxEmitterSpec>() -> EmitterFields(document, state, node, underEmitter = underEmitter)
-        node.isType<VfxPlaneSpec>() -> PlaneFields(document, state, node)
-        node.isType<VfxMeshSpec>() -> MeshFields(document, state, node)
-        node.isType<VfxModelSpec>() -> ModelFields(document, state, node)
+        node.isType<ParticleAppearance>() -> AppearanceFields(document, state, node)
         node.isType<VfxTrailSpec>() -> TrailFields(document, state, node)
         node.isType<VfxBeamSpec>() -> BeamFields(document, state, node)
         node.isType<VfxPostEffectSpec>() -> PostEffectFields(document, state, node)

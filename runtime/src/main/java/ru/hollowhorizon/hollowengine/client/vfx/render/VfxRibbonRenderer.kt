@@ -24,19 +24,14 @@ object VfxRibbonRenderer {
      */
     fun render(draws: List<VfxRibbonDraw>, view: VfxView, glow: Boolean = false) {
         if (draws.isEmpty()) return
-        val engine = VfxGraphMaterials.engine(VfxSurface.RIBBON) ?: return
 
         val ordered = draws.filter { it.material.blend != MaterialBlend.BLEND } +
                 draws.filter { it.material.blend == MaterialBlend.BLEND }.sortedByDescending { depth(it, view) }
 
         ordered.forEach { draw ->
             val material = draw.material
-            if (glow && !material.needsGlow(draw.uniforms)) return@forEach
-            val shader = if (glow) {
-                VfxMaterialStates.glowShader(material.shader, engine, VfxSurface.RIBBON) ?: return@forEach
-            } else {
-                material.shader?.let { VfxShaders.surface(it, VfxSurface.RIBBON) } ?: engine
-            }
+            if (glow && !draw.needsGlow()) return@forEach
+            val shader = VfxShaders.ribbon(material.graph) ?: return@forEach
             val texture = VfxMaterialStates.texture(material.texture)
 
             val builder = Tesselator.getInstance().begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.PARTICLE)
@@ -50,16 +45,15 @@ object VfxRibbonRenderer {
                 RenderSystem.texParameter(GL33.GL_TEXTURE_2D, GL33.GL_TEXTURE_WRAP_S, GL33.GL_REPEAT)
                 RenderSystem.texParameter(GL33.GL_TEXTURE_2D, GL33.GL_TEXTURE_WRAP_T, GL33.GL_REPEAT)
             }
-            val key = VfxBatchKey.of(material, mixed = false, owner = draw)
-            if (glow) VfxMaterialStates.applyGlow(key) else VfxMaterialStates.apply(key, premultiplied = false)
+            val key = RibbonState(material)
+            if (glow) VfxMaterialStates.applyGlow(key) else VfxMaterialStates.apply(key)
             view.drawImmediate(mesh, shader) { bound ->
                 VfxMaterialStates.bindCommonSamplers(bound, texture)
-                bound.safeGetUniform("BlendMode").set(VfxQuadPacker.blendMode(material.blend))
-                bound.safeGetUniform("Softness").set(material.softness)
-                bound.safeGetUniform("Glow").set(material.glow)
+                bound.safeGetUniform("BlendMode").set(key.mode)
+                bound.safeGetUniform("Softness").set(draw.options.softness)
                 view.bindLighting(bound, key)
                 bound.safeGetUniform("GlowPass").set(if (glow) 1f else 0f)
-                if (bound !== engine) draw.uniforms?.apply(bound)
+                draw.uniforms?.apply(bound)
             }
         }
         VfxMaterialStates.restore()
@@ -67,7 +61,7 @@ object VfxRibbonRenderer {
 
     private fun quads(builder: BufferBuilder, draw: VfxRibbonDraw, first: Int, count: Int, view: VfxView) {
         val points = draw.points
-        val region = draw.material.uv
+        val region = draw.options.uv
         val stride = VfxRibbonDraw.STRIDE
         for (index in first until first + count - 1) {
             val at = index * stride

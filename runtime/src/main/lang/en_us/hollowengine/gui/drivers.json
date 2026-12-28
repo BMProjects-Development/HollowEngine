@@ -1,0 +1,21 @@
+{
+  "title": "Driver",
+  "tracks": "Track expressions",
+  "track_hint": "time follows the clip. elapsed keeps advancing during repeats. Clear the expression to use keys.",
+  "locked": "Track locked",
+  "expression": "Expression",
+  "hint": "Use the input name directly, such as scale. The clock time is in seconds. Use v for animator variables.",
+  "inputs": "Inputs",
+  "qualified": "This name is reserved. Use input.%s in the expression.",
+  "open": "Open driver",
+  "add": "Add driver",
+  "add_input": "Add input",
+  "remove_input": "Remove input",
+  "output": "Driven property",
+  "name": "Input name",
+  "pick": "Select a property",
+  "missing": "Property unavailable",
+  "invalid": "Use a unique variable name without spaces.",
+  "search": "Search properties",
+  "cycle": "Check for conflicting drivers or circular references."
+}

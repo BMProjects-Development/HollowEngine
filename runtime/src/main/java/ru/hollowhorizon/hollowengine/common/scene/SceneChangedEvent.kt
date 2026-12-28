@@ -4,6 +4,7 @@ import ru.hollowhorizon.hollowengine.api.schema.SchemaPath
 import ru.hollowhorizon.hollowengine.common.events.Event
 import ru.hollowhorizon.hollowengine.common.events.factory.post
 import ru.hollowhorizon.hollowengine.common.models.SceneModelIndex
+import ru.hollowhorizon.hollowengine.common.scene.pose.poseEngineOrNull
 import ru.hollowhorizon.hollowengine.common.utils.math.TrsTransformF
 import java.util.UUID
 import kotlin.reflect.KClass
@@ -57,21 +58,23 @@ internal fun ComponentOwner.hierarchyChanged(replicate: Boolean) {
 }
 
 /** Publish authored changes to pose caches. Animation writes use the pose engine's own version. */
-internal fun SceneObject.applyAuthoredPose(pose: TrsTransformF, replicate: Boolean = true) {
+internal fun SceneObject.applyAuthoredPose(pose: TrsTransformF, replicate: Boolean = true) = writePose(pose, replicate) {
     if (isImported && scene.context.runsLifecycles) {
         if (pose.hasSamePoseAs(baseTransform())) scene.extensionOrNull<SceneModelIndex>()?.resetPlacement(this)
         else scene.extension(::SceneModelIndex).place(this, pose)
     }
-    writePose(pose, replicate)
 }
 
-internal fun SceneObject.applySourcePose(pose: TrsTransformF) {
+internal fun SceneObject.applySourcePose(pose: TrsTransformF) = writePose(pose, replicate = false) {
     scene.extensionOrNull<SceneModelIndex>()?.resetPlacement(this)
-    writePose(pose, replicate = false)
 }
 
-private fun SceneObject.writePose(pose: TrsTransformF, replicate: Boolean) {
-    if (localTransform.hasSamePoseAs(pose)) return
+private inline fun SceneObject.writePose(pose: TrsTransformF, replicate: Boolean, updatePlacement: () -> Unit) {
+    val changed = !localTransform.hasSamePoseAs(pose) || !restPose().hasSamePoseAs(pose)
+    updatePlacement()
+    if (!changed) return
+    SceneConstraintSolver.restore(this)
+    scene.poseEngineOrNull?.forgetRestPose(this)
     localTransform.set(pose)
     scene.onChanged.post { SceneChangedEvent.Transform(this, replicate) }
 }

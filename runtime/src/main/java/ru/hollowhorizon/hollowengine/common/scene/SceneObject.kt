@@ -94,8 +94,10 @@ class SceneObject internal constructor(
     val isolatesChildren: Boolean get() = componentState?.isolatesChildren == true
     val isTemplate: Boolean get() = physicalParent?.let { it.isolatesChildren || it.isTemplate } == true
     private val childrenActive: Boolean get() = isActive && !isolatesChildren
-    private val predictedChildrenActive: Boolean
-        get() = isActive && componentState?.isolatesChildrenWhenActive != true
+    private val childrenEnabled get() = branchEnabled && componentState?.templateEnabled != false
+
+    internal var branchEnabled: Boolean = physicalParent?.childrenEnabled ?: !scene.isClosed
+        private set
 
     private var activeChanged = false
 
@@ -510,8 +512,10 @@ class SceneObject internal constructor(
     }
 
     private fun updateBranchActivity() {
-        val active = !isRemoved && !scene.isClosed && enabled && (physicalParent?.predictedChildrenActive ?: true)
-        if (isActive == active) return
+        val active = !isRemoved && !scene.isClosed && enabled && (physicalParent?.childrenActive ?: true)
+        val branch = !isRemoved && !scene.isClosed && enabled && (physicalParent?.childrenEnabled ?: true)
+        if (isActive == active && branchEnabled == branch) return
+        branchEnabled = branch
         isActive = active
         activeChanged = true
         ownChildren?.forEach { it.updateBranchActivity() }

@@ -108,6 +108,8 @@ internal fun sceneEditorInspectorTarget(state: SceneEditorState, title: String):
                     if (owner.isRemoved) null else state.config(owner, selectedComponent)
                 },
                 owner = owner,
+                driverId = selectedComponent,
+                openDriver = state.driverEditor(),
                 fieldFocus = { path -> state.animations.focusField(owner, selectedComponent, path) },
                 fieldDriven = { path -> state.animations.drivenValue(owner, selectedComponent, path) },
                 fields = if (owner !is SceneObject) null else { component ->
@@ -251,7 +253,7 @@ private fun unifiedNodeInspector(state: SceneEditorState, address: SceneAddress)
                 enabled = state.nodeEnabled(live),
                 canRename = vfxDocument.canEditStructure(address),
                 rendererBadge = liveSpec?.isType<VfxParticleRendererSpec>() == true,
-                underEmitter = live.parent?.let { it.hasType<VfxEmitterSpec>() } == true,
+                underEmitter = live.isTemplate,
                 fieldKey = key,
                 icon = liveIcon,
                 subtitle = liveSubtitle,
@@ -272,6 +274,7 @@ private fun unifiedNodeInspector(state: SceneEditorState, address: SceneAddress)
 
         CompositionLocalProvider(
             LocalInspectorSceneOwner provides live,
+            LocalDriverMenu provides driverMenu(live, null, null, state.driverEditor()),
             LocalInspectorAssetPath provides state.assetPath.takeIf(String::isNotBlank),
             LocalVfxFieldFocus provides { path ->
                 if (settingsId != null) state.animations.focusField(
@@ -340,6 +343,7 @@ private fun unifiedNodeInspector(state: SceneEditorState, address: SceneAddress)
                                         "scene-bone-$key-${property.name}",
                                         step = if (property == NodeTrackProperty.ROTATION) 1.0 else null,
                                         uniformLockable = property == NodeTrackProperty.SCALE,
+                                        driverPath = property.name,
                                     ) { value ->
                                         editableSession.editBone(nodeAddress, property, value)
                                     }
@@ -392,6 +396,7 @@ private fun unifiedNodeInspector(state: SceneEditorState, address: SceneAddress)
                         }
                     }
                 }
+                editableSession.BoneExpressions(nodeAddress)
             } else {
                 Folding(state, "transform", vfxText("section_transform"), VfxIcons.TRANSFORM) {
                     VfxFloat3Row(vfxText("position"), liveTransform.position, "position") {
@@ -411,8 +416,13 @@ private fun unifiedNodeInspector(state: SceneEditorState, address: SceneAddress)
                 if (liveSpec.isType<VfxEmitterSpec>()) {
                     EmitterSwitch(state, live, settingsId, editableSession)
                 }
-                val underEmitter = live.parent?.let { it.hasType<VfxEmitterSpec>() } == true
-                VfxNodeSpecFields(adapter, state, liveSpec, underEmitter = underEmitter)
+                val underEmitter = live.isTemplate
+                CompositionLocalProvider(
+                    LocalDriverMenu provides driverMenu(live, settingsId, liveSpec, state.driverEditor()),
+                ) {
+                    VfxNodeSpecFields(adapter, state, liveSpec, underEmitter = underEmitter)
+                }
+                editableSession?.ComponentExpressions(AnimationComponentKey(PrefabOpEditor.relativePath(document.root, live), settingsId))
             }
         }
     }

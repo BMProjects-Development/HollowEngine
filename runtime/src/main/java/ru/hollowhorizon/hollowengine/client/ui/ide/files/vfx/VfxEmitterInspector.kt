@@ -27,7 +27,7 @@ internal fun EmitterFields(
     val emission = emitter[VfxEmitterSpec::emission]
     Folding(state, "emission", vfxText("section_emission"), VfxIcons.EMISSION) {
         if (sub != null) {
-            VfxIntRow(vfxText("max_particles"), emission.maxParticles, vfxText("max_particles_hint"), min = 1, max = 20_000) {
+            VfxIntRow(vfxText("max_particles"), emission.maxParticles, vfxText("max_particles_hint"), min = 1, max = 20_000, property = "emission.maxParticles") {
                 document.replace(emitter.with(VfxEmitterSpec::emission, emission.copy(maxParticles = it)))
             }
             return@Folding
@@ -38,18 +38,18 @@ internal fun EmitterFields(
         VfxIntRow(vfxText("burst"), emission.burst, vfxText("burst_hint"), min = 0, max = 4096, property = "emission.burst") {
             document.replace(emitter.with(VfxEmitterSpec::emission, emission.copy(burst = it)))
         }
-        VfxNumberRow(vfxText("duration"), emission.duration, vfxText("duration_hint"), min = 0f) {
+        VfxNumberRow(vfxText("duration"), emission.duration, vfxText("duration_hint"), min = 0f, property = "emission.duration") {
             document.replace(emitter.with(VfxEmitterSpec::emission, emission.copy(duration = it)))
         }
         ToggleRow(vfxText("loop"), emission.loop) {
             document.replace(emitter.with(VfxEmitterSpec::emission, emission.copy(loop = it)))
         }
         if (emission.loop) {
-            VfxNumberRow(vfxText("loop_delay"), emission.loopDelay, vfxText("loop_delay_hint"), min = 0f) {
+            VfxNumberRow(vfxText("loop_delay"), emission.loopDelay, vfxText("loop_delay_hint"), min = 0f, property = "emission.loopDelay") {
                 document.replace(emitter.with(VfxEmitterSpec::emission, emission.copy(loopDelay = it)))
             }
         }
-        VfxIntRow(vfxText("max_particles"), emission.maxParticles, vfxText("max_particles_hint"), min = 1, max = 20_000) {
+        VfxIntRow(vfxText("max_particles"), emission.maxParticles, vfxText("max_particles_hint"), min = 1, max = 20_000, property = "emission.maxParticles") {
             document.replace(emitter.with(VfxEmitterSpec::emission, emission.copy(maxParticles = it)))
         }
     }
@@ -104,7 +104,7 @@ internal fun EmitterFields(
                 document.replace(emitter.with(VfxEmitterSpec::inheritScale, it))
             }
         }
-        VfxNumberRow(vfxText("max_step"), emitter[VfxEmitterSpec::maxStep], vfxText("max_step_hint"), min = 1f / 240f, max = 0.25f) {
+        VfxNumberRow(vfxText("max_step"), emitter[VfxEmitterSpec::maxStep], vfxText("max_step_hint"), min = 1f / 240f, max = 0.25f, property = "maxStep") {
             document.replace(emitter.with(VfxEmitterSpec::maxStep, it))
         }
     }

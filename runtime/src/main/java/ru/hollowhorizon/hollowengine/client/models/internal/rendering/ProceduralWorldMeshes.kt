@@ -8,7 +8,7 @@ import ru.hollowhorizon.hollowengine.common.models.MeshGeometry
 import ru.hollowhorizon.hollowengine.common.utils.math.Vec2f
 import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
 
-/** Scene meshes use model programs for world and shadow passes. Particle meshes keep their own pipeline. */
+/** Primitives shared by scene meshes and particle templates. */
 internal object ProceduralWorldMeshes {
     private class Entry(val data: BuiltInMeshData, val primitive: Primitive)
     private val cache = mutableMapOf<MeshGeometry, Entry>()

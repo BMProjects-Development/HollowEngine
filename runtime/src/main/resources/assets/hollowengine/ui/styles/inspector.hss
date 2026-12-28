@@ -215,6 +215,30 @@
     padding: 5px 6px 6px 6px;
 }
 
+.driver-output, .driver-input {
+    size: 100% fit;
+    gap: 4px;
+    padding: 5px;
+    border-radius: $radius;
+    background: $bg-field;
+}
+
+.driver-input { background: $bg-raised; }
+
+.driver-source {
+    size: 100% fit;
+    font-size: 8px;
+    foreground: $text-muted;
+}
+
+.driver-count {
+    padding: 1px 5px;
+    border-radius: 6px;
+    font-size: 8px;
+    foreground: $accent;
+    background: alpha($accent, 0.13);
+}
+
 .insp-divider {
     size: 100% 1px;
     background: $divider;

@@ -1,5 +1,6 @@
 package ru.hollowhorizon.hollowengine.client.models.internal.animator
 
+import kotlin.math.abs
 import ru.hollowhorizon.hollowengine.client.models.bedrock.MolangDefaults
 import ru.hollowhorizon.hollowengine.client.models.internal.NodeDefinition
 import ru.hollowhorizon.hollowengine.client.models.internal.animations.AnimationClip
@@ -475,7 +476,7 @@ class ClipLayer(clip: ClipAnimationLayerSpec) : SpecLayer(clip) {
         if (fadeOut <= 0f) {
             // Deliver the final authored keys once. A faded layer must not jump back to full weight.
             if (authored != null && !finished && clip.stopAtGameTime == null && clip.fadeOut <= 0f) {
-                AnimationNla.collectMoments(authored, currentTime, currentWeight, target, context.isClientSide, context.animations)
+                AnimationNla.collectMoments(authored, currentTime, currentWeight, target, context.isClientSide, context.animations, evaluation = context, elapsed = if (anchoredTime) anchored.elapsedTime else playback.elapsed)
                 if (motion != null) {
                     finished = true
                     return LayerPose(AnimationPose().also { it.motion = motion.delta })
@@ -488,7 +489,8 @@ class ClipLayer(clip: ClipAnimationLayerSpec) : SpecLayer(clip) {
         val allowed = mask(target)
         return LayerPose(
             pose = animation.sampleAt(target, context, sampleTime, allowed, currentWeight * fadeOut,
-                this, speed, if (anchoredTime) anchored.loops else playback.loops, anchoredTime && anchored.seeking).also {
+                this, speed, if (anchoredTime) anchored.loops else playback.loops, anchoredTime && anchored.seeking,
+                elapsed = if (anchoredTime) anchored.elapsedTime else playback.elapsed).also {
                 if (motion != null) it.motion = motion.delta
             },
             weightScale = fadeOut,
@@ -518,37 +520,11 @@ class ClipLayer(clip: ClipAnimationLayerSpec) : SpecLayer(clip) {
     }
 }
 
-/** Poses named bones/nodes straight from expressions, without any clip behind them. */
-class ProceduralLayer(procedural: ProceduralLayerSpec) : SpecLayer(procedural) {
-    private val procedural: ProceduralLayerSpec get() = spec as ProceduralLayerSpec
-
-    override fun accepts(spec: AnimatorLayerSpec): Boolean = spec is ProceduralLayerSpec
-
-    override fun sample(target: PoseTarget, context: AnimatorEvaluationContext): LayerPose {
-        val allowed = mask(target)
-        val pose = AnimationPose()
-
-        procedural.transforms.forEach { transform ->
-            val node = target.nodeIndex(transform.bone) ?: return@forEach
-            if (node !in allowed) return@forEach
-            val bone = pose.bone(node)
-            transform.translation?.let { bone.translation = evaluator.vector(it, context) }
-            transform.rotation?.let { rotation ->
-                val euler = evaluator.vector(rotation, context)
-                bone.rotation = QuatF(euler.z.deg, Vec3f.Z_AXIS) * QuatF(euler.y.deg, Vec3f.Y_AXIS) * QuatF(
-                    euler.x.deg, Vec3f.X_AXIS
-                )
-            }
-            transform.scale?.let { bone.scale = evaluator.vector(it, context) }
-        }
-
-        return LayerPose(pose)
-    }
-}
-
 /** Where playback of one clip currently is, and which way it is going. */
 class ClipPlayback {
     internal var loops = 0
+        private set
+    var elapsed = 0f
         private set
     private var spanStart = 0f
     private var spanEnd = 0f
@@ -573,6 +549,7 @@ class ClipPlayback {
 
     /** Back to the first frame, which is where a state starts every time it is entered. */
     fun reset() {
+        elapsed = 0f
         spanStart = 0f
         spanEnd = 0f
         time = 0f
@@ -596,6 +573,7 @@ class ClipPlayback {
             return duration
         }
 
+        elapsed += abs(speed) * deltaTime.coerceAtLeast(0f)
         spanEnd += speed * deltaTime
         if (playMode == AnimationPlayMode.Loop) loops = (spanEnd / duration).toInt().coerceAtLeast(0)
         val rawTime = time + speed * deltaTime * if (reversed) -1f else 1f

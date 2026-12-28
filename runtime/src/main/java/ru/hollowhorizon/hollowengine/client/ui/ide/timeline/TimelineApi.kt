@@ -93,6 +93,7 @@ enum class TangentSide {
 
 /** One timeline lane. Only continuous scalar channels can be drawn in the curve editor. */
 class ChannelCurve(val spec: ChannelSpec) {
+    var expression by mutableStateOf("")
     val keyframes = mutableStateListOf<Keyframe>()
     var isVisible by mutableStateOf(true)
 

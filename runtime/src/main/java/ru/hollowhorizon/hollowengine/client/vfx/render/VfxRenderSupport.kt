@@ -22,42 +22,45 @@ import ru.hollowhorizon.hollowengine.client.shadergraph.ShaderInput
 import ru.hollowhorizon.hollowengine.client.shadergraph.ShaderMaterials
 import ru.hollowhorizon.hollowengine.client.shadergraph.ShaderTarget
 import ru.hollowhorizon.hollowengine.client.shadergraph.postInputs
-import ru.hollowhorizon.hollowengine.client.vfx.render.VfxShaders.surface
 import ru.hollowhorizon.hollowengine.common.events.ClientOnly
 import ru.hollowhorizon.hollowengine.common.events.SubscribeEvent
-import ru.hollowhorizon.hollowengine.common.vfx.VfxMaterialSpec
-import ru.hollowhorizon.hollowengine.common.vfx.VfxLighting
+import ru.hollowhorizon.hollowengine.common.models.MaterialSpec
 import ru.hollowhorizon.hollowengine.common.models.MaterialBlend
 
 /**
  * The blend, depth and culling state a batch of surfaces is drawn with.
  */
+internal class RibbonState(material: MaterialSpec) {
+    private val defaults = ShaderMaterials.read(material.graph)?.state
+    val cull = material.state.cull ?: defaults?.cull ?: false
+    val depthTest = material.state.depthTest ?: defaults?.depthTest ?: true
+    val depthWrite = material.state.depthWrite ?: defaults?.depthWrite ?: false
+    val blend = material.blend
+    val alphaCutoff = material.state.alphaCutoff ?: defaults?.alphaCutoff
+    val mode = when (blend) {
+        MaterialBlend.BLEND -> 0f
+        MaterialBlend.ADDITIVE -> 1f
+        MaterialBlend.OPAQUE -> 2f
+        MaterialBlend.MULTIPLY -> 3f
+    }
+}
+
 internal object VfxMaterialStates {
-    fun apply(key: VfxBatchKey, premultiplied: Boolean) {
-        applyBlend(key.blend, premultiplied)
+    fun apply(key: RibbonState) {
+        applyBlend(key.blend)
         if (key.cull) RenderSystem.enableCull() else RenderSystem.disableCull()
         if (key.depthTest) RenderSystem.enableDepthTest() else RenderSystem.disableDepthTest()
         RenderSystem.depthMask(key.depthWrite)
     }
 
     /** What a surface draws its glow with: added up, tested against the frame depth, never written to it. */
-    fun applyGlow(key: VfxBatchKey) {
+    fun applyGlow(key: RibbonState) {
         RenderSystem.enableBlend()
         RenderSystem.blendEquation(GL33.GL_FUNC_ADD)
         RenderSystem.blendFunc(GlStateManager.SourceFactor.ONE, GlStateManager.DestFactor.ONE)
         if (key.cull) RenderSystem.enableCull() else RenderSystem.disableCull()
         if (key.depthTest) RenderSystem.enableDepthTest() else RenderSystem.disableDepthTest()
         RenderSystem.depthMask(false)
-    }
-
-    /**
-     * The program a surface draws its glow with: the engine's, or a shader of the author that
-     * declares `GlowPass` and so knows what to write in it; null when there is none.
-     */
-    fun glowShader(custom: String?, engine: ShaderInstance, surface: VfxSurface): ShaderInstance? {
-        custom ?: return engine
-        if (VfxShaderDeclarations.of(custom)?.drawsGlow != true) return null
-        return VfxShaders.surface(custom, surface)
     }
 
     fun restore() {
@@ -78,16 +81,12 @@ internal object VfxMaterialStates {
         VfxSceneTextures.bind(shader)
     }
 
-    private fun applyBlend(blend: VfxBatchBlend, premultiplied: Boolean) {
+    private fun applyBlend(blend: MaterialBlend) {
         RenderSystem.blendEquation(GL33.GL_FUNC_ADD)
         when (blend) {
-            VfxBatchBlend.OPAQUE -> RenderSystem.disableBlend()
-            VfxBatchBlend.MIXED -> {
-                RenderSystem.enableBlend()
-                RenderSystem.blendFunc(GlStateManager.SourceFactor.ONE, GlStateManager.DestFactor.ONE_MINUS_SRC_ALPHA)
-            }
+            MaterialBlend.OPAQUE -> RenderSystem.disableBlend()
 
-            VfxBatchBlend.BLEND -> {
+            MaterialBlend.BLEND -> {
                 RenderSystem.enableBlend()
                 RenderSystem.blendFuncSeparate(
                     GlStateManager.SourceFactor.SRC_ALPHA, GlStateManager.DestFactor.ONE_MINUS_SRC_ALPHA,
@@ -95,7 +94,7 @@ internal object VfxMaterialStates {
                 )
             }
 
-            VfxBatchBlend.ADDITIVE -> {
+            MaterialBlend.ADDITIVE -> {
                 RenderSystem.enableBlend()
                 RenderSystem.blendFuncSeparate(
                     GlStateManager.SourceFactor.SRC_ALPHA, GlStateManager.DestFactor.ONE,
@@ -103,26 +102,20 @@ internal object VfxMaterialStates {
                 )
             }
 
-            VfxBatchBlend.MULTIPLY -> {
+            MaterialBlend.MULTIPLY -> {
                 RenderSystem.enableBlend()
-                if (premultiplied) {
-                    RenderSystem.blendFunc(GlStateManager.SourceFactor.DST_COLOR, GlStateManager.DestFactor.ZERO)
-                } else {
-                    RenderSystem.blendFunc(
-                        GlStateManager.SourceFactor.DST_COLOR, GlStateManager.DestFactor.ONE_MINUS_SRC_ALPHA
-                    )
-                }
+                RenderSystem.blendFunc(GlStateManager.SourceFactor.DST_COLOR, GlStateManager.DestFactor.ONE_MINUS_SRC_ALPHA)
             }
         }
     }
 }
 
 /** Only the standalone blur needs to decide whether to draw the surface again. */
-internal fun VfxMaterialSpec.needsGlow(uniforms: VfxUniformValues?): Boolean {
-    if (blend == MaterialBlend.MULTIPLY) return false
-    val location = shader ?: return glow > 0f
-    if (!VfxGraphMaterials.isGraph(location)) return glow > 0f && VfxShaderDeclarations.of(location)?.drawsGlow == true
-    return glow > 0f || VfxGraphMaterials.emits(location, uniforms)
+internal fun VfxRibbonDraw.needsGlow(): Boolean {
+    if (material.blend == MaterialBlend.MULTIPLY) return false
+    val location = material.graph
+    return if (VfxGraphMaterials.isGraph(location)) VfxGraphMaterials.emits(location, uniforms)
+    else VfxShaderDeclarations.of(location)?.drawsGlow == true
 }
 
 /**
@@ -138,9 +131,9 @@ object VfxShaders {
         return loaded[key]
     }
 
-    /** What [surface] draws with when its material names [location]: a core shader, or a material graph. */
-    fun surface(location: String, surface: VfxSurface): ShaderInstance? =
-        if (VfxGraphMaterials.isGraph(location)) VfxGraphMaterials.program(location, surface) else get(location, surface.format)
+    /** A ribbon may supply a core shader or a graph. */
+    fun ribbon(location: String): ShaderInstance? =
+        if (VfxGraphMaterials.isGraph(location)) VfxGraphMaterials.program(location) else get(location, DefaultVertexFormat.PARTICLE)
 
     /** What a post effect naming [location] draws the frame with: a core shader, or a post effect graph. */
     fun post(location: String, hasDepth: Boolean): ShaderInstance? {
@@ -159,9 +152,6 @@ object VfxShaders {
     fun onShaderGraphsChanged(event: ShaderGraphsChangedEvent) {
         val paths = event.paths ?: return
         paths.forEach(VfxShaderDeclarations::invalidate)
-        if (paths.none { ShaderMaterials.isGraph(it, ShaderTarget.SURFACE) }) return
-        VfxQuadRenderer.invalidate()
-        VfxMeshRenderer.invalidate()
     }
 
     /** Resource packs changed: every shader is read again the next time it is drawn. */
@@ -170,8 +160,6 @@ object VfxShaders {
         loaded.clear()
         VfxGlow.clear()
         VfxShaderDeclarations.clear()
-        VfxQuadRenderer.invalidate()
-        VfxMeshRenderer.invalidate()
     }
 
     private fun load(location: String, format: VertexFormat): ShaderInstance? {
@@ -215,9 +203,9 @@ internal fun surfaceSceneMask(inputs: Set<ShaderInput>, softness: Float): Int {
     return mask
 }
 
-internal fun VfxMaterialSpec.sceneMask(): Int {
-    val location = shader
-    if (location == null) return surfaceSceneMask(emptySet(), softness)
+internal fun VfxRibbonDraw.sceneMask(): Int {
+    val softness = options.softness
+    val location = material.graph
     if (VfxGraphMaterials.isGraph(location)) return surfaceSceneMask(ShaderMaterials.code(location)?.inputs.orEmpty(), softness)
     return (VfxShaderDeclarations.of(location)?.sceneMask ?: 0) or surfaceSceneMask(emptySet(), softness)
 }
@@ -243,11 +231,10 @@ object VfxSceneTextures {
     }
 }
 
-internal fun VfxView.bindLighting(shader: ShaderInstance, key: VfxBatchKey) {
-    val cutoff = key.alphaCutoff ?: key.shader?.takeIf(VfxGraphMaterials::isGraph)?.let { ShaderMaterials.read(it)?.state?.alphaCutoff }
+internal fun VfxView.bindLighting(shader: ShaderInstance, key: RibbonState) {
+    val cutoff = key.alphaCutoff
     shader.safeGetUniform("AlphaCutoff").set(cutoff ?: 0.5f, cutoff ?: 0.01f)
     shader.safeGetUniform("HdrTarget").set(if (hdr) 1f else 0f)
-    shader.safeGetUniform("WorldLit").set(if (key.lighting == VfxLighting.WORLD) 1f else 0f)
 }
 
 /**

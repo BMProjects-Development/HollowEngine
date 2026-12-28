@@ -18,34 +18,13 @@ object StandardPlayerAnimatorPreset {
                 priority = 0,
                 blendMode = LayerBlendMode.Override,
             ),
-            ProceduralLayerSpec(
-                id = "standard_player:look_procedural",
+            ClipAnimationLayerSpec(
+                id = "standard_player:look",
+                animation = "hollowengine:animations/player_look.anim",
+                playMode = AnimationPlayMode.Loop,
                 priority = 20,
                 blendMode = LayerBlendMode.Additive,
-                mask = BoneMask.of("Head", "BodyUp", "LeftArm", "RightArm", "LeftEye", "RightEye"),
-                transforms = listOf(
-                    ProceduralBoneTransformSpec(
-                        bone = "Head",
-                        rotation = vector(
-                            x = "-head_x_rotation * 0.65",
-                            y = "-head_body_y_delta * 0.62",
-                        ),
-                    ),
-                    ProceduralBoneTransformSpec(
-                        bone = "LeftEye",
-                        translation = vector(
-                            x = "clamp(head_body_y_delta, -18, 0) * 0.0036",
-                            y = "clamp(head_x_rotation, -10, 10) * 0.0010",
-                        ),
-                    ),
-                    ProceduralBoneTransformSpec(
-                        bone = "RightEye",
-                        translation = vector(
-                            x = "clamp(head_body_y_delta, 0, 18) * 0.0036",
-                            y = "clamp(head_x_rotation, -10, 10) * 0.0010",
-                        ),
-                    ),
-                ),
+                mask = BoneMask.of("Head", "LeftEye", "RightEye"),
             ),
         )
     )
@@ -96,15 +75,5 @@ object StandardPlayerAnimatorPreset {
         condition = AnimationExpression(condition),
         duration = AnimationExpression(duration),
         priority = priority,
-    )
-
-    private fun vector(
-        x: String = "0",
-        y: String = "0",
-        z: String = "0",
-    ) = AnimationVectorExpression(
-        x = AnimationExpression(x),
-        y = AnimationExpression(y),
-        z = AnimationExpression(z),
     )
 }

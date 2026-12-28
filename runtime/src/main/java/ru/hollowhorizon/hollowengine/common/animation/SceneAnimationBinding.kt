@@ -34,7 +34,6 @@ class SceneAnimationBinding private constructor(
     private class Route(val scene: Scene, val start: SceneWorldSpace, val asset: AnimationAsset, val rotates: Boolean, val transition: AnimationTransition)
     private val routes = mutableListOf<Route>()
     val stagedScenes: Set<Scene> get() = staged.keys
-    private val trajectory = SceneTrajectory()
 
     /** A stage owns placement only for authored motion or a scene-level attachment. */
     fun beginStage(origin: SceneMotionOrigin, initial: Map<Scene, SceneWorldSpace> = emptyMap()) {
@@ -68,6 +67,7 @@ class SceneAnimationBinding private constructor(
         require(seconds.isFinite())
         val step = SceneSimulationStep(staged = staged)
         for (route in routes) {
+            val trajectory = trajectoryFor(route.scene, values)
             val motion = route.transition.motion(trajectory.sample(route.asset, seconds, route.start.position))
             val current = step.base(route.scene)
             val pose = origin.place(motion, current)
@@ -77,6 +77,12 @@ class SceneAnimationBinding private constructor(
         val pose = roles.filter { it.suppliesPose || it.placementConstraints.isNotEmpty() || embodied(it.root.scene) }
             .mapTo(hashSetOf()) { it.root.scene }
         sample(seconds, values, step, pose)
+    }
+
+    private fun trajectoryFor(scene: Scene, values: Map<String, Float>): SceneTrajectory {
+        val frame = scene.extensionOrNull<Entity>()?.let { AnimatorEvaluationContext(it) } ?: AnimatorEvaluationContext()
+        frame.data = values
+        return SceneTrajectory(client = scene.context.side == LogicalSide.CLIENT, evaluation = frame)
     }
 
     /** Select a fixed staging frame before playback. Ordinary clips start at the owner's current pose. */
@@ -99,7 +105,7 @@ class SceneAnimationBinding private constructor(
             for ((root, assets) in layers) {
                 val context = root.scene.context
                 if (context.movement == null || !isActive) continue
-                val trajectory = SceneTrajectory(client = context.side == LogicalSide.CLIENT)
+                val trajectory = trajectoryFor(root.scene, values)
                 val origin = basis
                 for (layer in assets) {
                     val asset = layer.asset
@@ -134,7 +140,7 @@ class SceneAnimationBinding private constructor(
                     frame.sampleAt(time, root.scene.context.side, data)
                     frame.variableDefaults = target.molangDefaults
                     (root.scene.transformParent as? SceneMotionPreview)?.let { display ->
-                        val motion = SceneTrajectory(sceneTarget, frame.isClientSide).sample(asset, time)
+                        val motion = SceneTrajectory(sceneTarget, frame.isClientSide, frame).sample(asset, time)
                         if (!motion.empty) display.show(layer.transition.motion(motion))
                     }
                     val pose = asset.sampleAt(sceneTarget, frame, time, sceneTarget.poseNodesByIndex.keys, 1f)
@@ -176,6 +182,8 @@ class SceneAnimationBinding private constructor(
             val owner = scene.extensionOrNull<Entity>()
             val context = if (owner == null) AnimatorEvaluationContext() else AnimatorEvaluationContext(owner)
             context.refreshSide = scene.context.side
+            if (!closed && (preview || owner == null)) context.driverTime = time
+            if (!closed) context.data = data
             context
         }
     }

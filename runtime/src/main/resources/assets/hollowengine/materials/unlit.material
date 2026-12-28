@@ -1,0 +1,12 @@
+{
+    "version": 2,
+    "nodes": [
+        { "id": "base", "type": "hollowengine:input/base_surface", "x": -560 },
+        { "id": "unlit", "type": "hollowengine:shading/unlit", "x": -280 },
+        { "id": "output", "type": "hollowengine:output/material", "x": 40 }
+    ],
+    "links": [
+        { "from": "base", "output": "Surface", "to": "unlit", "input": "Surface" },
+        { "from": "unlit", "output": "BSDF", "to": "output", "input": "Surface" }
+    ]
+}

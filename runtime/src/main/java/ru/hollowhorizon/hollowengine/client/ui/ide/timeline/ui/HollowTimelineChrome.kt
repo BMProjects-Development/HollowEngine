@@ -813,7 +813,7 @@ private fun trackMenu(controller: TimelineController, row: TimelineRow, refresh:
             })
         }
         val type = property?.type as? RotationPropertyType
-        if (property != null && type != null) {
+        if (property != null && type != null && property.curves.none { it.expression.isNotBlank() }) {
             add(
                 UiDropdownItem(
                     TimelineLang.ROTATION_MODE.lang,

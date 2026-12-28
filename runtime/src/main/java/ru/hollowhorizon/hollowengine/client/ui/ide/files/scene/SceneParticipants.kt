@@ -30,7 +30,7 @@ internal class ParticipantPreview(val source: Participant, stage: Scene, val lab
         private set
 
     fun sample(
-        asset: AnimationAsset, shown: AnimationAsset, time: Float, data: Map<String, Float>,
+        asset: AnimationAsset, shown: AnimationAsset, time: Float, elapsed: Float, data: Map<String, Float>,
         loaded: (SceneWorldSpace) -> Boolean, batch: SceneAnimationPlayback.Batch,
     ) {
         if (!source.loaded) {
@@ -41,7 +41,7 @@ internal class ParticipantPreview(val source: Participant, stage: Scene, val lab
                 return
             }
         }
-        player.seek(root, asset, time, data, shown, batch)
+        player.seek(root, asset, time, data, shown, batch, elapsed)
     }
 
     init {
@@ -149,11 +149,11 @@ internal class SceneParticipants(
             val batch = SceneAnimationPlayback.Batch()
             for (actor in actors.values) {
                 val visible = actor.visible
-                actor.sample(plan.getValue(actor.root), shown.getValue(actor.root), timeline.time, data, loaded, batch)
+                actor.sample(plan.getValue(actor.root), shown.getValue(actor.root), timeline.time, timeline.elapsed, data, loaded, batch)
                 if (visible != actor.visible) visibilityChanged = true
             }
             if (visibilityChanged) publishVisible(root)
-            player.seek(root, plan.getValue(root), timeline.time, data, shown.getValue(root), batch)
+            player.seek(root, plan.getValue(root), timeline.time, data, shown.getValue(root), batch, timeline.elapsed)
             batch.evaluate()
             timeline.evaluateAudio(player, root)
             error = null

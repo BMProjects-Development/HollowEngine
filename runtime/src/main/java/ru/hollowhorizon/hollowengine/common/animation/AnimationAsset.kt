@@ -3,6 +3,7 @@ package ru.hollowhorizon.hollowengine.common.animation
 import kotlinx.serialization.EncodeDefault
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.Transient
 import net.minecraft.nbt.CompoundTag
 import net.minecraft.nbt.NbtIo
 import net.minecraft.resources.ResourceLocation
@@ -68,6 +69,9 @@ data class AnimationAsset(
     val companionOwner: String = "",
     val audio: List<AnimationAudioTrack> = emptyList(),
 ) {
+    @Transient internal val hasExpressions = nodes.any { track -> track.curves.any { it.expression.isNotBlank() } } ||
+            properties.any { track -> track.curves.any { it.expression.isNotBlank() } }
+
     /** Companion references remain local when the owning asset and its folder move together. */
     internal fun relativeTo(id: String): AnimationAsset =
         if (companionOwner.isEmpty()) this else relativeToOwner(CompanionMeta.toHashReference(id).substringBefore('#', ""))

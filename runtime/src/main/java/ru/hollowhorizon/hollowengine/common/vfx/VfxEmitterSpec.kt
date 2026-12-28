@@ -11,6 +11,7 @@ import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorName
 import ru.hollowhorizon.hollowengine.common.models.Mesh
 import ru.hollowhorizon.hollowengine.common.scene.AllowsChildren
 import ru.hollowhorizon.hollowengine.common.scene.TemplateChildrenOwner
+import ru.hollowhorizon.hollowengine.common.scene.SharedTemplateComponent
 import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
 import ru.hollowhorizon.hollowengine.common.vfx.modules.VfxModuleSpec
 
@@ -151,7 +152,7 @@ data class VfxSubEmission(
 @EditorName("hollowengine.gui.vfx.node_emitter")
 @EditorIcon("hollowengine:textures/gui/icons/vfx/node_emitter.svg")
 @SerialName("hollowengine:vfx/emitter")
-@AllowsChildren(VfxNodeSpec::class, Mesh::class)
+@AllowsChildren(VfxNodeSpec::class, Mesh::class, SharedTemplateComponent::class)
 @EditorCategory("hollowengine.gui.component_categories.effects")
 class VfxEmitterSpec(
     var emission: VfxEmission = VfxEmission(),

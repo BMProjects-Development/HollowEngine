@@ -36,18 +36,26 @@ class VfxParticles(val capacity: Int) {
     /** Packed block light of the particle position, refreshed while it moves. */
     val light = IntArray(capacity)
 
-    private var extra: MutableMap<String, Channel>? = null
+    private val channels = LinkedHashMap<Any, Channel>()
 
-    private class Channel(val stride: Int, val data: FloatArray)
+    /** Owned by the binding that requested it. Replacing a binding may overlap its teardown. */
+    internal inner class Channel(val stride: Int) : AutoCloseable {
+        val data = FloatArray(capacity * stride)
 
-    /**
-     * A private array of a module or a renderer (a renderer keeps the size and color it gives each
-     * particle in one, see [VfxParticleLook]), created on first use, [stride] floats per particle
-     * that move with it when it changes slots.
-     */
+        override fun close() {
+            channels.remove(this)
+        }
+    }
+
+    internal fun allocateChannel(stride: Int = 1): Channel {
+        require(stride > 0)
+        return Channel(stride).also { channels[it] = it }
+    }
+
+    /** Named module data lasts as long as this simulation buffer. */
     fun channel(name: String, stride: Int = 1): FloatArray {
-        val channels = extra ?: LinkedHashMap<String, Channel>().also { extra = it }
-        val channel = channels.getOrPut(name) { Channel(stride, FloatArray(capacity * stride)) }
+        require(stride > 0)
+        val channel = channels.getOrPut(name) { Channel(stride) }
         check(channel.stride == stride) { "Channel $name is already ${channel.stride} floats wide" }
         return channel.data
     }
@@ -83,6 +91,6 @@ class VfxParticles(val capacity: Int) {
         parentRandom[to] = parentRandom[from]
         frame[to] = frame[from]
         light[to] = light[from]
-        extra?.values?.forEach { System.arraycopy(it.data, from * it.stride, it.data, to * it.stride, it.stride) }
+        channels.values.forEach { System.arraycopy(it.data, from * it.stride, it.data, to * it.stride, it.stride) }
     }
 }

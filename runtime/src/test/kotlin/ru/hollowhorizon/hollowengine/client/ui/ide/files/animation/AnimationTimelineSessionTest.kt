@@ -16,6 +16,37 @@ class AnimationTimelineSessionTest {
         HollowIdeAnimationDocument(AnimationFormat.write(asset))
 
     @Test
+    fun expressionEditsKeepKeysAndSupportUndoAndReload() {
+        val doc = document(AnimationAsset(duration = 2f, nodes = listOf(NodeAnimationTrack("arm", position, curves))))
+        val session = AnimationTimelineSession(doc) { null }
+        val arm = SceneAddress.self("arm")
+        session.sync()
+        session.setExpression(boneId(arm, position), 0, "time + 3")
+        assertEquals(3f, session.boneValue(arm, position).x)
+        assertEquals(2f, doc.animation.nodes.single().curves.single().keys.single().value)
+        assertTrue(doc.history.undo())
+        assertEquals(2f, session.boneValue(arm, position).x)
+        session.setExpression(boneId(arm, position), 1, "7")
+        val reopened = AnimationTimelineSession(document(doc.animation)) { null }
+        reopened.sync()
+        assertEquals(7f, reopened.boneValue(arm, position).y)
+        reopened.setExpression(boneId(arm, position), 1, "")
+        assertEquals(0f, reopened.boneValue(arm, position).y)
+    }
+
+    @Test
+    fun editorLoopPreservesElapsedTimeUntilAnExplicitSeek() {
+        val track = NodeAnimationTrack("arm", position, listOf(TrackCurve(expression = "elapsed - time")))
+        val session = AnimationTimelineSession(document(AnimationAsset(duration = 2f, nodes = listOf(track)))) { null }
+        session.sync()
+        session.timeline.isPlaying = true
+        session.timeline.onUpdate(4.5f)
+        assertEquals(4f, session.boneValue(SceneAddress.self("arm"), position).x)
+        session.timeline.applyCurrentTime(0.5f)
+        assertEquals(0f, session.boneValue(SceneAddress.self("arm"), position).x)
+    }
+
+    @Test
     fun keyingPreservesUnboundTracksAndOriginalTargetMetadata() {
         val missing = PropertyAnimationTrack(componentId = UUID.randomUUID(), property = "factor", curves = curves)
         val weights = NodeAnimationTrack("face", NodeTrackProperty.WEIGHTS, curves)

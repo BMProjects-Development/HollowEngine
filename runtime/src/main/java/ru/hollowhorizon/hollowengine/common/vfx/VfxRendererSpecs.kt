@@ -10,35 +10,22 @@ import ru.hollowhorizon.hollowengine.common.animation.AnimCurve
 import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorIcon
 import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorName
 import ru.hollowhorizon.hollowengine.common.models.MaterialBlend
+import ru.hollowhorizon.hollowengine.common.models.MaterialSpec
 import ru.hollowhorizon.hollowengine.common.models.Mesh
-import ru.hollowhorizon.hollowengine.common.scene.FormerComponentId
 import ru.hollowhorizon.hollowengine.common.scene.SceneAddress
 import ru.hollowhorizon.hollowengine.common.scene.SceneObject
-import ru.hollowhorizon.hollowengine.common.scene.edited
 import ru.hollowhorizon.hollowengine.common.scene.nodeRef
 import ru.hollowhorizon.hollowengine.common.scene.refAddress
 import ru.hollowhorizon.hollowengine.common.utils.ColorGradient
 import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
 
-/** A node drawn with a material. */
-abstract class VfxSurfaceSpec : VfxNodeSpec() {
-    abstract var material: VfxMaterialSpec
+/** The length color is sampled along the strip, from head to tail. */
+abstract class VfxRibbonSpec : VfxNodeSpec() {
+    abstract var material: MaterialSpec
+    abstract var options: VfxSurfaceOptions
+    abstract var lengthColor: VfxColorValue
 
-    /**
-     * Multiplied into the color the surface already has, a particle's own included. A trail and a
-     * beam read it along their length, so a gradient on the lifetime fades them from head to tail.
-     */
-    abstract var tint: VfxColorValue
-
-    fun withSurface(
-        material: VfxMaterialSpec = this.material,
-        tint: VfxColorValue = this.tint,
-    ): VfxSurfaceSpec = edited {
-        this.material = material
-        this.tint = tint
-    }
-
-    override fun expressions(): List<String> = tint.sources() + material.expressions()
+    override fun expressions() = lengthColor.sources()
 }
 
 /** How a plane is turned towards the viewer. */
@@ -50,65 +37,30 @@ enum class VfxFacing {
     /** Always flat to the camera; the authored Z rotation still spins it. */
     CAMERA,
 
-    /** Flat to the camera but locked to [VfxPlaneSpec.facingAxis]: smoke columns, beams, etc. */
+    /** Flat to the camera but locked to [ParticleAppearance.facingAxis]: smoke columns, beams, etc. */
     CAMERA_AXIS,
 
     /** Flat to the camera and stretched along the way the particle travels: sparks, rain. */
     VELOCITY,
 }
 
-/** One textured quad, a unit square before its size or scale. */
+/** Optional particle channels for the subtree rooted here. Geometry and shading belong to Mesh. */
 @Registerable
 @Syncable
-@EditorName("hollowengine.gui.vfx.node_plane")
+@EditorName("hollowengine.gui.vfx.particle_appearance")
 @EditorIcon("hollowengine:textures/gui/icons/vfx/node_plane.svg")
-@SerialName("hollowengine:vfx/plane")
-@EditorCategory("hollowengine.gui.component_categories.shapes")
-class VfxPlaneSpec(
-    override var material: VfxMaterialSpec = VfxMaterialSpec(),
-    override var tint: VfxColorValue = VfxColorValue.WHITE,
-    var facing: VfxFacing = VfxFacing.CAMERA,
-    var facingAxis: Vec3f = Vec3f.Y_AXIS,
-    override var particle: VfxAppearance = VfxAppearance(),
-) : VfxSurfaceSpec(), VfxParticleRendererSpec {
-    override fun expressions() = super.expressions() + particle.expressions()
-}
-
-/** Emits instances of the node's Mesh. Geometry and tessellation belong to Mesh alone. */
-@Registerable
-@Syncable
-@EditorName("hollowengine.gui.vfx.node_mesh")
-@EditorIcon("hollowengine:textures/gui/icons/vfx/node_cube.svg")
-@SerialName("hollowengine:vfx/mesh")
-@FormerComponentId("hollowengine:vfx/cube", "hollowengine:vfx/sphere", "hollowengine:vfx/cylinder")
+@SerialName("hollowengine:vfx/appearance")
 @EditorCategory("hollowengine.gui.component_categories.effects")
-class VfxMeshSpec(
-    override var material: VfxMaterialSpec = VfxMaterialSpec(texture = WHITE_TEXTURE),
-    override var tint: VfxColorValue = VfxColorValue.WHITE,
+class ParticleAppearance(
+    override var particle: VfxAppearance = VfxAppearance(size = VfxVec3Value.all(1f)),
+    var facing: VfxFacing = VfxFacing.NONE,
+    var facingAxis: Vec3f = Vec3f.Y_AXIS,
     var alignToVelocity: Boolean = false,
-    override var particle: VfxAppearance = VfxAppearance(),
-) : VfxSurfaceSpec(), VfxParticleRendererSpec {
-    override fun expressions() = super.expressions() + particle.expressions()
-}
-
-/** A model in its bind pose, drawn through the model renderer with its own materials. */
-@Registerable
-@Syncable
-@EditorName("hollowengine.gui.vfx.node_model")
-@EditorIcon("hollowengine:textures/gui/icons/vfx/node_model.svg")
-@SerialName("hollowengine:vfx/model")
-@EditorCategory("hollowengine.gui.component_categories.shapes")
-class VfxModelSpec(
-    var model: String = "",
-    /** Turns the model along the way the particle travels, on top of its own rotation. */
-    var alignToVelocity: Boolean = false,
-    var emissive: Boolean = false,
-    override var particle: VfxAppearance = VfxAppearance(),
-) : VfxNodeSpec(), VfxParticleRendererSpec {
+    var uv: VfxUvRect = VfxUvRect.FULL,
+) : VfxNodeSpec(), VfxAttachment, VfxParticleRendererSpec {
     override fun expressions() = particle.expressions()
 }
 
-/** How a ribbon lays its texture along its length. */
 @Serializable
 enum class VfxRibbonUv {
     /** Once over the whole length, whatever it is. */
@@ -129,8 +81,9 @@ enum class VfxRibbonUv {
 @SerialName("hollowengine:vfx/trail")
 @EditorCategory("hollowengine.gui.component_categories.effects")
 class VfxTrailSpec(
-    override var material: VfxMaterialSpec = VfxMaterialSpec(texture = WHITE_TEXTURE, blend = MaterialBlend.ADDITIVE),
-    override var tint: VfxColorValue = VfxColorValue.Gradient(ColorGradient.fade()),
+    override var material: MaterialSpec = particleMaterial(texture = WHITE_TEXTURE, blend = MaterialBlend.ADDITIVE),
+    override var options: VfxSurfaceOptions = VfxSurfaceOptions(),
+    override var lengthColor: VfxColorValue = VfxColorValue.Gradient(ColorGradient.fade()),
     /**
      * Blocks across, read from head (`p.progress` 0) to tail (1). Under an emitter the other
      * particle inputs are the particle's own, and its color multiplies the tint.
@@ -145,7 +98,7 @@ class VfxTrailSpec(
     var tileLength: Float = 1f,
     /** Only the color is read: a trail has a width of its own and no turn. */
     override var particle: VfxAppearance = VfxAppearance(),
-) : VfxSurfaceSpec(), VfxParticleRendererSpec {
+) : VfxRibbonSpec(), VfxParticleRendererSpec {
     override fun expressions() = super.expressions() + width.sources() + particle.color.sources()
 }
 
@@ -160,8 +113,9 @@ class VfxTrailSpec(
 @SerialName("hollowengine:vfx/beam")
 @EditorCategory("hollowengine.gui.component_categories.effects")
 class VfxBeamSpec(
-    override var material: VfxMaterialSpec = VfxMaterialSpec(texture = WHITE_TEXTURE, blend = MaterialBlend.ADDITIVE),
-    override var tint: VfxColorValue = VfxColorValue.WHITE,
+    override var material: MaterialSpec = particleMaterial(texture = WHITE_TEXTURE, blend = MaterialBlend.ADDITIVE),
+    override var options: VfxSurfaceOptions = VfxSurfaceOptions(),
+    override var lengthColor: VfxColorValue = VfxColorValue.WHITE,
     /** The node the beam ends at; null ends it at [end]. */
     target: SceneAddress? = null,
     /** The end point in the space of this node, when there is no [target]. */
@@ -179,7 +133,7 @@ class VfxBeamSpec(
     var uvScroll: Float = 0f,
     var uvMode: VfxRibbonUv = VfxRibbonUv.STRETCH,
     var tileLength: Float = 1f,
-) : VfxSurfaceSpec() {
+) : VfxRibbonSpec() {
     var target: SceneObject? by nodeRef(target)
 
     val targetAddress: SceneAddress? get() = refAddress("target")

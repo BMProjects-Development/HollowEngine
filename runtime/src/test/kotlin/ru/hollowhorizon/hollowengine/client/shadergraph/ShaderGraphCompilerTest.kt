@@ -7,6 +7,20 @@ import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 class ShaderGraphCompilerTest {
+    @Test
+    fun particleMaterialsCompileAgainstTheMeshInputs() {
+        for (name in listOf("unlit", "force_field", "soft_particle", "spark")) {
+            val path = "hollowengine:materials/$name.material"
+            val text = checkNotNull(javaClass.getResource("/assets/hollowengine/materials/$name.material")).readText()
+            val graph = ShaderGraphFormat.read(text, path)
+            val code = ShaderGraphCompiler.compile(graph, linearColor = true)
+            assertEquals(emptyList(), code.diagnostics, name)
+            assertEquals(ShaderNodeLibrary.UNLIT, code.shading)
+            assertTrue(ShaderInput.BASE_ALPHA in code.inputs)
+            assertEquals(name == "force_field" || name == "soft_particle", ShaderInput.SCENE_DEPTH in code.inputs)
+        }
+    }
+
     private val output = ShaderGraphNode("out", ShaderNodeLibrary.SURFACE_OUTPUT)
 
     private fun graph(vararg nodes: ShaderGraphNode, links: List<ShaderGraphLink>) =
@@ -129,7 +143,7 @@ class ShaderGraphCompilerTest {
 
         assertEquals(emptyList(), code.diagnostics)
         assertTrue(code.fragment.text.contains("texture(p_Noise, sg_texture_uv)"), code.fragment.text)
-        assertTrue(ShaderGraphTemplates.surface(code, ShaderGraphTemplates.PARTICLE).fragment.contains("uniform sampler2D p_Noise;"))
+        assertTrue(ShaderGraphTemplates.surface(code, ShaderGraphTemplates.RIBBON).fragment.contains("uniform sampler2D p_Noise;"))
     }
 
     @Test

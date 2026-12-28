@@ -154,13 +154,21 @@ abstract class VfxBehaviorComponent<S : VfxNodeSpec>(
             bound = false
         }
         setActivity(host)
-        compileExpressions(spec)
         host.register(this)
         if (rendersDraws) SceneRenderables.register(owner, componentId, this)
-        ensureBound()
+        activateBinding()
     }
 
-    internal fun onSpecChanged(paths: Set<SchemaPath>?) {
+    /** Suspended components can receive authored values without lifecycle callbacks. */
+    private fun activateBinding() {
+        if (bound) onSpecChanged(null)
+        else {
+            compileExpressions(spec)
+            ensureBound()
+        }
+    }
+
+    internal open fun onSpecChanged(paths: Set<SchemaPath>?) {
         if (!active) return
         val nextSources = spec.expressions().filter { it.isNotBlank() }.distinct()
         val expressionsChanged = nextSources != compiledSources
@@ -227,8 +235,8 @@ abstract class VfxBehaviorComponent<S : VfxNodeSpec>(
         parentEmitter = parent
         if (!active || runtime !== host) {
             setActivity(host)
-            compileExpressions(spec)
-            ensureBound()
+            host.markTopologyDirty()
+            activateBinding()
             if (host.isPaused) {
                 (this as? VfxEmitter)?.hold()
                 pause()
@@ -239,6 +247,7 @@ abstract class VfxBehaviorComponent<S : VfxNodeSpec>(
     internal fun suspendBlueprint() {
         if (!active) return
         setActivity(null)
+        runtime?.markTopologyDirty()
         pause()
     }
 
@@ -355,9 +364,7 @@ internal object ClientVfxBridge : VfxClientBridge {
 
     fun createBehavior(owner: SceneObject, id: UUID, spec: VfxNodeSpec): VfxBehaviorComponent<*>? = when (spec) {
         is VfxEmitterSpec -> VfxEmitter(owner, id, spec)
-        is VfxPlaneSpec -> VfxPrimitiveNode(owner, id, spec)
-        is VfxMeshSpec -> VfxPrimitiveNode(owner, id, spec)
-        is VfxModelSpec -> VfxModelNode(owner, id, spec)
+        is ParticleAppearance -> ParticleChannels(owner, id, spec)
         is VfxTrailSpec -> VfxTrailRenderer(owner, id, spec)
         is VfxBeamSpec -> VfxBeamRenderer(owner, id, spec)
         is Decal -> VfxDecalNode(owner, id, spec)

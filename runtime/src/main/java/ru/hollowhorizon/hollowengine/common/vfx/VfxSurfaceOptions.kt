@@ -5,16 +5,8 @@ import ru.hollowhorizon.hollowengine.api.SchemaType
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import ru.hollowhorizon.hollowengine.common.models.MaterialBlend
-
-/** Where a surface takes its light from. */
-@Serializable
-enum class VfxLighting {
-    /** Full bright, whatever the block light is: fire, magic, anything that emits. */
-    UNLIT,
-
-    /** The block and skylight of the point it is drawn at. */
-    WORLD,
-}
+import ru.hollowhorizon.hollowengine.common.models.MaterialSpec
+import ru.hollowhorizon.hollowengine.common.models.MaterialState
 
 /**
  * The part of the texture a surface shows, in 0..1 texture coordinates.
@@ -38,33 +30,20 @@ data class VfxUvRect(
     }
 }
 
-/**
- * How a surface is drawn: a plane, a mesh, a trail or a beam.
- */
+/** Shape-specific sampling and simulation settings, independent of the bound graph. */
 @Serializable
 @SchemaType
-data class VfxMaterialSpec(
-    val texture: String = DEFAULT_TEXTURE,
-    val blend: MaterialBlend = MaterialBlend.BLEND,
-    val lighting: VfxLighting = VfxLighting.UNLIT,
-    val cull: Boolean = false,
-    val depthTest: Boolean = true,
-    val depthWrite: Boolean = false,
-    val alphaCutoff: Float? = null,
+data class VfxSurfaceOptions(
     val uv: VfxUvRect = VfxUvRect.FULL,
     val softness: Float = 0f,
-    val glow: Float = 0f,
-    /** `namespace:path` of `assets/namespace/shaders/core/path.json`; null for the engine's own. */
-    val shader: String? = null,
-    val uniforms: List<VfxUniformSpec> = emptyList(),
-    val samplers: List<VfxSamplerSpec> = emptyList(),
-) {
-    fun expressions(): List<String> = uniforms.flatMap { it.value.sources() }
+)
 
-    companion object {
-        const val DEFAULT_TEXTURE = "hollowengine:textures/particle/circle.png"
-    }
-}
+internal const val UNLIT_MATERIAL = "hollowengine:materials/unlit.material"
+internal const val PARTICLE_TEXTURE = "hollowengine:textures/particle/circle.png"
+
+internal fun particleMaterial(texture: String = PARTICLE_TEXTURE, blend: MaterialBlend = MaterialBlend.BLEND) =
+    MaterialSpec(graph = UNLIT_MATERIAL, textures = mapOf(MaterialSpec.ALBEDO to texture),
+        state = MaterialState(blend = blend, cull = false, depthTest = true, depthWrite = false))
 
 /**
  * A uniform a shader declares, and what the effect writes into it every frame.

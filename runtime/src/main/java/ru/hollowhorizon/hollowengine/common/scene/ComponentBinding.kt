@@ -18,7 +18,7 @@ internal class ComponentBinding(
         val writes = mutableListOf<FieldWrite>()
         collect(bindingOf(instance), next, writes)
         if (writes.isEmpty()) return
-        writes.forEach(::apply)
+        writes.forEach { apply(it, replicate) }
         val change = ComponentChange.Properties(writes.mapTo(linkedSetOf(), FieldWrite::path))
         store.publishFields(entry, component, change, replicate)
     }
@@ -53,11 +53,12 @@ internal class ComponentBinding(
         }
     }
 
-    private fun apply(write: FieldWrite) {
+    private fun apply(write: FieldWrite, replicate: Boolean) {
         val (binding, index, input) = write
         val value = binding.manage(index, input)
         val before = binding.source.heRead(index)
         val path = write.path
+        if (replicate) entry.owner.scene.extensionOrNull<SceneProjection>()?.authored(entry, path, before, value)
         if (value is GeneratedAccess) attach(value, path)
         binding.source.heWrite(index, value)
         if (before is GeneratedAccess) invalidate(before)
@@ -128,7 +129,7 @@ internal class ComponentBinding(
             if (source === instance) validate {
                 (component.cloneConfig() as GeneratedAccess).also { it.heWrite(index, value) }
             }
-            apply(FieldWrite(this, index, value))
+            apply(FieldWrite(this, index, value), replicate)
             publish(index, replicate)
         }
 

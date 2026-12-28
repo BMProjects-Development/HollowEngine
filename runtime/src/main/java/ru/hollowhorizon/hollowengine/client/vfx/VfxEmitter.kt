@@ -1,5 +1,6 @@
 package ru.hollowhorizon.hollowengine.client.vfx
 
+import net.minecraft.client.renderer.LightTexture
 import org.joml.Matrix4f
 import org.joml.Matrix4fc
 import ru.hollowhorizon.hollowengine.api.schema.SchemaPath
@@ -75,7 +76,7 @@ class VfxEmitter(
     }
 
     fun removeLook(look: VfxParticleLook) {
-        looks.remove(look)
+        if (looks.remove(look)) look.close()
     }
 
     /** The flipbook grid the renderer cuts the material region into; one cell without a flipbook. */
@@ -94,13 +95,17 @@ class VfxEmitter(
     private var born: Int = 0
     private var stopping: Boolean = false
     private var held: Boolean = false
+    private var sampleLight = false
 
-    val isFinished: Boolean
+    private val sourceExhausted: Boolean
         get() {
-            if (particles.count > 0 || !children.isFinished) return false
-            val source = subInput?.source ?: return stopping || isExpired()
-            return stopping || source.isFinished
+            if (particles.count > 0) return false
+            if (stopping) return true
+            val input = subInput ?: return !spec.emission.loop && isExpired()
+            return input.events.size == 0 && input.source.sourceExhausted
         }
+
+    val isFinished: Boolean get() = sourceExhausted && children.isFinished
 
     override val isIdle: Boolean get() = particles.count == 0 && children.isIdle
 
@@ -126,8 +131,8 @@ class VfxEmitter(
     }
 
     override fun activate() {
-        super.activate()
         children.markDirty()
+        super.activate()
         syncChildren()
     }
 
@@ -136,20 +141,18 @@ class VfxEmitter(
         super.suspend()
     }
 
-    override fun remove() {
-        children.removeAll()
-        super.remove()
-    }
-
     override fun close() {
         children.removeAll()
+        subInput?.close()
+        subInput = null
     }
 
     override fun onBind() {
         val targetCapacity = spec.emission.maxParticles.coerceIn(1, MAX_PARTICLES_PER_EMITTER)
         if (particles.capacity != targetCapacity) {
-            particles = VfxParticles(targetCapacity)
+            looks.forEach { it.close() }
             looks.clear()
+            particles = VfxParticles(targetCapacity)
             restart()
             children.invalidateBindings()
         } else if (born == 0 && age == 0f) {
@@ -165,13 +168,27 @@ class VfxEmitter(
     override fun rebindWithSeed(nextSeed: Int) {
         super.rebindWithSeed(nextSeed)
         children.rebindSeeds(nextSeed)
+        refreshLooks()
     }
 
     internal fun syncChildren() {
         if (!active) return
         val host = runtime ?: return
-        children.sync(this, host)
+        if (children.sync(this, host)) refreshLooks()
     }
+
+    /** A paused preview may render edited channels without a simulation step. */
+    private fun refreshLooks() {
+        for (look in looks) {
+            if (!look.needsRefresh) continue
+            for (slot in 0 until particles.count) {
+                fillParticleContext(slot)
+                look.step(slot, context)
+            }
+        }
+    }
+
+    internal val meshBranches get() = children.meshes
 
     internal fun collectEmitters(out: MutableList<VfxEmitter>) = children.collectEmitters(out)
 
@@ -210,8 +227,11 @@ class VfxEmitter(
             .mapNotNull { module ->
                 VfxModuleRuntimes.create(module, VfxModuleContext(spec, expressions))
             }
-        subInput = spec.subEmission?.let { sub ->
-            parentEmitter?.let { source -> VfxSubEmitterInput(sub, source, this) }
+        val sub = spec.subEmission
+        val source = parentEmitter
+        if (sub == null || source == null || subInput?.matches(sub, source, expressions) != true) {
+            subInput?.close()
+            subInput = if (sub != null && source != null) VfxSubEmitterInput(sub, source, this) else null
         }
         val flipbook = spec.modules.filterIsInstance<VfxUvAnimationSpec>().firstOrNull { it.enabled }
         uvColumns = flipbook?.columns?.coerceAtLeast(1) ?: 1
@@ -291,6 +311,7 @@ class VfxEmitter(
     override fun update(dt: Float) {
         if (dt <= 0f || !isNodeActive) return
         syncChildren()
+        sampleLight = children.needsParticleLight
 
         val maxStep = spec.maxStep.coerceAtLeast(MIN_STEP)
         val steps = ceil(dt / maxStep).toInt().coerceIn(1, MAX_SUBSTEPS)
@@ -453,7 +474,7 @@ class VfxEmitter(
 
         looks.forEach { it.spawn(slot, context) }
 
-        particles.light[slot] = host.lightAt(this, slot)
+        particles.light[slot] = if (sampleLight && modules.isNotEmpty()) host.lightAt(this, slot) else LightTexture.FULL_BRIGHT
 
         born++
         modules.forEach { it.onSpawn(this, slot) }
@@ -532,7 +553,7 @@ class VfxEmitter(
             looks.forEach { it.step(slot, context) }
             if (hasSubs) fire(VfxParticleEvent.ALIVE, slot, dt)
 
-            if (host.readsLight) particles.light[slot] = host.lightAt(this, slot)
+            if (sampleLight) particles.light[slot] = host.lightAt(this, slot)
             slot++
         }
     }

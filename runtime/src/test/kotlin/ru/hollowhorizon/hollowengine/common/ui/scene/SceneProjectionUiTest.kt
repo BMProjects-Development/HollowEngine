@@ -23,6 +23,7 @@ import ru.hollowhorizon.hollowengine.client.ui.style.UiProps
 import ru.hollowhorizon.hollowengine.client.ui.style.UiFilterEffect
 import ru.hollowhorizon.hollowengine.common.models.Mesh
 import ru.hollowhorizon.hollowengine.common.scene.*
+import ru.hollowhorizon.hollowengine.common.attachments.sync.SceneFieldSync
 import ru.hollowhorizon.hollowengine.common.ui.panels.UiPanelPicking
 import java.util.UUID
 import kotlin.test.*
@@ -344,6 +345,32 @@ class SceneProjectionUiTest : UiSceneFixture() {
             assertEquals(0f, projected.influence.weight(11.0))
             assertEquals(1f, ViewInfluence(5f, 5f).weight(5.0))
             assertEquals(0f, ViewInfluence(5f, 5f).weight(5.01))
+        }
+    }
+
+    @Test
+    fun widgetSubscriptionsTravelWithComponentChanges() {
+        Scene(SceneContext.SERVER).use { server ->
+            val root = server.create("panel")
+            root.addComponent<UiSurface>()
+            val node = root.create("button")
+            val widget = node.addComponent<UiButton>()
+            val queue = SceneFieldSync()
+            server.onChanged.register { queue.record(it) }
+            Scene(SceneContext.CLIENT_DATA).use { client ->
+                val mirror = client.create("panel")
+                queue.baseline(root).applyTo(mirror)
+                val button = assertNotNull(mirror.child("button"))
+                widget.listenForClick {}.use {
+                    val change = assertNotNull(queue.drain(root))
+                    assertNull(change.nodes)
+                    change.applyTo(mirror)
+                    val token = assertNotNull(server.extensionOrNull<SceneWidgetInput>()?.token(node))
+                    assertEquals(token, client.extensionOrNull<SceneWidgetInput>()?.remote(button))
+                }
+                assertNotNull(queue.drain(root)).applyTo(mirror)
+                assertNull(client.extensionOrNull<SceneWidgetInput>()?.remote(button))
+            }
         }
     }
 

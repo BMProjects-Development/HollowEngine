@@ -4,6 +4,7 @@ import ru.hollowhorizon.hollowengine.client.render.shaderpatch.INSTANCE_MODEL_VI
 import ru.hollowhorizon.hollowengine.client.render.shaderpatch.ShaderBackend
 import ru.hollowhorizon.hollowengine.client.render.shaderpatch.ast.GlslStage
 import ru.hollowhorizon.hollowengine.client.render.shaderpatch.instancedPrograms
+import ru.hollowhorizon.hollowengine.client.render.shaderpatch.hasMaterialWindow
 import ru.hollowhorizon.hollowengine.client.render.shaderpatch.shaderPatch
 
 internal val irisInstancing = shaderPatch("hollowengine:instancing", ShaderBackend.IRIS) {
@@ -38,7 +39,7 @@ private fun GlslStage.applyInstancing() {
     replaceReferences("gl_NormalMatrix", "_he_NormalMat()")
     replaceReferences("gl_Vertex", "_he_Vertex()")
     replaceReferences("gl_Normal", "_he_Normal()")
-    replaceReferences("gl_MultiTexCoord0", "_he_TexCoord0()")
+    replaceReferences("gl_MultiTexCoord0", if (hasMaterialWindow) "vec4(UV0, 0.0, 1.0)" else "_he_TexCoord0()")
 }
 
 private val compatibilityVertexInputs = """
@@ -52,6 +53,6 @@ private val compatibilityVertexInputs = """
         return Normal;
     }
     vec4 _he_TexCoord0() {
-        return vec4(UV0, 0.0, 1.0);
+        return vec4(_he_InstanceUV(UV0), 0.0, 1.0);
     }
 """.trimIndent()

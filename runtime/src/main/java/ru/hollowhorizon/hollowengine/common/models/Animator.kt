@@ -172,53 +172,6 @@ data class AnimationControllerLayerSpec(
     }
 }
 
-@Serializable
-@SerialName("hollowengine:animator/procedural")
-@EditorName("$LAYER_LANG.procedural")
-@SchemaType
-data class ProceduralLayerSpec(
-    @EditorName("$LAYER_LANG.id")
-    override val id: String = newAnimationLayerId("procedural"),
-    @EditorName("$LAYER_LANG.transforms")
-    val transforms: List<ProceduralBoneTransformSpec> = emptyList(),
-    @EditorName("$LAYER_LANG.weight")
-    override val weight: AnimationExpression = AnimationExpression.ONE,
-    @EditorName("$LAYER_LANG.priority")
-    override val priority: Int = 0,
-    @EditorName("$LAYER_LANG.blend_mode")
-    override val blendMode: LayerBlendMode = LayerBlendMode.Additive,
-    @EditorName("$LAYER_LANG.mask")
-    override val mask: BoneMask = BoneMask.full(),
-    @EditorName("$LAYER_LANG.fade_in")
-    override val fadeIn: Float = 0f,
-    @EditorName("$LAYER_LANG.fade_out")
-    override val fadeOut: Float = 0f,
-) : AnimatorLayerSpec() {
-    override fun withCommon(
-        id: String,
-        weight: AnimationExpression,
-        priority: Int,
-        blendMode: LayerBlendMode,
-        mask: BoneMask,
-        fadeIn: Float,
-        fadeOut: Float,
-    ) = copy(
-        id = id, weight = weight, priority = priority, blendMode = blendMode,
-        mask = mask, fadeIn = fadeIn, fadeOut = fadeOut,
-    )
-
-    override fun expressions() = buildList {
-        add(weight)
-        transforms.forEach { transform ->
-            listOfNotNull(transform.translation, transform.rotation, transform.scale).forEach {
-                add(it.x)
-                add(it.y)
-                add(it.z)
-            }
-        }
-    }
-}
-
 /**
  * One of the controller's states: what the model does while in this state.
  */
@@ -268,20 +221,6 @@ data class AnimationControllerTransitionSpec(
 
 @Serializable
 @SchemaType
-data class ProceduralBoneTransformSpec(
-    @EditorName("$LAYER_LANG.bone")
-    @EditorBone
-    val bone: String,
-    @EditorName("$LAYER_LANG.translation")
-    val translation: AnimationVectorExpression? = null,
-    @EditorName("$LAYER_LANG.rotation")
-    val rotation: AnimationVectorExpression? = null,
-    @EditorName("$LAYER_LANG.scale")
-    val scale: AnimationVectorExpression? = null,
-)
-
-@Serializable
-@SchemaType
 data class BoneMask(
     @EditorName("$LAYER_LANG.mask.includes")
     @EditorBone
@@ -324,19 +263,6 @@ data class AnimationExpression(
         val ONE = AnimationExpression("1")
         val TRUE = AnimationExpression("true")
         val FALSE = AnimationExpression("false")
-    }
-}
-
-@Serializable
-@SchemaType
-data class AnimationVectorExpression(
-    val x: AnimationExpression = AnimationExpression.ZERO,
-    val y: AnimationExpression = AnimationExpression.ZERO,
-    val z: AnimationExpression = AnimationExpression.ZERO,
-) {
-    companion object {
-        val ZERO = AnimationVectorExpression()
-        val ONE = AnimationVectorExpression(AnimationExpression.ONE, AnimationExpression.ONE, AnimationExpression.ONE)
     }
 }
 

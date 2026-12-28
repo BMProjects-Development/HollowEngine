@@ -1,6 +1,7 @@
 package ru.hollowhorizon.hollowengine.client.ui.ide
 
 import androidx.compose.runtime.*
+import java.util.UUID
 import kotlin.reflect.KClass
 import com.mojang.blaze3d.systems.RenderSystem
 import kotlinx.serialization.ExperimentalSerializationApi
@@ -29,7 +30,10 @@ internal fun Any.materialInstanceName(): String? = when (this) {
     else -> null
 }
 
-internal fun componentLabel(value: Any): String {
+internal fun componentLabel(value: Any, owner: ComponentOwner? = (value as? Component)?.ownerOrNull): String {
+    value.driverOutput()?.takeIf { it.property.isNotBlank() }?.let {
+        return it.label(owner)
+    }
     value.materialInstanceName()?.takeIf(String::isNotBlank)?.let { return it }
     val type = ComponentRegistry.typeOf(value)
     return type?.let { ComponentLabels.componentName(it.id, it.codec.descriptor) }
@@ -60,6 +64,8 @@ internal fun sceneComponentInspector(
     read: () -> Any?,
     owner: ComponentOwner? = null,
     syncOnly: Boolean = false,
+    driverId: UUID? = null,
+    openDriver: OpenDriver? = null,
     fieldFocus: (String) -> Unit = {},
     fieldDriven: (String) -> VfxDrivenValue? = { null },
     headerExtra: (@Composable () -> Unit)? = null,
@@ -70,12 +76,13 @@ internal fun sceneComponentInspector(
     val value = read() ?: return null
     val descriptor = ComponentRegistry.typeOf(value) ?: return null
     val serializer = if (syncOnly) descriptor.syncCodec else descriptor.codec
-    return InspectorTarget(key, componentLabel(value), componentIcon(value), history = history) {
+    return InspectorTarget(key, componentLabel(value, owner), componentIcon(value), history = history) {
         val current = when (val input = read()) {
             is ComponentConfig -> input
             is Component -> ComponentConfig.snapshot(input, syncOnly)
             else -> return@InspectorTarget
         }
+        val menu = driverMenu(owner, driverId, current, openDriver)
         if (current.isType<VfxNodeSpec>() && (fields == null || ComponentEditors.sceneEditor(current) == null)) {
             val state = remember { VfxInspectorState() }
             DisposableEffect(state) {
@@ -89,7 +96,7 @@ internal fun sceneComponentInspector(
                 SceneVfxNodeEditing(key, owner as? SceneObject, history, change)
             }
             CompositionLocalProvider(
-                LocalInspectorSceneOwner provides owner,
+                LocalInspectorSceneOwner provides owner, LocalDriverMenu provides menu,
                 LocalVfxFieldFocus provides fieldFocus,
                 LocalVfxDriven provides fieldDriven,
             ) {
@@ -99,7 +106,7 @@ internal fun sceneComponentInspector(
         }
         val bones = editorBonesFor(owner as? SceneObject)
         CompositionLocalProvider(
-            LocalInspectorSceneOwner provides owner,
+            LocalInspectorSceneOwner provides owner, LocalDriverMenu provides menu,
             LocalEditorBones provides bones,
             LocalVfxFieldFocus provides fieldFocus,
             LocalVfxDriven provides fieldDriven,
@@ -189,6 +196,7 @@ private class SceneVfxNodeEditing(
 internal fun sceneNodeInspector(
     key: String, node: SceneObject, history: UndoHistory,
     observe: () -> Any? = { null },
+    openDriver: OpenDriver? = null,
     change: (SceneEdit, String?) -> Unit,
 ): InspectorTarget = InspectorTarget(
     id = key,
@@ -255,14 +263,16 @@ internal fun sceneNodeInspector(
         icon = VfxIcons.TRANSFORM,
         onToggle = { transformOpen = !transformOpen },
     ) {
-        VfxFloat3Row(vfxText("position"), liveTransform.position, "position") {
-            applyTransform(liveTransform.copy(position = it), "pos")
-        }
-        SceneRotationRow(node) {
-            applyTransform(liveTransform.copy(rotation = it), "rot")
-        }
-        VfxScaleRow(vfxText("scale"), liveTransform.scale, key = key, property = "scale") {
-            applyTransform(liveTransform.copy(scale = it), "scale")
+        CompositionLocalProvider(LocalDriverMenu provides driverMenu(node, null, null, openDriver)) {
+            VfxFloat3Row(vfxText("position"), liveTransform.position, "position") {
+                applyTransform(liveTransform.copy(position = it), "pos")
+            }
+            SceneRotationRow(node) {
+                applyTransform(liveTransform.copy(rotation = it), "rot")
+            }
+            VfxScaleRow(vfxText("scale"), liveTransform.scale, key = key, property = "scale") {
+                applyTransform(liveTransform.copy(scale = it), "scale")
+            }
         }
     }
 }

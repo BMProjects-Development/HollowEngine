@@ -406,6 +406,7 @@ internal class AnimationTimelineTracks(
         properties[property.id] = property
         curves?.forEach { stored ->
             val curve = property.curves.getOrNull(stored.channel) ?: return@forEach
+            curve.expression = stored.expression
             curve.isVisible = stored.visible
             stored.keys.forEach { key -> curve.keyframes.add(key.toEditor()) }
             curve.sort()
@@ -430,8 +431,9 @@ internal class AnimationTimelineTracks(
     private fun AnimProperty<*>.stored(original: List<TrackCurve> = emptyList()): List<TrackCurve>? {
         val result = mutableListOf<TrackCurve>()
         for ((channel, curve) in curves.withIndex()) {
-            if (curve.keyframes.isEmpty()) continue
-            result += TrackCurve(channel, curve.isVisible, curve.keyframes.map { it.toStored(curve) })
+            if (curve.keyframes.isEmpty() && curve.expression.isBlank()) continue
+            result += TrackCurve(channel, curve.isVisible, curve.keyframes.map { it.toStored(curve) },
+                expression = curve.expression)
         }
         original.filterTo(result) { it.channel !in curves.indices }
         return result.takeIf { it.isNotEmpty() }

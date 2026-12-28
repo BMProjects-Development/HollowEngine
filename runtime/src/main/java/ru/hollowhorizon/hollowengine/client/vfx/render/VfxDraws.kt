@@ -1,40 +1,19 @@
 package ru.hollowhorizon.hollowengine.client.vfx.render
 
 import com.mojang.blaze3d.pipeline.RenderTarget
-import com.mojang.blaze3d.systems.RenderSystem
-import net.minecraft.client.Minecraft
-import net.minecraft.client.renderer.LightTexture
-import net.minecraft.util.Mth
 import org.joml.Matrix4f
-import org.joml.Quaternionf
 import org.joml.Vector3f
 import ru.hollowhorizon.hollowengine.client.decals.DecalGround
 import ru.hollowhorizon.hollowengine.client.decals.DecalRenderer
-import ru.hollowhorizon.hollowengine.client.models.internal.rendering.InstanceBatchManager
-import ru.hollowhorizon.hollowengine.client.models.internal.rendering.MODEL_RENDER_PARAMS_KEY
-import ru.hollowhorizon.hollowengine.client.models.internal.rendering.ModelRenderParams
 import ru.hollowhorizon.hollowengine.client.render.RenderFrame
 import ru.hollowhorizon.hollowengine.client.render.RenderPasses
-import ru.hollowhorizon.hollowengine.client.render.RenderView
-import ru.hollowhorizon.hollowengine.client.render.collectDraws
 import ru.hollowhorizon.hollowengine.client.vfx.VFX_VIEW_KEY
-import ru.hollowhorizon.hollowengine.client.vfx.VfxParticleLook
 
 /**
  * Draws one frame worth of effects, everything but the full-screen passes, which come once the
  * level is done.
  */
 object VfxFrameRenderer {
-    /**
-     * Draws [list] as seen from [view] into [target], which is bound. Models go through the model
-     * renderer and the buffers of the game, so they take their matrices from the render system,
-     * which has to hold the same view.
-     */
-    fun render(list: VfxDrawList, view: VfxView, target: RenderTarget) {
-        renderModels(list.models, allowInstancing = false)
-        renderSurfaces(list, view, target)
-    }
-
     /**
      * Submits the surface and post passes for [list] into [frame] so custom passes registered via
      * [RenderPasses] execute in exact pass order alongside engine draws.
@@ -75,8 +54,7 @@ object VfxFrameRenderer {
     }
 
     /**
-     * Everything drawn with the effect shaders: the sky, then decals, meshes, ribbons and planes, then the glow
-     * of whatever glows, over all of them.
+     * Draw the sky, decals, ribbons and the shared glow buffer.
      */
     fun renderSurfaces(list: VfxDrawList, view: VfxView, target: RenderTarget) {
         VfxSceneTextures.prepare(target, list.requiredSceneMask())
@@ -88,84 +66,16 @@ object VfxFrameRenderer {
     }
 
     internal fun drawGeometry(list: VfxDrawList, view: VfxView) {
-        VfxMeshRenderer.render(list.meshes, view)
         VfxRibbonRenderer.render(list.ribbons, view)
-        VfxQuadRenderer.render(list.quads, view)
     }
 
     private fun drawGlow(list: VfxDrawList, view: VfxView, target: RenderTarget) {
         if (VfxGlow.begin(target)) {
-            if (list.meshes.isNotEmpty()) VfxMeshRenderer.renderGlow(view)
             VfxRibbonRenderer.render(list.ribbons, view, glow = true)
-            if (list.quads.isNotEmpty()) VfxQuadRenderer.renderGlow(view)
             VfxGlow.finish(target)
         }
     }
 
-    private val vfxModelFrame = RenderFrame(isPreview = false)
-    private val particleMatrix = Matrix4f()
-    private val particleSpin = Quaternionf()
-
-    fun renderModels(draws: List<VfxModelDraw>, allowInstancing: Boolean = true) {
-        if (draws.isEmpty()) return
-        val view = RenderView(
-            modelView = Matrix4f(RenderSystem.getModelViewMatrix()),
-            projection = Matrix4f(RenderSystem.getProjectionMatrix()),
-        ).with(MODEL_RENDER_PARAMS_KEY, ModelRenderParams(allowInstancing = allowInstancing))
-
-        draws.forEach { draw ->
-            val mount = draw.model
-            mount.ensureReady()
-            mount.sceneInstance.resetPose()
-            mount.sceneInstance.applyAuthoredConstraints()
-            mount.markPosed()
-
-            val batch = draw.batch
-            val particles = batch.particles
-            for (slot in 0 until particles.count) {
-                particleMatrix.set(batch.matrix).translate(
-                    particles.positionX[slot] + batch.offset.x,
-                    particles.positionY[slot] + batch.offset.y,
-                    particles.positionZ[slot] + batch.offset.z,
-                )
-                if (draw.spec.alignToVelocity) {
-                    particleMatrix.rotate(
-                        VfxBillboards.facing(
-                            particles.velocityX[slot],
-                            particles.velocityY[slot],
-                            particles.velocityZ[slot]
-                        )
-                    )
-                }
-                val look = batch.look
-                val spin = batch.lookOf(slot) + VfxParticleLook.ROTATION
-                val size = batch.lookOf(slot) + VfxParticleLook.SIZE
-                particleMatrix.rotate(
-                    particleSpin.identity().rotateZYX(
-                        (look[spin + 2] + batch.spin.z) * Mth.DEG_TO_RAD,
-                        (look[spin + 1] + batch.spin.y) * Mth.DEG_TO_RAD,
-                        (look[spin] + batch.spin.x) * Mth.DEG_TO_RAD,
-                    )
-                )
-                particleMatrix.scale(
-                    look[size] * batch.sizeScale.x,
-                    look[size + 1] * batch.sizeScale.y,
-                    look[size + 2] * batch.sizeScale.z,
-                )
-                val light = if (draw.spec.emissive) LightTexture.FULL_BRIGHT else particles.light[slot]
-                vfxModelFrame.clear()
-                mount.sceneRoot.scene.collectDraws(vfxModelFrame, particleMatrix, light)
-                vfxModelFrame.execute(view) { it == RenderPasses.OPAQUE }
-                vfxModelFrame.clear()
-            }
-        }
-
-        if (allowInstancing) {
-            Minecraft.getInstance().renderBuffers().bufferSource().endBatch()
-            InstanceBatchManager.flush()
-            InstanceBatchManager.clear()
-        }
-    }
 }
 
 /**

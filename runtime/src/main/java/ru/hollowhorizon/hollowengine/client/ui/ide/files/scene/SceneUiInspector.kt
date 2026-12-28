@@ -47,7 +47,7 @@ internal fun SceneComponentMenu(state: SceneEditorState, node: SceneObject) {
     val entries = if (expanded) buildList {
         val existing = if (owner is Scene) owner.components.entries.toList() else visibleTreeComponents(node, node === state.root)
         for ((id, spec) in existing) {
-            add(UiDropdownItem(componentLabel(spec), mark = UiMenuParts.icon(componentIcon(spec))) {
+            add(UiDropdownItem(componentLabel(spec, owner), mark = UiMenuParts.icon(componentIcon(spec))) {
                 state.selectComponent(owner.ownerAddress, id)
             })
         }

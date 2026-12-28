@@ -12,14 +12,18 @@ import ru.hollowhorizon.hollowengine.client.models.internal.PbrMaterial
 import ru.hollowhorizon.hollowengine.client.models.internal.Primitive
 import ru.hollowhorizon.hollowengine.client.models.internal.specification
 import ru.hollowhorizon.hollowengine.client.models.internal.rendering.DeformationBatch
+import ru.hollowhorizon.hollowengine.client.models.internal.rendering.MeshInstanceStream
 import ru.hollowhorizon.hollowengine.client.models.internal.rendering.MeshPose
+import ru.hollowhorizon.hollowengine.client.models.internal.rendering.StaticInstance
 import ru.hollowhorizon.hollowengine.client.models.internal.rendering.drawBackToFront
 import ru.hollowhorizon.hollowengine.client.models.internal.rendering.modelDepth
 import ru.hollowhorizon.hollowengine.client.models.internal.rendering.ModelFrustum
 import ru.hollowhorizon.hollowengine.client.models.internal.rendering.hasDisplacedMeshes
 import ru.hollowhorizon.hollowengine.client.models.internal.v2.MeshSurface
+import ru.hollowhorizon.hollowengine.client.models.internal.v2.ClientMesh
 import ru.hollowhorizon.hollowengine.client.render.shaderpatch.modelSamplers
 import ru.hollowhorizon.hollowengine.client.models.internal.v2.resolve
+import ru.hollowhorizon.hollowengine.client.scene.ClientSceneContext
 import ru.hollowhorizon.hollowengine.client.shadergraph.*
 import ru.hollowhorizon.hollowengine.common.animation.*
 import ru.hollowhorizon.hollowengine.common.attachments.sync.SceneFieldSync
@@ -37,6 +41,7 @@ import ru.hollowhorizon.hollowengine.common.utils.math.Vec4f
 import ru.hollowhorizon.hollowengine.common.utils.math.Vec4i
 import ru.hollowhorizon.hollowengine.common.scripting.story.functions.entities.setMaterial
 import ru.hollowhorizon.hollowengine.common.utils.rl
+import ru.hollowhorizon.hollowengine.common.vfx.VfxEmitterSpec
 import java.nio.file.Path
 import java.util.UUID
 import kotlin.io.path.createDirectories
@@ -44,6 +49,78 @@ import kotlin.io.path.writeText
 import kotlin.test.*
 
 class ModelSurfaceTest {
+    @Test
+    fun inactiveMeshFollowsSourceChangesWithinTheSameMount() {
+        TestComponentTypes().use { types ->
+            types.register(Mesh::class)
+            types.register(MaterialInstance::class)
+            val first = Primitive(material = PbrMaterial(name = "body"))
+            val second = Primitive(material = PbrMaterial(name = "eyes"))
+            val definition = NodeDefinition(0, "head", mutableListOf(), TrsTransformF(),
+                mesh = AssetMesh(listOf(first, second), floatArrayOf()))
+            renderModel(definition).use { mount ->
+                val bone = mount.nodes.single()
+                val id = assetMeshComponentId(0)
+                val mesh = assertIs<ClientMesh>(bone.component(id))
+                val original = assertIs<MeshSource.Asset>(mesh.source)
+                assertSame(first, mesh.renderSurface()?.primitive)
+                bone.setComponentEnabled(id, false)
+                mesh.source = original.copy(primitive = 1)
+                val changed = assertNotNull(mesh.renderSurface())
+                assertSame(second, changed.primitive)
+                assertSame(changed, mesh.renderSurface())
+                mesh.source = MeshSource.Procedural()
+                assertNull(mesh.renderSurface()?.sharedSlot)
+                mesh.source = original
+                bone.setComponentEnabled(id, true)
+                assertSame(first, mesh.renderSurface()?.primitive)
+            }
+        }
+    }
+
+    @Test
+    fun templateSurfacesHonorModifiersAndDisabledAncestors() {
+        TestComponentTypes().use { types ->
+            types.register(VfxEmitterSpec::class)
+            types.register(Mesh::class)
+            Scene(ClientSceneContext()).use { scene ->
+                val root = scene.create("emitter")
+                val emitter = root.attach(VfxEmitterSpec())
+                val child = root.create("cube")
+                val id = child.attach(Mesh())
+                val surface = assertNotNull(assertIs<ClientMesh>(child.component(id)).renderSurface())
+                assertFalse(surface.isVisible)
+                assertTrue(surface.isInstanceVisible)
+                val modifier = Any()
+                surface.setSuppressedBy(modifier, true)
+                assertFalse(surface.isInstanceVisible)
+                surface.setSuppressedBy(modifier, false)
+                assertTrue(surface.isInstanceVisible)
+                root.setComponentEnabled(emitter, false)
+                assertFalse(surface.isInstanceVisible)
+            }
+        }
+    }
+
+    @Test
+    fun meshStretchUsesLocalAxesAndPreservesInstancePositions() {
+        Scene(SceneContext.SERVER_DATA).use { scene ->
+            val primitive = Primitive(material = PbrMaterial())
+            val surface = MeshSurface(primitive, scene.create("arm"), primitive.material, ::emptyMap)
+            val stream = MeshInstanceStream(2, Matrix4f())
+            val transforms = listOf(Matrix4f().translation(2f, 3f, 4f), Matrix4f().translation(-3f, 0f, 1f).rotateZ(0.7f))
+            transforms.forEachIndexed { index, matrix ->
+                matrix.get(stream.transforms, index * StaticInstance.MATRIX_FLOATS)
+            }
+            surface.setStretchScale(Vec3f(2f, 3f, 0.5f))
+            surface.applyStretch(stream)
+            transforms.forEachIndexed { index, matrix ->
+                val actual = Matrix4f().set(stream.transforms, index * StaticInstance.MATRIX_FLOATS)
+                assertEquals(matrix.scale(2f, 3f, 0.5f), actual)
+            }
+        }
+    }
+
     @Test
     fun `external mesh uses shared static geometry before and after the asset releases CPU buffers`() {
         val primitive = Primitive(positions = arrayOf(Vec3f.ZERO, Vec3f.ONES), material = PbrMaterial())

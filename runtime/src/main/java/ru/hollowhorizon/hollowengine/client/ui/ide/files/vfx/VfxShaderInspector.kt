@@ -138,7 +138,6 @@ internal fun VfxShaderFields(
     uniforms: List<VfxUniformSpec>,
     samplers: List<VfxSamplerSpec>,
     uniformFieldPrefix: String = "uniforms",
-    parametersOnly: Boolean = false,
     onUniforms: (List<VfxUniformSpec>) -> Unit,
     onSamplers: (List<VfxSamplerSpec>) -> Unit,
 ) {
@@ -182,7 +181,6 @@ internal fun VfxShaderFields(
         }
     }
 
-    if (parametersOnly) return
     declaration.samplers.forEach { name ->
         val texture = samplers.firstOrNull { it.name == name }?.texture.orEmpty()
         VfxAssetRow(name, texture, VfxTextureExtensions, id = "vfx-sampler-$name") { typed ->

@@ -361,7 +361,7 @@ internal fun SceneObject.baseTransformOrNull(): TrsTransformF? =
 internal fun SceneObject.baseTransform(): TrsTransformF = baseTransformOrNull() ?: IDENTITY_TRANSFORM
 
 internal fun SceneObject.poseOverride(): TrsTransformF? =
-    SceneConstraintSolver.unconstrainedPose(this).takeUnless { it.hasSamePoseAs(baseTransform()) }
+    restPose().takeUnless { it.hasSamePoseAs(baseTransform()) }
 
 internal fun SceneObject.restPose() =
     scene.poseEngineOrNull?.animatedRestPose(this) ?: SceneConstraintSolver.unconstrainedPose(this)

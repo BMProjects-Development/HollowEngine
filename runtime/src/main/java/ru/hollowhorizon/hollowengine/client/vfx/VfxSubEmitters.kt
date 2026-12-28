@@ -52,18 +52,29 @@ internal class VfxSubEvents {
  * What makes an emitter a sub-emitter: the emitter it listens to, and the events it was handed.
  */
 internal class VfxSubEmitterInput(
-    private val spec: VfxSubEmission,
+    spec: VfxSubEmission,
     val source: VfxEmitter,
     node: VfxBehaviorComponent<*>,
 ) {
+    private val spec = spec.copy()
+    private val expressions = node.expressions
+    private val particles = source.particles
     val events = VfxSubEvents()
+
+    fun matches(spec: VfxSubEmission, source: VfxEmitter, expressions: VfxExpressions) =
+        this.source === source && particles === source.particles && this.spec == spec && this.expressions === expressions
+
+    fun close() {
+        debtChannel?.close()
+        events.clear()
+    }
 
     private val count = VfxSamplers.scalar(spec.count, node.expressions, 0f, VfxRangeMode.PER_PARTICLE, COUNT_SALT)
     private val inheritVelocity =
         VfxSamplers.scalar(spec.inheritVelocity, node.expressions, 0f, VfxRangeMode.PER_PARTICLE, VELOCITY_SALT)
 
     /** How many particles an [VfxParticleEvent.ALIVE] sub-emitter still owes each particle of [source]. */
-    private val debtChannel = "sub:${node.key}"
+    private val debtChannel = if (spec.event == VfxParticleEvent.ALIVE) particles.allocateChannel() else null
 
     /** The space [source] simulates in, to the one this emitter does; refreshed as the frames are placed. */
     private val sourceToOwn = MutableMat4f()
@@ -78,15 +89,12 @@ internal class VfxSubEmitterInput(
 
     /** A particle of [source] in [slot] had [event]; its context is filled for it. */
     fun take(event: VfxParticleEvent, slot: Int, dt: Float) {
-        val particles = source.particles
-        if (spec.event == VfxParticleEvent.ALIVE && event == VfxParticleEvent.SPAWN) {
-            particles.channel(debtChannel)[slot] = 0f
-        }
+        if (event == VfxParticleEvent.SPAWN) debtChannel?.data?.set(slot, 0f)
         if (event != spec.event) return
 
         val context = source.context
         val spawned = if (event == VfxParticleEvent.ALIVE) {
-            val debt = particles.channel(debtChannel)
+            val debt = checkNotNull(debtChannel).data
             debt[slot] += count.eval(context).coerceAtLeast(0f) * dt
             debt[slot].toInt().also { debt[slot] -= it }
         } else {

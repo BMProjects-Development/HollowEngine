@@ -308,7 +308,7 @@ internal class AnimationTrackListing(
         for (property in group.properties) {
             val matches = selectionAllows || key == AUDIO && tracks.volumeOwners[property.id]?.let(::selected) == true
             property.isListed = propertiesMatchScope && matches && property.id !in hidden &&
-                (showGroup || property.id in pinned || property.isKeyed())
+                (showGroup || property.id in pinned || property.isKeyed() || property.curves.any { it.expression.isNotBlank() })
         }
         group.isListed = false
         group.lanes.forEach { lane ->

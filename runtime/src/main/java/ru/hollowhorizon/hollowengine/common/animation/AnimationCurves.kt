@@ -161,4 +161,9 @@ data class TrackCurve(
     val visible: Boolean = true,
     val keys: List<CurveKey> = emptyList(),
     @Transient internal val influence: Float = 1f,
-)
+    /** Replaces key sampling while set. Removing the expression reveals the original keys. */
+    val expression: String = "",
+) {
+    val hasSource get() = keys.isNotEmpty() || expression.isNotBlank()
+    internal val formula by lazy { ChannelFormula(expression) }
+}

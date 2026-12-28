@@ -60,7 +60,7 @@ annotation class ShaderPatchDsl
 @ShaderPatchDsl
 class ShaderPatchScope internal constructor(
     private val patch: ShaderPatch,
-    private val backend: ShaderBackend,
+    internal val backend: ShaderBackend,
     private val input: ShaderSources,
     private val extensions: Map<ShaderExtension<*>, ExtensionBinding<*>>,
 ) {

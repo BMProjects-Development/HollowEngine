@@ -135,10 +135,10 @@ private fun ModuleFields(
             VfxValueRow(vfxText("frequency"), module.frequency, property("frequency"), vfxText("frequency_hint")) {
                 replace(module.copy(frequency = it))
             }
-            VfxNumberRow(vfxText("scroll_speed"), module.scrollSpeed, vfxText("scroll_speed_hint")) {
+            VfxNumberRow(vfxText("scroll_speed"), module.scrollSpeed, vfxText("scroll_speed_hint"), property = property("scrollSpeed")) {
                 replace(module.copy(scrollSpeed = it))
             }
-            VfxIntRow(vfxText("octaves"), module.octaves, vfxText("octaves_hint"), min = 1, max = 4) {
+            VfxIntRow(vfxText("octaves"), module.octaves, vfxText("octaves_hint"), min = 1, max = 4, property = property("octaves")) {
                 replace(module.copy(octaves = it))
             }
         }
@@ -148,35 +148,35 @@ private fun ModuleFields(
                 replace(module.copy(action = it))
             }
             if (module.action == VfxCollisionAction.BOUNCE) {
-                VfxNumberRow(vfxText("bounce"), module.bounce, vfxText("bounce_hint"), min = 0f, max = 1f) {
+                VfxNumberRow(vfxText("bounce"), module.bounce, vfxText("bounce_hint"), min = 0f, max = 1f, property = property("bounce")) {
                     replace(module.copy(bounce = it))
                 }
             }
             if (module.action != VfxCollisionAction.DIE) {
-                VfxNumberRow(vfxText("friction"), module.friction, vfxText("friction_hint"), min = 0f, max = 1f) {
+                VfxNumberRow(vfxText("friction"), module.friction, vfxText("friction_hint"), min = 0f, max = 1f, property = property("friction")) {
                     replace(module.copy(friction = it))
                 }
-                VfxNumberRow(vfxText("lifetime_loss"), module.lifetimeLoss, vfxText("lifetime_loss_hint"), min = 0f) {
+                VfxNumberRow(vfxText("lifetime_loss"), module.lifetimeLoss, vfxText("lifetime_loss_hint"), min = 0f, property = property("lifetimeLoss")) {
                     replace(module.copy(lifetimeLoss = it))
                 }
             }
-            VfxNumberRow(vfxText("hit_radius"), module.radius, vfxText("hit_radius_hint"), min = 0f, max = 1f) {
+            VfxNumberRow(vfxText("hit_radius"), module.radius, vfxText("hit_radius_hint"), min = 0f, max = 1f, property = property("radius")) {
                 replace(module.copy(radius = it))
             }
         }
 
         is VfxUvAnimationSpec -> {
-            VfxIntRow(vfxText("uv_columns"), module.columns, min = 1, max = 64) { replace(module.copy(columns = it)) }
-            VfxIntRow(vfxText("uv_rows"), module.rows, min = 1, max = 64) { replace(module.copy(rows = it)) }
-            VfxIntRow(vfxText("uv_frames"), module.frames, vfxText("uv_frames_hint"), min = 0, max = 4096) {
+            VfxIntRow(vfxText("uv_columns"), module.columns, min = 1, max = 64, property = property("columns")) { replace(module.copy(columns = it)) }
+            VfxIntRow(vfxText("uv_rows"), module.rows, min = 1, max = 64, property = property("rows")) { replace(module.copy(rows = it)) }
+            VfxIntRow(vfxText("uv_frames"), module.frames, vfxText("uv_frames_hint"), min = 0, max = 4096, property = property("frames")) {
                 replace(module.copy(frames = it))
             }
             Pills(VfxUvMode.entries, module.mode, { vfxText("uv_${it.name.lowercase()}") }) {
                 replace(module.copy(mode = it))
             }
             when (module.mode) {
-                VfxUvMode.FPS -> VfxNumberRow(vfxText("fps"), module.fps, min = 0f) { replace(module.copy(fps = it)) }
-                VfxUvMode.OVER_LIFETIME -> VfxNumberRow(vfxText("cycles"), module.cycles, vfxText("cycles_hint"), min = 0f) {
+                VfxUvMode.FPS -> VfxNumberRow(vfxText("fps"), module.fps, min = 0f, property = property("fps")) { replace(module.copy(fps = it)) }
+                VfxUvMode.OVER_LIFETIME -> VfxNumberRow(vfxText("cycles"), module.cycles, vfxText("cycles_hint"), min = 0f, property = property("cycles")) {
                     replace(module.copy(cycles = it))
                 }
 

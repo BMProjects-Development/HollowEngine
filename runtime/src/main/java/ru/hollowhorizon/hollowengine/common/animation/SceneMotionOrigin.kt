@@ -56,7 +56,7 @@ internal fun AnimationAsset.withSceneDefaults(placement: SceneWorldSpace, includ
         val index = result.indexOfFirst { it.target == target && it.property == property }
         val track = result.getOrNull(index) ?: NodeAnimationTrack(property = property, target = target)
         if (track.rotationChannels != RotationChannels.XYZ) return
-        val keyed = track.curves.filter { it.visible && it.keys.isNotEmpty() }
+        val keyed = track.curves.filter { it.visible && it.hasSource }
         val missing = listOf(value.x, value.y, value.z).mapIndexedNotNull { axis, v ->
             if (keyed.any { it.channel == axis }) null else TrackCurve(axis, true, listOf(CurveKey(0f, v)))
         }

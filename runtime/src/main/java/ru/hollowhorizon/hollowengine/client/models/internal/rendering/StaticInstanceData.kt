@@ -11,17 +11,16 @@ import java.nio.FloatBuffer
 import java.nio.IntBuffer
 
 /**
- * The per-instance data of an instanced draw of [StaticGeometry], shared by every draw and filled again for each.
- *
- * The matrices go to a buffer texture. Each instance starts with [HEADER_TEXELS] texels, the four columns of its
- * model-view matrix and the three of its normal matrix, followed by [SLOT_TEXELS] texels per slot, the matrix of the
- * slot's node; the vertex shader puts the two together. Overlay, light and entity ids go to plain instanced attributes.
+ * RGBA32F texels per instance: model-view columns, normal columns, a UV rectangle, then one matrix per slot.
+ * Overlay, light, entity IDs and color are instanced attributes.
  */
 internal object StaticInstanceData {
-    const val HEADER_TEXELS = 7
+    const val UV_TEXEL = 7
+    const val HEADER_TEXELS = UV_TEXEL + 1
     const val SLOT_TEXELS = 4
     private const val HEADER_FLOATS = HEADER_TEXELS * 4
-    private const val INTS_PER_INSTANCE = 7
+    private const val COLOR_OFFSET = 7
+    private const val INTS_PER_INSTANCE = COLOR_OFFSET + 4
     private const val ATTRIBUTE_STRIDE = INTS_PER_INSTANCE * Int.SIZE_BYTES
 
     private val transforms by lazy { VboWrapper.createTextureBuffer() }
@@ -55,10 +54,14 @@ internal object StaticInstanceData {
             floats.put(normal.m00()).put(normal.m01()).put(normal.m02()).put(0f)
             floats.put(normal.m10()).put(normal.m11()).put(normal.m12()).put(0f)
             floats.put(normal.m20()).put(normal.m21()).put(normal.m22()).put(0f)
+            val stream = instance.stream
+            if (stream == null) floats.put(0f).put(0f).put(1f).put(1f)
+            else floats.put(stream.uv, instance.index * 4, 4)
             floats.put(instance.slotMatrices, instance.matrixOffset(key.slot), slotFloats)
             ints.put(instance.overlay and FFFF).put(instance.overlay shr 16 and FFFF)
             ints.put(instance.light and FFFF).put(instance.light shr 16 and FFFF)
             ints.put(instance.entityInfo.entity).put(instance.entityInfo.blockEntity).put(instance.entityInfo.item)
+            for (channel in 0..3) ints.put(instance.color(channel).toRawBits())
         }
         floats.flip()
         ints.flip()
@@ -70,6 +73,12 @@ internal object StaticInstanceData {
     /** Points the instanced attributes [bindings] declares at the shared buffer; called while a vertex array is built. */
     fun pointInstanceAttributes(bindings: ShaderBindings) {
         attributes.bind()
+        val color = bindings.attributeLocation("Color", "iris_Color")
+        if (color >= 0) {
+            GL33.glVertexAttribPointer(color, 4, GL33.GL_FLOAT, false, ATTRIBUTE_STRIDE, COLOR_OFFSET * Int.SIZE_BYTES.toLong())
+            GL33.glEnableVertexAttribArray(color)
+            GL33.glVertexAttribDivisor(color, 1)
+        }
         pointInts(bindings.attributeLocation("InstanceUV1", "iris_UV1"), 2, 0)
         pointInts(bindings.attributeLocation("InstanceUV2", "iris_UV2"), 2, 2)
         pointInts(bindings.attributeLocation("iris_Entity"), 3, 4)

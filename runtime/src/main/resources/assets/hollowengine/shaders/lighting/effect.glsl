@@ -1,5 +1,4 @@
 vec3 he_EffectLight(HeSurface s, vec3 position, vec3 geometry, vec3 view, vec2 uv) {
-    if (WorldLit < 0.5) return s.baseColor;
     vec3 n = he_MappedNormal(position, uv, geometry, s.normal);
     vec3 positionVS = (ModelViewMat * vec4(position, 1.0)).xyz;
     vec3 normalVS = mat3(ModelViewMat) * n;

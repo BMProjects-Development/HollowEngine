@@ -70,12 +70,17 @@ internal class SceneSyncGuard {
         minServerRevision = deferred.last().first
         val first = deferred.removeFirst().second
         if (deferred.isEmpty()) return first
-        val fields = buildList {
-            addAll(first.fields)
-            for ((_, update) in deferred) addAll(update.fields)
+        val components = first.components.toMutableList()
+        val fields = first.fields.toMutableList()
+        for ((_, update) in deferred) {
+            for (change in update.components) {
+                if (change.enabled == null) fields.removeAll { it.target == change.target && it.id == change.id }
+                components += change
+            }
+            fields += update.fields
         }
         deferred.clear()
-        return first.copy(fields = fields)
+        return first.copy(components = components, fields = fields)
     }
 
     companion object {

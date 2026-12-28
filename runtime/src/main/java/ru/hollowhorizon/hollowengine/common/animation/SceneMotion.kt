@@ -2,6 +2,7 @@ package ru.hollowhorizon.hollowengine.common.animation
 
 import org.joml.Quaterniond
 import org.joml.Vector3d
+import ru.hollowhorizon.hollowengine.client.models.internal.animator.AnimatorEvaluationContext
 import ru.hollowhorizon.hollowengine.client.models.internal.animator.PoseTarget
 import ru.hollowhorizon.hollowengine.common.models.AnimationPlayMode
 import ru.hollowhorizon.hollowengine.common.models.BoneMask
@@ -12,7 +13,7 @@ import kotlin.math.floor
 import kotlin.math.sqrt
 
 internal val NodeAnimationTrack.drivesScene get() = target?.isScene == true && !target.isExternal &&
-    curves.any { it.visible && it.keys.isNotEmpty() }
+    curves.any { it.visible && it.hasSource }
 
 /** A bone-only inclusion mask does not move the whole actor. */
 internal val BoneMask.includesScene get() = includes.isEmpty() && includeScene && (sceneX || sceneY || sceneZ || sceneRotation)
@@ -114,11 +115,14 @@ internal class SceneMotion(
 }
 
 /** Integrates only played time. Seeks and jumps supply no interval. */
-internal class SceneTrajectory(private val target: PoseTarget? = null, private val client: Boolean = false) {
+internal class SceneTrajectory(
+    private val target: PoseTarget? = null, private val client: Boolean = false,
+    private val evaluation: AnimatorEvaluationContext? = null,
+) {
     private val stack = ArrayDeque<AnimationAsset>()
 
     fun sample(asset: AnimationAsset, time: Float, initialPosition: Vector3d? = null): SceneMotion {
-        val initial = keys(asset.channelView(0f, client, target), 0f)
+        val initial = keys(asset.channelView(0f, client, target, evaluation = evaluation), 0f)
         val delta = between(asset, 0f, time.coerceIn(0f, asset.duration))
         if (initialPosition == null) return initial.then(delta)
         // A rotated local displacement can affect any stage axis. Keep the unkeyed origin in doubles.
@@ -176,7 +180,9 @@ internal class SceneTrajectory(private val target: PoseTarget? = null, private v
         var axes = 0
         var offset: Vector3d? = null
         var rotation: Quaterniond? = null
-        for (source in asset.nodes) {
+        val resolved = if (asset.hasExpressions && asset.nodes.any { it.drivesScene })
+            asset.evaluateChannels(time, time, 1f, evaluation) else asset
+        for (source in resolved.nodes) {
             val track = source.maskedBy(mask) ?: continue
             if (!track.drivesScene) continue
             if (track.property == NodeTrackProperty.POSITION) {

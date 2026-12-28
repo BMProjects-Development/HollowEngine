@@ -23,7 +23,7 @@ import ru.hollowhorizon.hollowengine.common.sounds.SoundPlayback
 import ru.hollowhorizon.hollowengine.common.utils.math.TrsTransformF
 import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
 import ru.hollowhorizon.hollowengine.common.utils.rl
-import ru.hollowhorizon.hollowengine.common.vfx.VfxPlaneSpec
+import ru.hollowhorizon.hollowengine.common.vfx.VfxBeamSpec
 import java.util.*
 import kotlin.test.*
 import ru.hollowhorizon.hollowengine.client.models.internal.Mesh as AssetMesh
@@ -35,7 +35,7 @@ class MontageScenePlayerTest {
     private val types = listOf(
         "test:montage_sound".rl to Sound::class,
         "test:montage_collider".rl to Collider::class,
-        "test:montage_vfx".rl to VfxPlaneSpec::class,
+        "test:montage_vfx".rl to VfxBeamSpec::class,
         "test:montage_ik".rl to IkChain::class,
         ModelArmature.TYPE_ID to ModelArmature::class,
     )
@@ -83,7 +83,7 @@ class MontageScenePlayerTest {
                         windows = listOf(AnimationWindow(1f, 2f)),
                     ),
                     AnimationAttachment(
-                        SceneAddress.self(handPath), vfxId, checkNotNull(SceneComponentData.encode(VfxPlaneSpec(), true)),
+                        SceneAddress.self(handPath), vfxId, checkNotNull(SceneComponentData.encode(VfxBeamSpec(), true)),
                         windows = listOf(AnimationWindow(1f, 2f)),
                     ),
                     AnimationAttachment(
@@ -117,7 +117,7 @@ class MontageScenePlayerTest {
             val activeSound = hand.components.values.filterIsInstance<Sound>().single()
             assertEquals(0.25f, activeSound.playback.volume, 1e-5f)
             assertEquals(400f, (activeSound.playback.filters.single() as LowPassFilter).cutoff, 1e-5f)
-            assertEquals(1, hand.components.values.filterIsInstance<VfxPlaneSpec>().size)
+            assertEquals(1, hand.components.values.filterIsInstance<VfxBeamSpec>().size)
             assertEquals(1, hand.components.values.filterIsInstance<Collider>().size)
             repeat(2) {
                 player.apply(root, target = null, moments = listOf(AnimationMoment(asset, time = 1.6f, weight = 0.5f)))

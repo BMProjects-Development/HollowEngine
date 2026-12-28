@@ -11,6 +11,7 @@ import ru.hollowhorizon.hollowengine.client.history.SceneEditStep
 import ru.hollowhorizon.hollowengine.client.history.UndoLabel
 import ru.hollowhorizon.hollowengine.client.ui.ChangeSignal
 import ru.hollowhorizon.hollowengine.client.ui.inspector.InspectorTarget
+import ru.hollowhorizon.hollowengine.client.ui.inspector.OpenDriver
 import ru.hollowhorizon.hollowengine.client.ui.widgets.UiDropdownItem
 import ru.hollowhorizon.hollowengine.client.ui.widgets.UiMenuParts
 import ru.hollowhorizon.hollowengine.client.utils.lang
@@ -118,6 +119,16 @@ internal object WorldSceneComponentEditor {
         return true
     }
 
+    private fun driverEditor(entity: WorldObjectEntity): OpenDriver = { owner, id, config ->
+        if (!owner.isRemoved && (config == null || edit(entity, owner, id, config.encode(true)))) {
+            WorldObjectScene.expand(entity.uuid.toString())
+            generateSequence(owner) { it.parent }.forEach {
+                WorldObjectScene.expand(WorldObjectParts.rowId(entity.uuid, it.address))
+            }
+            WorldObjectParts.select(WorldSceneSelection(entity.id, entity.uuid, owner.address, id))
+        }
+    }
+
     fun target(selection: WorldSceneSelection): InspectorTarget? {
         val entity = entity(selection) ?: return null
         val owner = entity.sceneOrNull?.resolveOwner(selection.address) ?: return null
@@ -130,6 +141,8 @@ internal object WorldSceneComponentEditor {
                 owner.takeUnless { it.isRemoved }?.component(id)
             },
             owner = owner,
+            driverId = id,
+            openDriver = driverEditor(entity),
             syncOnly = true,
         ) {
             rewrite(entity, owner, id, it, "component")
@@ -149,6 +162,7 @@ internal object WorldSceneComponentEditor {
             "scene-node-${node.address}",
             node,
             WorldHistory.history,
+            openDriver = driverEditor(entity),
             observe = {
                 changes.observe()
                 WorldObjectScene.revisionOf(selection.uuid)

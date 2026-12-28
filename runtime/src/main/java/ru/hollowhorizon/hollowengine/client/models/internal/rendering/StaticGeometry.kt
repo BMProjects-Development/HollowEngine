@@ -1,7 +1,6 @@
 package ru.hollowhorizon.hollowengine.client.models.internal.rendering
 
 import com.mojang.blaze3d.systems.RenderSystem
-import net.minecraft.client.renderer.ShaderInstance
 import org.lwjgl.BufferUtils
 import org.lwjgl.opengl.GL33
 import ru.hollowhorizon.hollowengine.client.models.internal.PbrMaterial
@@ -9,15 +8,11 @@ import ru.hollowhorizon.hollowengine.client.models.internal.Model
 import ru.hollowhorizon.hollowengine.client.models.internal.Primitive
 import ru.hollowhorizon.hollowengine.client.models.internal.utils.VboWrapper
 import ru.hollowhorizon.hollowengine.client.render.shaderpatch.SLOT_ATTRIBUTE
-import ru.hollowhorizon.hollowengine.client.render.shaderpatch.SLOT_COUNT_UNIFORM
 import ru.hollowhorizon.hollowengine.client.render.shaderpatch.ShaderBindings
-import ru.hollowhorizon.hollowengine.client.render.shaderpatch.ShaderVariantProgram
 import ru.hollowhorizon.hollowengine.fabric.internal.IrisHelper
+import ru.hollowhorizon.hollowengine.common.utils.math.Vec2f
 import java.nio.FloatBuffer
 import java.nio.IntBuffer
-import java.util.Collections
-import java.util.IdentityHashMap
-import java.util.WeakHashMap
 
 /** One unskinned primitive on one node of a model, as it sits in [StaticGeometry]. */
 class StaticSlot(
@@ -28,11 +23,13 @@ class StaticSlot(
     val firstIndex: Int,
     val indexCount: Int,
     val partIndex: Int,
+    internal val firstVertex: Int = 0,
+    internal val uv: Array<Vec2f>? = primitive.texCoords ?: primitive.texturedSurface?.uv,
 )
 
 /** The slots a model gives one material: one range of indices, drawn by one call for every instance. */
 class StaticPart(
-    val geometry: StaticGeometry,
+    val geometry: InstancedGeometry,
     val material: PbrMaterial,
     val slots: List<StaticSlot>,
     val firstIndex: Int,
@@ -45,14 +42,14 @@ class StaticPart(
  * Every vertex stays in the space of its node and carries the index of its slot; the matrix of each slot of each
  * instance comes from [StaticInstanceData]. Slots are grouped into [parts] by the material the model gives them.
  */
-class StaticGeometry private constructor(model: Model) {
+class StaticGeometry private constructor(model: Model) : InstancedGeometry() {
     val slots: List<StaticSlot>
     val parts: List<StaticPart>
 
     private val slotsByNode = HashMap<SlotKey, StaticSlot>()
     private val vertices = VboWrapper.createArrayBuffer()
     private val indices = VboWrapper.createElementBuffer()
-    private val bindings = IdentityHashMap<ShaderInstance, ShaderBinding>()
+
     private var fixedVao = -1
 
     init {
@@ -74,9 +71,10 @@ class StaticGeometry private constructor(model: Model) {
             val partSlots = group.mapIndexed { local, (node, primitive) ->
                 val firstIndex = indexData.position()
                 primitive.putVertices(vertexData, local)
-                primitive.putIndices(indexData, baseVertex)
+                val firstVertex = baseVertex
+                primitive.putIndices(indexData, firstVertex)
                 baseVertex += primitive.positions?.size ?: 0
-                StaticSlot(node, primitive, allSlots.size, local, firstIndex, indexData.position() - firstIndex, allParts.size)
+                StaticSlot(node, primitive, allSlots.size, local, firstIndex, indexData.position() - firstIndex, allParts.size, firstVertex)
                     .also { allSlots += it; slotsByNode[SlotKey(node, primitive)] = it }
             }
             allParts += StaticPart(this, material, partSlots, partFirstIndex, indexData.position() - partFirstIndex)
@@ -89,73 +87,12 @@ class StaticGeometry private constructor(model: Model) {
         indexData.flip()
         vertices.uploadData(vertexData)
         indices.uploadData(indexData, bindingTarget = GL33.GL_ARRAY_BUFFER)
-        GEOMETRIES += this
     }
 
     /** The slot of [primitive] on the node [node] of the model, or null when it is drawn on its own. */
     fun slotOf(node: Int, primitive: Primitive): StaticSlot? = slotsByNode[SlotKey(node, primitive)]
 
-    /**
-     * Splits oversized draws on instance boundaries so gl_InstanceID starts at zero for each upload.
-     */
-    internal fun drawInstanced(
-        key: StaticBatchKey, program: ShaderVariantProgram,
-        instances: List<StaticInstance>, layout: InstancedShaderLayoutMode,
-    ) {
-        val (part, material, slot) = key
-        val shader = program.shader
-        val inputs = program.bindings
-        val binding = bindings.getOrPut(shader) { bind(inputs) }
-        material.bind(shader, binding.colorLocation)
-
-        GL33.glUniform1i(inputs.uniformLocation(SLOT_COUNT_UNIFORM), key.slotCount)
-        RenderSystem.glBindVertexArray(binding.vao)
-        val limit = StaticInstanceData.batchLimit(key.slotCount, inputs.maxBufferTexels)
-        for (first in instances.indices step limit) {
-            val count = minOf(limit, instances.size - first)
-            StaticInstanceData.upload(key, instances, layout, first, count)
-            GL33.glDrawElementsInstanced(
-                GL33.GL_TRIANGLES, slot?.indexCount ?: part.indexCount, GL33.GL_UNSIGNED_INT,
-                (slot?.firstIndex ?: part.firstIndex) * Int.SIZE_BYTES.toLong(), count,
-            )
-        }
-        RenderSystem.glBindVertexArray(0)
-    }
-
-    /**
-     * Draws [instances] of a part slot by slot with a shader that takes one model-view matrix, for when a shader pack
-     * program could not be made to read the buffer texture.
-     */
-    fun drawEach(key: StaticBatchKey, shader: ShaderInstance, instances: List<StaticInstance>, layout: InstancedShaderLayoutMode) {
-        val (part, material, selected) = key
-        material.bind(shader, FIXED_COLOR_LOCATION)
-        RenderSystem.glBindVertexArray(fixedVao())
-        val normalUniform = shader.getUniform("NormalMat")
-        instances.forEach { instance ->
-            GL33.glVertexAttribI2i(FIXED_OVERLAY_LOCATION, instance.overlay and FFFF, instance.overlay shr 16 and FFFF)
-            GL33.glVertexAttribI2i(FIXED_LIGHT_LOCATION, instance.light and FFFF, instance.light shr 16 and FFFF)
-            if (ENTITY_LOCATION != -1) {
-                GL33.glVertexAttribI3i(ENTITY_LOCATION, instance.entityInfo.entity, instance.entityInfo.blockEntity, instance.entityInfo.item)
-            }
-            val first = selected?.local ?: 0
-            for (index in first until first + key.slotCount) {
-                val slot = part.slots[index]
-                if (!instance.isDrawn(slot)) continue
-                val transform = instance.slotTransform(slot.local, layout)
-                shader.MODEL_VIEW_MATRIX?.set(transform.modelView)
-                shader.MODEL_VIEW_MATRIX?.upload()
-                normalUniform?.set(transform.normal)
-                normalUniform?.upload()
-                GL33.glDrawElements(GL33.GL_TRIANGLES, slot.indexCount, GL33.GL_UNSIGNED_INT, slot.firstIndex * Int.SIZE_BYTES.toLong())
-            }
-        }
-        RenderSystem.glBindVertexArray(0)
-    }
-
-    private fun bind(inputs: ShaderBindings): ShaderBinding {
-        val previousVao = GL33.glGetInteger(GL33.GL_VERTEX_ARRAY_BINDING)
-        val vao = GL33.glGenVertexArrays()
-        GL33.glBindVertexArray(vao)
+    internal override fun pointVertices(inputs: ShaderBindings) {
         vertices.bind()
         fun attribute(name: String, size: Int, offset: Int) =
             pointTo(inputs.attributeLocation(name), size, offset)
@@ -165,15 +102,11 @@ class StaticGeometry private constructor(model: Model) {
         attribute("mc_midTexCoord", 2, MID_OFFSET)
         attribute("at_tangent", 4, TANGENT_OFFSET)
         pointTo(inputs.attributeLocation(SLOT_ATTRIBUTE), 1, SLOT_OFFSET)
-        StaticInstanceData.pointInstanceAttributes(inputs)
         indices.bind()
-        GL33.glBindVertexArray(previousVao)
-
-        return ShaderBinding(vao, inputs.attributeLocation("Color", "iris_Color"))
     }
 
     /** Attributes at the locations a vanilla or Iris entity shader is linked with, for [drawEach]. */
-    private fun fixedVao(): Int {
+    internal override fun fixedVao(): Int {
         if (fixedVao != -1) return fixedVao
         val previousVao = GL33.glGetInteger(GL33.GL_VERTEX_ARRAY_BINDING)
         fixedVao = GL33.glGenVertexArrays()
@@ -189,15 +122,15 @@ class StaticGeometry private constructor(model: Model) {
         return fixedVao
     }
 
+    internal override fun restoreUv() {
+        vertices.bind()
+        pointTo(FIXED_UV_LOCATION, 2, UV_OFFSET)
+    }
+
     private fun pointTo(location: Int, size: Int, offset: Int) {
         if (location == -1) return
         GL33.glVertexAttribPointer(location, size, GL33.GL_FLOAT, false, STRIDE_BYTES, offset.toLong())
         GL33.glEnableVertexAttribArray(location)
-    }
-
-    private fun clearBindings() {
-        bindings.values.forEach { GL33.glDeleteVertexArrays(it.vao) }
-        bindings.clear()
     }
 
     fun destroy() {
@@ -206,12 +139,9 @@ class StaticGeometry private constructor(model: Model) {
         fixedVao = -1
         vertices.delete()
         indices.delete()
-        GEOMETRIES -= this
     }
 
     private data class SlotKey(val node: Int, val primitive: Primitive)
-
-    private class ShaderBinding(val vao: Int, val colorLocation: Int)
 
     companion object {
         private const val FLOATS_PER_VERTEX = 15
@@ -223,18 +153,10 @@ class StaticGeometry private constructor(model: Model) {
         private const val TANGENT_OFFSET = 10 * Float.SIZE_BYTES
         private const val SLOT_OFFSET = 14 * Float.SIZE_BYTES
 
-        private const val FFFF = '￿'.code
         private const val FIXED_POSITION_LOCATION = 0
-        private const val FIXED_COLOR_LOCATION = 1
-        private const val FIXED_UV_LOCATION = 2
-        private const val FIXED_OVERLAY_LOCATION = 3
-        private const val FIXED_LIGHT_LOCATION = 4
         private const val FIXED_NORMAL_LOCATION = 5
         private val TANGENT_LOCATION = IrisHelper.entityAttributeLocation("at_tangent")
         private val MID_TEX_COORD_LOCATION = IrisHelper.entityAttributeLocation("mc_midTexCoord")
-        private val ENTITY_LOCATION = IrisHelper.entityAttributeLocation("iris_Entity")
-
-        private val GEOMETRIES = Collections.newSetFromMap(WeakHashMap<StaticGeometry, Boolean>())
 
         /** Merges the unskinned primitives of [model]; null when it has none. Uploads, so on the render thread only. */
         fun of(model: Model): StaticGeometry? {
@@ -244,21 +166,6 @@ class StaticGeometry private constructor(model: Model) {
         }
 
         /** Forgets the vertex arrays made for shader programs, after the programs were replaced. */
-        fun invalidateBindings(shaders: Collection<ShaderInstance>) {
-            if (shaders.isEmpty()) return
-            val retired = Collections.newSetFromMap(IdentityHashMap<ShaderInstance, Boolean>())
-            retired.addAll(shaders)
-            for (geometry in GEOMETRIES) {
-                if (geometry.bindings.isEmpty()) continue
-                val iterator = geometry.bindings.entries.iterator()
-                while (iterator.hasNext()) {
-                    val binding = iterator.next()
-                    if (binding.key !in retired) continue
-                    GL33.glDeleteVertexArrays(binding.value.vao)
-                    iterator.remove()
-                }
-            }
-        }
     }
 }
 

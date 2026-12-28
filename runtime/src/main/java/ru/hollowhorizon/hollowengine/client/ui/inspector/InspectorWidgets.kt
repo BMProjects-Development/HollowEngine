@@ -65,6 +65,7 @@ object InspectorWidgets {
     init {
         register(EditorWidgets.COLOR, InspectorColorField)
         register(EditorWidgets.MATERIAL, InspectorMaterialField)
+        register(EditorWidgets.DRIVER, DriverField)
         register(EditorWidgets.LIGHT_RANGE, LightRangeField)
         register(EditorWidgets.HUD_LAYERS, HudLayersField)
         register(EditorWidgets.SCENE_SOURCE, object : InspectorWidget {

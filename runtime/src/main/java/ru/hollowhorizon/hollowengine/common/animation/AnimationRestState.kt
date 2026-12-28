@@ -4,6 +4,7 @@ import ru.hollowhorizon.hollowengine.api.schema.*
 import ru.hollowhorizon.hollowengine.common.events.LogicalSide
 import ru.hollowhorizon.hollowengine.common.models.ComponentFields
 import ru.hollowhorizon.hollowengine.common.scene.*
+import ru.hollowhorizon.hollowengine.common.scene.pose.poseEngineOrNull
 
 /** Players sharing a target release its original value only after the last influence ends. */
 internal class AnimationRestState : SceneProjection {
@@ -63,6 +64,20 @@ internal class AnimationRestState : SceneProjection {
         switches.refresh(node)
     }
 
+    override fun authored(entry: ComponentEntry, path: SchemaPath, before: Any?, after: Any?) {
+        val index = path.rootField?.index ?: return
+        val saved = originals[entry]?.get(index) ?: return
+        val drivers = entry.owner.scene.poseEngineOrNull?.propertyDrivers ?: return
+        val driven = saved.paths.filter { (name, users) ->
+            drivers.channels(Field(entry, index, name)).countOneBits() == users
+        }.keys
+        if (driven.isEmpty()) return
+        val access = entry.data as GeneratedAccess
+        val initial = access.heCopyField(index, saved.value)
+        val next = ComponentFields.rebase(initial, path.keys.drop(1), before, after, driven)
+        saved.value = access.heCopyField(index, saved.project(next, saved.paths.keys - driven))
+    }
+
     override fun received(entry: ComponentEntry, keys: Set<String>, structural: Boolean) {
         if (structural) components.refresh(entry)
         val fields = originals[entry] ?: return
@@ -95,6 +110,8 @@ internal class AnimationRestState : SceneProjection {
         val count = slot.paths.getValue(field.path)
         if (count > 1) {
             slot.paths[field.path] = count - 1
+            if (entry.attached()) entry.owner.scene.poseEngineOrNull?.propertyDrivers
+                ?.restoreIfOnlyDrivers(field, count - 1, slot.value)
             return
         }
         slot.paths.remove(field.path)

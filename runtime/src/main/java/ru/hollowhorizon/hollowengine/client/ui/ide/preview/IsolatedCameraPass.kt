@@ -46,8 +46,13 @@ internal class IsolatedCameraPass(private val view: WorldView) : AutoCloseable {
                     drawEntities(level, camera, delta, frustum, stack)
                 }
                 RenderManager.drawWorldScenes(stack, eye.x, eye.y, eye.z)
+                view.reflections.prepare(view, projection)
+            try {
                 InstanceBatchManager.flush()
-                view.effects.drawEffects(eye, stack.last().pose())
+            } finally {
+                view.reflections.invalidate()
+            }
+                view.effects.drawEffects(eye)
                 view.effects.finish()
             } finally {
                 view.inLevel = false

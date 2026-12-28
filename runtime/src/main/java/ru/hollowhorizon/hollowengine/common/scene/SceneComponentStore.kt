@@ -43,18 +43,14 @@ internal class SceneComponentStore(private val owner: ComponentOwner) {
         }
     }
 
-    val isolatesChildren: Boolean
-        get() = if (owner.scene.context is ComponentDocument) owner.isActive && isolatesChildrenWhenActive
-        else entries.values.any { it.active && (it.data as? TemplateChildrenOwner)?.isolatesChildren == true }
+    private fun ComponentEntry.ownsTemplate() = when (val value = data) {
+        is TemplateChildrenOwner -> value.isolatesChildren
+        is ComponentConfig -> value.isType<TemplateChildrenOwner>()
+        else -> false
+    }
 
-    val isolatesChildrenWhenActive: Boolean
-        get() = entries.values.any { entry ->
-            entry.enabled && when (val value = entry.data) {
-                is TemplateChildrenOwner -> value.isolatesChildren
-                is ComponentConfig -> value.isType<TemplateChildrenOwner>()
-                else -> false
-            }
-        }
+    val isolatesChildren: Boolean get() = entries.values.any { it.ownsTemplate() }
+    val templateEnabled: Boolean get() = entries.values.none { !it.enabled && it.ownsTemplate() }
 
     private fun publishScope(next: SceneScope?, failures: SceneFailures) {
         childScope = next
@@ -130,7 +126,7 @@ internal class SceneComponentStore(private val owner: ComponentOwner) {
                 }
                 batch?.stage(entry)
             }
-            val authored = !local && defaults?.containsKey(id) != true
+            val authored = !local && (defaults?.containsKey(id) != true || id in removedDefaults.orEmpty())
             changed(id, ComponentChange.Added, authored)
             if (value is SceneScope) publishScope(value, failures)
             if (!entry.waitingForLoad && failures.capture { entry.attach() }) entry.refresh(owner.isActive, failures)
@@ -237,7 +233,8 @@ internal class SceneComponentStore(private val owner: ComponentOwner) {
         val failures = SceneFailures()
         entry.refresh(owner.isActive, failures)
         updateScope(entry.data, failures)
-        updateTemplateIsolation(wasIsolated, failures)
+        if (owner is SceneObject && entry.ownsTemplate()) owner.refreshChildrenActivity(failures)
+        else updateTemplateIsolation(wasIsolated, failures)
         changed(id, ComponentChange.Enabled(enabled), replicate)
         failures.throwIfAny()
     }

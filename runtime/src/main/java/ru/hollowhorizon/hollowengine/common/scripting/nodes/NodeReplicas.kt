@@ -12,6 +12,10 @@ internal class NodeReplicas {
         entries[SceneComponentRef(owner, id)] = tag.copy()
     }
 
+    fun remove(owner: ComponentOwner, id: UUID) {
+        entries.remove(SceneComponentRef(owner, id))
+    }
+
     fun reconcile(owner: ComponentOwner, incoming: CompoundTag) {
         entries.keys.removeAll { it.owner.isRemoved || it.owner === owner && !incoming.contains(it.id.toString()) }
     }

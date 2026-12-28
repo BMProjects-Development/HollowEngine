@@ -29,30 +29,13 @@ class ShaderGraphTemplate(
  */
 object ShaderGraphTemplates {
     private const val ROOT = "graph/"
-    internal val particleInputs = ShaderTarget.SURFACE.inputs
 
-    /** Particle quads, drawn with the instance attributes of the engine particle program. */
-    val PARTICLE = ShaderGraphTemplate(
-        name = "particle",
-        vertexPath = ROOT + "particle.vsh",
-        fragmentPath = ROOT + "particle.fsh",
-        available = particleInputs,
-    )
-
-    /** The built-in meshes, drawn with the instance attributes of the engine mesh program. */
-    val MESH = ShaderGraphTemplate(
-        name = "mesh",
-        vertexPath = ROOT + "mesh.vsh",
-        fragmentPath = ROOT + "surface.fsh",
-        available = particleInputs,
-    )
-
-    /** Trails and beams, built on the CPU in the vanilla particle format. */
+    /** Particle strips with per-point color and light. */
     val RIBBON = ShaderGraphTemplate(
         name = "ribbon",
         vertexPath = ROOT + "ribbon.vsh",
         fragmentPath = ROOT + "surface.fsh",
-        available = particleInputs,
+        available = ShaderTarget.SURFACE.inputs,
     )
 
     /** Post effects: a quad over the whole frame, reading the frame and its depth. */
@@ -86,7 +69,7 @@ object ShaderGraphTemplates {
             }
         }
         val lit = code.shading == ShaderNodeLibrary.PRINCIPLED
-        val vertexTemplate = vertexSource.replace("//#lighting", if (lit) "effectLight = light.rgb;" else "sg_color *= light;")
+        val vertexTemplate = vertexSource.replace("//#lighting", if (lit) "effectLight = light.rgb;" else "")
         return ShaderGraphSources(
             vertex = fill(vertexTemplate, properties, code.vertexLibraries, "//#vertex" to vertex),
             fragment = fill(template.fragmentSource, properties, code.fragmentLibraries,
