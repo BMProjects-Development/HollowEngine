@@ -4,6 +4,7 @@ import androidx.compose.runtime.mutableStateMapOf
 import ru.hollowhorizon.hollowengine.client.history.UndoLabel
 import ru.hollowhorizon.hollowengine.client.history.UndoOwner
 import ru.hollowhorizon.hollowengine.common.scene.SceneAddress
+import ru.hollowhorizon.hollowengine.common.scene.SceneObject
 import ru.hollowhorizon.hollowengine.common.scene.ComponentConfig
 
 /**
@@ -12,6 +13,7 @@ import ru.hollowhorizon.hollowengine.common.scene.ComponentConfig
  */
 internal interface VfxNodeEditing : UndoOwner {
     val fieldKey: String
+    val owner: SceneObject? get() = null
 
     /** Replaces the component spec as one history step. */
     fun editSpec(spec: ComponentConfig, mergeKey: String? = null, label: UndoLabel? = null)
@@ -35,7 +37,7 @@ internal open class VfxInspectorState {
     /** The material of the selected surface on its own, in the material section of the inspector. */
     val materialPreview = materialPreviewState()
 
-    fun isSectionOpen(key: String): Boolean = sections[key] ?: false
+    fun isSectionOpen(key: String): Boolean = sections[key] ?: (key == "material")
 
     fun toggleSection(key: String) {
         sections[key] = !isSectionOpen(key)

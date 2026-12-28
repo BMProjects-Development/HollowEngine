@@ -143,8 +143,7 @@ abstract class VfxRendererNode<S>(
 }
 
 /**
- * Renders procedural surfaces ([VfxPlaneSpec], [VfxCubeSpec], [VfxSphereSpec], [VfxCylinderSpec])
- * directly from the owning [SceneObject].
+ * Draws the procedural Mesh on the owning object once or for each emitter particle.
  */
 class VfxPrimitiveNode<S>(
     owner: SceneObject,
@@ -210,22 +209,22 @@ class VfxPrimitiveNode<S>(
         meshMaterial = resolved
         val authored = spec.material
         val surface = resolved?.surface
-        val inherited = surface?.takeIf { authored.shader == null || authored.shader == it.graph }
-        val settings = inherited?.takeIf { VfxGraphMaterials.accepts(it.graph, ShaderTarget.SURFACE) }
+        val settings = surface?.takeIf { VfxGraphMaterials.accepts(it.graph, ShaderTarget.SURFACE) }
         val graph = settings?.let { ShaderMaterials.read(it.graph) }
         defaults = settings
-        val previous = material.shader
         tint = if (graph?.property(ModelProperties.TINT) != null) Color.WHITE else resolved?.color ?: Color.WHITE
         material = if (resolved == null) authored else authored.copy(
             texture = resolved.texture.reference ?: authored.texture,
-            shader = authored.shader ?: settings?.graph,
+            shader = settings?.graph ?: authored.shader,
             blend = settings?.state?.blend ?: graph?.state?.blend ?: authored.blend,
             cull = settings?.state?.cull ?: graph?.state?.cull ?: authored.cull,
             depthTest = settings?.state?.depthTest ?: graph?.state?.depthTest ?: authored.depthTest,
             depthWrite = settings?.state?.depthWrite ?: graph?.state?.depthWrite ?: authored.depthWrite,
+            alphaCutoff = settings?.state?.alphaCutoff ?: graph?.state?.alphaCutoff ?: authored.alphaCutoff,
         )
-        if (previous != material.shader || uniforms == null) {
-            uniforms = material.shader?.let { VfxUniformBinding(it, authored.uniforms, authored.samplers, this) }
+        uniforms = material.shader?.let {
+            if (settings != null) VfxUniformBinding(it, emptyList(), emptyList(), this)
+            else VfxUniformBinding(it, authored.uniforms, authored.samplers, this)
         }
     }
 }

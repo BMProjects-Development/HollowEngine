@@ -54,6 +54,7 @@ internal data class VfxBatchKey(
     val softness: Float = 0f,
     val glow: Float = 0f,
     val lighting: VfxLighting? = null,
+    val alphaCutoff: Float? = null,
 ) {
     companion object {
         fun of(material: VfxMaterialSpec, mixed: Boolean, owner: Any?): VfxBatchKey {
@@ -68,8 +69,9 @@ internal data class VfxBatchKey(
                 shader = material.shader,
                 owner = if (custom) owner else null,
                 softness = if (perParticle) 0f else material.softness,
-                glow = if (perParticle) 0f else material.effectiveGlow(),
-                lighting = material.lighting.takeUnless { mixed },
+                glow = if (perParticle) 0f else material.glow,
+                lighting = material.lighting,
+                alphaCutoff = material.alphaCutoff,
             )
         }
     }
@@ -91,7 +93,7 @@ internal class VfxQuadBatch(val key: VfxBatchKey) {
     val uniforms: VfxUniformValues? get() = draws.firstOrNull()?.uniforms
 
     /** Whether anything in the batch glows, which is what draws it again in the glow pass. */
-    val glows: Boolean get() = draws.any { it.material.effectiveGlow() > 0f }
+    val glows: Boolean get() = draws.any { it.material.needsGlow(it.uniforms) }
 }
 
 /**
@@ -148,7 +150,7 @@ internal class VfxQuadPacker {
         var depthSum = 0f
 
         batch.draws.forEach { draw ->
-            val glow = draw.material.effectiveGlow()
+            val glow = draw.material.glow
             for (slot in 0 until draw.batch.particles.count) {
                 write(target, offset, draw, slot, glow, view)
                 if (sorted) {

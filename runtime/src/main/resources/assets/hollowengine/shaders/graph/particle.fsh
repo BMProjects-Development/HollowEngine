@@ -17,10 +17,14 @@ uniform float FogEnd;
 uniform vec2 AlphaCutoff;
 uniform vec2 ScreenSize;
 uniform float GlowPass;
+uniform float HdrTarget;
+uniform float WorldLit;
+uniform mat4 ModelViewMat;
 uniform float ShaderTime;
 //#uniforms
 
 in vec4 vertexColor;
+in vec3 effectLight;
 in vec2 texCoord0;
 in vec2 localUv;
 in vec3 worldPosition;
@@ -43,8 +47,11 @@ float sg_fragment_depth() {
     return hollowengine_view_depth(ProjMat, gl_FragCoord.z);
 }
 
+vec3 he_EffectSrgb(vec3 rgb);
+
 vec3 sg_scene_color(vec2 uv) {
-    return texture(SceneColor, uv).rgb;
+    vec3 rgb = texture(SceneColor, uv).rgb;
+    return HdrTarget > 0.5 ? he_EffectSrgb(rgb) : rgb;
 }
 
 vec2 sg_frame_uv(vec2 uv) {
@@ -69,11 +76,10 @@ void main() {
     vec3 sg_out_emission = vec3(0.0);
     float sg_baseCutoff = blendMode == 2 ? AlphaCutoff.x : AlphaCutoff.y;
     float sg_out_alpha_clip = sg_baseCutoff;
-    bool sg_has_emission = false;
 
     //#fragment
 
-    vec4 color = vec4(sg_out_color, sg_out_alpha);
+    vec4 color = vec4(he_EffectColor(sg_out_color, sg_out_emission, material.y, blendMode == 3), sg_out_alpha);
     if (color.a < sg_out_alpha_clip) discard;
     if (blendMode == 2) color.a = 1.0;
 
@@ -81,9 +87,8 @@ void main() {
         * hollowengine_soft_fade(SceneDepth, ScreenSize, ProjMat, material.x);
 
     if (GlowPass > 0.5) {
-        if (blendMode == 3 || material.y <= 0.0) discard;
-        vec3 glow = sg_has_emission ? sg_out_emission : color.rgb;
-        fragColor = vec4(glow * strength * material.y, 0.0);
+        if (blendMode == 3) discard;
+        fragColor = vec4(color.rgb * strength, 0.0);
     } else if (blendMode == 3) {
         fragColor = vec4(mix(vec3(1.0), color.rgb, strength), 1.0);
     } else if (blendMode == 1) {

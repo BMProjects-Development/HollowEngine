@@ -9,6 +9,7 @@ import net.minecraft.client.renderer.RenderType
 import net.minecraft.client.renderer.ShaderInstance
 import org.lwjgl.opengl.GL13
 import ru.hollowhorizon.hollowengine.client.render.shaderpatch.ShaderVariants
+import ru.hollowhorizon.hollowengine.client.vfx.render.VfxGlow
 import ru.hollowhorizon.hollowengine.client.utils.shouldOverrideShaders
 import ru.hollowhorizon.hollowengine.common.registry.ModShaders
 import ru.hollowhorizon.hollowengine.fabric.internal.IrisHelper
@@ -29,6 +30,7 @@ fun drawWithShader(
         )
         shader.apply()
         val material = ShaderVariants.writer(shader)
+        VfxGlow.selectModelOutput(material?.emits != null)
         if (material == null) body() else material.scoped(body)
     } finally {
         RenderSystem.depthMask(true)

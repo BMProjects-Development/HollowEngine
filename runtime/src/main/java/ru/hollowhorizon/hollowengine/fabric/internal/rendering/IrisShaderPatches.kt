@@ -3,6 +3,11 @@ package ru.hollowhorizon.hollowengine.fabric.internal.rendering
 import net.irisshaders.iris.Iris
 import net.irisshaders.iris.gl.program.GlUniform1iCall
 import net.irisshaders.iris.pipeline.IrisRenderingPipeline
+import net.irisshaders.iris.pipeline.WorldRenderingPipeline
+import net.irisshaders.iris.targets.RenderTarget
+import net.irisshaders.iris.gl.texture.InternalTextureFormat
+import net.irisshaders.iris.pathways.FullScreenQuadRenderer
+import ru.hollowhorizon.hollowengine.client.render.WorldViews
 import net.irisshaders.iris.shaderpack.loading.ProgramArrayId
 import net.irisshaders.iris.shaderpack.loading.ProgramId
 import net.irisshaders.iris.shaderpack.programs.ComputeSource
@@ -60,6 +65,24 @@ internal object IrisShaderPatches : IrisShaderBridge {
             IrisPipelinePrograms.build(pipeline, set, plans[set])
         } catch (failure: Exception) {
             LOGGER.warn("Could not build shader variants for {}", Iris.getCurrentPackName(), failure)
+        }
+    }
+
+    override fun beforeSceneMipmaps(
+        pipeline: WorldRenderingPipeline, program: String, scene: RenderTarget, alternate: Boolean,
+    ) {
+        if (program != BLOOM_SOURCE || pipeline !is IrisRenderingPipelineAccessor) return
+        val plan = plans[pipeline.programSet] ?: return
+        if (packBloom !in plan.accepted || scene.internalFormat != InternalTextureFormat.R11F_G11F_B10F) return
+        val color = if (alternate) scene.altTexture else scene.mainTexture
+        WorldViews.current.effects.beforeBloom(color, scene.width, scene.height) { draw ->
+            val quad = FullScreenQuadRenderer.INSTANCE
+            quad.end()
+            try {
+                draw()
+            } finally {
+                quad.begin()
+            }
         }
     }
 

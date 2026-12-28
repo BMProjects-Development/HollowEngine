@@ -46,16 +46,6 @@ internal object VfxBranch {
         return VfxTransform(Vec3f(pose.translation), pose.rotation.eulerDegreesXyz(), Vec3f(pose.scale))
     }
 
-    internal fun surfaceSpec(node: SceneObject): VfxNodeSpec? {
-        val spec = settings(node) ?: return null
-        val mesh = node.components.values.firstNotNullOfOrNull { it as? Mesh } ?: return spec
-        return when (spec) {
-            is VfxPlaneSpec -> surface(spec, mesh)
-            is VfxMeshSpec -> surface(spec, mesh)
-            else -> spec
-        }
-    }
-
     internal fun defaultNodeName(spec: VfxNodeSpec) = defaultNodeName(spec::class)
 
     internal fun defaultNodeName(type: KClass<*>): String {
@@ -78,21 +68,10 @@ internal object VfxBranch {
     internal fun singleNodePrefab(descriptor: ComponentType<*>) =
         singleNodePrefab(ComponentConfig(descriptor), defaultTransform(descriptor.type))
 
-    internal fun meshSource(config: ComponentConfig): MeshSource.Procedural? {
-        val shape = when (config.type.type) {
-            VfxPlaneSpec::class -> BuiltInMeshIds.PLANE
-            VfxCubeSpec::class -> BuiltInMeshIds.CUBE
-            VfxSphereSpec::class -> BuiltInMeshIds.SPHERE
-            VfxCylinderSpec::class -> BuiltInMeshIds.CYLINDER
-            else -> return null
-        }
-        val source = MeshSource.Procedural(shape.toString())
-        return when (config.type.type) {
-            VfxSphereSpec::class -> source.copy(segments = config["segments"] as? Int ?: source.segments)
-            VfxCylinderSpec::class -> source.copy(segments = config["segments"] as? Int ?: source.segments,
-                caps = config["caps"] as? Boolean ?: source.caps)
-            else -> source
-        }
+    private fun meshSource(config: ComponentConfig): MeshSource.Procedural? = when {
+        config.isType<VfxPlaneSpec>() -> MeshSource.Procedural(BuiltInMeshIds.PLANE.toString())
+        config.isType<VfxMeshSpec>() -> MeshSource.Procedural()
+        else -> null
     }
 
     internal fun singleNodePrefab(config: ComponentConfig, transform: VfxTransform): ScenePrefab {
@@ -114,48 +93,8 @@ internal object VfxBranch {
 
     internal fun mesh(spec: VfxNodeSpec?): Mesh? = when (spec) {
         is VfxPlaneSpec -> Mesh(BuiltInMeshIds.PLANE)
-        is VfxMeshSpec -> spec.geometry.let { Mesh(it.id, it.segments, it.caps) }
+        is VfxMeshSpec -> Mesh()
         else -> null
-    }
-
-    private fun <S> surface(source: S, mesh: Mesh): VfxNodeSpec where S : VfxSurfaceSpec, S : VfxParticleRendererSpec {
-        val material = source.material
-        val tint = source.tint
-        val appearance = source.particle
-        val align = (source as? VfxMeshSpec)?.alignToVelocity == true
-        return when (mesh.meshId) {
-            BuiltInMeshIds.PLANE -> VfxPlaneSpec(
-                material = material,
-                tint = tint,
-                facing = (source as? VfxPlaneSpec)?.facing ?: VfxFacing.NONE,
-                facingAxis = (source as? VfxPlaneSpec)?.facingAxis ?: Vec3f.Y_AXIS,
-                particle = appearance,
-            )
-
-            BuiltInMeshIds.SPHERE -> VfxSphereSpec(
-                material = material,
-                tint = tint,
-                particle = appearance,
-                alignToVelocity = align,
-                segments = mesh.segments,
-            )
-
-            BuiltInMeshIds.CYLINDER -> VfxCylinderSpec(
-                material = material,
-                tint = tint,
-                particle = appearance,
-                alignToVelocity = align,
-                segments = mesh.segments,
-                caps = mesh.caps,
-            )
-
-            else -> VfxCubeSpec(
-                material = material,
-                tint = tint,
-                particle = appearance,
-                alignToVelocity = align,
-            )
-        }
     }
 
     private fun bindingId(name: String): UUID = UUID.nameUUIDFromBytes("hollowengine:vfx/$name".encodeToByteArray())

@@ -9,9 +9,7 @@ import ru.hollowhorizon.hollowengine.common.vfx.*
 internal val BUILT_IN_VFX_NODE_SPECS: List<Class<out VfxNodeSpec>> = listOf(
     VfxEmitterSpec::class.java,
     VfxPlaneSpec::class.java,
-    VfxCubeSpec::class.java,
-    VfxSphereSpec::class.java,
-    VfxCylinderSpec::class.java,
+    VfxMeshSpec::class.java,
     VfxModelSpec::class.java,
     VfxTrailSpec::class.java,
     VfxBeamSpec::class.java,

@@ -99,6 +99,7 @@ private fun materialText(key: String) = "hollowengine.gui.material_ref.$key".lan
 internal fun MaterialSpecEditor(
     id: String, value: MaterialSpec, defaults: MaterialSpec?, prefix: String = "",
     tracks: List<String> = emptyList(), sampled: MaterialSpec? = null, query: String = "",
+    effectSurface: Boolean = false,
     edit: (MaterialSpec) -> Unit,
 ) {
     val graph = ShaderMaterials.read(value.graph)
@@ -109,8 +110,11 @@ internal fun MaterialSpecEditor(
         if (graph?.target != ShaderTarget.SURFACE) {
             Hint(surfaceText(if (graph == null) "missing_graph" else "wrong_graph"))
         } else {
-            val definition = remember(ShaderMaterials.version, value.graph, defaults) {
-                graph.copy(properties = ShaderMaterials.modelParameters(value.graph, defaults))
+            val definition = remember(ShaderMaterials.version, value.graph, defaults, effectSurface) {
+                val parameters = ShaderMaterials.modelParameters(value.graph, defaults)
+                graph.copy(properties = if (effectSurface) parameters.filterNot {
+                    it.name == ModelProperties.ENVIRONMENT_MAP && graph.property(it.name) == null
+                } else parameters)
             }
             val effect = value.editorValues()
             val animated = LocalAnimatedFields.current
@@ -155,7 +159,7 @@ internal fun MaterialSpecEditor(
         }
         val cutoff = graph?.state?.alphaCutoff ?: defaults?.state?.alphaCutoff
         val statePath = if (prefix.isEmpty()) MaterialSpec::state.name else "$prefix.${MaterialSpec::state.name}"
-        ShaderRenderSettings("material-state-$id", value.state, cutoff, preview?.state, statePath) {
+        ShaderRenderSettings("material-state-$id", value.state, cutoff, preview?.state, statePath, shadows = !effectSurface) {
             edit(value.copy(state = it))
         }
     }

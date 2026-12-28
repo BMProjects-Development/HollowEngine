@@ -53,6 +53,7 @@ object ShaderPatches {
             ShaderBackend.VANILLA -> event.patch(vanillaLighting)
             ShaderBackend.SODIUM -> event.patch(sodiumLighting)
             ShaderBackend.IRIS -> {
+                event.patch(packBloom)
                 event.patch(complementaryLighting)
                 event.patch(bslLighting)
                 event.patch(localLighting)

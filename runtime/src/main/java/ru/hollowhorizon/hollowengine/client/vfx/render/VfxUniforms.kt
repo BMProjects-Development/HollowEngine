@@ -3,13 +3,13 @@ package ru.hollowhorizon.hollowengine.client.vfx.render
 import net.minecraft.client.Minecraft
 import net.minecraft.client.renderer.ShaderInstance
 import net.minecraft.client.renderer.texture.MissingTextureAtlasSprite
-import ru.hollowhorizon.hollowengine.client.models.internal.manager.MaterialSources
-import ru.hollowhorizon.hollowengine.client.shadergraph.ShaderMaterials
-import ru.hollowhorizon.hollowengine.client.shadergraph.ShaderTarget
-import ru.hollowhorizon.hollowengine.client.shadergraph.ShaderType
+import ru.hollowhorizon.hollowengine.client.models.internal.ModelTexture
+import ru.hollowhorizon.hollowengine.client.models.internal.PbrMaterial
+import ru.hollowhorizon.hollowengine.client.shadergraph.ModelProperties
 import ru.hollowhorizon.hollowengine.client.shadergraph.propertyUniform
 import ru.hollowhorizon.hollowengine.client.vfx.*
 import ru.hollowhorizon.hollowengine.common.models.MaterialSpec
+import ru.hollowhorizon.hollowengine.common.models.Mesh
 import ru.hollowhorizon.hollowengine.common.utils.MutableColor
 import ru.hollowhorizon.hollowengine.common.utils.math.MutableVec3f
 import ru.hollowhorizon.hollowengine.common.utils.rl
@@ -27,6 +27,18 @@ class VfxUniformValues(
     private val samplers: List<VfxSamplerSpec>,
     private val inherited: MaterialSpec? = null,
 ) {
+    internal fun emits(): Boolean {
+        val strength = names.indexOf(ModelProperties.EMISSION_STRENGTH)
+        val multiplier = if (strength >= 0) values[strength * 4]
+            else inherited?.arguments?.get(ModelProperties.EMISSION_STRENGTH) ?: ModelProperties.DEFAULT_EMISSION_STRENGTH
+        if (multiplier <= 0f) return false
+        val index = names.indexOf(ModelProperties.EMISSION)
+        if (index >= 0) return (0..2).any { values[index * 4 + it] > 0f }
+        val color = inherited?.colors?.get(ModelProperties.EMISSION)
+        if (color != null) return color.r > 0f || color.g > 0f || color.b > 0f
+        return inherited?.vectors?.get(ModelProperties.EMISSION)?.take(3)?.any { it > 0f } == true
+    }
+
     /**
      * Sets every uniform the shader declares for the author: to what this draw evaluated, or to the
      * default, since the shader still holds whatever the previous draw with it left there. A sampler
@@ -47,16 +59,14 @@ class VfxUniformValues(
         val textures = Minecraft.getInstance().textureManager
         val named = samplers.filter { it.name.isNotBlank() && it.texture.isNotBlank() }.associate { it.name to it.texture }
         if (VfxGraphMaterials.isGraph(shader) && declaration != null) {
-            if (declaration.target == ShaderTarget.SURFACE) {
-                val cutoff = inherited?.state?.alphaCutoff ?: ShaderMaterials.read(shader)?.state?.alphaCutoff
-                program.safeGetUniform("AlphaCutoff").set(cutoff ?: 0.5f, cutoff ?: 0.01f)
-            }
-            for (property in ShaderMaterials.code(shader)?.properties.orEmpty()) {
-                if (property.type != ShaderType.TEXTURE) continue
-                val name = property.name
-                val path = named[name] ?: inherited?.textures?.get(name) ?: declaration.samplerDefaults[name] ?: property.texture
-                val id = MaterialSources.resolveTexture(path) ?: MissingTextureAtlasSprite.getLocation()
-                program.setSampler(propertyUniform(name), textures.getTexture(id).id)
+            for (name in declaration.samplers) {
+                val path = named[name] ?: inherited?.textures?.get(name) ?: declaration.samplerDefaults[name]
+                val fallback = when (name) {
+                    ModelProperties.NORMAL_MAP -> PbrMaterial.MISSING_NORMAL
+                    ModelProperties.METALLIC_ROUGHNESS_MAP, ModelProperties.OCCLUSION_MAP, ModelProperties.EMISSION_MAP -> Mesh.WHITE_TEXTURE.rl
+                    else -> MissingTextureAtlasSprite.getLocation()
+                }
+                program.setSampler(propertyUniform(name), (ModelTexture.parse(path) ?: ModelTexture.of(fallback)).textureId())
             }
         } else {
             for ((name, texture) in named) program.setSampler(name, textures.getTexture(texture.rl).id)

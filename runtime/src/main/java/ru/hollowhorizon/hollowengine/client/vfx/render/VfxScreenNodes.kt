@@ -1,12 +1,9 @@
 package ru.hollowhorizon.hollowengine.client.vfx.render
 
-import com.mojang.blaze3d.pipeline.RenderTarget
-import com.mojang.blaze3d.platform.GlStateManager
 import com.mojang.blaze3d.systems.RenderSystem
 import com.mojang.blaze3d.vertex.DefaultVertexFormat
 import com.mojang.blaze3d.vertex.Tesselator
 import com.mojang.blaze3d.vertex.VertexFormat
-import net.minecraft.client.Minecraft
 import org.joml.Matrix4f
 import org.joml.Vector3f
 import org.lwjgl.opengl.GL33
@@ -197,62 +194,6 @@ object VfxSkyRenderer {
             }
         } finally {
             VfxMaterialStates.restore()
-        }
-    }
-}
-
-/**
- * Draws the full-screen passes of the frame, each over the result of the one before it. [view] is the
- * one the frame was drawn with, which a post effect graph needs to read positions back from the depth.
- */
-object VfxPostProcessor {
-    fun apply(posts: List<VfxPostDraw>, target: RenderTarget, view: VfxView) {
-        if (posts.isEmpty()) return
-        val toScreen = Matrix4f(view.projection).mul(view.modelView)
-        val toView = Matrix4f(toScreen).invert()
-
-        RenderSystem.disableDepthTest()
-        RenderSystem.depthMask(false)
-        RenderSystem.disableBlend()
-        RenderSystem.disableCull()
-        try {
-            val main = target === Minecraft.getInstance().mainRenderTarget
-            var opaque = main
-            posts.forEach { post ->
-                val shader = VfxShaders.post(post.shader, target.depthTextureId > 0) ?: return@forEach
-                val graph = VfxGraphMaterials.isGraph(post.shader)
-                if (!VfxSceneTextures.preparePost(target, shader, graph)) return@forEach
-
-                if (post.weight < 1f) {
-                    RenderSystem.enableBlend()
-                    GL33.glBlendColor(0f, 0f, 0f, post.weight)
-                    RenderSystem.blendFunc(GlStateManager.SourceFactor.CONSTANT_ALPHA,
-                        GlStateManager.DestFactor.ONE_MINUS_CONSTANT_ALPHA)
-                } else RenderSystem.disableBlend()
-                VfxScreenQuad.draw(shader) { bound ->
-                    VfxSceneTextures.bind(bound)
-                    if (graph) {
-                        bound.bindSource(VfxSceneTextures.colorTexture, target.width, target.height,
-                            PostRegion(target.width.toFloat(), target.height.toFloat()), opaque, !main, Matrix4f())
-                    }
-                    bound.safeGetUniform("SceneProjMat").set(view.projection)
-                    bound.safeGetUniform("InvViewProjMat").set(toView)
-                    bound.safeGetUniform("ViewProjMat").set(toScreen)
-                    bound.safeGetUniform("ViewEye").set(view.eye.x, view.eye.y, view.eye.z)
-                    val offset = post.offset
-                    bound.safeGetUniform("NodeOffset").set(offset.x, offset.y, offset.z)
-                    bound.safeGetUniform("ShaderTime").set(post.time)
-                    post.uniforms.apply(bound)
-                }
-                opaque = main && !graph
-            }
-        } finally {
-            GL33.glBlendColor(0f, 0f, 0f, 0f)
-            RenderSystem.enableDepthTest()
-            RenderSystem.depthMask(true)
-            RenderSystem.enableBlend()
-            RenderSystem.defaultBlendFunc()
-            RenderSystem.enableCull()
         }
     }
 }

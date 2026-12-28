@@ -49,6 +49,10 @@ object ShaderVariants {
         val compile: (ShaderVariant) -> ShaderVariantProgram,
     ) {
         val installed = mutableMapOf<String, Installed>()
+        val emits: (PbrMaterial) -> Boolean = { material ->
+            val pass = installed[material.surface.graph]?.passes?.get(ModelPass.OPAQUE)
+            pass?.single?.material?.emits?.invoke(material) == true
+        }
         val readsScene: (PbrMaterial) -> Boolean = { material ->
             val pass = installed[material.surface.graph]?.passes?.get(ModelPass.OPAQUE)
             pass?.single?.material?.readsScene?.invoke(material) == true
@@ -99,6 +103,7 @@ object ShaderVariants {
     internal fun writer(shader: ShaderInstance) = writers[shader]
 
     private val pipelines = IdentityHashMap<Any, Pipeline>()
+    internal val vanillaEmission get() = pipelines[Minecraft.getInstance().gameRenderer]?.emits
     internal val vanillaSceneReader get() = pipelines[Minecraft.getInstance().gameRenderer]?.readsScene
 
     init {

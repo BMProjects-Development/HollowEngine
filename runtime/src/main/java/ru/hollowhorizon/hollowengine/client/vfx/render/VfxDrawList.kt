@@ -30,6 +30,7 @@ class VfxView(
     val eye: Vector3f,
     val time: Float,
     val decalGround: DecalGround? = null,
+    internal val hdr: Boolean = false,
 ) {
     companion object
 }
@@ -148,6 +149,19 @@ class VfxDrawList {
         get() = quads.isEmpty() && meshes.isEmpty() && models.isEmpty() && ribbons.isEmpty() && posts.isEmpty() &&
                 skies.isEmpty() && decals.isEmpty()
 
+    internal val hasSurfaces get() = meshes.isNotEmpty() || ribbons.isNotEmpty() || quads.isNotEmpty()
+
+    internal fun supportsHdr(): Boolean {
+        fun ready(material: VfxMaterialSpec, surface: VfxSurface): Boolean {
+            val location = material.shader ?: return VfxGraphMaterials.engine(surface) != null
+            return VfxGraphMaterials.isGraph(location) && VfxGraphMaterials.program(location, surface) != null
+        }
+        return hasSurfaces && skies.isEmpty() && decals.isEmpty() &&
+                meshes.all { ready(it.material, VfxSurface.MESH) } &&
+                ribbons.all { ready(it.material, VfxSurface.RIBBON) } &&
+                quads.all { ready(it.material, VfxSurface.PLANE) }
+    }
+
     val readsScene: Boolean get() = requiredSceneMask() != 0
 
     internal fun requiredSceneMask(): Int {
@@ -161,10 +175,9 @@ class VfxDrawList {
 
     /** Whether any surface glows, which is what the glow pass is drawn for. */
     val glows: Boolean
-        get() {
-            forEachMaterial { if (it.effectiveGlow() > 0f) return true }
-            return false
-        }
+        get() = quads.any { it.material.needsGlow(it.uniforms) } ||
+                meshes.any { it.material.needsGlow(it.uniforms) } ||
+                ribbons.any { it.material.needsGlow(it.uniforms) }
 
     private inline fun forEachMaterial(visit: (VfxMaterialSpec) -> Unit) {
         for (i in quads.indices) visit(quads[i].material)

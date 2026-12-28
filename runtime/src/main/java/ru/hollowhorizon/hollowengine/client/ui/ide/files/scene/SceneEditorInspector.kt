@@ -609,6 +609,7 @@ private class SceneVfxNodeAdapter(
     private val address: SceneAddress,
     override val fieldKey: String,
 ) : VfxNodeEditing {
+    override val owner get() = document.node(address)
     override val history get() = document.history
     override fun beginGesture() = document.beginGesture()
     override fun endGesture() = document.endGesture()

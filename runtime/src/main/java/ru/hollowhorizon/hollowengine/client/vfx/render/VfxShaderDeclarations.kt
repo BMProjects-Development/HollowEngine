@@ -45,6 +45,8 @@ class VfxShaderDeclaration(
     val target: ShaderTarget? = null,
     /** Attachments declared by a core shader before engine samplers are hidden from the editor. */
     internal val sceneMask: Int = 0,
+    /** No discard or destination reads. Every pixel is replaced at full weight. */
+    internal val fullScreenOverwrite: Boolean = false,
 ) {
     fun uniform(name: String): VfxShaderUniform? = uniforms.firstOrNull { it.name == name }
 
@@ -88,6 +90,7 @@ class VfxShaderDeclaration(
             return VfxShaderDeclaration(
                 uniforms, samplers.filterNot { it in ENGINE_SAMPLERS }, drawsGlow,
                 sceneMask = sceneSamplerMask(samplers),
+                fullScreenOverwrite = json.get("fullScreenOverwrite")?.asBoolean == true,
             )
         }
     }
@@ -121,7 +124,7 @@ object VfxShaderDeclarations {
     private fun load(location: String): VfxShaderDeclaration? {
         if (VfxGraphMaterials.isGraph(location)) return ShaderMaterials.read(location)
             ?.takeIf { VfxGraphMaterials.accepts(location, it.target) }
-            ?.let(VfxGraphMaterials::declaration)
+            ?.let { VfxGraphMaterials.declaration(it, ShaderMaterials.inspect(location)) }
         val id = ResourceLocation.tryParse(location) ?: return null
         val file = ResourceLocation.fromNamespaceAndPath(id.namespace, "shaders/core/${id.path}.json")
         val resource = Minecraft.getInstance().resourceManager.getResource(file).orElse(null) ?: return null

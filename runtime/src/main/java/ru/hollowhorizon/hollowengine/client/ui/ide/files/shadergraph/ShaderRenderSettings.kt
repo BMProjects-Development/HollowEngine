@@ -29,7 +29,7 @@ internal fun ReadOnlyRenderSettings(state: MaterialState) {
 @Composable
 internal fun ShaderRenderSettings(
     id: String, state: MaterialState, inheritedCutoff: Float? = null,
-    sampled: MaterialState? = null, statePath: String? = null, update: (MaterialState) -> Unit,
+    sampled: MaterialState? = null, statePath: String? = null, shadows: Boolean = true, update: (MaterialState) -> Unit,
 ) {
     var expanded by remember(id) { mutableStateOf(false) }
     val count = listOf(state.blend, state.cull, state.depthTest, state.depthWrite, state.castShadow, state.alphaCutoff)
@@ -61,7 +61,7 @@ internal fun ShaderRenderSettings(
         field(MaterialState::depthWrite.name) {
             StateFlag(id, "depth_write", shown.depthWrite) { update(state.copy(depthWrite = it)) }
         }
-        field(MaterialState::castShadow.name) {
+        if (shadows) field(MaterialState::castShadow.name) {
             StateFlag(id, "cast_shadow", shown.castShadow) { update(state.copy(castShadow = it)) }
         }
         field(MaterialState::alphaCutoff.name) {

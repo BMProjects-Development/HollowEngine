@@ -20,6 +20,7 @@ import ru.hollowhorizon.hollowengine.client.shadergraph.propertyUniform
 
 /** Declaring a draw input also supplies its writer. Only linked locations survive into the draw loop. */
 internal class MaterialBindings : ShaderResource {
+    var emits: ((PbrMaterial) -> Boolean)? = null
     private var readsScene: ((PbrMaterial) -> Boolean)? = null
     private var sceneInputs = emptySet<ShaderInput>()
     private val foldedGroups = mutableListOf<Set<ShaderInput>>()
@@ -87,7 +88,7 @@ internal class MaterialBindings : ShaderResource {
             val action: (PbrMaterial) -> Unit = { material -> write(location, material) }
             action
         }
-        return MaterialWriter(setup, actions, units.toIntArray(), readsScene.takeIf { sceneInputs.none(inactive::contains) })
+        return MaterialWriter(setup, actions, units.toIntArray(), readsScene.takeIf { sceneInputs.none(inactive::contains) }, emits)
     }
 
     fun properties(code: ShaderGraphCode) {
@@ -140,6 +141,7 @@ internal class MaterialWriter(
     private val actions: List<(PbrMaterial) -> Unit>,
     private val units: IntArray,
     val readsScene: ((PbrMaterial) -> Boolean)?,
+    val emits: ((PbrMaterial) -> Boolean)?,
 ) {
     fun write(material: PbrMaterial) {
         for (i in actions.indices) actions[i](material)

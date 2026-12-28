@@ -5,6 +5,10 @@ import ru.hollowhorizon.hollowengine.client.render.shaderpatch.ast.unique
 import ru.hollowhorizon.hollowengine.client.render.shaderpatch.*
 import ru.hollowhorizon.hollowengine.client.shadergraph.ShaderGraphCode
 import ru.hollowhorizon.hollowengine.client.shadergraph.SurfaceOutputs
+import ru.hollowhorizon.hollowengine.client.models.internal.PbrMaterial
+import ru.hollowhorizon.hollowengine.client.shadergraph.ShaderInput as GraphInput
+import ru.hollowhorizon.hollowengine.client.shadergraph.ModelProperties
+import ru.hollowhorizon.hollowengine.common.models.MaterialBlend
 
 internal fun ShaderPatchScope.vanillaMaterial(id: String, code: ShaderGraphCode, lit: Boolean) {
     val fragment = stage(id, ShaderStage.FRAGMENT)
@@ -26,6 +30,7 @@ internal fun ShaderPatchScope.vanillaMaterial(id: String, code: ShaderGraphCode,
     if (SurfaceOutputs.VERTEX_OFFSET in code.linkedOutputs) stage(id, ShaderStage.VERTEX).declare(view)
     val reflections = if (lit) code.reflectionRequest() else null
     materialModule(id, code, "he_ViewDirection(sg_position)") {
+        emits = code.emissionRequest()
         if (lit) vanillaEnvironment()
         if (reflections != null) vanillaReflections(reflections)
     }
@@ -53,6 +58,10 @@ internal fun ShaderPatchScope.vanillaMaterial(id: String, code: ShaderGraphCode,
     program(id, ShaderStage.FRAGMENT) {
         val main = function("main")
         main.call("linear_fog")
+        declare("""
+            #extension GL_ARB_explicit_attrib_location : require
+            layout(location = 1) out vec4 he_Emission;
+        """.trimIndent())
         require(hasDeclaration("vec4", "overlayColor") && hasDeclaration("vec4", "lightMapColor"))
         declare("in vec4 he_MaterialTint; in vec3 he_ObjectPosition; in vec3 he_MaterialPosition;")
         if (lit) {
@@ -87,6 +96,25 @@ internal fun ShaderPatchScope.vanillaMaterial(id: String, code: ShaderGraphCode,
             vec4 color = vec4(he_Srgb(rgb + s.emission), s.alpha) * ColorModulator;
             color.rgb = mix($overlay, color.rgb, overlayColor.a);
             fragColor = linear_fog(color, vertexDistance, FogStart, FogEnd, FogColor);
+            float visibility = linear_fog_fade(vertexDistance, FogStart, FogEnd) * overlayColor.a;
+            he_Emission = vec4(max(s.emission, vec3(0.0)) * ColorModulator.rgb * visibility, color.a);
         """.trimIndent())
+    }
+}
+
+/** Procedural emission is evaluated per fragment. Plain inherited emission can be culled per material. */
+internal fun ShaderGraphCode.emissionRequest(): (PbrMaterial) -> Boolean {
+    if (SurfaceOutputs.EMISSION !in linkedOutputs) return { false }
+    if (directInputs[SurfaceOutputs.EMISSION] != GraphInput.BASE_EMISSION) return { it.blend != MaterialBlend.MULTIPLY }
+    return { material ->
+        val spec = material.surface
+        val strength = spec.arguments[ModelProperties.EMISSION_STRENGTH] ?: ModelProperties.DEFAULT_EMISSION_STRENGTH
+        val color = spec.colors[ModelProperties.EMISSION]
+        val vector = spec.vectors[ModelProperties.EMISSION]
+        material.blend != MaterialBlend.MULTIPLY && strength > 0f && when {
+            color != null -> color.r > 0f || color.g > 0f || color.b > 0f
+            vector != null -> (0 until minOf(3, vector.size)).any { vector[it] > 0f }
+            else -> false
+        }
     }
 }

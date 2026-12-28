@@ -10,6 +10,9 @@ import org.lwjgl.opengl.GL45.glGetTextureLevelParameteri
 /** A render-thread snapshot owned by one view and pass. Only a successful capture publishes textures. */
 internal class SceneTextureCopy(private val colorFilter: Int = GL_NEAREST) : AutoCloseable {
     private var framebuffer = 0
+    private var colorFramebuffer = 0
+    private val colorStorage = FrameStorage.Entry { releaseColor() }
+    private val depthStorage = FrameStorage.Entry { releaseDepth() }
     private var color = 0
     private var depth = 0
     private var colorFormat = GL_NONE
@@ -127,21 +130,56 @@ internal class SceneTextureCopy(private val colorFilter: Int = GL_NEAREST) : Aut
         return sceneDepthFormat(bits, stencil, type)
     }
 
+    /** Shares the snapshot's color allocation. The depth copy must stay sampleable during post draws. */
+    fun postColor(source: RenderTarget): Int {
+        val draw = glGetInteger(GL_DRAW_FRAMEBUFFER_BINDING)
+        val read = glGetInteger(GL_READ_FRAMEBUFFER_BINDING)
+        try {
+            GlStateManager._glBindFramebuffer(GL_READ_FRAMEBUFFER, source.frameBufferId)
+            val rgb = readColorFormat(GL_COLOR_ATTACHMENT0)
+            if (rgb == GL_NONE || !prepare(source.width, source.height, rgb, GL_NONE)) return 0
+            if (colorFramebuffer == 0) {
+                colorFramebuffer = glGenFramebuffers()
+                GlStateManager._glBindFramebuffer(GL_DRAW_FRAMEBUFFER, colorFramebuffer)
+                glFramebufferTexture2D(GL_DRAW_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, color, 0)
+                if (glCheckFramebufferStatus(GL_DRAW_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE) {
+                    glDeleteFramebuffers(colorFramebuffer)
+                    colorFramebuffer = 0
+                    return 0
+                }
+            }
+            return color
+        } finally {
+            GlStateManager._glBindFramebuffer(GL_READ_FRAMEBUFFER, read)
+            GlStateManager._glBindFramebuffer(GL_DRAW_FRAMEBUFFER, draw)
+        }
+    }
+
+    fun bindPostColor() {
+        check(colorFramebuffer != 0)
+        GlStateManager._glBindFramebuffer(GL_DRAW_FRAMEBUFFER, colorFramebuffer)
+    }
+
     /** Resize in place. Requesting color and depth on alternating frames keeps both allocations. */
     private fun prepare(w: Int, h: Int, rgb: Int, z: Int): Boolean {
-        if (framebuffer == 0) {
+        val create = framebuffer == 0
+        if (create) {
             framebuffer = glGenFramebuffers()
             val source = glGetInteger(GL_READ_FRAMEBUFFER_BINDING)
             GlStateManager._glBindFramebuffer(GL_READ_FRAMEBUFFER, framebuffer)
             glReadBuffer(GL_NONE)
+            if (color != 0) glFramebufferTexture2D(GL_READ_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, color, 0)
+            if (depth != 0) glFramebufferTexture2D(GL_READ_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_TEXTURE_2D, depth, 0)
             GlStateManager._glBindFramebuffer(GL_READ_FRAMEBUFFER, source)
         }
         GlStateManager._glBindFramebuffer(GL_DRAW_FRAMEBUFFER, framebuffer)
 
-        val nextColor = if (rgb == GL_NONE) colorFormat else rgb
+        if (rgb != GL_NONE) colorStorage.touch()
+        if (z != GL_NONE) depthStorage.touch()
+        val nextColor = if (rgb == GL_NONE || colorFormat == GL_RGBA16F) colorFormat else rgb
         val nextDepth = if (z == GL_NONE) depthFormat else z
         val resize = w != allocatedWidth || h != allocatedHeight
-        if (!resize && colorFormat == nextColor && depthFormat == nextDepth) return true
+        if (!create && !resize && colorFormat == nextColor && depthFormat == nextDepth) return true
         val bound = glGetInteger(GL_TEXTURE_BINDING_2D)
         try {
             plainUnpack {
@@ -192,16 +230,35 @@ internal class SceneTextureCopy(private val colorFilter: Int = GL_NEAREST) : Aut
         return texture
     }
 
+    private fun releaseColor() {
+        if (colorFramebuffer != 0) glDeleteFramebuffers(colorFramebuffer)
+        colorFramebuffer = 0
+        if (color != 0) GlStateManager._deleteTexture(color)
+        color = 0
+        colorFormat = GL_NONE
+        captured = captured and GL_COLOR_BUFFER_BIT.inv()
+        resetFramebuffer()
+    }
+
+    private fun releaseDepth() {
+        if (depth != 0) GlStateManager._deleteTexture(depth)
+        depth = 0
+        depthFormat = GL_NONE
+        captured = captured and GL_DEPTH_BUFFER_BIT.inv()
+        resetFramebuffer()
+    }
+
+    private fun resetFramebuffer() {
+        if (framebuffer != 0) glDeleteFramebuffers(framebuffer)
+        framebuffer = 0
+    }
+
     override fun close() {
         invalidate()
-        if (framebuffer != 0) glDeleteFramebuffers(framebuffer)
-        if (color != 0) GlStateManager._deleteTexture(color)
-        if (depth != 0) GlStateManager._deleteTexture(depth)
-        framebuffer = 0
-        color = 0
-        depth = 0
-        colorFormat = GL_NONE
-        depthFormat = GL_NONE
+        colorStorage.forget()
+        depthStorage.forget()
+        releaseColor()
+        releaseDepth()
         allocatedWidth = 0
         allocatedHeight = 0
     }

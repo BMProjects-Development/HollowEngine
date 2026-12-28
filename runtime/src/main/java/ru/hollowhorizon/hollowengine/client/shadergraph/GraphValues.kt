@@ -16,6 +16,7 @@ internal class GraphValue(
     val implicitFields: Set<String> = emptySet(),
     val labels: Map<String, String> = emptyMap(),
     val scalar: ShaderScalar? = null,
+    val source: ShaderInput? = null,
     private val emit: ((GraphStage) -> String)? = null,
 ) {
     val explicitFields: Set<String> get() = fields.keys - implicitFields
@@ -36,7 +37,7 @@ internal class GraphValue(
 
         fun engine(input: ShaderInput, node: String, displayTint: Boolean = false): GraphValue {
             val scalar = if (input.type == ShaderType.FLOAT) ShaderScalar.Input(input) else null
-            return GraphValue(input.type, scalar = scalar) { stage -> stage.read(input, node, displayTint) }
+            return GraphValue(input.type, scalar = scalar, source = input) { stage -> stage.read(input, node, displayTint) }
         }
 
         fun literal(type: ShaderType, values: List<Float>, preview: (GraphStage) -> String? = { null }): GraphValue {

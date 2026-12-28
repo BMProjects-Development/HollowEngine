@@ -1,6 +1,10 @@
 package ru.hollowhorizon.hollowengine.client.vfx.render
 
 import ru.hollowhorizon.hollowengine.client.shadergraph.ShaderGraph
+import ru.hollowhorizon.hollowengine.client.shadergraph.ShaderMaterials
+import ru.hollowhorizon.hollowengine.client.shadergraph.ShaderNodeLibrary
+import ru.hollowhorizon.hollowengine.common.vfx.VfxMaterialSpec
+import kotlin.test.assertFalse
 import ru.hollowhorizon.hollowengine.client.shadergraph.ShaderGraphProperty
 import ru.hollowhorizon.hollowengine.client.shadergraph.ShaderType
 import ru.hollowhorizon.hollowengine.common.vfx.VfxUniformValue
@@ -9,6 +13,26 @@ import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 class VfxGraphMaterialsTest {
+    @Test
+    fun baseEmissionOnlyRequestsBlurWhenItContributes() {
+        val path = "test:effects/bsdf.material"
+        val material = VfxMaterialSpec(shader = path)
+        fun emission(green: Float, strength: Float) = VfxUniformValues(
+            path, arrayOf("Emission", "EmissionStrength"),
+            floatArrayOf(0f, green, 0f, 1f, strength, 0f, 0f, 0f), emptyList(),
+        )
+        try {
+            ShaderMaterials.changed(path, ShaderNodeLibrary.defaultPbr())
+            assertFalse(material.needsGlow(null))
+            assertFalse(material.needsGlow(emission(0f, 1f)))
+            assertFalse(material.needsGlow(emission(1f, 0f)))
+            assertTrue(material.needsGlow(emission(1f, 2f)))
+            assertTrue(material.copy(glow = 1f).needsGlow(null))
+        } finally {
+            ShaderMaterials.changed(path, null)
+        }
+    }
+
     @Test
     fun `the properties of a material are what an effect gives values to, under their own names`() {
         val graph = ShaderGraph(

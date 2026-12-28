@@ -50,23 +50,16 @@ object VfxFrameRenderer {
                 view[VFX_VIEW_KEY]?.let { DecalRenderer.render(list.decals, it) }
             }
         }
-        if (list.meshes.isNotEmpty() || list.ribbons.isNotEmpty() || list.quads.isNotEmpty()) {
+        if (list.hasSurfaces) {
             frame.submit(RenderPasses.SURFACE) { view ->
                 val vfxView = view[VFX_VIEW_KEY] ?: return@submit
-                VfxMeshRenderer.render(list.meshes, vfxView)
-                VfxRibbonRenderer.render(list.ribbons, vfxView)
-                VfxQuadRenderer.render(list.quads, vfxView)
+                drawGeometry(list, vfxView)
             }
         }
-        if (list.glows && target != null) {
+        if (target != null && (list.glows || VfxGlow.pending(target))) {
             frame.submit(RenderPasses.GLOW) { view ->
                 val vfxView = view[VFX_VIEW_KEY] ?: return@submit
-                if (VfxGlow.begin(target)) {
-                    VfxMeshRenderer.renderGlow(vfxView)
-                    VfxRibbonRenderer.render(list.ribbons, vfxView, glow = true)
-                    VfxQuadRenderer.renderGlow(vfxView)
-                    VfxGlow.finish(target)
-                }
+                drawGlow(list, vfxView, target)
             }
         }
         if (includePost && target != null) submitPosts(frame, list, target)
@@ -90,14 +83,21 @@ object VfxFrameRenderer {
 
         VfxSkyRenderer.render(list.skies, view)
         DecalRenderer.render(list.decals, view)
+        drawGeometry(list, view)
+        if (list.glows || VfxGlow.pending(target)) drawGlow(list, view, target)
+    }
+
+    internal fun drawGeometry(list: VfxDrawList, view: VfxView) {
         VfxMeshRenderer.render(list.meshes, view)
         VfxRibbonRenderer.render(list.ribbons, view)
         VfxQuadRenderer.render(list.quads, view)
+    }
 
-        if (list.glows && VfxGlow.begin(target)) {
-            VfxMeshRenderer.renderGlow(view)
+    private fun drawGlow(list: VfxDrawList, view: VfxView, target: RenderTarget) {
+        if (VfxGlow.begin(target)) {
+            if (list.meshes.isNotEmpty()) VfxMeshRenderer.renderGlow(view)
             VfxRibbonRenderer.render(list.ribbons, view, glow = true)
-            VfxQuadRenderer.renderGlow(view)
+            if (list.quads.isNotEmpty()) VfxQuadRenderer.renderGlow(view)
             VfxGlow.finish(target)
         }
     }

@@ -13,7 +13,6 @@ import net.minecraft.resources.ResourceLocation
 import net.minecraft.server.packs.resources.ResourceProvider
 import org.lwjgl.opengl.GL33
 import ru.hollowhorizon.hollowengine.HollowEngine
-import ru.hollowhorizon.hollowengine.bridge.mixins.client.ShaderInstanceAccessor
 import ru.hollowhorizon.hollowengine.client.models.internal.manager.HollowModelManager
 import ru.hollowhorizon.hollowengine.client.models.internal.ModelTexture
 import ru.hollowhorizon.hollowengine.client.render.SceneTextureCopy
@@ -27,6 +26,8 @@ import ru.hollowhorizon.hollowengine.client.vfx.render.VfxShaders.surface
 import ru.hollowhorizon.hollowengine.common.events.ClientOnly
 import ru.hollowhorizon.hollowengine.common.events.SubscribeEvent
 import ru.hollowhorizon.hollowengine.common.vfx.VfxMaterialSpec
+import ru.hollowhorizon.hollowengine.common.vfx.VfxLighting
+import ru.hollowhorizon.hollowengine.common.models.MaterialBlend
 
 /**
  * The blend, depth and culling state a batch of surfaces is drawn with.
@@ -116,14 +117,12 @@ internal object VfxMaterialStates {
     }
 }
 
-/**
- * How much a material glows: what the effect set, or once for a material graph that has an emission
- * when the effect set nothing, since the emission is there to glow.
- */
-internal fun VfxMaterialSpec.effectiveGlow(): Float = when {
-    glow > 0f -> glow
-    VfxGraphMaterials.emits(shader) -> 1f
-    else -> 0f
+/** Only the standalone blur needs to decide whether to draw the surface again. */
+internal fun VfxMaterialSpec.needsGlow(uniforms: VfxUniformValues?): Boolean {
+    if (blend == MaterialBlend.MULTIPLY) return false
+    val location = shader ?: return glow > 0f
+    if (!VfxGraphMaterials.isGraph(location)) return glow > 0f && VfxShaderDeclarations.of(location)?.drawsGlow == true
+    return glow > 0f || VfxGraphMaterials.emits(location, uniforms)
 }
 
 /**
@@ -226,16 +225,10 @@ internal fun VfxMaterialSpec.sceneMask(): Int {
 /** Scene attachments are shared by all surfaces. Each post reads the result of the previous pass. */
 object VfxSceneTextures {
     private val snapshot get() = WorldViews.current.sceneTextures
-    internal val colorTexture: Int get() = snapshot.colorTexture
 
     internal fun prepare(source: RenderTarget, mask: Int) {
         val available = if (source.depthTextureId > 0) mask else mask and GL33.GL_COLOR_BUFFER_BIT
         snapshot.capture(source, available)
-    }
-
-    internal fun preparePost(source: RenderTarget, shader: ShaderInstance, graph: Boolean): Boolean {
-        val mask = sceneSamplerMask((shader as ShaderInstanceAccessor).samplerNames(), graph)
-        return snapshot.capture(source, mask)
     }
 
     fun capture(source: RenderTarget) {
@@ -248,6 +241,13 @@ object VfxSceneTextures {
         shader.setSampler("SceneDepth", copy.depthTexture)
         if (copy.width > 0) shader.safeGetUniform("ScreenSize").set(copy.width.toFloat(), copy.height.toFloat())
     }
+}
+
+internal fun VfxView.bindLighting(shader: ShaderInstance, key: VfxBatchKey) {
+    val cutoff = key.alphaCutoff ?: key.shader?.takeIf(VfxGraphMaterials::isGraph)?.let { ShaderMaterials.read(it)?.state?.alphaCutoff }
+    shader.safeGetUniform("AlphaCutoff").set(cutoff ?: 0.5f, cutoff ?: 0.01f)
+    shader.safeGetUniform("HdrTarget").set(if (hdr) 1f else 0f)
+    shader.safeGetUniform("WorldLit").set(if (key.lighting == VfxLighting.WORLD) 1f else 0f)
 }
 
 /**

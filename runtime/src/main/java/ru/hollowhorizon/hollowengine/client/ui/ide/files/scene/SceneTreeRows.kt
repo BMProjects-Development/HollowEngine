@@ -16,10 +16,9 @@ import java.util.UUID
 
 internal fun visibleTreeComponents(node: SceneObject, isRoot: Boolean): List<Map.Entry<UUID, Any>> {
     val settingsId = if (isRoot) null else VfxBranch.settingsBinding(node)
-    val vfxMeshId = if (settingsId == null) null else VfxBranch.renderedMeshBinding(node)
     val inline = node.isUiNode()
     return node.components.entries.filterNot { (id, value) ->
-        inline && value.isUiComponent() || value.hasComponentType<ModelArmature>() || id == settingsId || id == vfxMeshId ||
+        inline && value.isUiComponent() || value.hasComponentType<ModelArmature>() || id == settingsId ||
             ComponentRegistry.typeOf(value)?.codec?.descriptor?.let(ComponentLabels::isHidden) == true
     }
 }

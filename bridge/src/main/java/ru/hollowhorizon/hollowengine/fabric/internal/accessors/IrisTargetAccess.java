@@ -28,6 +28,10 @@ public interface IrisTargetAccess {
         void hollowengine$refreshSize(RenderTargets targets);
     }
 
+    interface CompositePass {
+        String hollowengine$programName();
+    }
+
     interface FinalPass {
         void hollowengine$refreshTargets(RenderTargets targets, int output, int version);
     }

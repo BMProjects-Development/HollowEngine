@@ -107,8 +107,8 @@ class ShaderGraphAssetsTest {
     }
 
     @Test
-    fun `particle templates reject model data before program construction`() {
+    fun `particle templates accept unlit and principled surfaces`() {
         assertTrue(VfxGraphMaterials.accepts(ShaderGraphCompiler.compile(ShaderNodeLibrary.defaultSurface())))
-        assertFalse(VfxGraphMaterials.accepts(ShaderGraphCompiler.compile(ShaderNodeLibrary.defaultPbr())))
+        assertTrue(VfxGraphMaterials.accepts(ShaderGraphCompiler.compile(ShaderNodeLibrary.defaultPbr())))
     }
 }

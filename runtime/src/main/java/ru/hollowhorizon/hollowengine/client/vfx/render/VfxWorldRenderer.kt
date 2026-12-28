@@ -61,8 +61,10 @@ internal class WorldEffects(private val worldView: WorldView) : AutoCloseable {
     private val activePasses = RenderFrame(isPreview = false)
     private val posts = mutableListOf<VfxPostDraw>()
     private var buffers: ViewBuffers? = null
+    private val hdrTarget = VfxHdrTarget()
 
     override fun close() {
+        hdrTarget.close()
         buffers?.close()
         buffers = null
         deferred = false
@@ -96,10 +98,32 @@ internal class WorldEffects(private val worldView: WorldView) : AutoCloseable {
     }
 
     private fun drawSurfaces(view: RenderView) {
+        VfxFrameRenderer.submitPasses(activePasses, frame, view.target, includePost = false)
         val surfaces: (RenderPass) -> Boolean = { it.order < RenderPasses.POST.order }
         val mask = if (activePasses.requiresSceneCopy(filter = surfaces)) SceneTextureCopy.BOTH else frame.requiredSceneMask()
         VfxSceneTextures.prepare(checkNotNull(view.target), mask)
         activePasses.execute(view, surfaces)
+    }
+
+    /** Earlier commands and custom programs form an ordering boundary. Keep such batches together. */
+    fun beforeBloom(color: Int, width: Int, height: Int, suspendQuad: (() -> Unit) -> Unit) {
+        if (!deferred || !frame.hasSurfaces) return
+        val render = frameView ?: return
+        val target = render.target ?: return
+        val view = render[VFX_VIEW_KEY] ?: return
+        if (target.width != width || target.height != height || target.depthTextureId <= 0) return
+        if (activePasses.activePasses { it.order <= RenderPasses.SURFACE.order }.isNotEmpty()) return
+        if (!frame.supportsHdr()) return
+        suspendQuad {
+            hdrTarget.draw(color, target, frame.requiredSceneMask()) {
+                val hdrView = VfxView(view.modelView, view.projection, view.right, view.up, view.eye, view.time,
+                    view.decalGround, hdr = true)
+                VfxFrameRenderer.drawGeometry(frame, hdrView)
+                frame.meshes.clear()
+                frame.ribbons.clear()
+                frame.quads.clear()
+            }
+        }
     }
 
     /** The shader pack has written its final image; the surfaces that waited for it go on top. */
@@ -152,13 +176,13 @@ internal class WorldEffects(private val worldView: WorldView) : AutoCloseable {
             playback.collectInWorld(frame, placeInWorld(playback, levelPose, camera.x, camera.y, camera.z), camera)
         }
         boundEntries.forEach { entry -> entry.behavior.collectInWorld(frame, entry.placement, camera) }
-        if (frame.isEmpty && activePasses.isEmpty) return
+        val main = Minecraft.getInstance().mainRenderTarget
+        if (frame.isEmpty && activePasses.isEmpty && !VfxGlow.pending(main)) return
 
         val time = RenderSystem.getShaderGameTime() * SECONDS_PER_DAY
         val modelView = Matrix4f(RenderSystem.getModelViewMatrix())
         val projection = Matrix4f(RenderSystem.getProjectionMatrix())
         val vfxView = VfxView.ofCamera(modelView, projection, time, DecalGround.world(camera))
-        val main = Minecraft.getInstance().mainRenderTarget
         val immediate = buffers ?: ViewBuffers().also { buffers = it }
         val view = RenderView(
             modelView = modelView,
@@ -167,7 +191,6 @@ internal class WorldEffects(private val worldView: WorldView) : AutoCloseable {
             isPreview = false,
             target = main,
         ).with(VFX_VIEW_KEY, vfxView).with(VIEW_BUFFERS, immediate.source)
-        VfxFrameRenderer.submitPasses(activePasses, frame, main, includePost = false)
         frameView = view
         val depthWrite = GL33.glGetBoolean(GL33.GL_DEPTH_WRITEMASK)
         try {

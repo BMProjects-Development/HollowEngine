@@ -278,12 +278,12 @@ class VfxNativeAuthoringTest {
                 SceneFieldSync().baseline(root).applyTo(replica)
                 val actual = assertNotNull(replicaScene.resolve(placed.address))
                 assertEquals(
-                    SceneComponentData.encode(assertNotNull(VfxBranch.surfaceSpec(assertNotNull(placed.findNamed("plane")))), true),
-                    SceneComponentData.encode(assertNotNull(VfxBranch.surfaceSpec(assertNotNull(actual.findNamed("plane")))), true),
+                    SceneComponentData.encode(assertNotNull(VfxBranch.settings(assertNotNull(placed.findNamed("plane")))), true),
+                    SceneComponentData.encode(assertNotNull(VfxBranch.settings(assertNotNull(actual.findNamed("plane")))), true),
                 )
                 assertEquals(
-                    SceneComponentData.encode(assertNotNull(VfxBranch.surfaceSpec(assertNotNull(placed.findNamed("emitter")))), true),
-                    SceneComponentData.encode(assertNotNull(VfxBranch.surfaceSpec(assertNotNull(actual.findNamed("emitter")))), true),
+                    SceneComponentData.encode(assertNotNull(VfxBranch.settings(assertNotNull(placed.findNamed("emitter")))), true),
+                    SceneComponentData.encode(assertNotNull(VfxBranch.settings(assertNotNull(actual.findNamed("emitter")))), true),
                 )
             }
         }
@@ -344,7 +344,7 @@ class VfxNativeAuthoringTest {
                 node.name,
                 node.enabled,
                 VfxBranch.nodeTransform(node),
-                VfxBranch.surfaceSpec(node)?.let { SceneComponentData.encode(it, enabled = true) },
+                VfxBranch.settings(node)?.let { SceneComponentData.encode(it, enabled = true) },
                 node.children.map(::describe),
             )
             listOf(
@@ -388,7 +388,7 @@ class VfxNativeAuthoringTest {
 
             assertNull(VfxBranch.settings(plain))
             assertNull(VfxBranch.settings(group))
-            assertIs<VfxPlaneSpec>(VfxBranch.surfaceSpec(surface))
+            assertIs<VfxPlaneSpec>(VfxBranch.settings(surface))
         }
     }
 

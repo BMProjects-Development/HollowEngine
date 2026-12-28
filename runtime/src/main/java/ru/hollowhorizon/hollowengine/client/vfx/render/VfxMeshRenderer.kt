@@ -15,7 +15,6 @@ import ru.hollowhorizon.hollowengine.client.models.internal.rendering.Procedural
 import ru.hollowhorizon.hollowengine.client.models.internal.utils.VboWrapper
 import ru.hollowhorizon.hollowengine.client.vfx.VfxParticleLook
 import ru.hollowhorizon.hollowengine.common.models.MeshGeometry
-import ru.hollowhorizon.hollowengine.common.registry.ModShaders
 import ru.hollowhorizon.hollowengine.common.vfx.VfxLighting
 import java.nio.FloatBuffer
 
@@ -84,7 +83,7 @@ object VfxMeshRenderer {
 
     /** Draws the glow of the batches that have one, out of the instances [render] uploaded this frame. */
     fun renderGlow(view: VfxView) {
-        val glowing = drawn.filter { it.key.glow > 0f }
+        val glowing = drawn.filter { batch -> batch.draws.any { it.material.needsGlow(it.uniforms) } }
         if (glowing.isNotEmpty()) drawInstanced(glowing, view, glow = true)
     }
 
@@ -221,7 +220,7 @@ object VfxMeshRenderer {
     }
 
     private fun drawInstanced(order: List<Batch>, view: VfxView, glow: Boolean) {
-        val engine = ModShaders.VFX_MESH ?: return
+        val engine = VfxGraphMaterials.engine(VfxSurface.MESH) ?: return
         val previousVao = GL33.glGetInteger(GL33.GL_VERTEX_ARRAY_BINDING)
         val previousBuffer = GL33.glGetInteger(GL33.GL_ARRAY_BUFFER_BINDING)
         try {
@@ -239,6 +238,7 @@ object VfxMeshRenderer {
                 shader.safeGetUniform("BlendMode").set(VfxQuadPacker.blendMode(batch.draws.first().material.blend))
                 shader.safeGetUniform("Softness").set(batch.key.softness)
                 shader.safeGetUniform("Glow").set(batch.key.glow)
+                view.bindLighting(shader, batch.key)
                 shader.safeGetUniform("GlowPass").set(if (glow) 1f else 0f)
                 if (shader !== engine) batch.draws.first().uniforms?.apply(shader)
                 shader.apply()

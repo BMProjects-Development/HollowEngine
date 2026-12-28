@@ -9,10 +9,9 @@ import ru.hollowhorizon.hollowengine.api.Syncable
 import ru.hollowhorizon.hollowengine.common.animation.AnimCurve
 import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorIcon
 import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorName
-import ru.hollowhorizon.hollowengine.common.models.BuiltInMeshIds
 import ru.hollowhorizon.hollowengine.common.models.MaterialBlend
 import ru.hollowhorizon.hollowengine.common.models.Mesh
-import ru.hollowhorizon.hollowengine.common.models.MeshGeometry
+import ru.hollowhorizon.hollowengine.common.scene.FormerComponentId
 import ru.hollowhorizon.hollowengine.common.scene.SceneAddress
 import ru.hollowhorizon.hollowengine.common.scene.SceneObject
 import ru.hollowhorizon.hollowengine.common.scene.edited
@@ -75,64 +74,21 @@ class VfxPlaneSpec(
     override fun expressions() = super.expressions() + particle.expressions()
 }
 
-/** A built-in mesh, one block across before its size or scale, with normals and texture coordinates. */
-abstract class VfxMeshSpec : VfxSurfaceSpec(), VfxParticleRendererSpec {
-    /** Turns the mesh along the way the particle travels, on top of its own rotation. */
-    abstract var alignToVelocity: Boolean
-
-    abstract val geometry: MeshGeometry
-
-    override fun expressions() = super.expressions() + particle.expressions()
-}
-
+/** Emits instances of the node's Mesh. Geometry and tessellation belong to Mesh alone. */
 @Registerable
 @Syncable
-@EditorName("hollowengine.gui.vfx.node_cube")
+@EditorName("hollowengine.gui.vfx.node_mesh")
 @EditorIcon("hollowengine:textures/gui/icons/vfx/node_cube.svg")
-@SerialName("hollowengine:vfx/cube")
-@EditorCategory("hollowengine.gui.component_categories.shapes")
-class VfxCubeSpec(
+@SerialName("hollowengine:vfx/mesh")
+@FormerComponentId("hollowengine:vfx/cube", "hollowengine:vfx/sphere", "hollowengine:vfx/cylinder")
+@EditorCategory("hollowengine.gui.component_categories.effects")
+class VfxMeshSpec(
     override var material: VfxMaterialSpec = VfxMaterialSpec(texture = WHITE_TEXTURE),
     override var tint: VfxColorValue = VfxColorValue.WHITE,
-    override var alignToVelocity: Boolean = false,
+    var alignToVelocity: Boolean = false,
     override var particle: VfxAppearance = VfxAppearance(),
-) : VfxMeshSpec() {
-    override val geometry get() = MeshGeometry.of(BuiltInMeshIds.CUBE)
-}
-
-@Registerable
-@Syncable
-@EditorName("hollowengine.gui.vfx.node_sphere")
-@EditorIcon("hollowengine:textures/gui/icons/vfx/node_sphere.svg")
-@SerialName("hollowengine:vfx/sphere")
-@EditorCategory("hollowengine.gui.component_categories.shapes")
-class VfxSphereSpec(
-    override var material: VfxMaterialSpec = VfxMaterialSpec(texture = WHITE_TEXTURE),
-    override var tint: VfxColorValue = VfxColorValue.WHITE,
-    override var alignToVelocity: Boolean = false,
-    /** Slices around the vertical axis; half as many rings go from pole to pole. */
-    var segments: Int = 24,
-    override var particle: VfxAppearance = VfxAppearance(),
-) : VfxMeshSpec() {
-    override val geometry get() = MeshGeometry.of(BuiltInMeshIds.SPHERE, segments)
-}
-
-@Registerable
-@Syncable
-@EditorName("hollowengine.gui.vfx.node_cylinder")
-@EditorIcon("hollowengine:textures/gui/icons/vfx/node_cylinder.svg")
-@SerialName("hollowengine:vfx/cylinder")
-@EditorCategory("hollowengine.gui.component_categories.shapes")
-class VfxCylinderSpec(
-    override var material: VfxMaterialSpec = VfxMaterialSpec(texture = WHITE_TEXTURE),
-    override var tint: VfxColorValue = VfxColorValue.WHITE,
-    override var alignToVelocity: Boolean = false,
-    var segments: Int = 24,
-    /** Whether the ends are closed; an open tube is what shockwaves and portals are made of. */
-    var caps: Boolean = true,
-    override var particle: VfxAppearance = VfxAppearance(),
-) : VfxMeshSpec() {
-    override val geometry get() = MeshGeometry.of(BuiltInMeshIds.CYLINDER, segments, caps)
+) : VfxSurfaceSpec(), VfxParticleRendererSpec {
+    override fun expressions() = super.expressions() + particle.expressions()
 }
 
 /** A model in its bind pose, drawn through the model renderer with its own materials. */

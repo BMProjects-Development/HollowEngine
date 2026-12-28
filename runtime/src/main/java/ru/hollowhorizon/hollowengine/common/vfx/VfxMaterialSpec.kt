@@ -50,6 +50,7 @@ data class VfxMaterialSpec(
     val cull: Boolean = false,
     val depthTest: Boolean = true,
     val depthWrite: Boolean = false,
+    val alphaCutoff: Float? = null,
     val uv: VfxUvRect = VfxUvRect.FULL,
     val softness: Float = 0f,
     val glow: Float = 0f,

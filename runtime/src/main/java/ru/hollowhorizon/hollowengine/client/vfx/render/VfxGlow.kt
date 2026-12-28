@@ -6,10 +6,13 @@ import com.mojang.blaze3d.systems.RenderSystem
 import com.mojang.blaze3d.vertex.DefaultVertexFormat
 import com.mojang.blaze3d.vertex.VertexFormat
 import net.minecraft.client.renderer.ShaderInstance
+import net.minecraft.client.Minecraft
+import ru.hollowhorizon.hollowengine.client.handlers.TickHandler
 import org.joml.Matrix4f
 import org.joml.Vector3f
 import org.lwjgl.opengl.GL33
 import ru.hollowhorizon.hollowengine.HollowEngine
+import ru.hollowhorizon.hollowengine.client.render.FrameStorage
 import ru.hollowhorizon.hollowengine.client.render.plainUnpack
 import ru.hollowhorizon.hollowengine.client.shadergraph.drawScreenQuad
 import ru.hollowhorizon.hollowengine.client.vfx.render.VfxGlow.begin
@@ -39,6 +42,61 @@ object VfxGlow {
     }
 
     private var current: GlowChain? = null
+    private val sceneAndGlow = intArrayOf(GL33.GL_COLOR_ATTACHMENT0, GL33.GL_COLOR_ATTACHMENT1)
+
+    private var collecting = false
+    private var maskEnabled = false
+
+    internal fun selectModelOutput(enabled: Boolean) {
+        if (!collecting || enabled == maskEnabled) return
+        if (enabled) GL33.glDrawBuffers(sceneAndGlow) else GL33.glDrawBuffer(GL33.GL_COLOR_ATTACHMENT0)
+        maskEnabled = enabled
+    }
+
+    private fun key(frame: RenderTarget) = frame.width.toLong() shl 32 or frame.height.toLong()
+
+    private fun chain(frame: RenderTarget): GlowChain {
+        val size = key(frame)
+        val chain = chains.getOrPut(size) { GlowChain(size, frame.width, frame.height) }
+        chain.storage.touch()
+        return chain
+    }
+
+    internal fun pending(frame: RenderTarget): Boolean = chains[key(frame)]?.pending(frame) == true
+
+    /** The vanilla material shader writes the mask alongside color, using the same coverage and depth. */
+    internal fun collectModels(draw: () -> Unit) {
+        val frame = Minecraft.getInstance().mainRenderTarget
+        val target = GL33.GL_DRAW_FRAMEBUFFER
+        val extra = GL33.GL_COLOR_ATTACHMENT1
+        if (frame.frameBufferId <= 0 || GL33.glGetInteger(GL33.GL_DRAW_FRAMEBUFFER_BINDING) != frame.frameBufferId ||
+            GL33.glGetInteger(GL33.GL_DRAW_BUFFER0) != GL33.GL_COLOR_ATTACHMENT0 ||
+            GL33.glGetFramebufferAttachmentParameteri(target, extra, GL33.GL_FRAMEBUFFER_ATTACHMENT_OBJECT_TYPE) != GL33.GL_NONE
+        ) return draw()
+        val read = GL33.glGetInteger(GL33.GL_READ_FRAMEBUFFER_BINDING)
+        val chain = try {
+            chain(frame)
+        } finally {
+            GlStateManager._glBindFramebuffer(GL33.GL_FRAMEBUFFER, frame.frameBufferId)
+            GlStateManager._glBindFramebuffer(GL33.GL_READ_FRAMEBUFFER, read)
+        }
+        GL33.glFramebufferTexture2D(target, extra, GL33.GL_TEXTURE_2D, chain.base.texture, 0)
+        try {
+            if (GL33.glCheckFramebufferStatus(target) == GL33.GL_FRAMEBUFFER_COMPLETE) {
+                collecting = true
+                selectModelOutput(true)
+                if (!chain.pending(frame)) GL33.glClearBufferfv(GL33.GL_COLOR, 1, transparent)
+                chain.mark(frame)
+            }
+            draw()
+        } finally {
+            GlStateManager._glBindFramebuffer(target, frame.frameBufferId)
+            selectModelOutput(false)
+            collecting = false
+            GL33.glFramebufferTexture2D(target, extra, GL33.GL_TEXTURE_2D, 0, 0)
+        }
+    }
+
     private var warned = false
 
     internal fun clear() {
@@ -53,9 +111,7 @@ object VfxGlow {
      */
     fun begin(frame: RenderTarget): Boolean {
         if (frame.depthTextureId <= 0 || frame.width <= 0 || frame.height <= 0) return false
-        val chain = chains.getOrPut(frame.width.toLong() shl 32 or frame.height.toLong()) {
-            GlowChain(frame.width, frame.height)
-        }
+        val chain = chain(frame)
         chain.base.bind()
         GL33.glFramebufferTexture2D(
             GL33.GL_FRAMEBUFFER, GL33.GL_DEPTH_ATTACHMENT, GL33.GL_TEXTURE_2D, frame.depthTextureId, 0,
@@ -67,7 +123,8 @@ object VfxGlow {
             frame.bindWrite(true)
             return false
         }
-        GL33.glClearBufferfv(GL33.GL_COLOR, 0, transparent)
+        if (!chain.pending(frame)) GL33.glClearBufferfv(GL33.GL_COLOR, 0, transparent)
+        chain.consume()
         current = chain
         return true
     }
@@ -134,20 +191,43 @@ object VfxGlow {
         GL33.glFramebufferTexture2D(GL33.GL_FRAMEBUFFER, GL33.GL_DEPTH_ATTACHMENT, GL33.GL_TEXTURE_2D, 0, 0)
     }
 
+    internal fun <T> levels(width: Int, height: Int, allocate: (Int, Int) -> T): List<T> = buildList {
+        var w = width
+        var h = height
+        repeat(MAX_LEVELS) {
+            w /= 2
+            h /= 2
+            if (w < MIN_LEVEL_SIZE || h < MIN_LEVEL_SIZE) return@buildList
+            add(allocate(w, h))
+        }
+    }
+
     /** The full-size surface and the halving levels under it, for one size of frame. */
-    private class GlowChain(width: Int, height: Int) {
-        val base = GlowSurface(width, height)
-        val levels: List<GlowSurface> = buildList {
-            var levelWidth = width / 2
-            var levelHeight = height / 2
-            while (size < MAX_LEVELS && levelWidth >= MIN_LEVEL_SIZE && levelHeight >= MIN_LEVEL_SIZE) {
-                add(GlowSurface(levelWidth, levelHeight))
-                levelWidth /= 2
-                levelHeight /= 2
-            }
+    private class GlowChain(cacheKey: Long, width: Int, height: Int) {
+        private var stamp = -1L
+        private var target = 0
+
+        fun mark(frame: RenderTarget) {
+            stamp = TickHandler.renderFrame
+            target = frame.colorTextureId
         }
 
+        fun pending(frame: RenderTarget) = stamp == TickHandler.renderFrame && target == frame.colorTextureId
+        fun consume() { stamp = -1L }
+
+        val storage = FrameStorage.Entry {
+            chains.remove(cacheKey)
+            release()
+        }
+        val base = GlowSurface(width, height)
+        val levels = VfxGlow.levels(width, height, ::GlowSurface)
+
         fun delete() {
+            storage.forget()
+            release()
+        }
+
+        private fun release() {
             base.delete()
             levels.forEach(GlowSurface::delete)
         }

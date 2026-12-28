@@ -1,6 +1,7 @@
 package ru.hollowhorizon.hollowengine.client.shadergraph
 
 import ru.hollowhorizon.hollowengine.client.render.shaderpatch.shaderSource
+import ru.hollowhorizon.hollowengine.client.render.shaderpatch.pbr.EffectSurface
 
 /** The two stages of a compiled graph, ready for a shader program. */
 class ShaderGraphSources(val vertex: String, val fragment: String)
@@ -28,8 +29,7 @@ class ShaderGraphTemplate(
  */
 object ShaderGraphTemplates {
     private const val ROOT = "graph/"
-    private val particleBase = setOf(ShaderInput.BASE_COLOR, ShaderInput.BASE_ALPHA)
-    internal val particleInputs = ShaderTarget.SURFACE.inputs - baseSurfaceInputs.values.toSet() + particleBase + ShaderInput.BASE_CUTOFF
+    internal val particleInputs = ShaderTarget.SURFACE.inputs
 
     /** Particle quads, drawn with the instance attributes of the engine particle program. */
     val PARTICLE = ShaderGraphTemplate(
@@ -75,7 +75,9 @@ object ShaderGraphTemplates {
     )
 
     /** [code] of a surface graph put into [template]. */
-    fun surface(code: ShaderGraphCode, template: ShaderGraphTemplate): ShaderGraphSources {
+    fun surface(
+        code: ShaderGraphCode, template: ShaderGraphTemplate, properties: List<ShaderGraphProperty> = code.properties,
+    ): ShaderGraphSources {
         val vertexSource = requireNotNull(template.vertexSource) { "${template.name} has no vertex stage" }
         val vertex = buildString {
             appendLine(code.vertex.text)
@@ -83,24 +85,12 @@ object ShaderGraphTemplates {
                 append("sg_out_vertex_offset = ${code.outputs.getValue(SurfaceOutputs.VERTEX_OFFSET)};")
             }
         }
-        val fragment = buildString {
-            if (code.inputs.any { it in particleBase }) {
-                appendLine("vec4 sg_baseSample = texture(Sampler0, sg_texture_uv) * sg_color;")
-                appendLine("vec3 sg_baseColor = sg_baseSample.rgb;")
-                appendLine("float sg_baseAlpha = sg_baseSample.a;")
-            }
-            appendLine(code.fragment.text)
-            appendLine("sg_out_color = ${code.outputs.getValue(SurfaceOutputs.COLOR)};")
-            appendLine("sg_out_alpha = ${code.outputs.getValue(SurfaceOutputs.ALPHA)};")
-            if (!code.inheritsCutoff) appendLine("sg_out_alpha_clip = ${code.outputs.getValue(SurfaceOutputs.ALPHA_CLIP)};")
-            if (SurfaceOutputs.EMISSION in code.linkedOutputs) {
-                appendLine("sg_out_emission = ${code.outputs.getValue(SurfaceOutputs.EMISSION)};")
-                append("sg_has_emission = true;")
-            }
-        }
+        val lit = code.shading == ShaderNodeLibrary.PRINCIPLED
+        val vertexTemplate = vertexSource.replace("//#lighting", if (lit) "effectLight = light.rgb;" else "sg_color *= light;")
         return ShaderGraphSources(
-            vertex = fill(vertexSource, code.properties, code.vertexLibraries, "//#vertex" to vertex),
-            fragment = fill(template.fragmentSource, code.properties, code.fragmentLibraries, "//#fragment" to fragment),
+            vertex = fill(vertexTemplate, properties, code.vertexLibraries, "//#vertex" to vertex),
+            fragment = fill(template.fragmentSource, properties, code.fragmentLibraries,
+                "//#fragment" to EffectSurface.fragment(code, properties), module = EffectSurface.module(lit)),
         )
     }
 

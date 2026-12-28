@@ -2,7 +2,6 @@ package ru.hollowhorizon.hollowengine.client.ui.ide.files.vfx
 
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.HollowIdePrefabDocument
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.scene.SceneBranchCopy
-import ru.hollowhorizon.hollowengine.common.models.Mesh
 import ru.hollowhorizon.hollowengine.common.scene.*
 import ru.hollowhorizon.hollowengine.common.utils.math.TrsTransformF
 import ru.hollowhorizon.hollowengine.common.utils.math.eulerRotationXyz
@@ -37,12 +36,6 @@ internal fun HollowIdePrefabDocument.applyNodeSpec(target: SceneObject, spec: Co
     val before = target.component(id) as? ComponentConfig ?: return
     if (before.sameFields(spec)) return
     check(setComponent(target, id, spec, target.componentEnabled(id)))
-    val source = VfxBranch.meshSource(spec) ?: return
-    if (VfxBranch.meshSource(before) == source) return
-    val meshId = VfxBranch.meshBinding(target)
-    val mesh = meshId?.let(target::component) as? ComponentConfig ?: ComponentConfig.of<Mesh>()
-    check(setComponent(target, meshId ?: VfxBranch.meshId, mesh.with(Mesh::source, source),
-        meshId?.let(target::componentEnabled) ?: true))
 }
 
 /** Move each authored branch together with its dependent operations. */

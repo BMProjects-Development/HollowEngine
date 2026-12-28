@@ -404,8 +404,7 @@ class VfxFormatTests {
 
         val field = core.create("Field")
         val fieldSettingsId = UUID.randomUUID()
-        val fieldSpec = VfxSphereSpec(
-            segments = 32,
+        val fieldSpec = VfxMeshSpec(
             material = VfxMaterialSpec(
                 shader = "hollowengine:vfx/force_field",
                 uniforms = listOf(
@@ -417,7 +416,7 @@ class VfxFormatTests {
             ),
         )
         field.attach(fieldSpec, id = fieldSettingsId)
-        VfxBranch.mesh(fieldSpec)?.let { field.attach(it, id = VfxBranch.meshId) }
+        field.attach(Mesh(BuiltInMeshIds.SPHERE, segments = 32), id = VfxBranch.meshId)
 
         val smoke = root.create("Smoke")
         smoke.attach(

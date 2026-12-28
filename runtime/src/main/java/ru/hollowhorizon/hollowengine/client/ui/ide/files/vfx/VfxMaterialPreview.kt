@@ -1,6 +1,7 @@
 package ru.hollowhorizon.hollowengine.client.ui.ide.files.vfx
 
 import ru.hollowhorizon.hollowengine.common.scene.*
+import ru.hollowhorizon.hollowengine.common.models.MeshSource
 import androidx.compose.runtime.*
 import kotlinx.coroutines.isActive
 import ru.hollowhorizon.hollowengine.client.scene.ClientSceneContext
@@ -13,7 +14,7 @@ import ru.hollowhorizon.hollowengine.common.vfx.*
  * The material being edited on its own, turning slowly in an empty view.
  */
 @Composable
-internal fun VfxMaterialPreview(state: VfxInspectorState, surface: ComponentConfig) {
+internal fun VfxMaterialPreview(state: VfxInspectorState, surface: ComponentConfig, source: MeshSource.Procedural?) {
     val preview = state.materialPreview
     val previewScene = remember { Scene(ClientSceneContext(runsScripts = false)) }
     val previewRoot = remember(previewScene) {
@@ -26,12 +27,13 @@ internal fun VfxMaterialPreview(state: VfxInspectorState, surface: ComponentConf
     }
 
     val spec = remember(surface) { previewSpec(surface) }
-    LaunchedEffect(spec) {
+    LaunchedEffect(spec, source) {
         val target = previewRoot.children.firstOrNull() ?: return@LaunchedEffect
         val existingSpec = VfxBranch.settings(target)
         if (existingSpec != null && !spec.type.type.isInstance(existingSpec)) target.detach(VfxBranch.settingsId)
         if (!SceneComponentData.set(target, VfxBranch.settingsId, spec.encode(true), false)) return@LaunchedEffect
         val mesh = VfxBranch.mesh(VfxBranch.settings(target))
+        if (mesh != null && source != null) mesh.source = source
         val existingMesh = VfxBranch.meshBinding(target)
         when {
             mesh != null && existingMesh != null -> target.setComponent(existingMesh, mesh)

@@ -54,6 +54,7 @@ class ShaderGraphCode(
     /** Authored BSDF inputs, including values inherited from a connected surface. */
     val explicitFields: Set<String> = emptySet(),
     val scalarOutputs: Map<String, ShaderScalar> = emptyMap(),
+    val directInputs: Map<String, ShaderInput> = emptyMap(),
 ) {
     val inheritsCutoff: Boolean get() = "AlphaCutoff" !in explicitFields
 }
@@ -118,6 +119,7 @@ object ShaderGraphCompiler {
         val links = linkedSetOf<String>()
         val vertexPins = master?.let { resolved.kind(it).master?.vertexInputs }.orEmpty()
         val scalars = linkedMapOf<String, ShaderScalar>()
+        val directInputs = linkedMapOf<String, ShaderInput>()
         val outputs = buildMap {
             for ((key, value) in resolved.results()) {
                 if (requested != null && key !in requested) continue
@@ -128,6 +130,7 @@ object ShaderGraphCompiler {
                 if (value.type == ShaderType.BUNDLE || value.type == ShaderType.BSDF) continue
                 val stage = if (key in vertexPins) vertex else fragment
                 value.scalar?.let { scalars[key] = it }
+                value.source?.let { directInputs[key] = it }
                 put(key, value.code(stage))
             }
         }
@@ -137,7 +140,7 @@ object ShaderGraphCompiler {
             ShaderLibrary.ordered(vertex.libraries), ShaderLibrary.ordered(fragment.libraries),
             resolved.properties(vertex, fragment),
             ShaderStageCode(vertex.statements), ShaderStageCode(fragment.statements), outputs, links, used,
-            errors.distinct(), resolved.types(), shader?.shading, explicitFields, scalars,
+            errors.distinct(), resolved.types(), shader?.shading, explicitFields, scalars, directInputs,
         )
     }
 

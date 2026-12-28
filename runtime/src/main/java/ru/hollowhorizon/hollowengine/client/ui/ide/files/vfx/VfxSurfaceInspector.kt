@@ -1,16 +1,14 @@
 package ru.hollowhorizon.hollowengine.client.ui.ide.files.vfx
 
 import ru.hollowhorizon.hollowengine.common.scene.*
+import ru.hollowhorizon.hollowengine.common.models.MaterialRef
+import ru.hollowhorizon.hollowengine.common.models.Mesh
+import ru.hollowhorizon.hollowengine.common.models.MeshSource
 import androidx.compose.runtime.Composable
-import ru.hollowhorizon.hollowengine.client.shadergraph.ShaderTarget
 import ru.hollowhorizon.hollowengine.client.ui.*
 import ru.hollowhorizon.hollowengine.client.ui.inspector.*
-import ru.hollowhorizon.hollowengine.client.ui.layout.UiRect
-import ru.hollowhorizon.hollowengine.client.ui.style.UiPaint
 import ru.hollowhorizon.hollowengine.client.ui.widgets.NumberField
-import ru.hollowhorizon.hollowengine.client.ui.widgets.tooltipOnHover
 import ru.hollowhorizon.hollowengine.common.utils.Color
-import ru.hollowhorizon.hollowengine.common.models.MaterialBlend
 import ru.hollowhorizon.hollowengine.common.vfx.*
 
 internal val VfxModelExtensions: List<String> get() = EditorAssetRegistry.dotExtensionsOf("model")
@@ -80,20 +78,6 @@ internal fun MeshFields(document: VfxNodeEditing, state: VfxInspectorState, mesh
     Folding(state, "mesh", vfxText("section_mesh"), VfxIcons.MESH) {
         ToggleRow(vfxText("align_to_velocity"), mesh[VfxMeshSpec::alignToVelocity]) {
             document.replace(mesh.with(VfxMeshSpec::alignToVelocity, it))
-        }
-        when (mesh.type.type) {
-            VfxSphereSpec::class -> VfxIntRow(vfxText("segments"), mesh[VfxSphereSpec::segments], min = 4, max = 128) {
-                document.replace(mesh.with(VfxSphereSpec::segments, it))
-            }
-
-            VfxCylinderSpec::class -> {
-                VfxIntRow(vfxText("segments"), mesh[VfxCylinderSpec::segments], min = 3, max = 128) {
-                    document.replace(mesh.with(VfxCylinderSpec::segments, it))
-                }
-                ToggleRow(vfxText("caps"), mesh[VfxCylinderSpec::caps]) { document.replace(mesh.with(VfxCylinderSpec::caps, it)) }
-            }
-
-            else -> Unit
         }
     }
     MaterialFields(document, state, mesh)
@@ -194,25 +178,30 @@ private fun RibbonUvRows(mode: VfxRibbonUv, tileLength: Float, onMode: (VfxRibbo
     }
 }
 
-/**
- * Everything a surface is drawn with: the look of it first, then how it blends and meets the depth
- * buffer, then the shader of the author's with what that shader declares.
- */
 @Composable
 private fun MaterialFields(document: VfxNodeEditing, state: VfxInspectorState, surface: ComponentConfig) {
     val material = surface[VfxSurfaceSpec::material]
     fun update(next: VfxMaterialSpec) = document.replace(surface.with(VfxSurfaceSpec::material, next))
 
     Folding(state, "material", vfxText("section_material"), VfxIcons.MATERIAL) {
-        VfxMaterialPreview(state, surface)
-
-        VfxAssetRow(vfxText("texture"), material.texture, VfxTextureExtensions, id = "vfx-material-texture") {
-            update(material.copy(texture = it))
+        val owner = document.owner
+        val mesh = if (owner != null && (surface.isType<VfxPlaneSpec>() || surface.isType<VfxMeshSpec>())) {
+            VfxBranch.meshBinding(owner)?.let(owner::component)
+        } else null
+        val config = mesh as? ComponentConfig
+        val reference = (mesh as? Mesh)?.material ?: config?.get(Mesh::material)
+        if (reference != null && reference != MaterialRef.Default) {
+            Text(vfxText("mesh_material"), tags = listOf("insp-hint"))
+            VfxColorRow(vfxText("tint"), surface[VfxSurfaceSpec::tint], "tint", vfxText("tint_hint")) {
+                document.replace(surface.with(VfxSurfaceSpec::tint, it))
+            }
+        } else {
+            val source = (mesh as? Mesh)?.source ?: config?.get(Mesh::source)
+            VfxMaterialPreview(state, surface, source as? MeshSource.Procedural)
+            VfxMaterialEditor(document, surface)
         }
-        VfxColorRow(vfxText("tint"), surface[VfxSurfaceSpec::tint], "tint", vfxText("tint_hint")) {
-            document.replace(surface.with(VfxSurfaceSpec::tint, it))
-        }
-        BlendPicker(material.blend) { update(material.copy(blend = it)) }
+    }
+    Folding(state, "effect-settings", vfxText("effect_settings"), VfxIcons.MATERIAL) {
         VfxNumberRow(vfxText("glow"), material.glow, vfxText("glow_hint"), min = 0f, max = 64f) {
             update(material.copy(glow = it))
         }
@@ -226,33 +215,7 @@ private fun MaterialFields(document: VfxNodeEditing, state: VfxInspectorState, s
                 val lit = material.lighting != VfxLighting.WORLD
                 update(material.copy(lighting = if (lit) VfxLighting.WORLD else VfxLighting.UNLIT))
             }
-            Pill(vfxText("depth_test"), material.depthTest, id = "vfx-material-depth-test") {
-                update(material.copy(depthTest = !material.depthTest))
-            }
-            Pill(vfxText("depth_write"), material.depthWrite, id = "vfx-material-depth-write") {
-                update(material.copy(depthWrite = !material.depthWrite))
-            }
-            Pill(vfxText("cull"), material.cull, id = "vfx-material-cull") {
-                update(material.copy(cull = !material.cull))
-            }
         }
-
-        val attributes = when {
-            surface.isType<VfxMeshSpec>() -> "shader_mesh_hint"
-            surface.isType<VfxPlaneSpec>() -> "shader_plane_hint"
-            else -> "shader_ribbon_hint"
-        }
-        VfxShaderRow(material.shader, vfxText(attributes), "vfx-material-shader", graphs = ShaderTarget.SURFACE) { shader ->
-            update(material.copy(shader = shader, uniforms = alignUniforms(shader, material.uniforms)))
-        }
-        VfxShaderFields(
-            material.shader,
-            material.uniforms,
-            material.samplers,
-            uniformFieldPrefix = "material.uniforms",
-            onUniforms = { update(material.copy(uniforms = it)) },
-            onSamplers = { update(material.copy(samplers = it)) },
-        )
     }
 }
 
@@ -278,67 +241,4 @@ private fun UvNumber(axis: String, value: Float, onChange: (Float) -> Unit) {
     }
 }
 
-@Composable
-private fun BlendPicker(current: MaterialBlend, onChange: (MaterialBlend) -> Unit) {
-    Row(modifier = Modifier.size(100.percent).gap(3.px).alignItems(vertical = UiAlign.CENTER)) {
-        VfxFieldLabel(vfxText("blend"))
-        MaterialBlend.entries.forEach { blend ->
-            val selected = blend == current
-            Box(
-                id = "vfx-blend-${blend.name.lowercase()}",
-                modifier = Modifier.size(0.px, 16.px).grow(1f).input(hoverable = true, clickable = true)
-                    .cursor(UiCursorShape.HAND)
-                    .tooltipOnHover(vfxText("blend_${blend.name.lowercase()}") + ": " + vfxText("blend_${blend.name.lowercase()}_hint"))
-                    .onClick { event ->
-                        onChange(blend)
-                        event.consume()
-                    }.drawBehind(key = blend to selected) {
-                        drawBlendPreview(blend, size.width, size.height, selected)
-                    },
-            )
-        }
-    }
-}
-
-private fun UiCanvasDrawScope.drawBlendPreview(blend: MaterialBlend, width: Float, height: Float, selected: Boolean) {
-    val half = width / 2f
-    drawRect(UiRect(0f, 0f, width, height), UiPaint.Color(DarkGround), radius = 3f)
-    drawRect(UiRect(half, 0f, width - half, height), UiPaint.Color(LightGround))
-
-    val inset = height * 0.22f
-    val left = UiRect(width * 0.2f, inset, half - width * 0.2f, height - inset * 2f)
-    val right = UiRect(half, inset, half - width * 0.2f, height - inset * 2f)
-    drawRect(left, UiPaint.Color(blended(blend, DarkGround)))
-    drawRect(right, UiPaint.Color(blended(blend, LightGround)))
-
-    val border = if (selected) SelectedBorder else IdleBorder
-    val thickness = if (selected) 1.5f else 1f
-    drawRect(UiRect(0f, 0f, width, thickness), UiPaint.Color(border))
-    drawRect(UiRect(0f, height - thickness, width, thickness), UiPaint.Color(border))
-    drawRect(UiRect(0f, 0f, thickness, height), UiPaint.Color(border))
-    drawRect(UiRect(width - thickness, 0f, thickness, height), UiPaint.Color(border))
-}
-
-/** What the sample particle leaves on [ground], worked out the way the blend state would. */
-private fun blended(blend: MaterialBlend, ground: Color): Color {
-    val alpha = SampleParticle.a
-    fun channel(source: Float, destination: Float): Float = when (blend) {
-        MaterialBlend.OPAQUE -> source
-        MaterialBlend.BLEND -> source * alpha + destination * (1f - alpha)
-        MaterialBlend.ADDITIVE -> (destination + source * alpha).coerceAtMost(1f)
-        MaterialBlend.MULTIPLY -> source * destination + destination * (1f - alpha)
-    }
-    return Color(
-        channel(SampleParticle.r, ground.r),
-        channel(SampleParticle.g, ground.g),
-        channel(SampleParticle.b, ground.b),
-        1f,
-    )
-}
-
-private val SampleParticle = Color(1f, 0.55f, 0.15f, 0.75f)
-private val DarkGround = Color(0.12f, 0.13f, 0.15f, 1f)
-private val LightGround = Color(0.78f, 0.8f, 0.84f, 1f)
-private val SelectedBorder = Color(0.43f, 0.61f, 0.86f, 1f)
-private val IdleBorder = Color(0.17f, 0.18f, 0.21f, 1f)
 private val MutedText = Color(0.55f, 0.58f, 0.65f, 1f)

@@ -10,6 +10,8 @@ import org.lwjgl.opengl.GL33
 import ru.hollowhorizon.hollowengine.client.models.internal.*
 import ru.hollowhorizon.hollowengine.client.models.internal.v2.MeshSurface
 import ru.hollowhorizon.hollowengine.client.render.shaderpatch.ShaderVariants
+import ru.hollowhorizon.hollowengine.client.render.WorldViews
+import ru.hollowhorizon.hollowengine.client.vfx.render.VfxGlow
 import ru.hollowhorizon.hollowengine.client.utils.InstancingEntityInfo
 import ru.hollowhorizon.hollowengine.client.utils.instancingBackend
 import ru.hollowhorizon.hollowengine.client.utils.instancingEntityInfo
@@ -73,14 +75,18 @@ internal inline fun <T, K> drawBackToFront(
 internal class ModelDrawQueue {
     private sealed interface Layer {
         val depth: Float
+        val material: PbrMaterial
         val key: StaticBatchKey?
     }
 
     private class Instanced(
         override val depth: Float, override val key: StaticBatchKey, val instance: StaticInstance,
-    ) : Layer
+    ) : Layer {
+        override val material get() = key.material
+    }
 
     private class Single(val draw: ModelDraw) : Layer {
+        override val material get() = draw.material
         override val depth = modelDepth(draw.modelView, draw.primitive.localBounds?.center ?: Vec3f.ZERO)
         override val key: StaticBatchKey? get() = null
     }
@@ -147,28 +153,37 @@ internal class ModelDrawQueue {
     fun flush() {
         if (opaque.isEmpty() && standalone.isEmpty() && layers.isEmpty()) return
         try {
-            withModelRenderState {
-                if (opaque.isNotEmpty()) instancingBackend.draw(opaque.toList(), translucent = false)
-                drawStandalone(standalone, translucent = false)
-                if (layers.isEmpty()) return@withModelRenderState
-                val groups = arrayListOf<Pair<StaticBatchKey, List<StaticInstance>>>()
-                fun drawStatic() {
-                    if (groups.isEmpty()) return
-                    instancingBackend.draw(groups, translucent = true)
-                    groups.clear()
-                }
-                drawBackToFront(layers, Layer::depth, Layer::key) { key, run ->
-                    if (key == null) {
-                        drawStatic()
-                        drawStandalone(run.map { (it as Single).draw }, translucent = true)
-                    } else {
-                        groups += key to run.map { (it as Instanced).instance }
-                    }
-                }
-                drawStatic()
-            }
+            val view = WorldViews.current
+            val emits = if (view.inLevel && view.batches === this && !shouldOverrideShaders() && !IrisHelper.isShadowRendering())
+                ShaderVariants.vanillaEmission else null
+            if (emits != null && (anyOpaqueMaterial(emits) || layers.any { emits(it.material) })) {
+                VfxGlow.collectModels(::drawBatches)
+            } else drawBatches()
         } finally {
             clear()
+        }
+    }
+
+    private fun drawBatches() {
+        withModelRenderState {
+            if (opaque.isNotEmpty()) instancingBackend.draw(opaque.toList(), translucent = false)
+            drawStandalone(standalone, translucent = false)
+            if (layers.isEmpty()) return@withModelRenderState
+            val groups = arrayListOf<Pair<StaticBatchKey, List<StaticInstance>>>()
+            fun drawStatic() {
+                if (groups.isEmpty()) return
+                instancingBackend.draw(groups, translucent = true)
+                groups.clear()
+            }
+            drawBackToFront(layers, Layer::depth, Layer::key) { key, run ->
+                if (key == null) {
+                    drawStatic()
+                    drawStandalone(run.map { (it as Single).draw }, translucent = true)
+                } else {
+                    groups += key to run.map { (it as Instanced).instance }
+                }
+            }
+            drawStatic()
         }
     }
 

@@ -11,7 +11,6 @@ import ru.hollowhorizon.hollowengine.client.models.internal.rendering.BuiltInMes
 import ru.hollowhorizon.hollowengine.client.models.internal.utils.VboWrapper
 import ru.hollowhorizon.hollowengine.common.models.BuiltInMeshIds
 import ru.hollowhorizon.hollowengine.common.models.MeshGeometry
-import ru.hollowhorizon.hollowengine.common.registry.ModShaders
 import java.nio.FloatBuffer
 import java.util.*
 
@@ -60,7 +59,7 @@ object VfxQuadRenderer {
      * Draws the glow of the batches that have one, out of the instances [render] uploaded this frame.
      */
     fun renderGlow(view: VfxView) {
-        val engine = ModShaders.VFX_PARTICLE ?: return
+        val engine = VfxGraphMaterials.engine(VfxSurface.PLANE) ?: return
         val glowing = packer.batches.filter { it.glows }
         if (glowing.isEmpty()) return
         withInstanceState(upload = 0) {
@@ -78,7 +77,7 @@ object VfxQuadRenderer {
      * those get theirs, falling back to the engine program when it failed to load.
      */
     private fun draw(total: Int, view: VfxView) {
-        val engine = ModShaders.VFX_PARTICLE ?: return
+        val engine = VfxGraphMaterials.engine(VfxSurface.PLANE) ?: return
         withInstanceState(upload = total) {
             GL33.glDepthFunc(GL33.GL_LEQUAL)
 
@@ -94,6 +93,7 @@ object VfxQuadRenderer {
         view.setDefaultUniforms(shader, VertexFormat.Mode.TRIANGLES)
         VfxMaterialStates.bindCommonSamplers(shader, VfxMaterialStates.texture(batch.key.texture))
         if (shader !== engine) batch.uniforms?.apply(shader)
+        view.bindLighting(shader, batch.key)
         shader.safeGetUniform("GlowPass").set(if (glow) 1f else 0f)
         shader.apply()
         if (glow) {

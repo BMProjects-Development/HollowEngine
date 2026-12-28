@@ -9,19 +9,28 @@ import org.lwjgl.opengl.GL20
 import ru.hollowhorizon.hollowengine.client.render.lighting.patches.*
 import ru.hollowhorizon.hollowengine.client.render.shaderpatch.ShaderPatchScope
 import ru.hollowhorizon.hollowengine.client.render.shaderpatch.ShaderInput
+import ru.hollowhorizon.hollowengine.client.render.shaderpatch.ShaderBindings
+import ru.hollowhorizon.hollowengine.client.render.shaderpatch.shaderParameter
 import java.nio.FloatBuffer
 
 internal const val MAX_LOCAL_LIGHTS = 32
 
-internal fun ShaderPatchScope.localLights(): Array<ShaderInput> {
-    val count = uniform<Int>(LIGHT_COUNT)
-    val positions = uniform<Vector4f>(LIGHT_POSITION_RADIUS, MAX_LOCAL_LIGHTS)
-    val directions = uniform<Vector4f>(LIGHT_DIRECTION_INNER, MAX_LOCAL_LIGHTS)
-    val colors = uniform<Vector4f>(LIGHT_COLOR_OUTER, MAX_LOCAL_LIGHTS)
-    onLink { bindings ->
+internal object LocalLightInputs {
+    private val count = shaderParameter<Int>(LIGHT_COUNT, Int::class, false, 1)
+    private fun array(name: String) = shaderParameter<Vector4f>(name, Vector4f::class, false, MAX_LOCAL_LIGHTS)
+    private val positions = array(LIGHT_POSITION_RADIUS)
+    private val directions = array(LIGHT_DIRECTION_INNER)
+    private val colors = array(LIGHT_COLOR_OUTER)
+    val inputs = arrayOf<ShaderInput>(count, positions, directions, colors)
+
+    fun link(bindings: ShaderBindings): Runnable =
         LightUniforms.upload(bindings[count], bindings[positions], bindings[directions], bindings[colors])
-    }
-    return arrayOf(count, positions, directions, colors)
+}
+
+internal fun ShaderPatchScope.localLights(): Array<ShaderInput> {
+    LocalLightInputs.inputs.forEach(::resource)
+    onLink(LocalLightInputs::link)
+    return LocalLightInputs.inputs
 }
 
 internal class LightVectors(val capacity: Int) {

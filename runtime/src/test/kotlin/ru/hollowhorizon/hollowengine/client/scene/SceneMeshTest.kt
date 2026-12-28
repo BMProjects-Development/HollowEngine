@@ -34,9 +34,6 @@ import ru.hollowhorizon.hollowengine.common.utils.math.Bounds3f
 import ru.hollowhorizon.hollowengine.common.utils.math.TrsTransformF
 import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
 import ru.hollowhorizon.hollowengine.common.utils.rl
-import ru.hollowhorizon.hollowengine.common.vfx.VfxCubeSpec
-import ru.hollowhorizon.hollowengine.common.vfx.VfxCylinderSpec
-import ru.hollowhorizon.hollowengine.common.vfx.VfxSphereSpec
 import java.io.ByteArrayOutputStream
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -100,14 +97,14 @@ class SceneMeshTest {
 
     @Test
     fun `procedural mesh registry is extensible and shared with particle renderers`() {
-        assertSame(BuiltInMeshes.of(Mesh().geometry!!), BuiltInMeshes.of(VfxCubeSpec().geometry))
+        assertSame(BuiltInMeshes.of(Mesh().geometry!!), BuiltInMeshes.of(MeshGeometry.of(BuiltInMeshIds.CUBE)))
         assertSame(
             BuiltInMeshes.of(Mesh(BuiltInMeshIds.SPHERE, segments = 12).geometry!!),
-            BuiltInMeshes.of(VfxSphereSpec(segments = 12).geometry),
+            BuiltInMeshes.of(MeshGeometry.of(BuiltInMeshIds.SPHERE, 12)),
         )
         assertSame(
             BuiltInMeshes.of(Mesh(BuiltInMeshIds.CYLINDER, segments = 10, caps = false).geometry!!),
-            BuiltInMeshes.of(VfxCylinderSpec(segments = 10, caps = false).geometry),
+            BuiltInMeshes.of(MeshGeometry.of(BuiltInMeshIds.CYLINDER, 10, false)),
         )
         val plane = BuiltInMeshes.of(Mesh(BuiltInMeshIds.PLANE).geometry!!)
         assertTrue(plane.indices.contentEquals(intArrayOf(0, 1, 2, 0, 2, 3)))

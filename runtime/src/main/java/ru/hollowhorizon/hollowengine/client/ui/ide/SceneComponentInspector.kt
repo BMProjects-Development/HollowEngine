@@ -169,7 +169,7 @@ private fun editorBonesFor(owner: SceneObject?): List<String> {
 
 private class SceneVfxNodeEditing(
     override val fieldKey: String,
-    private val owner: SceneObject?,
+    override val owner: SceneObject?,
     override val history: UndoHistory,
     private val change: (ComponentConfig) -> Unit,
 ) : VfxNodeEditing {

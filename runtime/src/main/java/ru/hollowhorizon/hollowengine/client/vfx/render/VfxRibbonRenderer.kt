@@ -6,7 +6,6 @@ import com.mojang.blaze3d.vertex.DefaultVertexFormat
 import com.mojang.blaze3d.vertex.Tesselator
 import com.mojang.blaze3d.vertex.VertexFormat
 import org.lwjgl.opengl.GL33
-import ru.hollowhorizon.hollowengine.common.registry.ModShaders
 import ru.hollowhorizon.hollowengine.common.models.MaterialBlend
 import kotlin.math.sqrt
 
@@ -25,15 +24,14 @@ object VfxRibbonRenderer {
      */
     fun render(draws: List<VfxRibbonDraw>, view: VfxView, glow: Boolean = false) {
         if (draws.isEmpty()) return
-        val engine = ModShaders.VFX_RIBBON ?: return
+        val engine = VfxGraphMaterials.engine(VfxSurface.RIBBON) ?: return
 
         val ordered = draws.filter { it.material.blend != MaterialBlend.BLEND } +
                 draws.filter { it.material.blend == MaterialBlend.BLEND }.sortedByDescending { depth(it, view) }
 
         ordered.forEach { draw ->
             val material = draw.material
-            val glowAmount = material.effectiveGlow()
-            if (glow && glowAmount <= 0f) return@forEach
+            if (glow && !material.needsGlow(draw.uniforms)) return@forEach
             val shader = if (glow) {
                 VfxMaterialStates.glowShader(material.shader, engine, VfxSurface.RIBBON) ?: return@forEach
             } else {
@@ -58,7 +56,8 @@ object VfxRibbonRenderer {
                 VfxMaterialStates.bindCommonSamplers(bound, texture)
                 bound.safeGetUniform("BlendMode").set(VfxQuadPacker.blendMode(material.blend))
                 bound.safeGetUniform("Softness").set(material.softness)
-                bound.safeGetUniform("Glow").set(glowAmount)
+                bound.safeGetUniform("Glow").set(material.glow)
+                view.bindLighting(bound, key)
                 bound.safeGetUniform("GlowPass").set(if (glow) 1f else 0f)
                 if (bound !== engine) draw.uniforms?.apply(bound)
             }
