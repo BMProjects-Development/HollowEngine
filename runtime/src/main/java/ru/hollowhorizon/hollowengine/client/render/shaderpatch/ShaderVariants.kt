@@ -62,7 +62,7 @@ object ShaderVariants {
                 if (!ShaderMaterials.isGraph(path, ShaderTarget.SURFACE)) continue
                 val graph = ShaderMaterials.read(path)
                 val next = try {
-                    graph?.let { materials.plan(path, it) }?.link({ release(it.shader) }, compile).orEmpty()
+                    graph?.let { materials.link(path, it, { program -> release(program.shader) }, compile) }.orEmpty()
                 } catch (failure: Exception) {
                     LOGGER.warn("Material {} failed to compile", path, failure)
                     emptyMap()

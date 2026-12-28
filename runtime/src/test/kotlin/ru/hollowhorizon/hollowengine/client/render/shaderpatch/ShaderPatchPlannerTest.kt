@@ -19,6 +19,34 @@ class ShaderPatchPlannerTest {
     )
 
     @Test
+    fun `a failed preferred program relinks its dependencies from the original source without another event`() {
+        fun provider(id: String, supersedes: Set<String>) = shaderPatch(id, provides = setOf("surface"), supersedes = supersedes) {
+            program("entities", FRAGMENT) { function("main").call("sin").replace("$id()") }
+        }
+        val consumer = shaderPatch("consumer", requires = setOf("surface")) {
+            program("entities", VERTEX) { function("main").append("gl_Position.y += 0.1;") }
+        }
+        var registrations = 0
+        val tried = mutableListOf<List<String>>()
+        ShaderProgramCreateEvent.register { event ->
+            registrations++
+            event.patch(provider("generic", emptySet()))
+            event.patch(provider("specialized", setOf("generic")))
+            event.patch(consumer)
+        }.use {
+            val linked = ShaderPatches.activate(ShaderBackend.IRIS, inputs) { plan ->
+                tried += plan.applied
+                if ("specialized" in plan.applied) error("Driver rejected shader")
+                plan.changes.getValue(fragment)
+            }
+            assertContains(assertNotNull(linked), "generic()")
+            assertFalse("specialized" in linked)
+        }
+        assertEquals(1, registrations)
+        assertEquals(listOf(listOf("specialized", "consumer"), listOf("generic", "consumer")), tried)
+    }
+
+    @Test
     fun `a program event can contribute a universal and a pack specific patch only for its subscription`() {
         val common = shaderPatch("common") {
             program("entities", VERTEX) { uniform("float", "offset") }
@@ -38,6 +66,30 @@ class ShaderPatchPlannerTest {
             assertEquals(setOf(vertex), other.changes.keys)
         }
         assertTrue(ShaderPatches.plan(ShaderBackend.IRIS, inputs, "fork").changes.isEmpty())
+    }
+
+    @Test
+    fun `failed host links cannot silently drop required features`() {
+        val basic = shaderPatch("basic", provides = setOf("light")) {
+            program("entities", VERTEX) { uniform("float", "light") }
+        }
+        val advanced = shaderPatch("advanced", provides = setOf("light", "fog"), supersedes = setOf("basic")) {
+            program("entities", VERTEX) { uniform("float", "fog") }
+        }
+        val plans = ShaderPatchPlanner(listOf(advanced, basic)).alternatives(ShaderBackend.IRIS, inputs, emptyMap(), emptySet())
+        assertEquals(listOf("advanced"), plans.single().applied)
+        val complete = shaderPatch("complete", provides = setOf("light", "fog")) {
+            program("entities", VERTEX) { uniform("float", "replacement") }
+        }
+        val partial = shaderPatch("partial", provides = setOf("light"), supersedes = setOf("complete")) {
+            program("entities", VERTEX) { uniform("float", "light") }
+        }
+        val preferred = shaderPatch("preferred", provides = setOf("light", "fog"), supersedes = setOf("partial", "complete")) {
+            program("entities", VERTEX) { uniform("float", "first") }
+        }
+        val planner = ShaderPatchPlanner(listOf(preferred, partial, complete))
+        val attempts = planner.alternatives(ShaderBackend.IRIS, inputs, emptyMap(), emptySet())
+        assertEquals(listOf("preferred", "complete"), attempts.map { it.applied.single() }.toList())
     }
 
     @Test

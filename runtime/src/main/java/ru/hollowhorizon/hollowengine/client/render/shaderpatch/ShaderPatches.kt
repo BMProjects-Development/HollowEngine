@@ -130,21 +130,43 @@ object ShaderPatches {
         packName: String? = null,
         selections: Map<String, String> = this.selections,
         disabled: Set<String> = this.disabled,
-    ): ShaderPatchPlan {
+    ): ShaderPatchPlan = plans(backend, sources, packName, selections, disabled).first()
+
+    /** Each attempt owns its handles until it returns successfully. Registration runs once per host. */
+    internal fun <T : Any> activate(
+        backend: ShaderBackend, sources: ShaderSources, packName: String? = null, link: (ShaderPatchPlan) -> T,
+    ): T? {
+        for (plan in plans(backend, sources, packName, selections, disabled)) {
+            if (plan.accepted.isEmpty()) continue
+            try {
+                val result = link(plan)
+                LOGGER.debug("Activated shader patches {} on {}", plan.applied, packName ?: backend)
+                return result
+            } catch (failure: Exception) {
+                LOGGER.warn("Could not activate ${plan.applied} on ${packName ?: backend}", failure)
+            }
+        }
+        return null
+    }
+
+    private fun plans(
+        backend: ShaderBackend, sources: ShaderSources, packName: String?, selections: Map<String, String>, disabled: Set<String>,
+    ): Sequence<ShaderPatchPlan> = sequence {
         val event = ShaderProgramCreateEvent(backend, packName, sources)
-        val plan = try {
+        try {
             onProgramCreate(event)
             ShaderProgramCreateEvent.post(event)
-            ShaderPatchPlanner(event.candidates.values).plan(backend, sources, selections, disabled)
-                .withRejections(event.rejected)
+            val planner = ShaderPatchPlanner(event.candidates.values)
+            for (candidate in planner.alternatives(backend, sources, selections, disabled)) {
+                val plan = candidate.withRejections(event.rejected)
+                for ((id, reason) in plan.rejected) {
+                    LOGGER.warn("Rejected shader patch {} for {} ({}): {}", id, packName ?: backend, sources.programs.take(3), reason)
+                }
+                yield(plan)
+            }
         } catch (failure: Exception) {
             LOGGER.warn("Could not register shader patches for {}", packName ?: backend, failure)
-            return ShaderPatchPlan(emptyMap(), emptyList(), mapOf("registration" to failure.toString()))
+            yield(ShaderPatchPlan(emptyMap(), emptyList(), mapOf("registration" to failure.toString())))
         }
-        for ((id, reason) in plan.rejected) {
-            LOGGER.warn("Rejected shader patch {} for {} ({}): {}", id, packName ?: backend, sources.programs.take(3), reason)
-        }
-        if (plan.applied.isNotEmpty()) LOGGER.debug("Applied shader patches {} to {} ({})", plan.applied, packName ?: backend, sources.programs.take(3))
-        return plan
     }
 }

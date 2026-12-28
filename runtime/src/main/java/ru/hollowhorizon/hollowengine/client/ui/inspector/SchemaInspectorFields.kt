@@ -5,7 +5,6 @@ package ru.hollowhorizon.hollowengine.client.ui.inspector
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import kotlinx.serialization.ExperimentalSerializationApi
-import kotlinx.serialization.SerialName
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.descriptors.*
 import kotlinx.serialization.serializer
@@ -31,6 +30,7 @@ internal fun <T : Any> AutoFields(
     query: String = "",
     excluded: Set<String> = emptySet(),
     allowReset: Boolean = true,
+    componentId: UUID? = null,
     onChange: (T) -> Unit,
 ) {
     val schema = if (value is ComponentConfig) value.type.schema else ComponentSchema.of(value) ?: return
@@ -42,18 +42,18 @@ internal fun <T : Any> AutoFields(
         val animated = LocalAnimatedFields.current
         @Suppress("UNCHECKED_CAST")
         val change: (ComponentConfig) -> Unit = { onChange(it as T) }
-        FieldRows(owner, descriptor, query, excluded, indices, groups) { index, name, label, hints ->
+        FieldRows(owner, descriptor, value, componentId, query, excluded, indices, groups) { index, name, label, hints ->
             val field = value.type.schema[name] ?: return@FieldRows
             val widget = groups[name]
             if (widget != null) {
-                widget.Content(InspectorComponentField(value, name, label, path, allowReset, animated, change))
+                widget.Content(InspectorComponentField(value, name, label, path, allowReset, animated, change, componentId, hints.query))
             } else {
                 ConfigField(owner, descriptor, index, label, hints, value, field, "$path/$name", allowReset, change)
             }
         }
         return
     }
-    FieldRows(owner, descriptor, query, excluded, indices) { index, name, label, hints ->
+    FieldRows(owner, descriptor, value, componentId, query, excluded, indices) { index, name, label, hints ->
         val field = schema[name] ?: return@FieldRows
         SchemaValue(owner, descriptor, index, label, hints, value as GeneratedAccess, field, "$path/$name") {
             @Suppress("UNCHECKED_CAST")
@@ -195,8 +195,9 @@ internal fun SchemaControl(
                         }
                     },
                 ) { index, item, title ->
+                    val itemWidget = element.annotations.filterIsInstance<EditorWidget>().firstOrNull()?.id
                     SchemaControl(owner, itemType, null, element, title, null, hints, requireNotNull(item),
-                        "$path[$index]", null) { edited ->
+                        "$path[$index]", itemWidget) { edited ->
                         onChange(value.toMutableList().apply { set(index, edited) })
                     }
                 }
@@ -204,14 +205,14 @@ internal fun SchemaControl(
         }
         value is GeneratedData && kind is PolymorphicKind -> {
             val alternatives = ComponentJson.subclassDescriptors(descriptor)
-            val name = value.javaClass.getAnnotation(SerialName::class.java)?.value ?: value::class.qualifiedName
+            val name = subtypeName(value)
             if (alternatives.any { it.serialName == name }) {
                 return KindPicker(label, alternatives, name, path, hints.enumKey, { choice ->
                     val next = runCatching {
                         ComponentJson.format.decodeFromJsonElement(serializer(), ComponentJson.defaultOfSubclass(choice))
                     }.getOrNull()
                     if (next != null) onChange(next)
-                }) { selected -> AutoFields(owner, selected, value, path, onChange = onChange) }
+                }) { selected -> AutoFields(owner, selected, value, path, hints.query, componentId = hints.componentId, onChange = onChange) }
             }
         }
         value is GeneratedData && kind == StructureKind.CLASS && isCompactVector(descriptor) -> {
@@ -233,9 +234,9 @@ internal fun SchemaControl(
                 val name = descriptor.getElementName(single)
                 val child = ComponentSchema.of(value)?.get(name)
                 if (child != null) return SchemaValue(owner, descriptor, single, label,
-                    fieldHints(owner, descriptor, single), value, child, "$path/$name", onChange)
+                    fieldHints(owner, descriptor, single, hints.componentId, hints.query), value, child, "$path/$name", onChange)
             } else return NestedFields(label, descriptor, path) {
-                AutoFields(owner, descriptor, value, path, onChange = onChange)
+                AutoFields(owner, descriptor, value, path, hints.query, componentId = hints.componentId, onChange = onChange)
             }
         }
     }

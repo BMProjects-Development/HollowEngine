@@ -100,7 +100,6 @@ internal fun sceneComponentInspector(
         val bones = editorBonesFor(owner as? SceneObject)
         CompositionLocalProvider(
             LocalInspectorSceneOwner provides owner,
-            LocalMaterialComponent provides owner?.let { (value as? Component)?.idOn(it) },
             LocalEditorBones provides bones,
             LocalVfxFieldFocus provides fieldFocus,
             LocalVfxDriven provides fieldDriven,
@@ -111,7 +110,8 @@ internal fun sceneComponentInspector(
                 if (fields != null) {
                     fields(current)
                 } else {
-                    AutoFields(descriptor.id, serializer.descriptor, current, "/$key", allowReset = !syncOnly, onChange = change)
+                    AutoFields(descriptor.id, serializer.descriptor, current, "/$key", allowReset = !syncOnly,
+                        componentId = owner?.let { (value as? Component)?.idOn(it) }, onChange = change)
                 }
                 footerExtra?.invoke(current)
             }

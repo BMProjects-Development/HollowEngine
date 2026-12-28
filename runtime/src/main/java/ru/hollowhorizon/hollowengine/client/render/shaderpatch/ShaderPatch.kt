@@ -10,18 +10,24 @@ enum class ShaderStage { VERTEX, TESS_CONTROL, TESS_EVALUATION, GEOMETRY, FRAGME
 
 data class StageKey(val program: String, val stage: ShaderStage)
 
-/** A complete specialization of a feature. Alternatives provide the same feature ID. */
+/** A patch or a complete material adapter competing for a feature. */
+sealed interface ShaderProvider {
+    val id: String
+    val provides: Set<String>
+    val supersedes: Set<String>
+}
+
 class ShaderPatch internal constructor(
-    val id: String,
+    override val id: String,
     val backend: ShaderBackend?,
-    val provides: Set<String>,
+    override val provides: Set<String>,
     val requires: Set<String>,
-    val supersedes: Set<String>,
+    override val supersedes: Set<String>,
     val conflicts: Set<String>,
     val after: Set<String>,
     val before: Set<String>,
     internal val apply: ShaderPatchScope.() -> Unit,
-)
+) : ShaderProvider
 
 fun shaderPatch(
     id: String,

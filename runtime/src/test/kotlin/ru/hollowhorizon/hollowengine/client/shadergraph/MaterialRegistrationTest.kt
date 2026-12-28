@@ -103,6 +103,56 @@ class MaterialRegistrationTest {
     }
 
     @Test
+    fun `linking decides between adapters and releases losing programs without mixing passes`() {
+        val hosts = mapOf(ModelPass.OPAQUE to "base", ModelPass.SHADOW to "shadow")
+        val sources = ShaderSources(buildMap {
+            for (host in hosts.values) {
+                put(StageKey(host, ShaderStage.VERTEX), "#version 150\nvoid main() { gl_Position = vec4(1.0); }")
+                put(StageKey(host, ShaderStage.FRAGMENT), "#version 150\nvoid main() {}")
+            }
+        })
+        val shading = ShaderNodeLibrary.UNLIT
+        val instancing = shaderPatch("test:instances") {
+            for (name in programs) program(name, ShaderStage.VERTEX) { function("main").append("gl_Position.x += float(gl_InstanceID);") }
+        }
+        val released = mutableListOf<String>()
+        val attempted = mutableListOf<String>()
+        ShaderPipelineCreateEvent.register { event ->
+            for (id in listOf("basic", "fork")) event.shaders.material(shading, hosts, instancing, id = id) { name, _, _ ->
+                program(name, ShaderStage.FRAGMENT) { function("main").append("$id();") }
+            }
+        }.use {
+            fun link(preferred: String? = null, reject: String? = null): Collection<String> {
+                released.clear()
+                attempted.clear()
+                val selection = if (preferred == null) emptyMap() else mapOf(shading to preferred)
+                val pipeline = ShaderPatches.pipeline(ShaderBackend.VANILLA, sources, selections = selection)
+                return assertNotNull(pipeline.materials).link("test:model.material", ShaderNodeLibrary.defaultSurface(), released::add) { variant ->
+                    val fragment = variant.plan.changes.getValue(StageKey(variant.source, ShaderStage.FRAGMENT))
+                    val id = if ("fork()" in fragment) "fork" else "basic"
+                    val mode = if ("/instanced/" in variant.name) "batch" else "single"
+                    val handle = "$id:$mode:${variant.source}"
+                    attempted += handle
+                    if (reject == handle) error("Could not link shadow")
+                    handle
+                }.values
+            }
+            val fallback = link("fork", "fork:single:shadow")
+            assertEquals(4, fallback.size)
+            assertTrue(fallback.all { it.startsWith("basic:") })
+            assertEquals(listOf("fork:single:base"), released)
+            assertEquals(4, link(reject = "fork:single:shadow").size)
+            assertEquals(listOf("fork:single:base"), released)
+            assertTrue(link().isEmpty())
+            assertEquals(8, released.size)
+            assertEquals(attempted.sorted(), released.sorted())
+            assertEquals(2, link("fork", "fork:batch:shadow").size)
+            assertEquals(listOf("fork:batch:base"), released)
+            assertTrue(attempted.none { it.startsWith("basic:") })
+        }
+    }
+
+    @Test
     fun `a new resource layer replaces shader modules and templates on the next build`(@TempDir root: Path) {
         val code = ShaderGraphCompiler.compilePreview(ShaderNodeLibrary.defaultPbr())
         val original = ShaderGraphTemplates.preview(code)

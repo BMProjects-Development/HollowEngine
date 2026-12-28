@@ -2,6 +2,7 @@ package ru.hollowhorizon.hollowengine.client.ui.inspector
 
 import androidx.compose.runtime.*
 import net.minecraft.resources.ResourceLocation
+import kotlinx.serialization.json.JsonElement
 import ru.hollowhorizon.hollowengine.client.models.gltf.resolveEmbeddedTextures
 import ru.hollowhorizon.hollowengine.client.models.internal.NodeDefinition
 import ru.hollowhorizon.hollowengine.client.models.internal.manager.HollowModelManager
@@ -19,9 +20,6 @@ import ru.hollowhorizon.hollowengine.client.utils.lang
 import ru.hollowhorizon.hollowengine.common.models.*
 import ru.hollowhorizon.hollowengine.common.scene.*
 import java.util.UUID
-
-internal val LocalMaterialComponent = compositionLocalOf<UUID?> { null }
-internal val LocalMaterialQuery = compositionLocalOf { "" }
 
 internal fun Any.materialSpecOrNull(): MaterialSpec? = when (this) {
     is MaterialInstance -> material
@@ -73,14 +71,23 @@ internal fun materialDefaults(node: SceneObject?, id: UUID?): MaterialSpec? {
 }
 
 internal object InspectorMaterialField : InspectorWidget {
+    override fun matches(value: Any, query: String): Boolean {
+        val material = when (value) {
+            is MaterialSpec -> value
+            is JsonElement -> runCatching { ComponentJson.format.decodeFromJsonElement(MaterialSpec.serializer(), value) }.getOrNull()
+            else -> null
+        }
+        return material?.matchesParameter(query) == true
+    }
+
     @Composable
     override fun Content(field: InspectorWidgetField) {
         val format = ComponentJson.format
         val value = remember(field.value, format) {
             runCatching { format.decodeFromJsonElement(MaterialSpec.serializer(), field.value) }.getOrNull()
         } ?: return UnsupportedField(field.label, field.descriptor)
-        val defaults = materialDefaults(LocalInspectorSceneOwner.current as? SceneObject, LocalMaterialComponent.current)
-        MaterialSpecEditor(field.path, value, defaults, query = LocalMaterialQuery.current) {
+        val defaults = materialDefaults(LocalInspectorSceneOwner.current as? SceneObject, field.componentId)
+        MaterialSpecEditor(field.path, value, defaults, query = field.query) {
             field.onChange(format.encodeToJsonElement(MaterialSpec.serializer(), it))
         }
     }

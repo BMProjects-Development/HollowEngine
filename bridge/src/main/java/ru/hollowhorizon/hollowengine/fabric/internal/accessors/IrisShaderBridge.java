@@ -7,10 +7,12 @@ import ru.hollowhorizon.hollowengine.bridge.client.ShaderSamplers;
 
 import java.util.List;
 import java.util.Set;
+import java.util.function.Consumer;
 import java.util.function.Function;
 
 public interface IrisShaderBridge {
     IrisRenderingPipeline create(ProgramSet original, Function<ProgramSet, IrisRenderingPipeline> factory);
+    void onConstructionFailure(Consumer<Throwable> rollback);
     void createPrograms(IrisRenderingPipeline pipeline);
     void link(int program, Set<Integer> reserved, List<GlUniform1iCall> calls, ShaderSamplers.Holder target);
 }

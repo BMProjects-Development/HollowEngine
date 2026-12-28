@@ -19,37 +19,42 @@ import ru.hollowhorizon.hollowengine.fabric.internal.accessors.IrisRenderingPipe
 import ru.hollowhorizon.hollowengine.fabric.internal.accessors.IrisShaderBridge
 import ru.hollowhorizon.hollowengine.fabric.internal.accessors.ProgramSetAccessor
 import java.util.WeakHashMap
+import java.util.function.Consumer
 import java.util.function.Function
 
 /** Iris constructs all views of a dimension from the same ProgramSet. Keep its original set untouched. */
 internal object IrisShaderPatches : IrisShaderBridge {
     private val plans = WeakHashMap<ProgramSet, ShaderPatchPlan>()
+    private var construction: Construction? = null
+
+    private class Construction {
+        var rollback: Consumer<Throwable>? = null
+        var bindingError: Exception? = null
+    }
+
+    override fun onConstructionFailure(rollback: Consumer<Throwable>) {
+        construction?.rollback = rollback
+    }
 
     override fun create(
         original: ProgramSet,
         factory: Function<ProgramSet, IrisRenderingPipeline>,
     ): IrisRenderingPipeline {
         val sources = original.sources()
-        val plan = ShaderPatches.plan(ShaderBackend.IRIS, sources, Iris.getCurrentPackName())
-        if (plan.accepted.isEmpty()) return createPipeline(original, factory)
-        val patched = try {
-            if (plan.changes.isEmpty()) original else original.patched(sources, plan.changes)
-        } catch (failure: Exception) {
-            LOGGER.warn("Could not assemble Iris shader patches {}", plan.applied, failure)
-            return createPipeline(original, factory)
-        }
-        plans[patched] = plan
-        return try {
-            createPipeline(patched, factory)
-        } catch (failure: Exception) {
-            plans.remove(patched)
-            // Iris owns the fallback and cleanup of resources allocated by an incomplete constructor.
-            LOGGER.warn("Iris rejected shader patches {}. Deferring to Iris fallback.", plan.applied)
-            throw failure
-        }
+        return ShaderPatches.activate(ShaderBackend.IRIS, sources, Iris.getCurrentPackName()) { plan ->
+            val patched = original.patched(sources, plan.changes)
+            plans[patched] = plan
+            try {
+                createPipeline(patched, factory)
+            } catch (failure: Exception) {
+                plans.remove(patched)
+                throw failure
+            }
+        } ?: createPipeline(original, factory)
     }
 
     override fun createPrograms(pipeline: IrisRenderingPipeline) {
+        if (construction?.bindingError != null) return
         try {
             val set = (pipeline as IrisRenderingPipelineAccessor).programSet
             IrisPipelinePrograms.build(pipeline, set, plans[set])
@@ -82,8 +87,15 @@ internal object IrisShaderPatches : IrisShaderBridge {
             }
         }.flatten().toSet()
         if (required.isEmpty()) return
-        val bindings = ShaderBindings.resolve(program, required, host)
-        target.`hollowengine$setBindings`(bindings.updates(required))
+        val attempt = construction
+        if (attempt?.bindingError != null) return
+        try {
+            val bindings = ShaderBindings.resolve(program, required, host)
+            target.`hollowengine$setBindings`(bindings.updates(required))
+        } catch (failure: Exception) {
+            if (attempt == null) throw failure
+            attempt.bindingError = failure
+        }
     }
 
     fun createPipeline(
@@ -91,9 +103,20 @@ internal object IrisShaderPatches : IrisShaderBridge {
         factory: Function<ProgramSet, IrisRenderingPipeline>,
     ): IrisRenderingPipeline {
         val plan = plans[set]
-        val pipeline = LinkedShaderPatches.withPipelineBindings(plan?.resourceGroups.orEmpty()) { factory.apply(set) }
-        if (plan == null) return pipeline
+        val previous = construction
+        val attempt = Construction()
+        construction = attempt
+        val pipeline = try {
+            LinkedShaderPatches.withPipelineBindings(plan?.resourceGroups.orEmpty()) { factory.apply(set) }
+        } catch (failure: Exception) {
+            attempt.rollback?.accept(failure)
+            throw failure
+        } finally {
+            construction = previous
+        }
         try {
+            attempt.bindingError?.let { throw it }
+            if (plan == null) return pipeline
             for (shader in (pipeline as IrisRenderingPipelineAccessor).`hollowengine$loadedShaders`()) {
                 requireLinkedProgram(shader.id)
             }

@@ -1,5 +1,6 @@
 package ru.hollowhorizon.hollowengine.client.render.shaderpatch
 
+import ru.hollowhorizon.hollowengine.LOGGER
 import ru.hollowhorizon.hollowengine.client.render.shaderpatch.ast.GlslStage
 import ru.hollowhorizon.hollowengine.client.shadergraph.*
 import ru.hollowhorizon.hollowengine.client.shadergraph.ShaderInput as GraphInput
@@ -17,13 +18,16 @@ typealias MaterialPatch = ShaderPatchScope.(program: String, graph: ShaderGraphC
 
 internal class MaterialRecipe(
     val shading: String,
-    val id: String,
+    override val id: String,
     val hosts: Map<ModelPass, String>,
     val instancing: ShaderPatch,
     val replaces: Set<ShaderPatch>,
     val accepts: ((Set<String>) -> Boolean)?,
+    override val supersedes: Set<String>,
     val patch: MaterialPatch,
-)
+) : ShaderProvider {
+    override val provides = setOf(shading)
+}
 
 /** Registered once per pipeline. A graph change only specializes the affected recipes. */
 internal class MaterialPipeline(
@@ -43,33 +47,65 @@ internal class MaterialPipeline(
             .function("main", emptyList()).calls().mapTo(linkedSetOf()) { it.name }
     }
 
-    fun plan(path: String, graph: ShaderGraph): ShaderPipelinePlan? {
-        val candidates = recipes[graph.shadingNode?.type] ?: return null
+    fun plan(path: String, graph: ShaderGraph): ShaderPipelinePlan? = resolve(path, graph, {}) { it }
+
+    fun <T : Any> link(
+        path: String, graph: ShaderGraph, discard: (T) -> Unit, compile: (ShaderVariant) -> T,
+    ): Map<String, T> = resolve(path, graph, { linked: Map<String, T> ->
+        for ((name, program) in linked) {
+            try {
+                discard(program)
+            } catch (failure: Exception) {
+                LOGGER.warn("Could not release shader variant {}", name, failure)
+            }
+        }
+    }) { plan ->
+        plan.link(discard, compile).takeIf { it.isNotEmpty() }
+    }.orEmpty()
+
+    /** Only fully validated candidates compete. Never publish or retain an ambiguous group. */
+    private fun <T : Any> resolve(
+        path: String, graph: ShaderGraph, discard: (T) -> Unit, build: (ShaderPipelinePlan) -> T?,
+    ): T? {
+        val candidates = recipes[graph.shadingNode?.type]?.filterTo(mutableListOf()) {
+            it.id !in disabled && it.shading !in disabled
+        } ?: return null
         val compiled = mutableMapOf<Pair<ShaderGlslVersions, Boolean>, ShaderGraphCode>()
         val failures = mutableListOf<String>()
-        val matches = candidates.mapNotNull { recipe ->
-            try {
-                if (recipe.accepts != null && !recipe.accepts(calls(recipe.hosts.getValue(ModelPass.OPAQUE)))) return@mapNotNull null
-                val result = specialize(path, graph, recipe, compiled)
-                if (result.groups.isNotEmpty()) return@mapNotNull recipe.id to result
-                failures += "${recipe.id}: ${result.rejected.values.firstOrNull()}"
-            } catch (failure: Exception) {
-                failures += "${recipe.id}: ${failure.message}"
+        while (candidates.isNotEmpty()) {
+            val tier = candidates.preferred(selections, { it })
+            if (tier.isEmpty()) {
+                failures += "Cyclic material preference: " + candidates.joinToString { it.id }
+                break
             }
-            null
-        }
-        val plan = matches.singleOrNull()?.second
-        if (plan == null) {
-            val reason = when {
-                matches.isNotEmpty() -> "Ambiguous material adapters: " + matches.joinToString { it.first }
-                failures.isNotEmpty() -> failures.joinToString()
-                else -> "No compatible material adapter"
+            candidates.removeAll(tier)
+            var winner: Pair<String, T>? = null
+            for (recipe in tier) {
+                val result = try {
+                    if (recipe.accepts != null && !recipe.accepts(calls(recipe.hosts.getValue(ModelPass.OPAQUE)))) continue
+                    val plan = specialize(path, graph, recipe, compiled)
+                    for (reason in plan.rejected.values.distinct()) failures += "${recipe.id}: $reason"
+                    if (plan.groups.isEmpty()) continue
+                    build(plan) ?: continue
+                } catch (failure: Exception) {
+                    failures += "${recipe.id}: ${failure.message}"
+                    continue
+                }
+                if (winner != null) {
+                    discard(winner.second)
+                    discard(result)
+                    ShaderMaterials.warn(path, "$backend: Ambiguous material adapters: ${winner.first}, ${recipe.id}")
+                    return null
+                }
+                winner = recipe.id to result
             }
-            ShaderMaterials.warn(path, "$backend: $reason")
-        } else {
-            for (reason in plan.rejected.values.distinct()) ShaderMaterials.warn(path, "$backend: $reason")
+            if (winner != null) {
+                for (failure in failures) ShaderMaterials.warn(path, "$backend: $failure")
+                return winner.second
+            }
         }
-        return plan
+        ShaderMaterials.warn(path, "$backend: " + failures.joinToString().ifEmpty { "No compatible material adapter" })
+        return null
     }
 
     private fun specialize(

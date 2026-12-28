@@ -15,7 +15,6 @@ import ru.hollowhorizon.hollowengine.client.ui.widgets.tooltipOnHover
 import ru.hollowhorizon.hollowengine.common.attachments.editor.ScriptEditorInfo
 import ru.hollowhorizon.hollowengine.common.attachments.editor.ScriptEditorJson
 import ru.hollowhorizon.hollowengine.common.attachments.editor.toDescriptor
-import ru.hollowhorizon.hollowengine.common.models.MaterialInstance
 
 @Composable
 internal fun EntitySidebar(session: EntityEditorSession, width: Float?) {
@@ -137,11 +136,8 @@ private fun matchesComponent(entry: ComponentEntry, query: String): Boolean {
     val descriptor = entry.serializer.descriptor
     val name = ComponentLabels.componentName(entry.id, descriptor)
     if (name.contains(query, ignoreCase = true) || entry.id.toString().contains(query, ignoreCase = true)) return true
-    if (entry.value.materialSpecOrNull()?.matchesParameter(query) == true) return true
-    return (0 until descriptor.elementsCount).any { index ->
-        ComponentLabels.fieldName(entry.id, descriptor, index)
-            .contains(query, ignoreCase = true) || descriptor.getElementName(index).contains(query, ignoreCase = true)
-    }
+    val value = entry.value.takeIf { it is GeneratedAccess || it is ComponentConfig } ?: entry.json
+    return matchesInspectorFields(entry.id, descriptor, value, query)
 }
 
 @Composable
@@ -210,17 +206,11 @@ private fun ComponentCard(session: EntityEditorSession, entry: ComponentEntry, q
             if (extras != null && extras.before) extras.content(scope)
             if (extras == null || !extras.replacesFields) {
                 val search = if (nameMatches) "" else query
-                val parameter = search.isNotBlank() && entry.value.materialSpecOrNull()?.matchesParameter(search) == true
-                val filter = if (parameter) MaterialInstance::material.name else search
-                CompositionLocalProvider(
-                    LocalMaterialComponent provides entry.instanceId,
-                    LocalMaterialQuery provides if (parameter) search else "",
-                ) {
-                    if ((entry.value is GeneratedAccess || entry.value is ComponentConfig) && draft == null) {
-                        AutoFields(entry.id, descriptor, entry.value, "/$entryKey", query = filter, allowReset = false, onChange = scope::change)
-                    } else {
-                        AutoFields(entry.id, descriptor, scope.json, "/$entryKey", query = filter, onChange = apply)
-                    }
+                if ((entry.value is GeneratedAccess || entry.value is ComponentConfig) && draft == null) {
+                    AutoFields(entry.id, descriptor, entry.value, "/$entryKey", query = search, componentId = entry.instanceId,
+                        allowReset = false, onChange = scope::change)
+                } else {
+                    AutoFields(entry.id, descriptor, scope.json, "/$entryKey", query = search, componentId = entry.instanceId, onChange = apply)
                 }
             }
             if (extras != null && !extras.before) extras.content(scope)

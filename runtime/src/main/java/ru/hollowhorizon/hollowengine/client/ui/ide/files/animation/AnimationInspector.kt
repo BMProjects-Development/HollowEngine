@@ -300,7 +300,6 @@ internal fun AnimationComponentFields(
     }
     CompositionLocalProvider(
         LocalAnimatedFields provides animated,
-        LocalMaterialComponent provides key.id,
         LocalInspectorSceneOwner provides (if (key.isScene) host?.scene else host),
     ) {
         val node = host
@@ -310,7 +309,7 @@ internal fun AnimationComponentFields(
             }
             setOf("texture", "provider", "surface")
         } else emptySet()
-        AutoFields(descriptor.id, descriptor.codec.descriptor, shown, "/${key.storageKey()}", excluded = excluded) { changed ->
+        AutoFields(descriptor.id, descriptor.codec.descriptor, shown, "/${key.storageKey()}", excluded = excluded, componentId = key.id) { changed ->
             session.editComponentSpec(key, entry, changed, mergeKey = "comp-${key.storageKey()}")
         }
     }

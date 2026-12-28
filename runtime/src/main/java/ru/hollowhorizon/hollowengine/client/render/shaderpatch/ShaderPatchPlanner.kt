@@ -54,22 +54,57 @@ class ShaderPatchPlanner(patches: Collection<ShaderPatch>) {
         selections: Map<String, String> = emptyMap(),
         disabled: Set<String> = emptySet(),
         parent: ShaderPatchPlan? = null,
+    ): ShaderPatchPlan = prepare(backend, sources, selections, disabled, parent, emptySet(), mutableSetOf())
+
+    /** Replan from pristine sources only after a failed link. Never drop an unrelated feature to make a plan link. */
+    internal fun alternatives(
+        backend: ShaderBackend, sources: ShaderSources, selections: Map<String, String>, disabled: Set<String>,
+    ): Sequence<ShaderPatchPlan> = sequence {
+        val replaceable = linkedSetOf<String>()
+        val first = prepare(backend, sources, selections, disabled, null, emptySet(), replaceable)
+        yield(first)
+        if (replaceable.isEmpty()) return@sequence
+
+        val required = first.accepted.flatMapTo(hashSetOf()) { patch ->
+            if (patch.id in replaceable && patch.provides.size > 1) patch.provides - patch.id else patch.provides
+        }
+        val queue = ArrayDeque<Set<String>>()
+        val seen = hashSetOf<Set<String>>()
+        val attempted = hashSetOf(first.applied)
+        fun enqueue(plan: ShaderPatchPlan, excluded: Set<String>) {
+            for (id in replaceable) {
+                if (id !in plan.applied) continue
+                val next = excluded + id
+                if (seen.add(next)) queue.add(next)
+            }
+        }
+        enqueue(first, emptySet())
+        while (queue.isNotEmpty()) {
+            val excluded = queue.removeFirst()
+            replaceable.clear()
+            val plan = prepare(backend, sources, selections, disabled, null, excluded, replaceable)
+            if (!attempted.add(plan.applied)) continue
+            val features = plan.accepted.flatMapTo(hashSetOf(), ShaderPatch::provides)
+            if (features.containsAll(required)) yield(plan)
+            enqueue(plan, excluded)
+        }
+    }
+
+    private fun prepare(
+        backend: ShaderBackend, sources: ShaderSources, selections: Map<String, String>, disabled: Set<String>,
+        parent: ShaderPatchPlan?, excluded: Set<String>, replaceable: MutableSet<String>,
     ): ShaderPatchPlan {
         val transaction = Transaction(backend, sources, parent)
         val pending = patches.filter { patch ->
-            (patch.backend == null || patch.backend == backend) && patch.provides.none(disabled::contains)
+            patch.id !in excluded && (patch.backend == null || patch.backend == backend) && patch.provides.none(disabled::contains)
         }.toMutableSet()
         while (pending.isNotEmpty()) {
             val batch = transaction.nextBatch(pending, selections)
             pending.removeAll(batch)
             val candidates = batch.mapNotNull { transaction.prepare(it) }
-            val chosen = candidates.filter { candidate ->
-                val patch = candidate.patch
-                val alternate = candidates.firstOrNull { other ->
-                    other !== candidate && other.patch.preferredOver(patch, selections)
-                }
-                if (alternate != null) transaction.failures[patch.id] = "Superseded by ${alternate.patch.id}"
-                alternate == null
+            val chosen = candidates.preferred(selections, Candidate::patch) { patch, alternate ->
+                replaceable += alternate.id
+                transaction.failures[patch.id] = "Superseded by ${alternate.id}"
             }
             var changed = false
             for (candidate in chosen) {
@@ -194,6 +229,16 @@ class ShaderPatchPlanner(patches: Collection<ShaderPatch>) {
 private fun ShaderPatch.conflictsWith(other: ShaderPatch): Boolean =
     provides.any { it in other.provides || it in other.conflicts } || other.provides.any(conflicts::contains)
 
-private fun ShaderPatch.preferredOver(other: ShaderPatch, selections: Map<String, String>): Boolean =
+internal fun <T> Collection<T>.preferred(
+    selections: Map<String, String>, provider: (T) -> ShaderProvider,
+    superseded: (ShaderProvider, ShaderProvider) -> Unit = { _, _ -> },
+): List<T> = filter { candidate ->
+    val patch = provider(candidate)
+    val alternate = firstOrNull { other -> other !== candidate && provider(other).preferredOver(patch, selections) }
+    if (alternate != null) superseded(patch, provider(alternate))
+    alternate == null
+}
+
+private fun ShaderProvider.preferredOver(other: ShaderProvider, selections: Map<String, String>): Boolean =
     provides.any { it in other.provides && selections[it] == id } ||
         (other.id in supersedes && provides.any(other.provides::contains) && other.provides.none { selections[it] == other.id })

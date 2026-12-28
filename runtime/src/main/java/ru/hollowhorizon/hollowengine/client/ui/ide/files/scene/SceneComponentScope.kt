@@ -29,7 +29,7 @@ class SceneComponentScope<T : Component> internal constructor(
         val type = current.type
         val descriptor = type.codec.descriptor
         val hidden = if (only == null) exclude else exclude + (descriptor.elementNames.toSet() - only)
-        AutoFields(type.id, descriptor, current, "/$id", excluded = hidden) {
+        AutoFields(type.id, descriptor, current, "/$id", excluded = hidden, componentId = id) {
             state.ui.edits.change(node, id, it)
         }
     }
@@ -50,7 +50,6 @@ internal fun SceneComponentFields(
         }
     }
     CompositionLocalProvider(LocalInspectorSceneOwner provides node, LocalAnimatedFields provides animated,
-        LocalMaterialComponent provides id,
         LocalVfxFieldFocus provides { state.animations.focusField(node, id, it) },
         LocalVfxDriven provides { state.animations.drivenValue(node, id, it) },
     ) {

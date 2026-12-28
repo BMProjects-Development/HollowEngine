@@ -36,16 +36,16 @@ class PipelineShaders internal constructor(
     private val variants = linkedMapOf<String, ShaderRecipe>()
     internal val materials = linkedMapOf<Pair<String, String>, MaterialRecipe>()
 
-    /** [accepts] narrows candidates by the opaque fragment entry point's calls. All passes still have to match. */
+    /** [shading] is the selection key. [accepts] only filters candidates before all passes are validated. */
     fun material(
         shading: String, hosts: Map<ModelPass, String>, instancing: ShaderPatch,
         replaces: Set<ShaderPatch> = emptySet(), id: String = shading,
-        accepts: ((Set<String>) -> Boolean)? = null, patch: MaterialPatch,
+        accepts: ((Set<String>) -> Boolean)? = null, supersedes: Set<String> = emptySet(), patch: MaterialPatch,
     ) {
         val key = shading to id
         require(shading.isNotBlank() && id.isNotBlank() && key !in materials) { "Duplicate or invalid material: $key" }
         require(ModelPass.OPAQUE in hosts && hosts.values.all { it in sources }) { "Missing host for $shading: $hosts" }
-        materials[key] = MaterialRecipe(shading, id, hosts.toMap(), instancing, replaces.toSet(), accepts, patch)
+        materials[key] = MaterialRecipe(shading, id, hosts.toMap(), instancing, replaces.toSet(), accepts, supersedes.toSet(), patch)
     }
 
     internal val groups = mutableListOf<Map<String, ShaderRecipe>>()

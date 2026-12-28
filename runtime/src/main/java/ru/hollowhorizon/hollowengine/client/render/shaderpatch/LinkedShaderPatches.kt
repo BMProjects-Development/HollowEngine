@@ -3,7 +3,6 @@ package ru.hollowhorizon.hollowengine.client.render.shaderpatch
 import org.lwjgl.opengl.GL20.*
 import org.lwjgl.opengl.GL30.glBindFragDataLocation
 import org.lwjgl.system.MemoryStack
-import ru.hollowhorizon.hollowengine.LOGGER
 import ru.hollowhorizon.hollowengine.bridge.client.LinkedShaderProgram
 import ru.hollowhorizon.hollowengine.client.render.shaderpatch.ast.ShaderPreprocessor
 
@@ -50,9 +49,16 @@ internal object LinkedShaderPatches {
     ): LinkedShaderProgram? {
         if (pipelineBindings != null) return null
         val originals by lazy(LazyThreadSafetyMode.NONE) { attached(program) }
-        val plan = ShaderPatches.plan(backend, sources(name) { originals })
-        if (plan.accepted.isEmpty()) return null
+        val sources = sources(name) { originals }
+        return ShaderPatches.activate(backend, sources) { plan ->
+            link(name, program, backend, attributes, outputs, samplers, originals, plan, accepted)
+        }
+    }
 
+    private fun link(
+        name: String, program: Int, backend: ShaderBackend, attributes: Map<String, Int>, outputs: Map<String, Int>,
+        samplers: HostSamplers, originals: Map<Int, Int>, plan: ShaderPatchPlan, accepted: (ShaderPatchPlan) -> Unit,
+    ): LinkedShaderProgram {
         var candidate = program
         try {
             if (plan.changes.isNotEmpty()) {
@@ -77,8 +83,7 @@ internal object LinkedShaderPatches {
             return result
         } catch (failure: Exception) {
             if (candidate != 0 && candidate != program) glDeleteProgram(candidate)
-            LOGGER.warn("Could not activate {} on {}: {}", plan.applied, name, failure.message)
-            return null
+            throw failure
         }
     }
 

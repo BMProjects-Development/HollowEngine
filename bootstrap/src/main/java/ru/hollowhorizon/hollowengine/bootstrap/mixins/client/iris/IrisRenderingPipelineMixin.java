@@ -1,5 +1,15 @@
 package ru.hollowhorizon.hollowengine.bootstrap.mixins.client.iris;
 
+import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
+import net.irisshaders.iris.compat.dh.DHCompat;
+import net.irisshaders.iris.gl.image.GlImage;
+import net.irisshaders.iris.gl.program.ComputeProgram;
+import net.irisshaders.iris.pathways.HorizonRenderer;
+import net.irisshaders.iris.pipeline.CustomTextureManager;
+import net.irisshaders.iris.shadows.ShadowCompositeRenderer;
+import net.irisshaders.iris.shadows.ShadowRenderer;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.renderer.texture.DynamicTexture;
 import net.irisshaders.iris.gl.buffer.ShaderStorageBufferHolder;
 import net.irisshaders.iris.gl.framebuffer.GlFramebuffer;
 import net.irisshaders.iris.shadows.ShadowRenderTargets;
@@ -77,6 +87,62 @@ public abstract class IrisRenderingPipelineMixin implements IrisRenderingPipelin
     @Shadow @Final private Set<ShaderInstance> loadedShaders;
     @Shadow @Final private CustomUniforms customUniforms;
     @Shadow private ShadowRenderTargets shadowRenderTargets;
+    @Shadow @Final private ShadowCompositeRenderer shadowCompositeRenderer;
+    @Shadow @Final private ShadowRenderer shadowRenderer;
+    @Shadow @Final private CustomTextureManager customTextureManager;
+    @Shadow @Final private DynamicTexture whitePixel;
+    @Shadow @Final private Set<GlImage> customImages;
+    @Shadow @Final private ComputeProgram[] setup;
+    @Shadow @Final private ComputeProgram[] shadowComputes;
+    @Shadow @Final private DHCompat dhCompat;
+
+    @Unique private boolean hollowengine$shadersReleased;
+
+    @Inject(method = "destroyShaders", at = @At("HEAD"))
+    private void hollowengine$onShadersReleased(CallbackInfo ci) {
+        hollowengine$shadersReleased = true;
+    }
+
+    @Invoker("destroyShaders")
+    protected abstract void hollowengine$destroyShaders();
+
+    @ModifyExpressionValue(method = "<init>", at = @At(value = "NEW", target = "net/irisshaders/iris/pathways/HorizonRenderer"))
+    private HorizonRenderer hollowengine$beginConstruction(HorizonRenderer horizon) {
+        BootstrapRuntimeManager.bridge().irisShaders().onConstructionFailure(failure -> {
+            if (loadedShaders != null && !hollowengine$shadersReleased) {
+                hollowengine$release(failure, this::hollowengine$destroyShaders);
+            }
+            if (shadowCompositeRenderer != null) hollowengine$release(failure, shadowCompositeRenderer::destroy);
+            if (beginRenderer != null) hollowengine$release(failure, beginRenderer::destroy);
+            if (prepareRenderer != null) hollowengine$release(failure, prepareRenderer::destroy);
+            if (deferredRenderer != null) hollowengine$release(failure, deferredRenderer::destroy);
+            if (compositeRenderer != null) hollowengine$release(failure, compositeRenderer::destroy);
+            if (hollowengine$finalPass() != null) hollowengine$release(failure, hollowengine$finalPass()::destroy);
+            if (hollowengine$centerDepth() != null) hollowengine$release(failure, hollowengine$centerDepth()::destroy);
+            if (customTextureManager != null) hollowengine$release(failure, customTextureManager::destroy);
+            if (whitePixel != null) hollowengine$release(failure, whitePixel::close);
+            hollowengine$release(failure, horizon::destroy);
+            hollowengine$release(failure, () -> Minecraft.getInstance().getMainRenderTarget().bindWrite(false));
+            if (hollowengine$renderTargets() != null) hollowengine$release(failure, hollowengine$renderTargets()::destroy);
+            if (dhCompat != null) hollowengine$release(failure, dhCompat::clearPipeline);
+            if (customImages != null) for (GlImage image : customImages) hollowengine$release(failure, image::destroy);
+            if (setup != null) for (ComputeProgram compute : setup) if (compute != null) hollowengine$release(failure, compute::destroy);
+            if (shadowComputes != null) for (ComputeProgram compute : shadowComputes) if (compute != null) hollowengine$release(failure, compute::destroy);
+            if (shadowRenderTargets != null) hollowengine$release(failure, shadowRenderTargets::destroy);
+            if (shadowRenderer != null) hollowengine$release(failure, shadowRenderer::destroy);
+            if (shaderStorageBufferHolder != null) hollowengine$release(failure, shaderStorageBufferHolder::destroyBuffers);
+        });
+        return horizon;
+    }
+
+    @Unique
+    private static void hollowengine$release(Throwable failure, Runnable cleanup) {
+        try {
+            cleanup.run();
+        } catch (Exception error) {
+            failure.addSuppressed(error);
+        }
+    }
 
     @Unique
     private final Map<ShaderInstance, List<GlFramebuffer>> hollowengine$variantTargets = new IdentityHashMap<>();

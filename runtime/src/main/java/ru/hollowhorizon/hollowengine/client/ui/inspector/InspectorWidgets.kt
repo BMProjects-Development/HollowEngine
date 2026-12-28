@@ -14,6 +14,7 @@ import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorWidget
 import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorWidgets
 import ru.hollowhorizon.hollowengine.common.scene.ComponentConfig
 import ru.hollowhorizon.hollowengine.common.utils.rl
+import java.util.UUID
 
 /** A field handed to a registered editor: what it is called, its type, its value as JSON, and where edits go. */
 class InspectorWidgetField(
@@ -23,10 +24,15 @@ class InspectorWidgetField(
     val value: JsonElement,
     val path: String,
     val onChange: (JsonElement) -> Unit,
+    val componentId: UUID? = null,
+    val query: String = "",
 )
 
 /** An editor for a field that asks for it by [EditorWidget], drawn in place of the one its type would get. */
 interface InspectorWidget {
+    /** Search inside this field. Schema editors supply the typed value, document editors its JSON. */
+    fun matches(value: Any, query: String): Boolean = false
+
     @Composable
     fun Content(field: InspectorWidgetField)
 }
@@ -48,6 +54,8 @@ class InspectorComponentField(
     val allowReset: Boolean,
     val animated: AnimatedFields?,
     val onChange: (ComponentConfig) -> Unit,
+    val componentId: UUID? = null,
+    val query: String = "",
 )
 
 /** The field editors fields can ask for by id; addons add their own. */

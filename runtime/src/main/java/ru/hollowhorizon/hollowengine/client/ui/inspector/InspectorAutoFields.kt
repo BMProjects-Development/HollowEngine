@@ -17,6 +17,7 @@ import ru.hollowhorizon.hollowengine.common.scene.ComponentRegistry
 import ru.hollowhorizon.hollowengine.common.scene.SceneAddress
 import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
 import ru.hollowhorizon.hollowengine.common.utils.math.VectorDescriptors
+import java.util.UUID
 import kotlin.math.abs
 
 @Composable
@@ -27,8 +28,9 @@ internal fun AutoFields(
     path: String,
     query: String = "",
     excluded: Set<String> = emptySet(),
+    componentId: UUID? = null,
     onChange: (JsonObject) -> Unit,
-) = FieldRows(owner, descriptor, query, excluded) { index, name, label, hints ->
+) = FieldRows(owner, descriptor, value, componentId, query, excluded) { index, name, label, hints ->
     val element = descriptor.getElementDescriptor(index)
     ValueEditor(label, ComponentLabels.fieldDescription(descriptor, index), owner, element, hints,
         value[name] ?: ComponentJson.defaultJson(element), "$path/$name") {
@@ -38,7 +40,7 @@ internal fun AutoFields(
 
 @Composable
 internal fun FieldRows(
-    owner: ResourceLocation?, descriptor: SerialDescriptor, query: String, excluded: Set<String>,
+    owner: ResourceLocation?, descriptor: SerialDescriptor, value: Any, componentId: UUID?, query: String, excluded: Set<String>,
     indices: Iterable<Int> = 0 until descriptor.elementsCount,
     groups: Map<String, InspectorComponentWidget> = emptyMap(),
     content: @Composable (Int, String, String, FieldHints) -> Unit,
@@ -52,18 +54,22 @@ internal fun FieldRows(
         val matches = matchesQuery(query, label, name) || groups[name]?.siblings.orEmpty().any { sibling ->
             matchesQuery(query, sibling, ComponentLabels.fieldName(owner, descriptor, descriptor.getElementIndex(sibling)))
         }
-        if (!matches) continue
+        if (!matches && !matchesInspectorChild(owner, descriptor, index, value, query)) continue
         key(name) {
             CompositionLocalProvider(LocalAnimatedFields provides animated?.nested(name)) {
                 AnimatedField(animated, name) {
-                    content(index, name, label, fieldHints(owner, descriptor, index))
+                    content(index, name, label, fieldHints(owner, descriptor, index, componentId, if (matches) "" else query))
                 }
             }
         }
     }
 }
 
-internal fun fieldHints(owner: ResourceLocation?, descriptor: SerialDescriptor, index: Int) = FieldHints(
+internal fun fieldHints(
+    owner: ResourceLocation?, descriptor: SerialDescriptor, index: Int, componentId: UUID? = null, query: String = "",
+) = FieldHints(
+    componentId = componentId,
+    query = query,
     range = ComponentLabels.range(descriptor, index),
     multiline = ComponentLabels.isMultiline(descriptor, index),
     asset = ComponentLabels.asset(descriptor, index),
@@ -182,6 +188,8 @@ internal data class FieldHints(
     val initialValue: String? = null,
     val componentField: String? = null,
     val enumKey: String? = null,
+    val componentId: UUID? = null,
+    val query: String = "",
 )
 
 private fun matchesQuery(query: String, vararg candidates: String): Boolean {
@@ -219,7 +227,7 @@ internal fun ValueEditor(
     }
     val widgetId = hints.widget ?: descriptor.annotations.filterIsInstance<EditorWidget>().firstOrNull()?.id
     widgetId?.let(InspectorWidgets::find)?.let { widget ->
-        widget.Content(InspectorWidgetField(label, description, descriptor, value, path, onChange))
+        widget.Content(InspectorWidgetField(label, description, descriptor, value, path, onChange, hints.componentId, hints.query))
         return
     }
 
@@ -246,7 +254,7 @@ internal fun ValueEditor(
             else ListField(label, owner, descriptor, hints, value, path, onChange)
         }
 
-        StructureKind.MAP -> MapField(label, owner, descriptor, value, path, onChange)
+        StructureKind.MAP -> MapField(label, owner, descriptor, hints, value, path, onChange)
 
         StructureKind.CLASS, StructureKind.OBJECT -> {
             val singleIndex = if (!isCompactVector(descriptor)) singleVisibleElementIndex(descriptor) else null
@@ -262,27 +270,19 @@ internal fun ValueEditor(
                         description = description ?: ComponentLabels.fieldDescription(descriptor, singleIndex),
                         owner = owner,
                         descriptor = elemDesc,
-                        hints = FieldHints(
-                            range = ComponentLabels.range(descriptor, singleIndex),
-                            multiline = ComponentLabels.isMultiline(descriptor, singleIndex),
-                            asset = ComponentLabels.asset(descriptor, singleIndex),
-                            bone = ComponentLabels.isBone(descriptor, singleIndex),
-                            widget = ComponentLabels.widget(descriptor, singleIndex),
-                            initialValue = ComponentLabels.initialValue(descriptor, singleIndex),
-                            enumKey = ComponentLabels.fieldKey(owner, descriptor, singleIndex),
-                        ),
+                        hints = fieldHints(owner, descriptor, singleIndex, hints.componentId, hints.query),
                         value = innerValue,
                         path = "$path/$elemName",
                         onChange = { next -> onChange(body.withField(elemName, next)) },
                     )
                 }
 
-                else -> NestedField(label, owner, descriptor, value, path, onChange)
+                else -> NestedField(label, owner, descriptor, hints, value, path, onChange)
             }
         }
 
         PolymorphicKind.SEALED, PolymorphicKind.OPEN -> PolymorphicField(
-            label, owner, descriptor, value, path, hints.enumKey, onChange
+            label, owner, descriptor, value, path, hints, onChange
         )
 
         else -> UnsupportedField(label, descriptor)
@@ -659,12 +659,15 @@ private fun NestedField(
     label: String?,
     owner: ResourceLocation?,
     descriptor: SerialDescriptor,
+    hints: FieldHints,
     value: JsonElement,
     path: String,
     onChange: (JsonElement) -> Unit,
 ) {
     val body = value as? JsonObject ?: JsonObject(emptyMap())
-    NestedFields(label, descriptor, path) { AutoFields(owner, descriptor, body, path, onChange = onChange) }
+    NestedFields(label, descriptor, path) {
+        AutoFields(owner, descriptor, body, path, hints.query, componentId = hints.componentId, onChange = onChange)
+    }
 }
 
 @Composable
@@ -798,6 +801,7 @@ private fun MapField(
     label: String?,
     owner: ResourceLocation?,
     descriptor: SerialDescriptor,
+    hints: FieldHints,
     value: JsonElement,
     path: String,
     onChange: (JsonElement) -> Unit,
@@ -831,7 +835,7 @@ private fun MapField(
                                 description = null,
                                 owner = owner,
                                 descriptor = valueDescriptor,
-                                hints = FieldHints(),
+                                hints = FieldHints(componentId = hints.componentId, query = hints.query),
                                 value = mapValue,
                                 path = "$path/$mapKey",
                                 onChange = { onChange(body.withField(mapKey, it)) },
@@ -855,13 +859,13 @@ private fun PolymorphicField(
     descriptor: SerialDescriptor,
     value: JsonElement,
     path: String,
-    fieldKey: String?,
+    hints: FieldHints,
     onChange: (JsonElement) -> Unit,
 ) {
     val body = value as? JsonObject ?: JsonObject(emptyMap())
     KindPicker(label, ComponentJson.subclassDescriptors(descriptor), ComponentJson.discriminatorOf(body),
-        path, fieldKey, { onChange(ComponentJson.defaultOfSubclass(it)) }) { selected ->
-        AutoFields(owner, selected, body, path, onChange = { edited ->
+        path, hints.enumKey, { onChange(ComponentJson.defaultOfSubclass(it)) }) { selected ->
+        AutoFields(owner, selected, body, path, hints.query, componentId = hints.componentId, onChange = { edited ->
             onChange(ComponentJson.withDiscriminator(edited, selected.serialName))
         })
     }
