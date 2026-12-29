@@ -4,6 +4,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
+import ru.hollowhorizon.hollowengine.client.render.lighting.LocalLightInputs
 import ru.hollowhorizon.hollowengine.client.render.lighting.patches.vanillaLighting
 import ru.hollowhorizon.hollowengine.client.models.internal.PbrMaterial
 import ru.hollowhorizon.hollowengine.client.models.internal.v2.resolve
@@ -118,7 +119,7 @@ class ModelMaterialProgramTest {
             assertTrue(addon.id in plan.applied && vanillaLighting.id !in plan.applied)
             val inputs = plan.resourcesByProgram.getValue(GLTF_ENTITY).filterIsInstance<PatchInput>()
             assertTrue(inputs.any { it.name == "Offset" })
-            assertFalse(inputs.any { it.name.startsWith("he_Light") })
+            assertFalse(inputs.any { it in LocalLightInputs.inputs })
         }
         assertTrue(vanillaLighting.id in parent.applied)
     }
@@ -148,6 +149,12 @@ class ModelMaterialProgramTest {
         assertTrue(vs.function("main").references("UV2").isEmpty())
         assertTrue(vs.function("main").references("InstanceUV2").isNotEmpty())
         assertTrue(fs.function("he_Principled").calls("he_Environment").isNotEmpty())
-        assertEquals(1, instanced.resources.filterIsInstance<BufferSampler>().size)
+        val buffers = instanced.resources.filterIsInstance<BufferSampler>()
+        assertEquals(
+            mapOf(TRANSFORMS_UNIFORM to "samplerBuffer", "he_Lights" to "samplerBuffer", "he_Clusters" to "usamplerBuffer"),
+            buffers.associate { it.name to it.type },
+        )
+        val radiance = fs.function("he_LocalBrdf").call("he_LightRadiance", 4)
+        assertEquals("he_LightIndex", radiance.arguments.first().call("he_LightIndex", 2).name)
     }
 }

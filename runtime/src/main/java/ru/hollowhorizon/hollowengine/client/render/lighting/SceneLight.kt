@@ -1,25 +1,40 @@
 package ru.hollowhorizon.hollowengine.client.render.lighting
 
+import org.joml.Vector3f
 import org.joml.Vector3fc
 
-/**
- * Camera-relative world position in blocks and linear RGB. A spotlight points away from the source.
- * The cosines delimit the fully lit and unlit regions. A point light uses −1 for both.
- */
+/** Camera-relative blocks and linear RGB. A spot points away from its source. Valid for this view's frame. */
 class SceneLight internal constructor(
-    val position: Vector3fc,
-    val direction: Vector3fc,
-    val color: Vector3fc,
-    val intensity: Float,
-    val range: Float,
-    val innerCos: Float,
-    val outerCos: Float,
+    position: Vector3fc, direction: Vector3fc, color: Vector3fc,
+    intensity: Float, range: Float, innerCos: Float, outerCos: Float,
 ) {
+    private val point = Vector3f(position)
+    private val axis = Vector3f(direction)
+    private val rgb = Vector3f(color)
+
+    val position: Vector3fc get() = point
+    val direction: Vector3fc get() = axis
+    val color: Vector3fc get() = rgb
+    var intensity = intensity
+        private set
+    var range = range
+        private set
+    var innerCos = innerCos
+        private set
+    var outerCos = outerCos
+        private set
     val isSpot: Boolean get() = outerCos >= 0f
 
-    internal val importance: Double = run {
-        val radiusSquared = range.toDouble() * range
-        val coverage = radiusSquared / (radiusSquared + position.lengthSquared())
-        coverage * intensity * maxOf(color.x(), color.y(), color.z())
+    internal fun set(
+        position: Vector3fc, direction: Vector3fc, color: Vector3fc,
+        intensity: Float, range: Float, innerCos: Float, outerCos: Float,
+    ) {
+        point.set(position)
+        axis.set(direction)
+        rgb.set(color)
+        this.intensity = intensity
+        this.range = range
+        this.innerCos = innerCos
+        this.outerCos = outerCos
     }
 }

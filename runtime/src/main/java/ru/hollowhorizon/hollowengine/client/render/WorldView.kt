@@ -13,6 +13,7 @@ import net.minecraft.world.entity.player.Player
 import net.minecraft.world.level.Level
 import ru.hollowhorizon.hollowengine.client.decals.DecalDepth
 import ru.hollowhorizon.hollowengine.client.models.internal.rendering.ModelDrawQueue
+import ru.hollowhorizon.hollowengine.client.render.lighting.ClusteredLightBuffers
 import ru.hollowhorizon.hollowengine.client.render.lighting.SceneLightFrame
 import ru.hollowhorizon.hollowengine.client.scene.ensureModelsReady
 import ru.hollowhorizon.hollowengine.client.shadergraph.WorldPostInputs
@@ -187,12 +188,14 @@ internal class WorldView(val context: WorldViewContext) : AutoCloseable {
     val decalDepth = DecalDepth()
     val lightmap = WorldSceneLighting()
     var cameraScenes: List<PlacedWorldScene>? = null
+    val lightBuffers = ClusteredLightBuffers()
     var sceneLights: SceneLightFrame? = null
     var inLevel = false
         set(value) {
             field = value
             if (!value) {
                 cameraScenes = null
+                lightBuffers.restore()
                 sceneLights = null
                 reflections.invalidate()
             }
@@ -225,6 +228,7 @@ internal class WorldView(val context: WorldViewContext) : AutoCloseable {
         localFrame.clear()
         batches.clear()
         effects.close()
+        lightBuffers.close()
         releaseSnapshots()
     }
 

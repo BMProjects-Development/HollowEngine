@@ -1,88 +1,60 @@
 package ru.hollowhorizon.hollowengine.client.render.lighting
 
-import org.joml.Matrix4fc
+import org.joml.Matrix4f
+import org.joml.Vector2i
 import org.joml.Vector3f
-import org.joml.Vector3fc
-import org.joml.Vector4f
-import org.lwjgl.BufferUtils
-import org.lwjgl.opengl.GL20
-import ru.hollowhorizon.hollowengine.client.render.lighting.patches.*
-import ru.hollowhorizon.hollowengine.client.render.shaderpatch.ShaderPatchScope
-import ru.hollowhorizon.hollowengine.client.render.shaderpatch.ShaderInput
-import ru.hollowhorizon.hollowengine.client.render.shaderpatch.ShaderBindings
-import ru.hollowhorizon.hollowengine.client.render.shaderpatch.shaderParameter
-import java.nio.FloatBuffer
-
-internal const val MAX_LOCAL_LIGHTS = 32
+import org.joml.Vector4i
+import org.lwjgl.opengl.GL33.*
+import org.lwjgl.system.MemoryStack
+import ru.hollowhorizon.hollowengine.client.render.WorldViews
+import ru.hollowhorizon.hollowengine.client.render.lighting.patches.LIGHT_COUNT
+import ru.hollowhorizon.hollowengine.client.render.shaderpatch.*
 
 internal object LocalLightInputs {
-    private val count = shaderParameter<Int>(LIGHT_COUNT, Int::class, false, 1)
-    private fun array(name: String) = shaderParameter<Vector4f>(name, Vector4f::class, false, MAX_LOCAL_LIGHTS)
-    private val positions = array(LIGHT_POSITION_RADIUS)
-    private val directions = array(LIGHT_DIRECTION_INNER)
-    private val colors = array(LIGHT_COLOR_OUTER)
-    val inputs = arrayOf<ShaderInput>(count, positions, directions, colors)
+    private inline fun <reified T : Any> uniform(name: String) = shaderParameter<T>(name, T::class, false, 1)
+    private val count = uniform<Int>(LIGHT_COUNT)
+    private val projection = uniform<Matrix4f>("he_ClusterProjection")
+    private val dimensions = uniform<Vector4i>("he_ClusterGrid")
+    private val depth = uniform<Vector3f>("he_ClusterDepth")
+    private val global = uniform<Vector2i>("he_GlobalLights")
+    private val lights = BufferSampler("he_Lights", 3)
+    private val cells = BufferSampler("he_Clusters", 2, BufferSampleType.UINT)
+    val inputs = arrayOf<ShaderInput>(count, projection, dimensions, depth, global, lights, cells)
+    val resources = inputs.toList() + ShaderBinder(::link)
 
-    fun link(bindings: ShaderBindings): Runnable =
-        LightUniforms.upload(bindings[count], bindings[positions], bindings[directions], bindings[colors])
+    private fun link(bindings: ShaderBindings): Runnable {
+        val countLocation = bindings[count]
+        val projectionLocation = bindings[projection]
+        val gridLocation = bindings[dimensions]
+        val depthLocation = bindings[depth]
+        val globalLocation = bindings[global]
+        val lightUnit = bindings.textureUnit(lights)
+        val clusterUnit = bindings.textureUnit(cells)
+        var uploaded = Long.MIN_VALUE
+
+        return Runnable {
+            val view = WorldViews.current
+            val frame = view.sceneLights
+            val buffers = frame?.buffers ?: view.lightBuffers
+            buffers.bind(frame, lightUnit, clusterUnit, bindings.maxBufferTexels)
+            val revision = frame?.revision ?: 0L
+            if (uploaded == revision) return@Runnable
+            glUniform1i(countLocation, buffers.count)
+            if (frame != null && buffers.count > 0) {
+                val grid = buffers.grid
+                glUniform4i(gridLocation, grid.nx, grid.ny, grid.nz, frame.debug.mode)
+                glUniform3f(depthLocation, grid.zScale, grid.zBias, if (grid.logarithmic) 1f else 0f)
+                glUniform2i(globalLocation, grid.globalOffset, grid.globalCount)
+                MemoryStack.stackPush().use { stack ->
+                    glUniformMatrix4fv(projectionLocation, false, frame.projection.get(stack.mallocFloat(16)))
+                }
+            }
+            uploaded = revision
+        }
+    }
 }
 
 internal fun ShaderPatchScope.localLights(): Array<ShaderInput> {
-    LocalLightInputs.inputs.forEach(::resource)
-    onLink(LocalLightInputs::link)
+    LocalLightInputs.resources.forEach(::resource)
     return LocalLightInputs.inputs
-}
-
-internal class LightVectors(val capacity: Int) {
-    val positions: FloatBuffer = BufferUtils.createFloatBuffer(capacity * 4)
-    val directions: FloatBuffer = BufferUtils.createFloatBuffer(capacity * 4)
-    val colors: FloatBuffer = BufferUtils.createFloatBuffer(capacity * 4)
-    private val vector = Vector3f()
-
-    fun pack(lights: List<SceneLight>, view: Matrix4fc) {
-        positions.clear()
-        directions.clear()
-        colors.clear()
-        for (index in 0 until minOf(capacity, lights.size)) {
-            val light = lights[index]
-            positions.put(view.transformPosition(light.position, vector), light.range)
-            val direction = if (light.isSpot) view.transformDirection(light.direction, vector).normalize() else vector.zero()
-            directions.put(direction, light.innerCos)
-            colors.put(vector.set(light.color).mul(light.intensity), light.outerCos)
-        }
-        positions.flip()
-        directions.flip()
-        colors.flip()
-    }
-
-    private fun FloatBuffer.put(v: Vector3fc, w: Float) {
-        put(v.x()).put(v.y()).put(v.z()).put(w)
-    }
-}
-
-/** Program locations are resolved once per link. All programs of a camera share the packed data. */
-private object LightUniforms {
-    private val packed = LightVectors(MAX_LOCAL_LIGHTS)
-    private var revision = Long.MIN_VALUE
-
-    fun upload(count: Int, positions: Int, directions: Int, colors: Int): Runnable {
-        var uploaded = Long.MIN_VALUE
-        return Runnable {
-            val frame = SceneLights.revision
-            if (uploaded == frame) return@Runnable
-            val lights = SceneLights.current
-            val size = minOf(packed.capacity, lights.size)
-            GL20.glUniform1i(count, size)
-            if (size > 0) {
-                if (revision != frame) {
-                    packed.pack(lights, SceneLights.viewMatrix)
-                    revision = frame
-                }
-                GL20.glUniform4fv(positions, packed.positions)
-                GL20.glUniform4fv(directions, packed.directions)
-                GL20.glUniform4fv(colors, packed.colors)
-            }
-            uploaded = frame
-        }
-    }
 }

@@ -139,6 +139,7 @@ class SceneObject internal constructor(
         fun markChanged() {
             if (dirty) return
             dirty = true
+            worldTransformListeners?.forEach { it() }
             ownChildren?.forEach { it.worldTransformCache.markChanged() }
         }
 
@@ -154,7 +155,18 @@ class SceneObject internal constructor(
     }
 
     private val worldTransformCache = WorldTransformCache()
+    private var worldTransformListeners: MutableSet<() -> Unit>? = null
     private var poseListeners: MutableSet<() -> Unit>? = null
+
+    /** Includes ancestor and host changes. Read the matrix later, once the new pose is complete. */
+    internal fun onWorldTransformInvalidated(listener: () -> Unit): AutoCloseable {
+        val listeners = worldTransformListeners ?: linkedSetOf<() -> Unit>().also { worldTransformListeners = it }
+        listeners.add(listener)
+        return AutoCloseable {
+            listeners.remove(listener)
+            if (listeners.isEmpty()) worldTransformListeners = null
+        }
+    }
 
     /** Includes animation writes, which do not publish authored transform edits. */
     internal fun onLocalPoseChanged(listener: () -> Unit): AutoCloseable {
@@ -461,6 +473,7 @@ class SceneObject internal constructor(
         sourceMount = null
         isRemoved = true
         poseListeners = null
+        worldTransformListeners = null
         scene.forget(this)
         val listeners = removalListeners
         removalListeners = null

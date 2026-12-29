@@ -6,6 +6,28 @@ import kotlin.test.*
 
 class ShaderResourcesTest {
     @Test
+    fun `cluster indices need unsigned buffer samplers distinct from floating point lights`() {
+        val key = StageKey("lighting", ShaderStage.FRAGMENT)
+        val patch = shaderPatch("lights") {
+            val lights = samplerBuffer("lights", 3)
+            val cells = samplerBuffer("cells", 2, BufferSampleType.UINT)
+            program(key.program, key.stage) { declare(lights, cells) }
+        }
+        val sources = ShaderSources(mapOf(key to "#version 150\nvoid main() {}"))
+        val plan = ShaderPatchPlanner(listOf(patch)).plan(ShaderBackend.VANILLA, sources)
+        val inputs = plan.resourcesByProgram.getValue(key.program).filterIsInstance<ShaderInput>()
+        fun link(indexType: Int) = ShaderBindings.validate(
+            1, inputs, mapOf("lights" to ProgramInput(1, GL_SAMPLER_BUFFER, 1),
+                "cells" to ProgramInput(2, indexType, 1)), emptyMap(), 4, setOf(0, 2), 3,
+        )
+        val bindings = link(GL_UNSIGNED_INT_SAMPLER_BUFFER)
+        assertEquals(1, bindings.textureUnit("lights"))
+        assertEquals(3, bindings.textureUnit("cells"))
+        assertFailsWith<IllegalArgumentException> { link(GL_SAMPLER_BUFFER) }
+        assertFailsWith<IllegalArgumentException> { link(GL_INT_SAMPLER_BUFFER) }
+    }
+
+    @Test
     fun `a folded camera expression does not disable shared or per-draw uniforms`() {
         val writes = mutableListOf<String>()
         val material = MaterialBindings().apply {

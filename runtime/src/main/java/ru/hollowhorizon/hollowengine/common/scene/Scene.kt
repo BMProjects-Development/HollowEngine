@@ -19,9 +19,11 @@ import ru.hollowhorizon.hollowengine.common.colliders.CollidersComponent
 import ru.hollowhorizon.hollowengine.common.colliders.EntityColliders
 import ru.hollowhorizon.hollowengine.common.entities.EntityBodies
 import ru.hollowhorizon.hollowengine.common.coroutines.ServerRuntimeState
+import ru.hollowhorizon.hollowengine.common.events.Event
 import ru.hollowhorizon.hollowengine.common.events.LogicalSide
 import ru.hollowhorizon.hollowengine.common.models.SceneModelIndex
 import ru.hollowhorizon.hollowengine.common.events.factory.EventHandler
+import ru.hollowhorizon.hollowengine.common.events.factory.post
 import ru.hollowhorizon.hollowengine.common.utils.math.Mat4f
 import ru.hollowhorizon.hollowengine.common.utils.nbt.ForUuid
 import ru.hollowhorizon.hollowengine.common.utils.math.Easing
@@ -149,6 +151,8 @@ enum class ComponentActivity { ACTIVE, SUSPENDED, REMOVED }
 
 internal data class SceneComponentRef<out T : ComponentOwner>(val owner: T, val id: UUID)
 
+internal class ActiveBindingChanged(val type: KClass<*>, val binding: SceneComponentRef<ComponentOwner>, val active: Boolean) : Event
+
 /** A scene may be placed under a transform supplied by its owner. */
 interface SceneTransformParent {
     val matrix: Mat4f
@@ -225,6 +229,7 @@ class Scene(val context: SceneContext, internal val transformParent: SceneTransf
     internal val componentSet = SceneComponentStore(this)
     internal val dependencies = ComponentDependencies()
     private val activeComponents = HashMap<KClass<*>, LinkedHashSet<SceneComponentRef<ComponentOwner>>>()
+    private var bindingEvents: EventHandler<ActiveBindingChanged>? = null
     private var extensions: HashMap<KClass<*>, Any>? = null
     private var closeables: MutableList<AutoCloseable>? = null
     private var mutating = false
@@ -368,18 +373,30 @@ class Scene(val context: SceneContext, internal val transformParent: SceneTransf
             closeables = null
             extensions = null
             onChanged.clear()
+            bindingEvents?.clear()
             failures.throwIfAny()
         }
     }
 
     internal fun trackActiveComponent(type: KClass<*>, owner: ComponentOwner, id: UUID) {
-        activeComponents.getOrPut(type, ::LinkedHashSet).add(SceneComponentRef(owner, id))
+        val binding = SceneComponentRef(owner, id)
+        if (activeComponents.getOrPut(type, ::LinkedHashSet).add(binding)) {
+            bindingEvents?.post { ActiveBindingChanged(type, binding, true) }
+        }
     }
 
     internal fun untrackActiveComponent(type: KClass<*>, owner: ComponentOwner, id: UUID) {
         val bucket = activeComponents[type] ?: return
-        bucket.remove(SceneComponentRef(owner, id))
+        val binding = SceneComponentRef(owner, id)
+        if (!bucket.remove(binding)) return
         if (bucket.isEmpty()) activeComponents.remove(type)
+        bindingEvents?.post { ActiveBindingChanged(type, binding, false) }
+    }
+
+    /** Incremental counterpart to [activeBindings], including activity inherited from ancestors. */
+    internal fun onActiveBindingChanged(listener: (ActiveBindingChanged) -> Unit): AutoCloseable {
+        val events = bindingEvents ?: EventHandler<ActiveBindingChanged>().also { bindingEvents = it }
+        return events.register(listener = listener)
     }
 
     internal fun activeBindings(type: KClass<*>): Set<SceneComponentRef<ComponentOwner>> = activeComponents[type] ?: emptySet()

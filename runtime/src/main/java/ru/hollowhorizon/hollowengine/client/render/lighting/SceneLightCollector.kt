@@ -3,78 +3,72 @@ package ru.hollowhorizon.hollowengine.client.render.lighting
 import org.joml.*
 import ru.hollowhorizon.hollowengine.common.events.LogicalSide
 import ru.hollowhorizon.hollowengine.common.scene.*
-import kotlin.math.cos
-
-private val LIGHT_TYPES = listOf(PointLight::class, SpotLight::class)
-
-internal val Scene.hasLightSources: Boolean
-    get() = LIGHT_TYPES.any { activeBindings(it).isNotEmpty() }
 
 /** Collect after posing, before geometry culling. An off-screen bone can still light visible surfaces. */
 internal class SceneLightCollector(
-    private val eye: Vector3dc,
-    view: Matrix4fc,
-    projection: Matrix4fc,
+    internal val eye: Vector3dc,
+    internal val view: Matrix4fc,
+    internal val projection: Matrix4fc,
+    private val pool: MutableList<SceneLight> = ArrayList(),
 ) {
     private val frustum = FrustumIntersection(Matrix4f(projection).mul(view))
-    private val lights = ArrayList<SceneLight>()
     private val scenes = HashSet<Scene>()
     private val world = Vector3d()
+    private val basis = Matrix3d()
+    private val orientation = Quaterniond()
+    var collectionNanos = 0L
+        private set
+    private val point = Vector3f()
+    private val axis = Vector3f()
+    private val rgb = Vector3f()
+    private val scratch = LightSample()
+    private val rotation = Quaternionf()
+    private var count = 0
 
     fun collect(scene: Scene, space: SceneWorldSpace, scope: LocalSceneScope? = null) {
         if (scene.context.side != LogicalSide.CLIENT || scene.isClosed || !scenes.add(scene)) return
-        for (type in LIGHT_TYPES) {
-            for ((owner, id) in scene.activeBindings(type)) {
-                if (owner !is SceneObject || !owner.isVisible || owner.spatialScope !== scope) continue
-                val source = owner.component(id) as? LightSource ?: continue
-                sample(owner, source, space)?.let(lights::add)
-            }
+        val start = System.nanoTime()
+        val r = space.rotation
+        basis.rotation(orientation.set(r.x.toDouble(), r.y.toDouble(), r.z.toDouble(), r.w.toDouble()).normalize())
+            .scale(space.scale.x.toDouble(), space.scale.y.toDouble(), space.scale.z.toDouble())
+        rotation.set(r.x, r.y, r.z, r.w).normalize()
+        scene.forEachVisibleLight(space, eye, frustum, scope, scratch) { sample ->
+            val p = sample.position
+            basis.transform(world.set(p.x.toDouble(), p.y.toDouble(), p.z.toDouble())).add(space.position)
+            val direction = if (sample.outerCos >= 0f) rotation.transform(sample.axis, axis) else null
+            point.set(
+                (world.x - eye.x()).toFloat(), (world.y - eye.y()).toFloat(), (world.z - eye.z()).toFloat(),
+            )
+            addRelative(sample, point, direction, null)
         }
+        collectParticleLights(scene, space, scope)
+        collectionNanos += System.nanoTime() - start
     }
 
-    fun sorted(): List<SceneLight> = lights.sortedWith(ORDER)
+    /** Copies scratch vectors immediately. Tint is linear RGBA, direction points along the cone. */
+    internal fun addRelative(sample: LightSample, point: Vector3fc, worldDirection: Vector3fc?, tint: Vector4fc?) {
+        val intensity = sample.intensity * (tint?.w() ?: 1f)
+        if (!intensity.isFinite() || intensity <= 0f) return
+        val range = sample.range
+        if (!range.isFinite() || range <= 0f) return
+        if (!point.isFinite || !frustum.testSphere(point, range)) return
+        val linear = sample.linear
+        rgb.set(linear.r, linear.g, linear.b)
+        if (tint != null) rgb.mul(tint.x(), tint.y(), tint.z())
+        if (!rgb.isFinite || rgb.lengthSquared() == 0f) return
 
-    private fun sample(node: SceneObject, source: LightSource, space: SceneWorldSpace): SceneLight? {
-        val range = source.effectiveRange
-        if (range <= 0f) return null
-        val tint = source.color
-        val intensity = source.intensity * tint.a.coerceIn(0f, 1f)
-        if (!intensity.isFinite() || intensity <= 0f) return null
-        space.toWorld(node.worldTransform.getTranslation(), world).sub(eye)
-        val position = Vector3f(world.x.toFloat(), world.y.toFloat(), world.z.toFloat())
-        if (!position.isFinite || !frustum.testSphere(position, range)) return null
-
-        val linear = tint.toLinear()
-        val color = Vector3f(linear.r, linear.g, linear.b)
-        if (!color.isFinite || color.lengthSquared() == 0f) return null
-        return when (source) {
-            is PointLight -> SceneLight(position, Vector3f(), color, intensity, range, -1f, -1f)
-            is SpotLight -> {
-                val inner = source.innerAngle
-                val outer = source.outerAngle
-                if (!inner.isFinite() || !outer.isFinite() || outer <= 0f) return null
-                val limit = outer.coerceAtMost(90f)
-                val rotation = space.rotation * node.parentRotation * node.localTransform.rotation
-                val direction = Quaternionf(rotation.x, rotation.y, rotation.z, rotation.w)
-                    .normalize().transform(Vector3f(0f, 0f, -1f))
-                if (!direction.isFinite) return null
-                SceneLight(position, direction, color, intensity, range,
-                    coneCos(inner.coerceIn(0f, limit)), coneCos(limit))
-            }
-        }
+        val inner = sample.innerCos
+        val outer = sample.outerCos
+        if (outer >= 0f) {
+            if (worldDirection == null) return
+            axis.set(worldDirection).normalize()
+            if (!axis.isFinite) return
+        } else axis.zero()
+        if (count < pool.size) pool[count].set(point, axis, rgb, intensity, range, inner, outer)
+        else pool.add(SceneLight(point, axis, rgb, intensity, range, inner, outer))
+        count++
     }
 
-    private fun coneCos(degrees: Float): Float = cos(Math.toRadians(degrees.toDouble())).toFloat()
+    fun finish(): List<SceneLight> = if (count == 0) emptyList() else pool.subList(0, count)
 
-    private companion object {
-        val XYZ = compareBy<Vector3fc>({ it.x() }, { it.y() }, { it.z() })
-        val ORDER = compareByDescending<SceneLight> { it.importance }
-            .thenBy(XYZ) { it.position }
-            .thenBy(XYZ) { it.direction }
-            .thenBy(XYZ) { it.color }
-            .thenBy { it.intensity }
-            .thenBy { it.range }
-            .thenBy { it.innerCos }
-            .thenBy { it.outerCos }
-    }
 }

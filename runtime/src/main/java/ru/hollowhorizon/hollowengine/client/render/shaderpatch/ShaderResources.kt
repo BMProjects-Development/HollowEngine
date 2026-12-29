@@ -33,8 +33,15 @@ sealed class ShaderSampler(name: String, type: String, glType: Int) :
 class TextureSampler internal constructor(name: String) :
     ShaderSampler(name, "sampler2D", GL_SAMPLER_2D)
 
-class BufferSampler internal constructor(name: String, val minimumTexels: Int) :
-    ShaderSampler(name, "samplerBuffer", GL_SAMPLER_BUFFER) {
+enum class BufferSampleType(internal val glsl: String, internal val gl: Int) {
+    FLOAT("samplerBuffer", GL_SAMPLER_BUFFER),
+    INT("isamplerBuffer", GL_INT_SAMPLER_BUFFER),
+    UINT("usamplerBuffer", GL_UNSIGNED_INT_SAMPLER_BUFFER),
+}
+
+class BufferSampler internal constructor(
+    name: String, val minimumTexels: Int, sampleType: BufferSampleType = BufferSampleType.FLOAT,
+) : ShaderSampler(name, sampleType.glsl, sampleType.gl) {
     init { require(minimumTexels > 0) }
 }
 

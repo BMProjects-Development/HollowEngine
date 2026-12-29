@@ -22,16 +22,20 @@ class SceneEnvironmentTest {
                 for (environment in listOf(sky, null)) {
                     SceneLights.publish(camera, collector, environment)
                     val world = SceneLights.revision
+                    val buffers = assertNotNull(view.sceneLights).buffers
+                    assertEquals(world, buffers.statistics.revision)
                     assertFalse(SceneLights.studio)
                     SceneLights.preview(null, null, Vector3f(), Matrix4f(), projection).use {
                         assertTrue(SceneLights.studio)
                         assertNull(SceneLights.sky)
                         assertNotEquals(world, SceneLights.revision)
+                        assertNotSame(buffers, assertNotNull(view.sceneLights).buffers)
                     }
                     assertSame(environment, SceneLights.sky)
                     assertFalse(SceneLights.studio)
                     assertEquals(camera, SceneLights.viewMatrix)
                     assertEquals(world, SceneLights.revision)
+                    assertSame(buffers, assertNotNull(view.sceneLights).buffers)
                 }
             }
         }

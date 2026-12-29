@@ -4,9 +4,11 @@ import com.mojang.blaze3d.vertex.DefaultVertexFormat
 import net.minecraft.client.renderer.ShaderInstance
 import ru.hollowhorizon.hollowengine.client.shadergraph.*
 import ru.hollowhorizon.hollowengine.client.render.lighting.LocalLightInputs
+import ru.hollowhorizon.hollowengine.client.render.shaderpatch.HostSamplers
 import ru.hollowhorizon.hollowengine.client.render.shaderpatch.ShaderBindings
 import ru.hollowhorizon.hollowengine.client.render.shaderpatch.pbr.EffectSurface
 import ru.hollowhorizon.hollowengine.bridge.client.ShaderBindingHolder
+import ru.hollowhorizon.hollowengine.bridge.mixins.client.ShaderInstanceAccessor
 
 
 /**
@@ -87,8 +89,10 @@ object VfxGraphMaterials {
         ).getOrNull()?.also { shader ->
             if (code.shading == ShaderNodeLibrary.PRINCIPLED) {
                 try {
-                    val bindings = ShaderBindings.resolve(shader.id, LocalLightInputs.inputs.asList())
-                    (shader as ShaderBindingHolder).`hollowengine$setBindings`(LocalLightInputs.link(bindings))
+                    val host = HostSamplers.sequential((shader as ShaderInstanceAccessor).samplerLocations())
+                    val resources = LocalLightInputs.resources
+                    val bindings = ShaderBindings.resolve(shader.id, resources, host)
+                    (shader as ShaderBindingHolder).`hollowengine$setBindings`(bindings.updates(resources))
                 } catch (failure: Exception) {
                     shader.close()
                     throw failure

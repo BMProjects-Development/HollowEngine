@@ -11,6 +11,8 @@ import ru.hollowhorizon.hollowengine.client.ui.docking.toggleOnScreen
 import ru.hollowhorizon.hollowengine.client.ui.widgets.UiDropdownItem
 import ru.hollowhorizon.hollowengine.client.ui.widgets.UiMenuParts
 import ru.hollowhorizon.hollowengine.client.ui.widgets.UiDropdownSlider
+import ru.hollowhorizon.hollowengine.client.render.lighting.ClusterDebug
+import ru.hollowhorizon.hollowengine.client.render.lighting.SceneLights
 import ru.hollowhorizon.hollowengine.client.utils.lang
 import ru.hollowhorizon.hollowengine.common.addons.ClientResources
 import ru.hollowhorizon.hollowengine.common.config.HollowEngineConfig
@@ -165,6 +167,15 @@ internal fun hollowIdeToolMenuItems(
                 ) { HollowEngineConfig.screenSpaceReflections = quality }
             },
             separatorBefore = true,
+        ),
+        UiDropdownItem(
+            label = "hollowengine.gui.ide.light_clusters".lang,
+            children = ClusterDebug.entries.map { mode ->
+                UiDropdownItem(
+                    label = "hollowengine.gui.ide.light_clusters.${mode.name.lowercase()}".lang,
+                    mark = UiMenuParts.radio(SceneLights.debug == mode),
+                ) { SceneLights.debug = mode }
+            },
         ),
         UiDropdownItem(
             label = HollowIdeToolWindows.UiProfiler.title,

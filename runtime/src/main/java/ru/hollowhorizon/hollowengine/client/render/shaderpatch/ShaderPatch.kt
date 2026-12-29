@@ -89,8 +89,9 @@ class ShaderPatchScope internal constructor(
 
     fun sampler2D(name: String): TextureSampler = TextureSampler(name).also(::resource)
 
-    fun samplerBuffer(name: String, minimumTexels: Int = 1): BufferSampler =
-        BufferSampler(name, minimumTexels).also(::resource)
+    fun samplerBuffer(
+        name: String, minimumTexels: Int = 1, sampleType: BufferSampleType = BufferSampleType.FLOAT,
+    ): BufferSampler = BufferSampler(name, minimumTexels, sampleType).also(::resource)
 
     /** Resolve locations once at link time and return the update to run when the shader is bound. */
     fun onLink(bind: (ShaderBindings) -> Runnable?) = resource(ShaderBinder(bind))

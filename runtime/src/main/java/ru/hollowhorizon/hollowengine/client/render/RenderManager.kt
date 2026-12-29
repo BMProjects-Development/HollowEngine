@@ -156,12 +156,19 @@ object RenderManager {
         partialTick: Float, frustum: Frustum?, eye: Vec3, viewMatrix: Matrix4fc, projection: Matrix4fc,
     ) {
         val view = WorldViews.current
-        val sources = SceneLightCollector(Vector3d(eye.x, eye.y, eye.z), viewMatrix, projection)
+        val sources = SceneLightCollector(Vector3d(eye.x, eye.y, eye.z), viewMatrix, projection, view.lightBuffers.pool)
         if (view.visibility.showsEntities) prepareModelFrames(partialTick, frustum, sources)
         val scenes = view.prepareScenes()
         view.cameraScenes = scenes
         for ((scene, space) in scenes) {
             if (scene.hasLightSources) sources.collect(scene, space)
+        }
+        VfxScenes.current()?.forEachPlayback { playback ->
+            val scene = playback.scene
+            if (view.visibility.shows(playback.entity) && !scene.isClosed && scene.hasLightSources) {
+                val point = playback.position
+                sources.collect(scene, SceneWorldSpace(Vector3d(point.x, point.y, point.z)))
+            }
         }
         val sky = if (view.visibility.world) Minecraft.getInstance().level?.let { SkyLight.capture(it, eye, partialTick) } else null
         SceneLights.publish(viewMatrix, sources, sky)
@@ -228,12 +235,16 @@ object RenderManager {
         }
 
         for (entry in prepared) {
-            val localBounds = entry.root.calculateBounds()
-            if (entry.unbounded || (entry.root.scene.hasDraws && localBounds == null)) {
+            if (entry.unbounded) {
                 frustumCullingDisabledHosts.add(entry.entity)
                 continue
             }
-            if (localBounds == null) continue
+            if (!entry.root.scene.hasDraws) continue
+            val localBounds = entry.root.calculateBounds()
+            if (localBounds == null) {
+                frustumCullingDisabledHosts.add(entry.entity)
+                continue
+            }
             val worldBounds = buildNodeRenderBounds(localBounds, entry.worldTransform)
             modelCullingBounds.merge(entry.entity, worldBounds) { current, added -> current.minmax(added) }
         }

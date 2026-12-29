@@ -40,8 +40,8 @@ internal class VfxEmitterBlueprints {
         dirty = true
     }
 
-    internal var meshes = emptyList<ParticleBranch>()
-        private set
+    val branches = ParticleBranches()
+    val meshes get() = branches.meshes
 
     val hasDraws: Boolean get() = meshes.any { it.visible } || behaviors.any { it.hasDraws }
 
@@ -153,9 +153,9 @@ internal class VfxEmitterBlueprints {
 
         changes.clear()
         if (behaviors != nextBehaviors) topologyChanged = true
-        val nextMeshes = ParticleBranch.collect(emitter, nextBehaviors)
-        if (meshes.isEmpty() != nextMeshes.isEmpty()) topologyChanged = true
-        meshes = nextMeshes
+        val hadMeshes = meshes.isNotEmpty()
+        branches.rebuild(emitter, nextBehaviors)
+        if (hadMeshes != meshes.isNotEmpty()) topologyChanged = true
         behaviors = nextBehaviors
         emitters = nextEmitters
         if (topologyChanged) host.markTopologyDirty()
@@ -225,7 +225,7 @@ internal class VfxEmitterBlueprints {
         behaviors.forEach(VfxBehaviorComponent<*>::removeBlueprint)
         entries.clear()
         changes.clear()
-        meshes = emptyList()
+        branches.clear()
         behaviors = emptyList()
         emitters = emptyList()
         dirty = true

@@ -91,6 +91,8 @@ class SceneVfxEffects(internal val offscreen: Boolean = false) : AutoCloseable, 
 
     val hasDraws: Boolean get() = !isClosed && activeBehaviors.isNotEmpty()
     internal val hasSimulation: Boolean get() = registered.isNotEmpty()
+    internal val hasParticleLights: Boolean
+        get() = hasDraws && emitters.any { it.lightBranches.isNotEmpty() && it.isNodeActive }
     internal var timelineDriven = false
         private set
 

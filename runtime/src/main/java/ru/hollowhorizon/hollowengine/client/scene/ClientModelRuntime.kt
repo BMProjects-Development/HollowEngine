@@ -571,13 +571,16 @@ internal fun SceneObject.activeModelMounts(): List<ClientModelMount> = buildList
 
 /** Ensures every active [ClientModelMount] in this branch has synced its latest loaded asset. */
 internal fun SceneObject.ensureModelsReady() {
-    if (!isActive) return
-    ClientModelMount.ofRoot(this)?.takeIf { it.isMounted }?.ensureReady()
-    for (id in components.keys.toList()) {
-        if (!componentEnabled(id)) continue
-        modelMountOf(id)?.ensureReady()
+    if (scene.poseEngineOrNull?.activeModels.isNullOrEmpty()) return
+    fun visit(node: SceneObject) {
+        if (!node.isActive) return
+        ClientModelMount.ofRoot(node)?.takeIf { it.isMounted }?.ensureReady()
+        for (id in node.components.keys.toList()) {
+            if (node.componentEnabled(id)) node.modelMountOf(id)?.ensureReady()
+        }
+        for (child in node.physicalChildren.toList()) visit(child)
     }
-    for (child in physicalChildren.toList()) child.ensureModelsReady()
+    visit(this)
 }
 
 internal fun interface ModelMountBinder {
