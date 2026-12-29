@@ -109,7 +109,7 @@
   "editor.placement.z": "Z",
   "editor.object": "Объект",
   "editor.object.position": "Позиция",
-  "editor.object.position.hint": "Относительно родительского объекта; у объекта без родителя - в мире.",
+  "editor.object.position.hint": "Мировая позиция начала координат корневого узла.",
   "editor.object.rotation": "Поворот",
   "editor.object.scale": "Масштаб",
   "entity.body": "Тело",

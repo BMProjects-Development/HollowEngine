@@ -13,6 +13,7 @@ import ru.hollowhorizon.hollowengine.client.ui.widgets.*
 import ru.hollowhorizon.hollowengine.client.utils.lang
 import ru.hollowhorizon.hollowengine.common.models.*
 import ru.hollowhorizon.hollowengine.common.scene.*
+import ru.hollowhorizon.hollowengine.common.textures.TextureSource
 
 internal fun ComponentEditors.registerMaterialEditors() {
     register(MaterialInstance::class) {
@@ -90,7 +91,20 @@ private fun SceneComponentScope<Mesh>.ReferencePicker(ref: MaterialRef, select: 
 }
 
 /** Only the editor rows are shared with UI effects. Model state stays in the scene component. */
-internal fun MaterialSpec.editorValues() = Shader(graph, arguments, vectors, textures, colors)
+internal fun MaterialSpec.editorValues(): Shader {
+    val assets = linkedMapOf<String, String>()
+    val providers = linkedMapOf<String, TextureSource.Output>()
+    for ((name, source) in textures) when (source) {
+        is TextureSource.Asset -> assets[name] = source.location
+        is TextureSource.Output -> providers[name] = source
+    }
+    return Shader(graph, arguments, vectors, assets, colors, providers = providers)
+}
+
+internal fun Shader.editorTextures(): Map<String, TextureSource> = buildMap {
+    for ((key, location) in textures) put(key, TextureSource.Asset(location))
+    putAll(providers)
+}
 
 @Composable
 private fun SceneComponentScope<*>.SurfaceFields(value: MaterialSpec, prefix: String, edit: (MaterialSpec) -> Unit) {

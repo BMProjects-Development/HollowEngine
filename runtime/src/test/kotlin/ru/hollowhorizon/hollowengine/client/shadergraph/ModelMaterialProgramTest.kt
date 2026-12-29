@@ -8,6 +8,7 @@ import ru.hollowhorizon.hollowengine.client.render.lighting.patches.vanillaLight
 import ru.hollowhorizon.hollowengine.client.models.internal.PbrMaterial
 import ru.hollowhorizon.hollowengine.client.models.internal.v2.resolve
 import ru.hollowhorizon.hollowengine.common.models.MaterialSpec
+import ru.hollowhorizon.hollowengine.common.textures.TextureSource
 import ru.hollowhorizon.hollowengine.common.utils.Color
 import ru.hollowhorizon.hollowengine.client.render.shaderpatch.*
 import ru.hollowhorizon.hollowengine.client.render.shaderpatch.ShaderInput as PatchInput
@@ -23,7 +24,10 @@ class ModelMaterialProgramTest {
         val surface = MaterialSpec(
             arguments = mapOf("Metallic" to 0.35f, "Roughness" to 0.4f),
             colors = mapOf("Emission" to Color(0.5f, 0.4f, 0.2f)),
-            textures = mapOf("OcclusionMap" to "test:ao.png", "MetallicRoughnessMap" to "test:mr.png"),
+            textures = mapOf(
+                "OcclusionMap" to TextureSource.Asset("test:ao.png"),
+                "MetallicRoughnessMap" to TextureSource.Asset("test:mr.png"),
+            ),
         )
         val resolved = MaterialSpec(arguments = mapOf("Roughness" to 0.1f)).resolve(PbrMaterial(surface = surface))
         assertEquals(surface.textures, resolved.surface.textures)

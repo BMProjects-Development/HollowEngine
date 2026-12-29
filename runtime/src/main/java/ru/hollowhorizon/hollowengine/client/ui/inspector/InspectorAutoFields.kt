@@ -9,12 +9,15 @@ import kotlinx.serialization.json.*
 import net.minecraft.resources.ResourceLocation
 import org.lwjgl.glfw.GLFW
 import ru.hollowhorizon.hollowengine.client.ui.*
+import ru.hollowhorizon.hollowengine.client.ui.ide.files.scene.InspectorTextureSource
+import ru.hollowhorizon.hollowengine.client.ui.ide.files.vfx.VfxTextureExtensions
 import ru.hollowhorizon.hollowengine.client.ui.layout.UiRect
 import ru.hollowhorizon.hollowengine.client.ui.widgets.*
 import ru.hollowhorizon.hollowengine.client.utils.lang
 import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorWidget
 import ru.hollowhorizon.hollowengine.common.scene.ComponentRegistry
 import ru.hollowhorizon.hollowengine.common.scene.SceneAddress
+import ru.hollowhorizon.hollowengine.common.textures.TextureSource
 import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
 import ru.hollowhorizon.hollowengine.common.utils.math.VectorDescriptors
 import java.util.UUID
@@ -241,6 +244,15 @@ internal fun ValueEditor(
     val widgetId = hints.widget ?: descriptor.annotations.filterIsInstance<EditorWidget>().firstOrNull()?.id
     widgetId?.let(InspectorWidgets::find)?.let { widget ->
         widget.Content(InspectorWidgetField(label, description, descriptor, value, path, onChange, hints.componentId, hints.query))
+        return
+    }
+    if (descriptor.serialName == TextureSource.serializer().descriptor.serialName) {
+        val codec = TextureSource.serializer()
+        val current = remember(value) { runCatching { ComponentJson.format.decodeFromJsonElement(codec, value) }.getOrNull() }
+        FieldLabel(label, description)
+        InspectorTextureSource(path, label.orEmpty(), current, hints.asset.ifEmpty { VfxTextureExtensions }, presets = true) { next ->
+            onChange(ComponentJson.format.encodeToJsonElement(codec, next))
+        }
         return
     }
 

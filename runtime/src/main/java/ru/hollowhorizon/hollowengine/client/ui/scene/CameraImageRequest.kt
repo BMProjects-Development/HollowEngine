@@ -11,7 +11,7 @@ import ru.hollowhorizon.hollowengine.client.ui.layout.shownRect
 import ru.hollowhorizon.hollowengine.client.ui.style.opacity
 import ru.hollowhorizon.hollowengine.common.scene.SceneCamera
 import ru.hollowhorizon.hollowengine.common.scene.spatialScope
-import ru.hollowhorizon.hollowengine.common.ui.scene.TextureContext
+import ru.hollowhorizon.hollowengine.common.textures.TextureContext
 import ru.hollowhorizon.hollowengine.common.ui.scene.SurfaceResolution
 import kotlin.math.roundToInt
 

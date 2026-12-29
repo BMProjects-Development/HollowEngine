@@ -1,5 +1,7 @@
 package ru.hollowhorizon.hollowengine.client.ui.ide.files.scene
 
+import ru.hollowhorizon.hollowengine.common.textures.TextureSource
+import ru.hollowhorizon.hollowengine.common.textures.textureSource
 import org.junit.jupiter.api.io.TempDir
 import ru.hollowhorizon.hollowengine.client.ui.ide.timeline.selectAllKeys
 import ru.hollowhorizon.hollowengine.client.ui.style.*
@@ -198,16 +200,18 @@ class DiscreteAnimationTest : SceneEditorFixture() {
 
     @Test
     fun `asset fields retain their type and do not require the file to be loaded`() {
-        val decal = Decal(texture = "test:base.png")
+        val base = TextureSource.Asset("test:base.png")
+        val missing = TextureSource.Asset("test:missing.png")
+        val decal = Decal(texture = base)
         val field = ComponentFields.animatable(decal).single { it.name == "texture" }
-        assertEquals(step("test:base.png"), field.discrete)
+        assertEquals(step(base), field.discrete)
         assertEquals(field.discrete, ComponentFields.readDiscrete(decal, "texture"))
-        val track = PropertyAnimationTrack(property = "texture", discrete = listOf(DiscreteKey(1f, step("test:missing.png"))))
+        val track = PropertyAnimationTrack(property = "texture", discrete = listOf(DiscreteKey(1f, step(missing))))
         val data = AnimationFormat.write(AnimationAsset(properties = listOf(track)))
         val loaded = AnimationFormat.read(data).properties.single()
-        assertEquals("test:missing.png", (ComponentFields.drive(decal, "texture", 1f, loaded, 1f) as Decal).texture)
-        assertEquals("test:base.png", (ComponentFields.drive(decal, "texture", 1f, loaded.copy(discreteVisible = false), 1f) as Decal).texture)
-        assertEquals("test:base.png", decal.texture)
+        assertEquals(missing, (ComponentFields.drive(decal, "texture", 1f, loaded, 1f) as Decal).texture)
+        assertEquals(base, (ComponentFields.drive(decal, "texture", 1f, loaded.copy(discreteVisible = false), 1f) as Decal).texture)
+        assertEquals(base, decal.texture)
     }
 
     @Test

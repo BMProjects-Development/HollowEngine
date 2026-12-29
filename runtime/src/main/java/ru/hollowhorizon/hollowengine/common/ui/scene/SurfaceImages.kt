@@ -1,6 +1,9 @@
 package ru.hollowhorizon.hollowengine.common.ui.scene
 
-import net.minecraft.world.entity.Entity
+import ru.hollowhorizon.hollowengine.common.textures.TextureConsumer
+import ru.hollowhorizon.hollowengine.common.textures.TextureSource
+import ru.hollowhorizon.hollowengine.common.textures.declaredTextureOutputs
+import ru.hollowhorizon.hollowengine.common.textures.availableTexture
 import ru.hollowhorizon.hollowengine.client.ui.style.UiFilterEffect
 import ru.hollowhorizon.hollowengine.client.ui.style.UiPaint
 import ru.hollowhorizon.hollowengine.api.schema.GeneratedAccess
@@ -9,20 +12,10 @@ import ru.hollowhorizon.hollowengine.common.scene.*
 
 internal fun UiSurface.availableTo(consumer: Scene) = availableTexture(consumer)
 
-internal fun Component.availableTexture(consumer: Scene): Boolean {
-    val node = sceneObject ?: return false
-    if (!node.isActive || !node.isVisible || node.component(componentId) !== this || !node.componentEnabled(componentId)) return false
-    if (node.scene === consumer) return true
-    if (node.scene.context.side != consumer.context.side) return false
-    val host = node.scene.extensionOrNull<Entity>() ?: return false
-    val viewer = consumer.extensionOrNull<Entity>() ?: return false
-    return !host.isRemoved && !viewer.isRemoved && host.level() === viewer.level()
-}
-
 internal fun SceneObject.surfaceAt(address: SceneAddress): UiSurface? =
     resolveAddress(address)?.componentOfType<UiSurface>(includeDisabled = true)
 
-/** Includes image, paint, filter and mask samplers, without resolving any GPU resources. */
+/** Includes texture dependencies of UI, meshes, materials and effects without resolving GPU resources. */
 fun textureOutputsOf(value: Any): List<TextureSource.Output> = SurfaceImages.outputs(value)
 
 internal object SurfaceImages {
@@ -41,6 +34,7 @@ internal object SurfaceImages {
                 }
             }
             is TextureSource.Output -> add(value)
+            is TextureConsumer -> value.textureInputs().filterIsInstanceTo(this)
             is UiImage -> value.provider?.let(::add)
             is UiFilter -> {
                 (value.effect as? UiFilterEffect.Shader)?.let { addAll(it.providers.values) }

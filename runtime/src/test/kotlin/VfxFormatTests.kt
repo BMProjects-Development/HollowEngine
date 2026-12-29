@@ -37,6 +37,7 @@ import ru.hollowhorizon.hollowengine.common.models.ComponentFields
 import ru.hollowhorizon.hollowengine.common.models.*
 import ru.hollowhorizon.hollowengine.common.models.Mesh
 import ru.hollowhorizon.hollowengine.common.models.SharedAssetsReload
+import ru.hollowhorizon.hollowengine.common.textures.TextureSource
 import ru.hollowhorizon.hollowengine.common.utils.math.TrsTransformF
 import ru.hollowhorizon.hollowengine.common.utils.Color
 import ru.hollowhorizon.hollowengine.common.utils.ColorGradient
@@ -426,7 +427,7 @@ class VfxFormatTests {
                 colors = mapOf("FieldColor" to Color(0.3f, 0.7f, 1f)),
                 arguments = mapOf("FresnelPower" to 2f),
                 vectors = mapOf("Offset" to List(3) { 0.5f }),
-                textures = mapOf("Pattern" to "hollowengine:textures/particle/circle.png"),
+                textures = mapOf("Pattern" to TextureSource.Asset("hollowengine:textures/particle/circle.png")),
             ),
         ))
         field.attach(fieldSpec, id = fieldSettingsId)

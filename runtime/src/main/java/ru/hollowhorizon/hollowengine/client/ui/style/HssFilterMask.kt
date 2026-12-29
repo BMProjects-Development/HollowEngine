@@ -1,7 +1,7 @@
 package ru.hollowhorizon.hollowengine.client.ui.style
 
 import ru.hollowhorizon.hollowengine.client.ui.style.UiFilterMask.Input
-import ru.hollowhorizon.hollowengine.common.ui.scene.TextureSource
+import ru.hollowhorizon.hollowengine.common.textures.TextureSource
 
 /** masked(blur(4px), image("example:mask.png"), luminance, invert, 10%, 90%) */
 internal fun parseApplicationMask(parts: List<String>): UiFilterMask {

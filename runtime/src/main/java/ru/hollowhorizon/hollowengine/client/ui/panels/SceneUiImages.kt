@@ -5,6 +5,7 @@ import net.minecraft.client.Minecraft
 import net.minecraft.client.renderer.texture.MissingTextureAtlasSprite
 import net.minecraft.resources.ResourceLocation
 import ru.hollowhorizon.hollowengine.client.handlers.TickHandler
+import ru.hollowhorizon.hollowengine.client.textures.SceneTextures
 import ru.hollowhorizon.hollowengine.client.ui.render.UiPanelView
 import ru.hollowhorizon.hollowengine.common.models.Mesh
 import ru.hollowhorizon.hollowengine.common.events.LogicalSide
@@ -24,7 +25,7 @@ fun interface SceneImageSource {
 
 internal fun Mesh.surfaceTexture(): ResourceLocation? {
     if (refAddress("surface") == null) return null
-    return SceneUiImages.image(surface?.takeIf { it.availableTo(scene) })
+    return surface?.takeIf { it.availableTo(scene) }?.let(SceneTextures::surface) ?: SceneUiImages.missing
 }
 
 /** A cache entry owns a single presentation. Recursion is checked by source, independently of resolution. */

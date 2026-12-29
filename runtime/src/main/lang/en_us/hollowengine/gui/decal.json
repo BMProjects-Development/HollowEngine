@@ -4,7 +4,7 @@
   "rotation": "Rotation",
   "scale": "Scale",
   "texture": "Picture",
-  "texture.hint": "A texture of the packs, such as hollowengine:textures/decals/crack.png, or a video, which plays on and on without sound when the Media addon is installed.",
+  "texture.hint": "Choose an image or a component output, such as a video player or camera.",
   "projection": "Projection",
   "projection.hint": "A box lays the picture straight down onto whatever it holds. A projector casts it from its place, widening with distance, as a slide or a film on a wall.",
   "projection.box": "Box",

@@ -4,10 +4,14 @@ import net.minecraft.core.Direction
 import org.joml.Matrix3f
 import org.joml.Quaternionf
 import org.joml.Vector3f
+import ru.hollowhorizon.hollowengine.common.decals.Decal
+import ru.hollowhorizon.hollowengine.common.media.VideoPlayerComponent
 import ru.hollowhorizon.hollowengine.common.scene.Scene
 import ru.hollowhorizon.hollowengine.common.scene.SceneContext
 import ru.hollowhorizon.hollowengine.common.scene.SceneObject
 import ru.hollowhorizon.hollowengine.common.scene.ScenePrefab
+import ru.hollowhorizon.hollowengine.common.textures.TextureSource
+import ru.hollowhorizon.hollowengine.common.textures.textureSource
 import ru.hollowhorizon.hollowengine.common.utils.math.QuatF
 import ru.hollowhorizon.hollowengine.common.utils.math.TrsTransformF
 import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
@@ -16,6 +20,18 @@ internal fun worldObjectPrefab(build: SceneObject.() -> Unit): ScenePrefab =
     Scene(SceneContext.CLIENT_DATA).use { scene ->
         ScenePrefab.capture(scene.create("object").apply(build))
     }
+
+internal fun projectedAssetPrefab(asset: String, face: Direction): ScenePrefab = worldObjectPrefab {
+    create("decal").apply {
+        localTransform.set(decalPoseOf(face))
+        val texture = if (VideoPlayerComponent.isVideoAsset(asset)) {
+            val player = VideoPlayerComponent(source = asset, loop = true, volume = 0f)
+            attach(player)
+            textureSource(player)
+        } else TextureSource.Asset(asset)
+        attach(Decal(texture = texture))
+    }
+}
 
 /** How far off the face a dropped decal is cast from, in blocks. */
 private const val DECAL_LIFT = 0.25f

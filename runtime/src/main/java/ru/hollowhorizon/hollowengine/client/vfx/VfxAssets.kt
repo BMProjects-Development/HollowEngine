@@ -1,7 +1,6 @@
 package ru.hollowhorizon.hollowengine.client.vfx
 
 import net.minecraft.resources.ResourceLocation
-import ru.hollowhorizon.hollowengine.client.decals.DecalTextures
 import ru.hollowhorizon.hollowengine.client.scene.ClientSceneContext
 import ru.hollowhorizon.hollowengine.client.vfx.render.VfxShaders
 import ru.hollowhorizon.hollowengine.common.events.LogicalSide
@@ -69,7 +68,6 @@ object VfxAssets {
         revision++
         VfxScenes.onAssetsReloaded()
         VfxShaders.clear()
-        DecalTextures.clearAspects()
         VfxModelSurfaces.clear()
     }
 }

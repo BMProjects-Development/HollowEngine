@@ -7,7 +7,6 @@ import androidx.compose.runtime.setValue
 import com.mojang.blaze3d.systems.RenderSystem
 import net.minecraft.client.Minecraft
 import net.minecraft.network.chat.Component
-import net.minecraft.world.entity.Entity
 import net.minecraft.world.phys.AABB
 import net.minecraft.world.phys.Vec3
 import org.joml.Matrix4f
@@ -17,7 +16,6 @@ import ru.hollowhorizon.hollowengine.client.render.ResolvedNodeTransform
 import ru.hollowhorizon.hollowengine.client.render.buildNodeRenderBounds
 import ru.hollowhorizon.hollowengine.client.render.resolveNodeTransform
 import ru.hollowhorizon.hollowengine.client.render.worldToLocalPose
-import ru.hollowhorizon.hollowengine.client.scene.ensureModelsReady
 import ru.hollowhorizon.hollowengine.client.ui.*
 import ru.hollowhorizon.hollowengine.client.ui.ide.HollowIdeOverlay
 import ru.hollowhorizon.hollowengine.client.ui.ide.WorldObjectParts
@@ -33,7 +31,6 @@ import ru.hollowhorizon.hollowengine.client.ui.widgets.UiMenuParts
 import ru.hollowhorizon.hollowengine.common.attachments.api.AttachmentRegistry
 import ru.hollowhorizon.hollowengine.common.attachments.api.ENTITY_SCENE_ROOT_ID
 import ru.hollowhorizon.hollowengine.common.attachments.api.sceneObjectOrNull
-import ru.hollowhorizon.hollowengine.common.colliders.resolveNodeWorldTransform
 import ru.hollowhorizon.hollowengine.common.config.HollowEngineConfig
 import ru.hollowhorizon.hollowengine.common.entities.objects.EditWorldScenePacket
 import ru.hollowhorizon.hollowengine.common.entities.objects.WorldObjectEntity
@@ -47,7 +44,6 @@ import ru.hollowhorizon.hollowengine.common.scene.SceneConstraintSolver
 import ru.hollowhorizon.hollowengine.common.scene.SceneEdit
 import ru.hollowhorizon.hollowengine.common.scene.SceneTransformSerializer
 import ru.hollowhorizon.hollowengine.common.scene.applyTo
-import ru.hollowhorizon.hollowengine.common.scene.calculateBounds
 import ru.hollowhorizon.hollowengine.common.scene.copyValidatedPoseTo
 import ru.hollowhorizon.hollowengine.common.scene.editPoseData
 import ru.hollowhorizon.hollowengine.common.scene.hasSamePoseAs
@@ -345,6 +341,7 @@ object TransformGizmoEditor {
 
     /** A drag or a keyboard transform of [entry] starts: whatever it ends up doing goes back in one step. */
     private fun beginEdit(entry: GizmoEntry) {
+        entry.lastAppliedValues = null
         entry.part?.beginGesture()
         entry.worldObject?.let(WorldObjectHistory::beginGizmo)
     }
@@ -527,7 +524,7 @@ object TransformGizmoEditor {
             Vec3(bounds.maxX, bounds.minY, bounds.minZ), Vec3(bounds.minX, bounds.maxY, bounds.maxZ),
         )
         for (corner in corners) {
-            val p = projector.project(corner) ?: return null
+            val p = projector.project(corner)
             if (!p.onScreen) return null
             minX = minOf(minX, p.x); minY = minOf(minY, p.y)
             maxX = maxOf(maxX, p.x); maxY = maxOf(maxY, p.y)
@@ -577,15 +574,6 @@ object TransformGizmoEditor {
         TransformGizmoTargetType.TRANSFORM -> buildGenericBounds(resolved.transform)
     }
 
-    /** Model bounds already include the pose of the node that carries its geometry. */
-    private fun worldBoundsOf(entity: Entity?, partialTick: Float): AABB? {
-        val host = entity ?: return null
-        val root = host.sceneObjectOrNull ?: return null
-        root.ensureModelsReady()
-        val bounds = root.calculateBounds() ?: return null
-        return buildNodeRenderBounds(bounds, resolveNodeWorldTransform(host, partialTick))
-    }
-
     /**
      * While dragging, the bounding box and light preview follow the live working transform instead of
      * the snapshot (which lags a frame behind the packet round-trip), so the box never flicks away.
@@ -622,7 +610,7 @@ object TransformGizmoEditor {
             entry.editable = !SceneConstraintSolver.hasEffectiveConstraint(root)
             val dragging = draggingKey == entryId
             val display = displayResolved(entry, resolved, dragging)
-            val bounds = worldBoundsOf(host, partialTick)
+            val bounds = root.selectionBounds(host, partialTick)
             entry.updateFromResolved(display, computeTargetBounds(target, display, bounds), dragging)
             seen += entryId
         }
@@ -700,7 +688,7 @@ object TransformGizmoEditor {
         entry.hostEntityUuid = host.uuid
         entry.target = target
         entry.lastAppliedTransform = pose?.let { TrsTransformF().set(it) }
-        val bounds = worldBoundsOf(host, TickHandler.partialTick)
+        val bounds = root?.selectionBounds(host, TickHandler.partialTick)
         entry.updateFromResolved(resolved, computeTargetBounds(target, resolved, bounds), dragging = false)
     }
 
@@ -735,7 +723,7 @@ object TransformGizmoEditor {
             Vec3(bounds.maxX, bounds.maxY, bounds.maxZ), Vec3(bounds.minX, bounds.maxY, bounds.maxZ),
         )
         for (corner in corners) {
-            val p = projector.project(corner) ?: return null
+            val p = projector.project(corner)
             if (!p.onScreen) return null
             minX = minOf(minX, p.x); minY = minOf(minY, p.y)
             maxX = maxOf(maxX, p.x); maxY = maxOf(maxY, p.y)

@@ -4,6 +4,7 @@ import org.joml.Matrix4f
 import ru.hollowhorizon.hollowengine.api.schema.SchemaPath
 import ru.hollowhorizon.hollowengine.client.utils.math.asMatrix4f
 import ru.hollowhorizon.hollowengine.client.vfx.*
+import ru.hollowhorizon.hollowengine.client.textures.SceneTextures
 import ru.hollowhorizon.hollowengine.common.models.MaterialSpec
 import ru.hollowhorizon.hollowengine.common.scene.SceneObject
 import ru.hollowhorizon.hollowengine.common.utils.MutableColor
@@ -69,13 +70,14 @@ internal class VfxRibbonBuilder {
         stripCount++
     }
 
-    fun build(spec: VfxRibbonSpec, repeat: Boolean): VfxRibbonDraw? {
+    fun build(owner: SceneObject, spec: VfxRibbonSpec, repeat: Boolean): VfxRibbonDraw? {
         if (stripCount == 0) return null
         val packed = points.copyOf(count * VfxRibbonDraw.STRIDE)
+        val material = SceneTextures.snapshot(owner, spec.material)
         return VfxRibbonDraw(
-            material = spec.material,
+            material = material,
             options = spec.options,
-            uniforms = spec.material.effectUniforms(),
+            uniforms = material.effectUniforms(),
             points = packed,
             strips = strips.copyOf(stripCount * 2),
             stripCount = stripCount,
@@ -308,7 +310,7 @@ class VfxTrailRenderer(
             }
         }
 
-        builder.build(spec, repeat = spec.uvMode == VfxRibbonUv.TILE)?.let(into.ribbons::add)
+        builder.build(owner, spec, repeat = spec.uvMode == VfxRibbonUv.TILE)?.let(into.ribbons::add)
     }
 
     private fun strip(
@@ -483,7 +485,7 @@ class VfxBeamRenderer(
         builder.endStrip(tiles, -time * spec.uvScroll)
 
         val repeat = spec.uvMode == VfxRibbonUv.TILE || spec.uvScroll != 0f
-        builder.build(spec, repeat)?.let(into.ribbons::add)
+        builder.build(owner, spec, repeat)?.let(into.ribbons::add)
     }
 
     private fun perpendiculars(x: Float, y: Float, z: Float) {

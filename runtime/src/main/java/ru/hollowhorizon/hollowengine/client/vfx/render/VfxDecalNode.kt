@@ -6,6 +6,7 @@ import org.joml.Matrix4fc
 import org.joml.Quaternionf
 import ru.hollowhorizon.hollowengine.api.schema.SchemaPath
 import ru.hollowhorizon.hollowengine.client.decals.DecalDraw
+import ru.hollowhorizon.hollowengine.client.decals.DecalExtent
 import ru.hollowhorizon.hollowengine.client.decals.decals
 import ru.hollowhorizon.hollowengine.client.render.RenderFrame
 import ru.hollowhorizon.hollowengine.client.utils.math.copyTo
@@ -32,6 +33,10 @@ class VfxDecalNode(
     private lateinit var opacity: VfxFloatSampler
     private var boundEmissive: Boolean = spec.emissive
 
+    /** The main world renderer publishes immutable projection dimensions for editor picking. */
+    @Volatile
+    internal var worldExtent: DecalExtent? = null
+
     override val readsLight: Boolean get() = !spec.emissive
 
     override fun requiresFullRebind(paths: Set<SchemaPath>?): Boolean =
@@ -54,6 +59,7 @@ class VfxDecalNode(
     }
 
     override fun onParametersChanged() {
+        worldExtent = null
         look?.updateSpec(spec.particle, this)
         boundEmissive = spec.emissive
         colorSampler = VfxSamplers.color(spec.color, expressions, salt = "color".hashCode())
@@ -75,7 +81,7 @@ class VfxDecalNode(
         if (alpha <= 0f) return null
         colorSampler.eval(context, colorScratch)
         val tint = with(colorScratch) { floatArrayOf(r, g, b, a * alpha) }
-        return DecalDraw(spec, matrix, light, tint, key)
+        return DecalDraw(owner, spec, matrix, light, tint, key)
     }
 
     override fun collect(into: VfxDrawList, placement: Matrix4f) {
@@ -124,7 +130,7 @@ class VfxDecalNode(
                 look[color + 2] * colorScratch.b,
                 look[color + 3] * colorScratch.a * alpha,
             )
-            into.decals += DecalDraw(spec, matrix, particles.light[slot], tint, carried = false)
+            into.decals += DecalDraw(owner, spec, matrix, particles.light[slot], tint, carried = false)
         }
     }
 }

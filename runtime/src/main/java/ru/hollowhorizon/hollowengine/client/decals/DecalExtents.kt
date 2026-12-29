@@ -7,7 +7,9 @@ import net.minecraft.world.phys.Vec3
 import net.minecraft.world.phys.shapes.CollisionContext
 import org.joml.Matrix4f
 import org.joml.Vector3f
+import ru.hollowhorizon.hollowengine.client.textures.SceneTextures
 import ru.hollowhorizon.hollowengine.common.decals.Decal
+import ru.hollowhorizon.hollowengine.common.scene.SceneObject
 
 /** How big a decal is as it is drawn: its own sizes, with the picture's proportions and the reach to a surface filled in. */
 class DecalExtent(val width: Float, val length: Float, val reach: Float)
@@ -68,13 +70,18 @@ object DecalExtents {
     /** How many rays across the decal look for the surface it reaches, each way. */
     private const val RAYS = 3
 
-    /**
-     * The extent of [spec] placed by [placement], whose down axis it reaches along, looking for the surface on
-     * [ground]; lengths are in the units of the decal frame, as its shape is.
-     */
-    fun of(spec: Decal, placement: Matrix4f, ground: DecalGround?): DecalExtent {
+    internal fun length(owner: SceneObject, spec: Decal): Float {
+        spec.length?.let { return it }
+        val (w, h) = SceneTextures.size(owner, spec.texture) ?: return spec.width
+        return if (w > 0 && h > 0) spec.width * h / w else spec.width
+    }
+
+    /** Length and reach are measured in the decal's local space. */
+    fun of(owner: SceneObject, spec: Decal, placement: Matrix4f, ground: DecalGround?): DecalExtent =
+        of(spec, placement, ground, length(owner, spec))
+
+    internal fun of(spec: Decal, placement: Matrix4f, ground: DecalGround?, length: Float): DecalExtent {
         val width = spec.width
-        val length = spec.length ?: (width * DecalTextures.aspect(spec))
         val reach = spec.reach ?: autoReach(spec, placement, DecalExtent(width, length, DecalGround.SEARCH), ground)
         return DecalExtent(width, length, reach)
     }

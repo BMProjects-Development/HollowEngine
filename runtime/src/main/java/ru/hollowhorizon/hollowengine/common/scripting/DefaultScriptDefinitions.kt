@@ -3,6 +3,7 @@ package ru.hollowhorizon.hollowengine.common.scripting
 import net.minecraft.resources.ResourceLocation
 import net.minecraft.world.item.ItemStack
 import ru.hollowhorizon.hollowengine.common.events.SubscribeEvent
+import ru.hollowhorizon.hollowengine.common.media.VideoPlayerComponent
 import ru.hollowhorizon.hollowengine.common.scripting.annotations.Import
 import ru.hollowhorizon.hollowengine.common.scripting.console.ServerConsoleScript
 import ru.hollowhorizon.hollowengine.common.scripting.mixins.MixinScript
@@ -129,6 +130,8 @@ object DefaultScriptDefinitions {
                     "ru.hollowhorizon.hollowengine.client.ui.style.*",
                     "ru.hollowhorizon.hollowengine.common.data.*",
                     "ru.hollowhorizon.hollowengine.common.ui.*",
+                    "ru.hollowhorizon.hollowengine.common.textures.*",
+                    VideoPlayerComponent::class.qualifiedName!!,
                     "ru.hollowhorizon.hollowengine.common.ui.hud.*",
                     "ru.hollowhorizon.hollowengine.common.ui.net.*",
                     "ru.hollowhorizon.hollowengine.client.ui.script.observe",
@@ -157,6 +160,8 @@ object DefaultScriptDefinitions {
                     "ru.hollowhorizon.hollowengine.common.scripting.nodes.*",
                     "ru.hollowhorizon.hollowengine.common.attachments.editor.*",
                     "ru.hollowhorizon.hollowengine.common.ui.scene.*",
+                    "ru.hollowhorizon.hollowengine.common.textures.*",
+                    VideoPlayerComponent::class.qualifiedName!!,
                     "kotlinx.coroutines.delay",
                     "kotlinx.coroutines.yield",
                     "kotlinx.coroutines.withTimeout",

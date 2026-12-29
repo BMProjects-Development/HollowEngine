@@ -20,7 +20,7 @@ import ru.hollowhorizon.hollowengine.common.utils.Color
 internal val ShaderGraphProperty.title get() = label.ifBlank { name }.lang
 
 private fun Shader.parameterSegment(key: String) =
-    ComponentFields.mapSegment(key, arguments[key] ?: vectors[key] ?: colors[key] ?: textures[key] ?: source(key))
+    ComponentFields.mapSegment(key, arguments[key] ?: vectors[key] ?: colors[key] ?: source(key))
 
 internal fun Shader.parameterPath(prefix: String, property: ShaderGraphProperty): String {
     val key = property.name
@@ -84,8 +84,8 @@ internal fun MaterialParameterRow(
         },
     ).joinToString("\n")
     if (property.type == ShaderType.TEXTURE && texture == null) {
-        val reference = sampled.textures[key] ?: value.textures[key].orEmpty()
-        Text(label, tags = listOf("insp-label"), modifier = Modifier.tooltipOnHover(reference.ifBlank { key }))
+        val reference = sampled.source(key) ?: value.source(key)
+        Text(label, tags = listOf("insp-label"), modifier = Modifier.tooltipOnHover(reference?.hint().orEmpty().ifBlank { key }))
     }
     val outer = if (hint.isEmpty()) Modifier else Modifier.tooltipOnHover(hint)
     Row(modifier = outer, tags = listOf("material-property")) {
@@ -98,12 +98,8 @@ internal fun MaterialParameterRow(
                 property.type == ShaderType.TEXTURE -> if (texture != null) {
                     texture(label, path)
                 } else AnimatedField(LocalAnimatedFields.current, path) {
-                    val reference = sampled.textures[key] ?: value.textures[key].orEmpty()
-                    AssetPathField(reference, label, "material-$id-$key", { it.assets(VfxTextureExtensions) },
-                        exists = textureValidator(reference, presets = true),
-                        placeholder = "hollowengine.gui.material_ref.no_texture".lang,
-                        previewTexture = true,
-                    ) { next -> set(effect.copy(textures = effect.textures + (key to next))) }
+                    InspectorTextureSource("material-$id-$key", label, sampled.source(key) ?: value.source(key),
+                        VfxTextureExtensions, presets = true) { next -> set(effect.withSource(key, next)) }
                 }
                 key in value.colors -> {
                     val shown = sampled.colors[key] ?: value.colors.getValue(key)

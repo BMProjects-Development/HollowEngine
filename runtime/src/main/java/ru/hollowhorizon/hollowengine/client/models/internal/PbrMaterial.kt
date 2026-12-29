@@ -1,8 +1,11 @@
 package ru.hollowhorizon.hollowengine.client.models.internal
 
+import ru.hollowhorizon.hollowengine.common.textures.TextureSource
 import net.minecraft.resources.ResourceLocation
 import ru.hollowhorizon.hollowengine.HollowEngine.MODID
 import ru.hollowhorizon.hollowengine.client.shadergraph.ModelProperties
+import ru.hollowhorizon.hollowengine.client.textures.SceneTextures
+import ru.hollowhorizon.hollowengine.common.scene.SceneObject
 import ru.hollowhorizon.hollowengine.common.animation.ClipClock
 import ru.hollowhorizon.hollowengine.common.models.MaterialBlend
 import ru.hollowhorizon.hollowengine.common.models.MaterialSpec
@@ -26,6 +29,7 @@ data class PbrMaterial(
     val castShadow: Boolean = true,
     val clipTime: Float? = null,
     internal val clipClock: ClipClock? = null,
+    internal val textureOwner: SceneObject? = null,
     internal val maps: Map<String, ModelTexture> = surface.auxiliaryMaps(normalTexture, specularTexture),
     /** Texture pixels are client-only. An inferred blend mode must stay out of replicated overrides. */
     internal val blendFromTexture: Boolean = false,
@@ -34,9 +38,26 @@ data class PbrMaterial(
 
     internal fun withTexture(image: ModelTexture): PbrMaterial = copy(
         texture = image,
-        surface = surface.copy(textures = image.reference?.let { surface.textures + (ModelProperties.ALBEDO to it) }
+        surface = surface.copy(textures = image.reference?.let { surface.textures + (ModelProperties.ALBEDO to TextureSource.Asset(it)) }
             ?: surface.textures - ModelProperties.ALBEDO),
     )
+
+    /** Snapshot component outputs before batching. Resolving a camera or UI during shader binding would change GL state. */
+    private fun sampleTextures(): PbrMaterial {
+        val owner = textureOwner ?: return this
+        var albedo = texture
+        var channels: MutableMap<String, ModelTexture>? = null
+        for ((key, output) in surface.textures) {
+            if (output !is TextureSource.Output) continue
+            val image = SceneTextures.resolve(owner, output)?.let(ModelTexture::of) ?: continue
+            if (key == ModelProperties.ALBEDO) albedo = image
+            else {
+                if (channels == null) channels = maps.toMutableMap()
+                channels[key] = image
+            }
+        }
+        return copy(textureOwner = null, texture = albedo, maps = channels ?: maps)
+    }
 
     private var lastSample: PbrMaterial? = null
 
@@ -48,7 +69,7 @@ data class PbrMaterial(
     }
 
     internal fun forDraw(opacity: Float, wireframe: Boolean): PbrMaterial {
-        val sampled = sampleTime()
+        val sampled = sampleTime().sampleTextures()
         val material = if (wireframe) sampled.withTexture(ModelTexture.MISSING) else sampled
         if (opacity >= 1f) return material
         val faded = color.mulAlpha(opacity)
@@ -75,7 +96,7 @@ internal fun ModelTexture?.hasNormalMap(): Boolean =
 internal fun MaterialSpec.auxiliaryMaps(normal: ResourceLocation, specular: ResourceLocation): Map<String, ModelTexture> =
     buildMap {
         for ((key, path) in textures) {
-            if (key != ModelProperties.ALBEDO) ModelTexture.parse(path)?.let { put(key, it) }
+            if (key != ModelProperties.ALBEDO && path is TextureSource.Asset) ModelTexture.parse(path.location)?.let { put(key, it) }
         }
         getOrPut(ModelProperties.NORMAL_MAP) { ModelTexture.of(normal) }
         getOrPut(ModelProperties.SPECULAR_MAP) { ModelTexture.of(specular) }

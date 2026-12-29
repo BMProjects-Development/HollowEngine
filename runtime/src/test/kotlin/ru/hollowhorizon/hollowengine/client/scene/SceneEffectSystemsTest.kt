@@ -1,5 +1,6 @@
 package ru.hollowhorizon.hollowengine.client.scene
 
+import ru.hollowhorizon.hollowengine.common.textures.TextureSource
 import ru.hollowhorizon.hollowengine.common.scene.ComponentRegistry
 import ru.hollowhorizon.hollowengine.common.scene.edited
 import org.joml.Matrix4f
@@ -45,7 +46,7 @@ class SceneEffectSystemsTest {
             ).use { model ->
                 val bone = model.sceneRoot.children.single()
                 val modelScene = model.sceneRoot.scene
-                val defaultDecalId = bone.addComponent<Decal> { texture = "hollowengine:textures/default_decal.png" }.componentId
+                val defaultDecalId = bone.addComponent<Decal> { texture = TextureSource.Asset("hollowengine:textures/default_decal.png") }.componentId
                 assertTrue(bone.components.values.any { it is Decal })
                 prefab.applyTo(bone)
                 (bone.component(id) as Decal).width = 4f
@@ -62,7 +63,7 @@ class SceneEffectSystemsTest {
                 assertTrue(collect(modelScene, 0f).isEmpty())
                 bone.enabled = true
                 bone.detach(id)
-                assertEquals("hollowengine:textures/default_decal.png", collect(modelScene, 0f).single().spec.texture)
+                assertEquals(TextureSource.Asset("hollowengine:textures/default_decal.png"), collect(modelScene, 0f).single().spec.texture)
                 bone.detach(defaultDecalId)
                 assertTrue(collect(modelScene, 0f).isEmpty())
             }

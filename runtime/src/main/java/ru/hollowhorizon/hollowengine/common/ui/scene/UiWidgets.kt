@@ -1,5 +1,6 @@
 package ru.hollowhorizon.hollowengine.common.ui.scene
 
+import ru.hollowhorizon.hollowengine.common.textures.TextureSource
 import kotlinx.serialization.SerialName
 import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorCategory
 import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorIcon

@@ -33,7 +33,8 @@ internal object DecalPartOverlay {
         )
 
         if (RenderManager.isWorldPass && !RenderManager.isShadowPass) {
-            WorldViews.current.frame.decals().add(DecalDraw(decal, placement, overlay = true))
+            val owner = decal.sceneObject ?: return
+            WorldViews.current.frame.decals().add(DecalDraw(owner, decal, placement, overlay = true))
         }
     }
 }

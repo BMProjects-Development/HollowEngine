@@ -41,6 +41,7 @@ import ru.hollowhorizon.hollowengine.common.scene.TestComponentTypes
 import ru.hollowhorizon.hollowengine.common.scripting.story.functions.entities.resetMaterials
 import ru.hollowhorizon.hollowengine.common.scripting.story.functions.entities.setMaterial
 import ru.hollowhorizon.hollowengine.common.scripting.story.functions.entities.setMaterialTexture
+import ru.hollowhorizon.hollowengine.common.textures.TextureSource
 import ru.hollowhorizon.hollowengine.common.utils.Color
 import ru.hollowhorizon.hollowengine.common.utils.math.TrsTransformF
 import ru.hollowhorizon.hollowengine.common.utils.rl
@@ -172,7 +173,7 @@ class ModelMaterialTests {
                         val component = entries.single { it.id == model.materialId(source) }
                         val instance = assertIs<MaterialInstance>(SceneComponentData.readPrefab(component.component).data)
                         assertEquals(alias, instance.name)
-                        assertEquals("#skin:Alex", instance.material.textures["Albedo"])
+                        assertEquals(TextureSource.Asset("#skin:Alex"), instance.material.textures["Albedo"])
                         val meshes = entries.filter { it.path.isNotEmpty() }.map {
                             val mesh = assertIs<SceneMesh>(SceneComponentData.readPrefab(it.component).data)
                             assertIs<MaterialRef.Instance>(mesh.material)
@@ -238,7 +239,7 @@ class ModelMaterialTests {
                     assertEquals(2, meshes.size)
                     assertEquals(meshes.first().material, meshes.last().material)
                     fun apply(name: String, texture: String) {
-                        root.setMaterial(name, MaterialSpec(textures = mapOf("Albedo" to texture)))
+                        root.setMaterial(name, MaterialSpec(textures = mapOf("Albedo" to TextureSource.Asset(texture))))
                     }
                     apply("cape", "test:ignored")
                     assertEquals("test:original", meshes.first().resolveMaterial().texture.reference)
@@ -279,7 +280,7 @@ class ModelMaterialTests {
 
                 val replacement = MaterialSpec(
                     "test:metal.material", arguments = mapOf("Metallic" to 1f),
-                    textures = mapOf("NormalMap" to "test:normal.png"),
+                    textures = mapOf("NormalMap" to TextureSource.Asset("test:normal.png")),
                 )
                 root.setMaterial("old", replacement)
                 assertEquals(original, first.material)
@@ -293,7 +294,7 @@ class ModelMaterialTests {
 
                 child.setMaterialTexture("paint", "#skin:Alex")
                 assertEquals(replacement, first.material)
-                assertEquals(replacement.copy(textures = replacement.textures + ("Albedo" to "#skin:Alex")), second.material)
+                assertEquals(replacement.copy(textures = replacement.textures + ("Albedo" to TextureSource.Asset("#skin:Alex"))), second.material)
                 root.resetMaterials()
                 assertEquals(original, first.material)
                 assertEquals("paint", first.name)
@@ -361,7 +362,7 @@ class ModelMaterialTests {
             arguments = mapOf("Roughness" to 0.9f, "Metallic" to 0.5f),
             colors = mapOf("Emission" to Color.BLACK),
             vectors = mapOf("Offset" to listOf(1f, 2f)),
-            textures = mapOf("Layer" to "test:layer.png"),
+            textures = mapOf("Layer" to TextureSource.Asset("test:layer.png")),
         ))
         try {
             ShaderMaterials.changed(path, graph)
@@ -372,7 +373,7 @@ class ModelMaterialTests {
             assertEquals(0.5f, resolved.arguments["Metallic"])
             assertEquals(listOf(2f, 3f), resolved.vectors["Offset"])
             assertEquals(Color(1f, 0f, 0f), resolved.colors["Emission"])
-            assertEquals("test:layer.png", resolved.textures["Layer"])
+            assertEquals(TextureSource.Asset("test:layer.png"), resolved.textures["Layer"])
             assertEquals(oldVector, stale.vectors["Roughness"])
             val matching = stale.copy(vectors = mapOf("Roughness" to listOf(0.4f), "Emission" to oldVector + 1f))
             val edited = matching.resolve(base).surface
@@ -420,12 +421,12 @@ class ModelMaterialTests {
         assertNotEquals(first, texture("test:models.v1/actor.a.glb", 0))
         assertNotEquals(first, texture("test:models.v2/actor.a.gltf", 0))
         assertNotEquals(first, texture("test:models.v2/actor.a.glb.gz", 0))
-        val old = MaterialSpec(textures = mapOf(ModelProperties.ALBEDO to "test:models/unnamed_texture_0"))
+        val old = MaterialSpec(textures = mapOf(ModelProperties.ALBEDO to TextureSource.Asset("test:models/unnamed_texture_0")))
         val imported = PbrMaterial(texture = ModelTexture.of(first))
         assertEquals(first, old.resolve(imported).texture.resourceLocation())
         val alternate = texture("test:models.v2/actor.a.gltf", 0)
         assertEquals(alternate, old.resolve(PbrMaterial(texture = ModelTexture.of(alternate))).texture.resourceLocation())
-        assertEquals("test:models/unnamed_texture_0", old.textures[ModelProperties.ALBEDO])
+        assertEquals(TextureSource.Asset("test:models/unnamed_texture_0"), old.textures[ModelProperties.ALBEDO])
     }
 
     @Test
@@ -441,11 +442,11 @@ class ModelMaterialTests {
         assertEquals(uuid, byId.source?.playerId)
         assertNull(ModelTexture.parse("#unknown:$uuid"))
 
-        val parsed = MaterialSpec(textures = mapOf("Albedo" to "#skin:Notch")).resolve(PbrMaterial())
+        val parsed = MaterialSpec(textures = mapOf("Albedo" to TextureSource.Asset("#skin:Notch"))).resolve(PbrMaterial())
         assertEquals(ModelTexture.Preset("#skin:Notch"), parsed.texture)
         assertEquals("#skin:Notch", parsed.texture.reference)
 
-        val inline = MaterialSpec(textures = mapOf("Albedo" to "#skin")).resolve(PbrMaterial(name = "base"))
+        val inline = MaterialSpec(textures = mapOf("Albedo" to TextureSource.Asset("#skin"))).resolve(PbrMaterial(name = "base"))
         assertEquals(ModelTexture.Preset("#skin"), inline.texture)
 
         assertEquals(ModelTexture.Resource("test:foo".rl), ModelTexture.parse("test:foo"))

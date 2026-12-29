@@ -1,5 +1,6 @@
 package ru.hollowhorizon.hollowengine.client.ui.ide.preview
 
+import ru.hollowhorizon.hollowengine.common.textures.textureSource
 import ru.hollowhorizon.hollowengine.client.scene.ClientSceneContext
 import ru.hollowhorizon.hollowengine.client.shadergraph.*
 import ru.hollowhorizon.hollowengine.client.ui.percent

@@ -109,7 +109,7 @@
   "editor.placement.z": "Z",
   "editor.object": "Object",
   "editor.object.position": "Position",
-  "editor.object.position.hint": "Relative to the parent object; for an object without a parent, in the world.",
+  "editor.object.position.hint": "World position of the root node's origin.",
   "editor.object.rotation": "Rotation",
   "editor.object.scale": "Scale",
   "entity.body": "Body",

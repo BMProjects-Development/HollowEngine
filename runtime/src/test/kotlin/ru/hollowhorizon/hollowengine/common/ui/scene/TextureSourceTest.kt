@@ -1,5 +1,8 @@
 package ru.hollowhorizon.hollowengine.common.ui.scene
 
+import ru.hollowhorizon.hollowengine.common.textures.TextureSource
+import ru.hollowhorizon.hollowengine.common.textures.TextureProvider
+import ru.hollowhorizon.hollowengine.common.textures.textureSource
 import net.minecraft.resources.ResourceLocation
 import ru.hollowhorizon.hollowengine.client.ui.material
 import ru.hollowhorizon.hollowengine.client.ui.panels.SceneImageSource

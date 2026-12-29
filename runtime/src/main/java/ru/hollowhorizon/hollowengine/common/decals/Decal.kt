@@ -9,6 +9,8 @@ import ru.hollowhorizon.hollowengine.common.attachments.editor.*
 import ru.hollowhorizon.hollowengine.common.scene.AllowMultiple
 import ru.hollowhorizon.hollowengine.common.scene.Bounded
 import ru.hollowhorizon.hollowengine.common.scene.SceneObject
+import ru.hollowhorizon.hollowengine.common.textures.TextureConsumer
+import ru.hollowhorizon.hollowengine.common.textures.TextureSource
 import ru.hollowhorizon.hollowengine.common.utils.math.Bounds3f
 import ru.hollowhorizon.hollowengine.common.utils.math.BoundsBuilder
 import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
@@ -42,8 +44,8 @@ private const val LANG = "hollowengine.gui.decal"
 class Decal(
     @EditorName("$LANG.texture")
     @EditorDescription("$LANG.texture.hint")
-    @EditorAsset(".png", ".mp4", ".webm", ".mkv", ".mov", ".avi")
-    var texture: String = "",
+    @EditorAsset(".png")
+    var texture: TextureSource = TextureSource.Asset(""),
     @EditorName("$LANG.projection")
     @EditorDescription("$LANG.projection.hint")
     var projection: DecalProjection = DecalProjection.BOX,
@@ -78,10 +80,10 @@ class Decal(
     var emissive: Boolean = false,
     /** Per-particle size, rotation and color. Only used under a VFX emitter. */
     @EditorHidden override var particle: VfxAppearance = VfxAppearance(size = VfxVec3Value.all(1f)),
-) : VfxNodeSpec(), VfxParticleRendererSpec, VfxAttachment, Bounded {
-    override fun expressions() = opacity.sources() + color.sources() + particle.expressions()
+) : VfxNodeSpec(), VfxParticleRendererSpec, VfxAttachment, Bounded, TextureConsumer {
+    override fun textureInputs() = listOf(texture)
 
-    val isVideo: Boolean get() = VideoExtensions.any { texture.endsWith(it, ignoreCase = true) }
+    override fun expressions() = opacity.sources() + color.sources() + particle.expressions()
 
     override fun localBounds(): Bounds3f? {
         if (width <= 0f) return null
@@ -108,6 +110,5 @@ class Decal(
         const val TYPE_ID = "hollowengine:rig/decal"
         private const val DEFAULT_BOUNDS_REACH = 32f
         internal const val SURFACE_BOUNDS_TOP = 0.05f
-        val VideoExtensions = listOf(".mp4", ".webm", ".mkv", ".mov", ".avi")
     }
 }

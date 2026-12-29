@@ -1,5 +1,6 @@
 package ru.hollowhorizon.hollowengine.client.shadergraph
 
+import ru.hollowhorizon.hollowengine.common.textures.TextureSource
 import ru.hollowhorizon.hollowengine.client.models.internal.ModelTexture
 import ru.hollowhorizon.hollowengine.client.models.internal.hasNormalMap
 import ru.hollowhorizon.hollowengine.common.models.MaterialSpec
@@ -42,12 +43,14 @@ internal object ModelProperties {
 
 /** A blank override suppresses a sampler except when the mesh itself provides its fallback. */
 internal fun ShaderGraph.missingModelTexture(
-    parameter: ShaderGraphProperty, textures: Map<String, String>, defaults: MaterialSpec?,
+    parameter: ShaderGraphProperty, textures: Map<String, TextureSource>, defaults: MaterialSpec?,
 ): ShaderGraphProperty? {
     val sampler = parameter.requiredTexture?.let(::property) ?: return null
-    val image = ModelTexture.parse(textures[sampler.name] ?: sampler.texture)
+    val source = textures[sampler.name] ?: TextureSource.Asset(sampler.texture)
+    if (source is TextureSource.Output) return null
+    val image = ModelTexture.parse((source as TextureSource.Asset).location)
     val available = when (sampler.name) {
-        ModelProperties.NORMAL_MAP -> (image ?: ModelTexture.parse(defaults?.textures?.get(sampler.name))).hasNormalMap()
+        ModelProperties.NORMAL_MAP -> (image ?: ModelTexture.parse((defaults?.textures?.get(sampler.name) as? TextureSource.Asset)?.location)).hasNormalMap()
         else -> image != null && image != ModelTexture.MISSING
     }
     return sampler.takeUnless { available }
@@ -87,7 +90,7 @@ internal fun ShaderGraph.modelParameters(code: ShaderGraphCode?, defaults: Mater
 
 private fun ShaderGraphProperty.inherited(source: MaterialSpec?): ShaderGraphProperty {
     if (source == null) return this
-    if (type == ShaderType.TEXTURE) return source.textures[name]?.let { copy(texture = it) } ?: this
+    if (type == ShaderType.TEXTURE) return (source.textures[name] as? TextureSource.Asset)?.let { copy(texture = it.location) } ?: this
     val color = source.colors[name]
     val values = when {
         color != null -> listOf(color.r, color.g, color.b, color.a)

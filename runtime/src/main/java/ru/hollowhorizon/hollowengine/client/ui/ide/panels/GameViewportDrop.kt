@@ -19,13 +19,13 @@ import ru.hollowhorizon.hollowengine.client.ui.ide.SceneAssetDrop
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.sounds.AudioFileExtensions
 import ru.hollowhorizon.hollowengine.client.ui.ide.projectPathReference
 import ru.hollowhorizon.hollowengine.client.ui.layout.UiRect
-import ru.hollowhorizon.hollowengine.common.colliders.EntityColliders
-import ru.hollowhorizon.hollowengine.common.decals.Decal
 import ru.hollowhorizon.hollowengine.client.ui.notification.HollowNotifications
 import ru.hollowhorizon.hollowengine.client.utils.lang
+import ru.hollowhorizon.hollowengine.common.colliders.EntityColliders
+import ru.hollowhorizon.hollowengine.common.media.VideoPlayerComponent
 import ru.hollowhorizon.hollowengine.common.scene.PrefabOwner
-import ru.hollowhorizon.hollowengine.common.scene.ScenePrefabs
 import ru.hollowhorizon.hollowengine.common.scene.ScenePrefab
+import ru.hollowhorizon.hollowengine.common.scene.ScenePrefabs
 import ru.hollowhorizon.hollowengine.common.sounds.*
 import ru.hollowhorizon.hollowengine.common.utils.PlayerPermissions
 import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
@@ -44,9 +44,6 @@ internal object GameViewportDrop {
     /** Where the object goes when the ray meets nothing: in the air, this far along it. */
     private const val MISS_DISTANCE = 8.0
 
-    /** What becomes a decal: pictures, and videos when the Media addon plays them. */
-    private val DecalExtensions = listOf(".png") + Decal.VideoExtensions
-
     private const val MARKER_RADIUS = 0.4
     private const val MARKER_SEGMENTS = 32
 
@@ -62,7 +59,7 @@ internal object GameViewportDrop {
         return file.takeIf {
             reference.endsWith(VfxFormat.EXTENSION, ignoreCase = true) || HollowModelManager.supports(reference) ||
                     AudioFileExtensions.any { reference.endsWith(it, ignoreCase = true) } ||
-                    DecalExtensions.any { reference.endsWith(it, ignoreCase = true) }
+                    reference.endsWith(".png", ignoreCase = true) || VideoPlayerComponent.isVideoAsset(reference)
         }
     }
 
@@ -98,20 +95,15 @@ internal object GameViewportDrop {
         }
         val asset = projectPathReference(path)
         if (HollowModelManager.supports(asset)) return ScenePrefab.of(base = asset)
+        if (AudioFileExtensions.none { asset.endsWith(it, ignoreCase = true) }) return projectedAssetPrefab(asset, face)
         return worldObjectPrefab {
-            when {
-                AudioFileExtensions.any { asset.endsWith(it, ignoreCase = true) } -> attach(
-                    Sound(
-                        source = asset,
-                        playback = SoundPlayback(repeat = SoundRepeat.Forever, falloff = SoundFalloff(distance = 4f)),
-                        areas = listOf(SoundArea.Box(offset = Vec3f(0f, 2f, 0f), size = Vec3f(8f, 4f, 8f))),
-                    ),
-                )
-                else -> create("decal").apply {
-                    localTransform.set(decalPoseOf(face))
-                    attach(Decal(texture = asset))
-                }
-            }
+            attach(
+                Sound(
+                    source = asset,
+                    playback = SoundPlayback(repeat = SoundRepeat.Forever, falloff = SoundFalloff(distance = 4f)),
+                    areas = listOf(SoundArea.Box(offset = Vec3f(0f, 2f, 0f), size = Vec3f(8f, 4f, 8f))),
+                ),
+            )
         }
     }
 

@@ -1,5 +1,6 @@
 package ru.hollowhorizon.hollowengine.client.ui.ide.files.scene
 
+import ru.hollowhorizon.hollowengine.common.textures.textureSource
 import org.joml.Vector3f
 import org.junit.jupiter.api.io.TempDir
 import org.lwjgl.glfw.GLFW

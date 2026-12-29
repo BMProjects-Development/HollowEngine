@@ -12,11 +12,11 @@ import ru.hollowhorizon.hollowengine.common.animation.AnimationAsset
 import ru.hollowhorizon.hollowengine.common.animation.AnimationAssets
 import ru.hollowhorizon.hollowengine.common.animation.AnimationFormat
 import ru.hollowhorizon.hollowengine.common.colliders.ServerColliderAssets
-import ru.hollowhorizon.hollowengine.common.decals.Decal
 import ru.hollowhorizon.hollowengine.common.events.LogicalSide
 import ru.hollowhorizon.hollowengine.common.files.CompanionMeta
 import ru.hollowhorizon.hollowengine.common.files.DirectoryManager.fromReadablePath
 import ru.hollowhorizon.hollowengine.common.files.EngineAssets
+import ru.hollowhorizon.hollowengine.common.media.VideoPlayerComponent
 import ru.hollowhorizon.hollowengine.common.models.Animator
 import ru.hollowhorizon.hollowengine.common.models.AnimatorNbt
 import ru.hollowhorizon.hollowengine.common.models.ModelPrefabImporter
@@ -38,7 +38,7 @@ internal fun registerBuiltinEditorAssetTypes() {
     EditorAssetRegistry.register(SimpleEditorAssetType("texture", listOf("png"), resourceRoots = listOf("textures")))
     EditorAssetRegistry.register(SoundAssetType)
     EditorAssetRegistry.register(
-        SimpleEditorAssetType("video", Decal.VideoExtensions, resourceRoots = listOf("videos"), supportsVirtualResourceOpen = true),
+        SimpleEditorAssetType("video", VideoPlayerComponent.VideoExtensions, resourceRoots = listOf("videos"), supportsVirtualResourceOpen = true),
     )
 }
 

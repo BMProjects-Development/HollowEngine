@@ -1,5 +1,6 @@
 package ru.hollowhorizon.hollowengine.client.models.gltf
 
+import ru.hollowhorizon.hollowengine.common.textures.TextureSource
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import net.minecraft.resources.ResourceLocation
@@ -76,7 +77,7 @@ data class GltfMaterial(
             colors = mapOf(ModelProperties.EMISSION to emission),
             textures = buildMap {
                 fun putMap(key: String, info: GltfTexture.Info?) {
-                    if (info != null) put(key, info.getTexture(file, location, side).toString())
+                    if (info != null) put(key, TextureSource.Asset(info.getTexture(file, location, side).toString()))
                 }
                 putMap(ModelProperties.METALLIC_ROUGHNESS_MAP, pbr.metallicRoughnessTexture)
                 putMap(ModelProperties.OCCLUSION_MAP, occlusionTexture)

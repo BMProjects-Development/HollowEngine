@@ -1,5 +1,7 @@
 package ru.hollowhorizon.hollowengine.common.ui.scene
 
+import ru.hollowhorizon.hollowengine.common.textures.TextureProvider
+import ru.hollowhorizon.hollowengine.common.textures.TextureContext
 import kotlinx.serialization.SerialName
 import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorCategory
 import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorDescription
@@ -32,6 +34,7 @@ class UiSurface(
     var background: Color? = null,
     var refreshRate: Float? = null,
 ) : Component(), SceneScope, TextureProvider {
+    override fun textureSize(output: String) = resolution?.takeIf { it.valid() }?.let { it.width to it.height }
     override fun texture(output: String, context: TextureContext) = if (output in textureOutputs) context.surface(this) else null
 }
 

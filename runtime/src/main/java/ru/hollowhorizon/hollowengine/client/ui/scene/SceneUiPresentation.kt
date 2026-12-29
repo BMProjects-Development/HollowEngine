@@ -1,5 +1,8 @@
 package ru.hollowhorizon.hollowengine.client.ui.scene
 
+import ru.hollowhorizon.hollowengine.common.textures.TextureSource
+import ru.hollowhorizon.hollowengine.common.textures.availableTexture
+import ru.hollowhorizon.hollowengine.common.textures.TextureContext
 import androidx.compose.runtime.*
 import net.minecraft.nbt.CompoundTag
 import net.minecraft.client.Minecraft

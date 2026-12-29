@@ -5,20 +5,27 @@ import com.mojang.blaze3d.systems.RenderSystem
 import com.mojang.blaze3d.vertex.DefaultVertexFormat
 import com.mojang.blaze3d.vertex.Tesselator
 import com.mojang.blaze3d.vertex.VertexFormat
+import net.minecraft.client.Minecraft
 import net.minecraft.client.renderer.LightTexture
+import net.minecraft.client.renderer.texture.MissingTextureAtlasSprite
 import org.joml.Matrix4f
 import org.joml.Vector3f
 import org.lwjgl.opengl.GL33
 import ru.hollowhorizon.hollowengine.client.models.internal.manager.HollowModelManager
 import ru.hollowhorizon.hollowengine.client.render.RenderManager
 import ru.hollowhorizon.hollowengine.client.render.WorldViews
+import ru.hollowhorizon.hollowengine.client.textures.SceneTextures
+import ru.hollowhorizon.hollowengine.client.vfx.render.VfxDecalNode
 import ru.hollowhorizon.hollowengine.client.vfx.render.VfxMaterialStates
 import ru.hollowhorizon.hollowengine.client.vfx.render.VfxShaders
 import ru.hollowhorizon.hollowengine.client.vfx.render.VfxView
 import ru.hollowhorizon.hollowengine.client.vfx.render.drawImmediate
+import ru.hollowhorizon.hollowengine.common.decals.Decal
 import ru.hollowhorizon.hollowengine.common.decals.DecalBlend
 import ru.hollowhorizon.hollowengine.common.decals.DecalProjection
-import ru.hollowhorizon.hollowengine.common.decals.Decal
+import ru.hollowhorizon.hollowengine.common.scene.SceneObject
+import ru.hollowhorizon.hollowengine.common.textures.TextureSource
+import java.util.IdentityHashMap
 import kotlin.math.cos
 
 /**
@@ -26,6 +33,7 @@ import kotlin.math.cos
  * [key] identifies the preview attachment as `bone/id`, with an empty bone for a model root.
  */
 class DecalDraw(
+    val owner: SceneObject,
     val spec: Decal,
     val placement: Matrix4f,
     val light: Int = LightTexture.FULL_BRIGHT,
@@ -34,7 +42,7 @@ class DecalDraw(
     val overlay: Boolean = false,
     val carried: Boolean = true,
 ) {
-    fun asOverlay() = DecalDraw(spec, placement, light, tint, key, overlay = true, carried = carried)
+    fun asOverlay() = DecalDraw(owner, spec, placement, light, tint, key, overlay = true, carried = carried)
 }
 
 /**
@@ -47,8 +55,28 @@ object DecalRenderer {
 
     private val viewport = IntArray(4)
 
+    private class Image(val id: Int?, val length: Float)
+
+    /** Resolving a camera may submit another render. Resolve once per decal before touching this view's GL state. */
+    private fun prepareImages(draws: List<DecalDraw>): Map<Decal, Image> {
+        val images = IdentityHashMap<Decal, Image>()
+        for (draw in draws) {
+            if (draw.overlay || (draw.tint?.get(3) ?: 1f) <= 0f) continue
+            images.getOrPut(draw.spec) {
+                val source = draw.spec.texture
+                val location = SceneTextures.resolve(draw.owner, source)
+                    ?: if (source is TextureSource.Asset) MissingTextureAtlasSprite.getLocation() else null
+                val id = location?.let { Minecraft.getInstance().textureManager.getTexture(it).id }
+                Image(id, DecalExtents.length(draw.owner, draw.spec))
+            }
+        }
+        return images
+    }
+
     fun render(draws: List<DecalDraw>, view: VfxView) {
         if (draws.isEmpty()) return
+        val images = prepareImages(draws)
+        if (images.values.none { it.id != null } && draws.none { it.overlay }) return
         val shader = VfxShaders.get(SHADER, DefaultVertexFormat.POSITION) ?: return
         GL33.glGetIntegerv(GL33.GL_VIEWPORT, viewport)
         val depth = WorldViews.current.decalDepth
@@ -66,8 +94,13 @@ object DecalRenderer {
                 val tint = draw.tint
                 val opacity = tint?.get(3) ?: 1f
                 if (!draw.overlay && opacity <= 0f) return@forEach
-                val texture = if (draw.overlay) 0 else DecalTextures.of(draw.spec) ?: return@forEach
-                val extent = DecalExtents.of(draw.spec, draw.placement, view.decalGround)
+                val image = images[draw.spec]
+                val texture = if (draw.overlay) 0 else image?.id ?: return@forEach
+                val length = image?.length ?: DecalExtents.length(draw.owner, draw.spec)
+                val extent = DecalExtents.of(draw.spec, draw.placement, view.decalGround, length)
+                if (inWorld && draw.carried && !draw.overlay && WorldViews.current === WorldViews.primary) {
+                    (draw.spec.clientRuntime as? VfxDecalNode)?.worldExtent = extent
+                }
                 val cube = Matrix4f(draw.placement).mul(DecalShapes.unitCube(draw.spec, extent))
                 val inverse = Matrix4f(cube).invert()
                 val up = draw.placement.transformDirection(Vector3f(0f, 1f, 0f)).normalize()

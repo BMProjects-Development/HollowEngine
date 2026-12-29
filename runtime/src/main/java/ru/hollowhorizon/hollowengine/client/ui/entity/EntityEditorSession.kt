@@ -214,9 +214,15 @@ internal class EntityEditorSession(
         sendPacket(RequestEntityEditorPacket(entityId))
     }
 
+    /** A local editor gesture already has its own packet and undo transaction. */
+    internal fun previewVirtual(value: Any) {
+        val id = ComponentJson.idOf(value) ?: return
+        snapshot = snapshot.copy(virtual = snapshot.virtual.replacing(id, value))
+    }
+
     fun update(entry: ComponentEntry, value: Any) {
         if (entry.virtual) {
-            snapshot = snapshot.copy(virtual = snapshot.virtual.replacing(entry.id, value))
+            previewVirtual(value)
             sendPacket(SetEntityVirtualComponentPacket(entityId, value))
             return
         }

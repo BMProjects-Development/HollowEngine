@@ -1,26 +1,16 @@
 package ru.hollowhorizon.hollowengine.client.editor
 
 import net.minecraft.client.Minecraft
-import org.joml.Vector3d
 import ru.hollowhorizon.hollowengine.client.history.UndoLabel
 import ru.hollowhorizon.hollowengine.client.history.UndoStep
 import ru.hollowhorizon.hollowengine.common.entities.objects.UndoWorldBranchOpPacket
 import ru.hollowhorizon.hollowengine.common.entities.objects.WorldBranchOpKind
 import ru.hollowhorizon.hollowengine.common.entities.objects.WorldBranchOpResultPacket
 import ru.hollowhorizon.hollowengine.common.entities.objects.WorldObjectEntity
+import ru.hollowhorizon.hollowengine.common.entities.objects.WorldObjectTransform
 import ru.hollowhorizon.hollowengine.common.events.ClientOnly
 import ru.hollowhorizon.hollowengine.common.scene.hasSamePoseAs
-import ru.hollowhorizon.hollowengine.common.utils.math.TrsTransformF
-import ru.hollowhorizon.hollowengine.common.utils.math.QuatF
 import java.util.UUID
-
-internal data class WorldObjectTransform(
-    val position: Vector3d,
-    val localTransform: TrsTransformF,
-    val orientation: QuatF = QuatF.IDENTITY,
-) {
-    fun copyOf(): WorldObjectTransform = WorldObjectTransform(Vector3d(position), TrsTransformF().set(localTransform), orientation)
-}
 
 /** The steps world objects themselves leave in [WorldHistory]: moving them or transferring/extracting branches. */
 @ClientOnly
@@ -33,7 +23,7 @@ internal object WorldObjectHistory {
     private var gizmoStart: Pair<Int, WorldObjectTransform>? = null
 
     fun beginGizmo(target: WorldObjectEntity) {
-        gizmoStart = target.id to capture(target)
+        gizmoStart = target.id to WorldObjectTransform.capture(target)
     }
 
     fun finishGizmo(target: WorldObjectEntity) {
@@ -44,9 +34,9 @@ internal object WorldObjectHistory {
 
     /** Records that [target] was moved from [before] to where it is now. */
     fun recordPose(target: WorldObjectEntity, before: WorldObjectTransform) {
-        val after = capture(target)
+        val after = WorldObjectTransform.capture(target)
         if (same(before, after)) return
-        WorldHistory.record(target.id, PoseStep(target.id, before.copyOf(), after.copyOf()))
+        WorldHistory.record(target.id, PoseStep(target.id, before, after))
     }
 
     fun recordBranchOp(result: WorldBranchOpResultPacket) {
@@ -73,7 +63,7 @@ internal object WorldObjectHistory {
 
         private fun place(transform: WorldObjectTransform): Boolean {
             val target = objectOf(entityId) ?: return false
-            WorldObjectEditing.place(target, transform.copyOf())
+            if (!WorldObjectEditing.place(target, transform)) return false
             WorldObjectEditing.refreshInspector(target)
             return true
         }
@@ -95,14 +85,6 @@ internal object WorldObjectHistory {
 
     private fun objectOf(entityId: Int): WorldObjectEntity? =
         Minecraft.getInstance().level?.getEntity(entityId) as? WorldObjectEntity
-
-    fun capture(target: WorldObjectEntity): WorldObjectTransform = WorldObjectTransform(
-        position = target.positionAt(1f),
-        orientation = target.placementRotation,
-        localTransform = TrsTransformF().also { targetTransform ->
-            target.sceneObjectOrNull?.localTransform?.let(targetTransform::set)
-        },
-    )
 
     private fun same(a: WorldObjectTransform, b: WorldObjectTransform): Boolean =
         a.position == b.position && a.orientation == b.orientation && a.localTransform.hasSamePoseAs(b.localTransform)

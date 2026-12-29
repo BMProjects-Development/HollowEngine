@@ -1,6 +1,8 @@
 
 package ru.hollowhorizon.hollowengine.common.vfx
 
+import ru.hollowhorizon.hollowengine.common.textures.TextureConsumer
+import ru.hollowhorizon.hollowengine.common.textures.TextureSource
 import kotlinx.serialization.SerialName
 import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorCategory
 import kotlinx.serialization.Serializable
@@ -20,11 +22,12 @@ import ru.hollowhorizon.hollowengine.common.utils.ColorGradient
 import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
 
 /** The length color is sampled along the strip, from head to tail. */
-abstract class VfxRibbonSpec : VfxNodeSpec() {
+abstract class VfxRibbonSpec : VfxNodeSpec(), TextureConsumer {
     abstract var material: MaterialSpec
     abstract var options: VfxSurfaceOptions
     abstract var lengthColor: VfxColorValue
 
+    override fun textureInputs() = material.textures.values
     override fun expressions() = lengthColor.sources()
 }
 

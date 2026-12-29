@@ -1,14 +1,18 @@
 package ru.hollowhorizon.hollowengine.client.ui.ide.files.scene
 
 import androidx.compose.runtime.*
-import ru.hollowhorizon.hollowengine.client.ui.ide.files.vfx.VfxAssetRow
+import ru.hollowhorizon.hollowengine.client.ui.*
+import ru.hollowhorizon.hollowengine.client.ui.ide.componentIcon
+import ru.hollowhorizon.hollowengine.client.ui.ide.componentLabel
+import ru.hollowhorizon.hollowengine.client.ui.inspector.*
+import ru.hollowhorizon.hollowengine.client.ui.layout.UiRect
 import ru.hollowhorizon.hollowengine.client.ui.widgets.*
-import java.util.UUID
-import ru.hollowhorizon.hollowengine.client.ui.inspector.AnimatedField
-import ru.hollowhorizon.hollowengine.client.ui.inspector.LocalAnimatedFields
-import ru.hollowhorizon.hollowengine.client.ui.inspector.textureValidator
+import ru.hollowhorizon.hollowengine.client.utils.lang
 import ru.hollowhorizon.hollowengine.common.scene.*
+import ru.hollowhorizon.hollowengine.common.textures.TextureSource
+import ru.hollowhorizon.hollowengine.common.textures.declaredTextureOutputs
 import ru.hollowhorizon.hollowengine.common.ui.scene.*
+import java.util.UUID
 
 internal fun SceneObject.samplerSources(root: SceneObject): List<TextureSource.Output> = buildList {
     fun visit(candidate: SceneObject) {
@@ -82,43 +86,90 @@ internal fun TextureSourceField(
     legacy: SceneAddress? = null, extensions: List<String>, field: String, set: (TextureSource) -> Unit,
 ) {
     AnimatedField(LocalAnimatedFields.current, field) {
-        TextureSourceField(state.root, node, id, label, source, legacy, extensions, set)
+        TextureSourceField(state.root, node, id, label, source, legacy, extensions, set = set)
     }
 }
 
 @Composable
 internal fun TextureSourceField(
     root: SceneObject, node: SceneObject, id: String, label: String, source: TextureSource?,
-    legacy: SceneAddress? = null, extensions: List<String>, set: (TextureSource) -> Unit,
+    legacy: SceneAddress? = null, extensions: List<String>, presets: Boolean = false, set: (TextureSource) -> Unit,
+) {
+    FieldLabel(label, null)
+    TextureSourcePicker(root, node, id, label, source, legacy, extensions, presets, set)
+}
+
+internal fun TextureSource.hint(): String = when (this) {
+    is TextureSource.Asset -> location
+    is TextureSource.Output -> (target.node.path + output).joinToString("/")
+}
+
+@Composable
+internal fun InspectorTextureSource(
+    id: String, label: String, source: TextureSource?, extensions: List<String>,
+    presets: Boolean = false, set: (TextureSource) -> Unit,
+) {
+    val node = LocalInspectorSceneOwner.current as? SceneObject
+    val root = node?.let(SceneAddressPicker::sceneRootOf)
+    TextureSourcePicker(root, node, id, label, source, null, extensions, presets, set)
+}
+
+@Composable
+private fun TextureSourcePicker(
+    root: SceneObject?, node: SceneObject?, id: String, label: String, source: TextureSource?,
+    legacy: SceneAddress?, extensions: List<String>, presets: Boolean, set: (TextureSource) -> Unit,
 ) {
     var open by remember(id) { mutableStateOf(false) }
-    val asset = surfaceText("texture")
     val output = source as? TextureSource.Output
-    fun SceneAddress.label() = path.joinToString("/").ifBlank { root.name }
-    fun TextureSource.Output.title(): String {
-        val provider = target.resolveComponent(node)?.takeIf { this.output in it.declaredTextureOutputs() } ?: return "${target.node.label()} (${surfaceText("missing_target")})"
-        val suffix = when {
-            provider.hasComponentType<UiSurface>() || provider.hasComponentType<SceneCamera>() -> ""
-            else -> " (${target.id.toString().take(8)}/${this.output})"
-        }
-        return target.node.label() + suffix
+    val search = surfaceText("texture_search")
+    fun SceneAddress.label() = path.joinToString("/").ifBlank { node?.resolveAddress(this)?.name ?: root?.name.orEmpty() }
+    fun TextureSource.Output.component() = node?.let { target.resolveComponent(it) }
+        ?.takeIf { this.output in it.declaredTextureOutputs() }
+    fun TextureSource.Output.title(provider: Any?): String {
+        val name = target.node.label()
+        if (provider == null) return "$name (${surfaceText("missing_target")})"
+        val kind = componentLabel(provider)
+        val siblings = node?.resolveAddress(target.node)?.components.orEmpty()
+        val similar = siblings.filterValues {
+            it.componentClass == provider.componentClass && componentLabel(it) == kind
+        }.keys
+        val title = if (similar.size > 1) "$kind ${similar.indexOf(target.id) + 1}" else kind
+        val suffix = if (provider.declaredTextureOutputs().size == 1) title else "$title / ${this.output}"
+        return "$name / $suffix"
     }
+    val asset = output == null && legacy == null
     val items = if (!open) emptyList() else buildList {
-        val file = output == null && legacy == null
-        add(UiDropdownItem(asset, mark = UiMenuParts.radio(file)) {
-            if (!file) set(source as? TextureSource.Asset ?: TextureSource.Asset(""))
+        add(UiDropdownItem(surfaceText("texture_file"), mark = UiMenuParts.radio(asset)) {
+            if (!asset) set(TextureSource.Asset(""))
         })
-        for (choice in node.samplerSources(root)) {
+        if (root == null || node == null) return@buildList
+        val choices = node.samplerSources(root)
+        for (choice in choices) {
             val active = choice == output || legacy != null && choice.target.node == legacy
-            add(UiDropdownItem(choice.title(), mark = UiMenuParts.radio(active)) { set(choice) })
+            val name = choice.title(choice.component())
+            add(UiDropdownItem(name, mark = UiMenuParts.radio(active), searchText = "$name ${choice.output}") {
+                if (!active) set(choice)
+            })
         }
+        if (choices.isEmpty()) add(UiDropdownItem(surfaceText("texture_empty"), enabled = false))
     }
-    UiDropdown("source-$id", output?.title() ?: legacy?.label() ?: asset, open, { open = it }, items,
-        tags = listOf("texture-source"))
-    if (output == null && legacy == null) {
-        val path = (source as? TextureSource.Asset)?.location.orEmpty()
-        VfxAssetRow(label, path, id = id, candidates = { it.assets(extensions) }, exists = textureValidator(path)) {
-            set(TextureSource.Asset(it))
-        }
+    if (!asset) {
+        val component = output?.component()
+        UiDropdown("source-$id", output?.title(component) ?: legacy?.label().orEmpty(), open, { open = it }, items,
+            icon = component?.let { componentIcon(it) }, tags = listOf("texture-source"), search = search)
+        return
     }
+    val path = (source as? TextureSource.Asset)?.location.orEmpty()
+    fun select(next: String) = set(TextureSource.Asset(next))
+    AssetPathField(path, label, id, { it.assets(extensions) }, exists = textureValidator(path, presets),
+        placeholder = "hollowengine.gui.material_ref.no_texture".lang, previewTexture = true,
+        picker = {
+            AssetPickerButton(extensions, path, label, ::select)
+            if (node != null) {
+                var anchor by remember(id) { mutableStateOf(UiRect.Zero) }
+                InspectorIconButton("hollowengine:textures/gui/icons/link.svg", surfaceText("texture_link"),
+                    "source-$id", Modifier.onPlaced { anchor = it }, active = open) { open = !open }
+                if (open) ContextMenu("sources-$id", anchor, items, search = search, onExpandedChange = { open = it })
+            }
+        }, onChange = ::select)
 }

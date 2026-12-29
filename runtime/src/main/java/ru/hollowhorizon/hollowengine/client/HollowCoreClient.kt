@@ -22,6 +22,7 @@ import ru.hollowhorizon.hollowengine.client.ui.ide.recipe.RecipeEditorsReloadLis
 import ru.hollowhorizon.hollowengine.client.ui.render.UiPathTileResources
 import ru.hollowhorizon.hollowengine.client.ui.scene.UiHudHost
 import ru.hollowhorizon.hollowengine.client.ui.panels.SceneUiImages
+import ru.hollowhorizon.hollowengine.client.textures.SceneTextures
 import ru.hollowhorizon.hollowengine.client.ui.screen.HollowUiDemoScreen
 import ru.hollowhorizon.hollowengine.client.ui.text.UiFontResources
 import ru.hollowhorizon.hollowengine.client.utils.HollowPack
@@ -87,6 +88,7 @@ object HollowCoreClient {
             PipelinedUiFrameBuilder.awaitPendingBuilds()
             EngineAssets.onClientReload(manager)
             ShaderMaterials.reload()
+            SceneTextures.reload()
             SceneUiImages.reload()
             ScenePrefabs.invalidate(LogicalSide.CLIENT)
             ScenePrefabs.notifyCatalogChanged()

@@ -1,5 +1,6 @@
 package ru.hollowhorizon.hollowengine.client.models.internal.v2
 
+import ru.hollowhorizon.hollowengine.common.textures.TextureSource
 import ru.hollowhorizon.hollowengine.client.models.gltf.resolveEmbeddedTextures
 import ru.hollowhorizon.hollowengine.client.models.internal.ModelTexture
 import ru.hollowhorizon.hollowengine.client.models.internal.PbrMaterial
@@ -9,6 +10,7 @@ import ru.hollowhorizon.hollowengine.client.scene.ClientModelMount
 import ru.hollowhorizon.hollowengine.client.shadergraph.*
 import ru.hollowhorizon.hollowengine.common.animation.ClipClock
 import ru.hollowhorizon.hollowengine.common.models.*
+import ru.hollowhorizon.hollowengine.common.scene.SceneObject
 import ru.hollowhorizon.hollowengine.common.scene.componentSet
 import ru.hollowhorizon.hollowengine.common.scene.resolveOwner
 import ru.hollowhorizon.hollowengine.common.utils.Color
@@ -34,7 +36,7 @@ internal fun Mesh.resolveMaterial(base: PbrMaterial = WHITE_MATERIAL): PbrMateri
 
     val binding = (this as? ClientMesh)?.materialBinding() ?: MeshMaterialBinding()
     val clock = if (instance != null) entry.clipClock else owner?.componentSet?.entry(componentId)?.clipClock
-    return binding.resolve(base, instance, ref, clock)
+    return binding.resolve(base, instance, ref, clock, instance?.sceneObject ?: sceneObject)
 }
 
 /** Shared by model draws, the IDE and VFX. Scene references may resolve after the mesh was attached. */
@@ -44,19 +46,24 @@ internal class MeshMaterialBinding {
     private var catalog: Any? = null
     private var source: PbrMaterial? = null
     private var sourceClock: ClipClock? = null
+    private var textureOwner: SceneObject? = null
     private var resolved: PbrMaterial? = null
     private var revision = 0
 
-    fun resolve(base: PbrMaterial, instance: MaterialInstance?, ref: MaterialRef?, clock: ClipClock?): PbrMaterial {
+    fun resolve(
+        base: PbrMaterial, instance: MaterialInstance?, ref: MaterialRef?, clock: ClipClock?,
+        owner: SceneObject? = instance?.sceneObject,
+    ): PbrMaterial {
         val config = instance?.material ?: (ref as? MaterialRef.Inline)?.material
         val name = instance?.name ?: base.name
         val previous = resolved
         if (previous != null && revision == (instance?.revision ?: 0) && reference === ref && configured === config && source === base &&
-            catalog === ShaderMaterials.programVersion && previous.name == name && sourceClock === clock
+            catalog === ShaderMaterials.programVersion && previous.name == name && sourceClock === clock && textureOwner === owner
         ) return previous
 
         val spec = config ?: if (ref is MaterialRef.Resource) MaterialSpec(graph = ref.id) else base.specification()
-        val next = spec.resolve(base, name, clock)
+        val next = spec.resolve(base, name, clock, owner)
+        textureOwner = owner
         revision = instance?.revision ?: 0
         reference = ref
         configured = config
@@ -68,12 +75,14 @@ internal class MeshMaterialBinding {
     }
 }
 
-internal fun MaterialSpec.resolve(base: PbrMaterial, name: String = base.name, clock: ClipClock? = null): PbrMaterial {
+internal fun MaterialSpec.resolve(
+    base: PbrMaterial, name: String = base.name, clock: ClipClock? = null, owner: SceneObject? = null,
+): PbrMaterial {
     val location = canonical(graph)
     val definition = ShaderMaterials.read(location)?.takeIf { it.target == ShaderTarget.SURFACE }
     val defaults = definition?.state
     val surface = resolveParameters(location, base, definition)
-    val albedo = ModelTexture.parse(surface.textures[ModelProperties.ALBEDO]) ?: base.texture
+    val albedo = ModelTexture.parse((surface.textures[ModelProperties.ALBEDO] as? TextureSource.Asset)?.location) ?: base.texture
     val tint = surface.colors[ModelProperties.TINT] ?: surface.vectors[ModelProperties.TINT]?.asColor() ?: base.color.snapshot()
     val blend = state.blend ?: defaults?.blend ?: if (tint.a < 1f) MaterialBlend.BLEND else base.blend
     val maps = surface.auxiliaryMaps(base.normalTexture, base.specularTexture)
@@ -92,6 +101,7 @@ internal fun MaterialSpec.resolve(base: PbrMaterial, name: String = base.name, c
         alphaCutoff = state.alphaCutoff ?: defaults?.alphaCutoff ?: base.alphaCutoff,
         castShadow = state.castShadow ?: defaults?.castShadow ?: base.castShadow,
         surface = surface,
+        textureOwner = owner?.takeIf { surface.textures.values.any { it is TextureSource.Output } },
         clipClock = clock?.takeIf { ShaderMaterials.inspect(location)?.inputs?.contains(ShaderInput.TIME) == true },
     )
 }
@@ -106,8 +116,8 @@ private fun MaterialSpec.resolveParameters(location: String, imported: PbrMateri
     scalars.putAll(arguments)
     images.putAll(textures.resolveEmbeddedTextures { key ->
         when (key) {
-            ModelProperties.ALBEDO -> imported.texture.reference
-            ModelProperties.NORMAL_MAP -> imported.normalTexture.toString()
+            ModelProperties.ALBEDO -> imported.texture.reference?.let(TextureSource::Asset)
+            ModelProperties.NORMAL_MAP -> TextureSource.Asset(imported.normalTexture.toString())
             else -> base.textures[key]
         }
     })
@@ -127,7 +137,7 @@ private fun MaterialSpec.resolveParameters(location: String, imported: PbrMateri
         values.remove(key)
         tints.remove(key)
         when (type) {
-            ShaderType.TEXTURE -> if (key !in textures && property.texture.isNotBlank()) images[key] = property.texture
+            ShaderType.TEXTURE -> if (key !in textures && property.texture.isNotBlank()) images[key] = TextureSource.Asset(property.texture)
             ShaderType.FLOAT -> scalars[key] = arguments[key] ?: vectors[key]?.singleOrNull() ?: property.default.firstOrNull() ?: 0f
             ShaderType.COLOR, ShaderType.VEC2, ShaderType.VEC3, ShaderType.VEC4 -> {
                 val color = colors[key]?.takeIf { type.width >= 3 }

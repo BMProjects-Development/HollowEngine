@@ -140,10 +140,13 @@ internal fun hostLinearMatrix(host: Entity, partialTick: Float): MutableMat4f =
 
 /** Where a model node carried by [host] stands in the world: its own transform, then the host's. */
 fun resolveNodeWorldTransform(host: Entity, partialTick: Float, local: TrsTransformF? = null): TrsTransformF {
-    val hostPosition = hostPosition(host, partialTick).let { Vec3f(it.x.toFloat(), it.y.toFloat(), it.z.toFloat()) }
+    val position = hostPosition(host, partialTick)
     val hostRotation = hostRotation(host, partialTick)
-    if (local == null) return TrsTransformF().setCompositionOf(hostPosition, hostRotation, Vec3f.ONES)
-    val worldTranslation = local.translation.rotateBy(hostRotation) + hostPosition
+    val offset = local?.translation?.rotateBy(hostRotation) ?: Vec3f.ZERO
+    val worldTranslation = Vec3f(
+        (position.x + offset.x).toFloat(), (position.y + offset.y).toFloat(), (position.z + offset.z).toFloat(),
+    )
+    if (local == null) return TrsTransformF().setCompositionOf(worldTranslation, hostRotation, Vec3f.ONES)
     val worldRotation = MutableQuatF(hostRotation).mul(local.rotation).norm()
     return TrsTransformF().setCompositionOf(worldTranslation, worldRotation, local.scale)
 }

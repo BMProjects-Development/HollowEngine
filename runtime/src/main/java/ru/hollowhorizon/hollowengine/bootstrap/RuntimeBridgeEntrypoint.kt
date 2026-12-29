@@ -113,6 +113,7 @@ import ru.hollowhorizon.hollowengine.client.ui.ide.HollowIdeOverlayPoint
 import ru.hollowhorizon.hollowengine.client.ui.notification.NotificationOverlay
 import ru.hollowhorizon.hollowengine.client.ui.panels.UiPanels
 import ru.hollowhorizon.hollowengine.client.ui.panels.SceneUiImages
+import ru.hollowhorizon.hollowengine.client.textures.SceneTextures
 import ru.hollowhorizon.hollowengine.client.ui.scene.UiHudHost
 import ru.hollowhorizon.hollowengine.client.ui.screen.WorldRegistryWarningClient
 import ru.hollowhorizon.hollowengine.client.utils.HollowCoreLoader
@@ -579,6 +580,7 @@ class RuntimeBridgeEntrypoint : RuntimeBridge {
     override fun onBeforeLevelFrame(minecraft: Minecraft, deltaTracker: DeltaTracker) {
         VfxWorldRenderer.prepareFrame(minecraft, deltaTracker.getGameTimeDeltaPartialTick(true))
         WorldCameraPreviewRenderer.render(minecraft, deltaTracker)
+        SceneTextures.publishCameras()
     }
 
     override fun shouldRenderPlayerWorld(): Boolean {
@@ -713,6 +715,7 @@ class RuntimeBridgeEntrypoint : RuntimeBridge {
     override fun onClientRenderTickPre(client: Minecraft) {
         UiHudHost.primary.beginFrame(client)
         RenderTickEvent.Pre.post { RenderTickEvent.Pre(client) }
+        SceneTextures.beginFrame()
     }
 
     override fun onClientRenderTickPost(client: Minecraft) {
@@ -723,6 +726,7 @@ class RuntimeBridgeEntrypoint : RuntimeBridge {
 
     override fun onClientStopping(client: Minecraft) {
         HollowIdeOverlay.flushDocumentAutosaves()
+        SceneTextures.clear()
         WorldCameraPreviewRenderer.release(client)
         VfxScenes.release()
         WorldViews.release()
@@ -753,6 +757,7 @@ class RuntimeBridgeEntrypoint : RuntimeBridge {
 
     override fun onLevelClosed(level: Level) {
         if (level.isClientSide) {
+            SceneTextures.clear()
             WorldCameraPreviewRenderer.release(Minecraft.getInstance())
             VfxScenes.release(level)
             WorldViews.release(level)

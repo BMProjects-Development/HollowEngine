@@ -1,11 +1,9 @@
 package ru.hollowhorizon.hollowengine.addons.media.decode
 
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
-import kotlinx.coroutines.flow.flowOn
 import org.bytedeco.ffmpeg.avcodec.AVCodecContext
 import org.bytedeco.ffmpeg.avutil.AVFrame
 import org.bytedeco.ffmpeg.global.avcodec.*
@@ -25,7 +23,7 @@ class FFmpegVideoFrameDecoder(
 ) {
     fun frames(): Flow<YuvVideoFrame> = flow {
         decode { frame -> emit(frame) }
-    }.flowOn(Dispatchers.IO)
+    }
 
     private suspend fun decode(emitFrame: suspend (YuvVideoFrame) -> Unit) {
         val input = FFmpegMedia.openInput(source)
@@ -33,6 +31,7 @@ class FFmpegVideoFrameDecoder(
         var codec: AVCodecContext? = null
         val packet = av_packet_alloc() ?: error("Failed to allocate FFmpeg video packet")
         val decoded = av_frame_alloc() ?: error("Failed to allocate FFmpeg video frame")
+        var preceding: AVFrame? = null
         var scaled: ScaledYuvFrame? = null
 
         try {
@@ -50,21 +49,35 @@ class FFmpegVideoFrameDecoder(
                 }
             }
 
-            val emitDecoded: suspend () -> Unit = {
-                val timestamp = FFmpegMedia.frameTimestampSeconds(decoded, timeBaseSeconds, streamStartSeconds)
-                if (timestamp + FrameTimestampToleranceSeconds >= startSeconds) {
-                    if (scaled == null && !isDirectlyPackable(decoded)) {
-                        scaled = ScaledYuvFrame(info.width, info.height)
-                    }
-                    val frame = packFrame(decoded, scaled, timestamp)
-                    try {
-                        emitFrame(frame)
-                    } catch (error: Throwable) {
-                        frame.close()
-                        throw error
-                    }
-                    currentCoroutineContext().ensureActive()
+            suspend fun publish(image: AVFrame) {
+                if (scaled == null && !isDirectlyPackable(image)) {
+                    scaled = ScaledYuvFrame(info.width, info.height)
                 }
+                val timestamp = FFmpegMedia.frameTimestampSeconds(image, timeBaseSeconds, streamStartSeconds)
+                val frame = packFrame(image, scaled, timestamp)
+                try {
+                    emitFrame(frame)
+                } catch (error: Throwable) {
+                    frame.close()
+                    throw error
+                }
+                currentCoroutineContext().ensureActive()
+            }
+
+            suspend fun emitDecoded() {
+                val timestamp = FFmpegMedia.frameTimestampSeconds(decoded, timeBaseSeconds, streamStartSeconds)
+                if (timestamp + FrameTimestampToleranceSeconds < startSeconds) {
+                    val held = preceding ?: checkNotNull(av_frame_alloc()).also { preceding = it }
+                    av_frame_unref(held)
+                    av_frame_move_ref(held, decoded)
+                    return
+                }
+                preceding?.let { held ->
+                    if (timestamp > startSeconds + FrameTimestampToleranceSeconds) publish(held)
+                    av_frame_free(held)
+                    preceding = null
+                }
+                publish(decoded)
             }
 
             while (true) {
@@ -82,8 +95,10 @@ class FFmpegVideoFrameDecoder(
 
             avcodec_send_packet(codec, null)
             while (avcodec_receive_frame(codec, decoded) == 0) emitDecoded()
+            preceding?.let { publish(it) }
         } finally {
             scaled?.close()
+            preceding?.let { av_frame_free(it) }
             av_frame_free(decoded)
             av_packet_free(packet)
             codec?.let { avcodec_free_context(it) }

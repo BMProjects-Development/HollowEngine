@@ -130,13 +130,13 @@ internal fun MaterialSpecEditor(
             }
             val effect = value.editorValues()
             val animated = LocalAnimatedFields.current
-            val current = preview?.editorValues() ?: effect
+            val current = preview ?: value
             val textures = current.textures.resolveEmbeddedTextures { defaults?.textures?.get(it) }
-            val shown = if (textures === current.textures) current else current.copy(textures = textures)
+            val shown = if (current === value && textures === value.textures) effect else current.copy(textures = textures).editorValues()
             val invalid = effect.problems(definition).keys
             val filter = query.takeUnless { value.graph.contains(it, true) }.orEmpty()
             fun change(next: Shader) = edit(value.copy(
-                arguments = next.arguments, colors = next.colors, vectors = next.vectors, textures = next.textures,
+                arguments = next.arguments, colors = next.colors, vectors = next.vectors, textures = next.editorTextures(),
             ))
             StaleMaterialTracks(effect, prefix, tracks, invalid, value)
             val groups = definition.properties.filter { it.name !in invalid && it.matches(filter) }.groupBy { it.group }
@@ -148,7 +148,7 @@ internal fun MaterialSpecEditor(
                     for (property in group.value) key(property.name) {
                         val key = property.name
                         if (definition.usage.invalid(key)) Hint(property.title + " • " + graphText("invalid_condition"))
-                        val missing = definition.missingModelTexture(property, shown.textures, defaults)
+                        val missing = definition.missingModelTexture(property, textures, defaults)
                         val path = effect.parameterPath(prefix, property)
                         val keyed = tracks.any { it == path || it.startsWith("$path.") } ||
                             animated?.isAnimated(path) == true ||
@@ -186,7 +186,8 @@ private fun UnusedParameters(id: String, effect: Shader, keys: List<String>, sea
     ) {
         Hint(materialText("unused_hint"))
         for (name in keys) key(name) {
-            val value = effect.textures[name] ?: effect.arguments[name]?.toString() ?: effect.colors[name]?.toString()
+            val value = effect.source(name)?.hint()
+                ?: effect.arguments[name]?.toString() ?: effect.colors[name]?.toString()
                 ?: effect.vectors[name]?.joinToString().orEmpty()
             Row(tags = listOf("material-property")) {
                 Column(tags = listOf("material-fields")) { Readonly(name, value) }

@@ -1,5 +1,6 @@
 package ru.hollowhorizon.hollowengine.common.scripting.story.functions.entities
 
+import ru.hollowhorizon.hollowengine.common.textures.TextureSource
 import net.minecraft.world.entity.Entity
 import ru.hollowhorizon.hollowengine.common.attachments.api.sceneObjectOrNull
 import ru.hollowhorizon.hollowengine.common.models.MaterialInstance
@@ -33,12 +34,16 @@ fun Entity.setMaterial(name: String?, material: MaterialSpec) {
     sceneObjectOrNull?.setMaterial(name, material)
 }
 
-fun SceneObject.setMaterialTexture(name: String?, texture: String) = editMaterials(name) {
+fun SceneObject.setMaterialTexture(name: String?, texture: String) = setMaterialTexture(name, TextureSource.Asset(texture))
+
+fun SceneObject.setMaterialTexture(name: String?, texture: TextureSource) = editMaterials(name) {
     val current = it.material
     it.overrideMaterial(current.copy(textures = current.textures + (MaterialSpec.ALBEDO to texture)))
 }
 
-fun Entity.setMaterialTexture(name: String?, texture: String) {
+fun Entity.setMaterialTexture(name: String?, texture: String) = setMaterialTexture(name, TextureSource.Asset(texture))
+
+fun Entity.setMaterialTexture(name: String?, texture: TextureSource) {
     sceneObjectOrNull?.setMaterialTexture(name, texture)
 }
 

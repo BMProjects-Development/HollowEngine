@@ -21,6 +21,8 @@ import ru.hollowhorizon.hollowengine.client.ui.inspector.LocalInspectorHost
 import ru.hollowhorizon.hollowengine.client.ui.inspector.LocalInspectorSceneOwner
 import ru.hollowhorizon.hollowengine.common.attachments.api.sceneObjectOrNull
 import ru.hollowhorizon.hollowengine.common.attachments.editor.EntityEditorSnapshot
+import ru.hollowhorizon.hollowengine.common.attachments.editor.ObjectPlacement
+import ru.hollowhorizon.hollowengine.common.entities.objects.WorldObjectTransform
 import ru.hollowhorizon.hollowengine.common.entities.objects.WorldObjectEntity
 import ru.hollowhorizon.hollowengine.common.entities.objects.WorldObjects
 import ru.hollowhorizon.hollowengine.common.events.ClientOnly
@@ -137,6 +139,13 @@ object WorldInspector {
         val entity = Minecraft.getInstance().level?.getEntity(entityId) ?: return
         if (holds(entityId)) return
         EntityEditorClient.request(entity, EntityEditorClient.Destination.INSPECTOR)
+    }
+
+    internal fun previewPlacement(target: WorldObjectEntity, transform: WorldObjectTransform) {
+        val active = session ?: return
+        if (active.entityId == target.id && active.snapshot.entityUuid == target.uuid) {
+            active.previewVirtual(ObjectPlacement.from(transform))
+        }
     }
 
     fun holds(entityId: Int): Boolean = session?.entityId == entityId

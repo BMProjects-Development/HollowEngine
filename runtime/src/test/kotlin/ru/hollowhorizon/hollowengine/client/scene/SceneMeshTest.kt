@@ -27,6 +27,7 @@ import ru.hollowhorizon.hollowengine.common.scene.ScenePrefab
 import ru.hollowhorizon.hollowengine.common.scene.applyTo
 import ru.hollowhorizon.hollowengine.common.scene.edited
 import ru.hollowhorizon.hollowengine.common.scene.editComponentData
+import ru.hollowhorizon.hollowengine.common.textures.TextureSource
 import ru.hollowhorizon.hollowengine.common.utils.Color
 import ru.hollowhorizon.hollowengine.common.utils.math.Bounds3f
 import ru.hollowhorizon.hollowengine.common.utils.math.TrsTransformF
@@ -130,7 +131,7 @@ class SceneMeshTest {
             Scene(ClientSceneContext()).use { scene ->
                 val node = scene.create("bar")
                 val slot = MaterialInstance("gold", MaterialSpec(
-                    textures = mapOf("Albedo" to "test:textures/gold.png"),
+                    textures = mapOf("Albedo" to TextureSource.Asset("test:textures/gold.png")),
                     colors = mapOf("Tint" to Color.fromHex("#FFAA00")),
                     state = MaterialState(cull = false, depthWrite = false),
                 ))

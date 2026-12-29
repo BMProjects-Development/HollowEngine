@@ -20,6 +20,7 @@ import ru.hollowhorizon.hollowengine.common.scene.ComponentRegistry
 import ru.hollowhorizon.hollowengine.common.models.*
 import ru.hollowhorizon.hollowengine.common.scene.pose.NodePoseDriver
 import ru.hollowhorizon.hollowengine.common.scene.SceneSource
+import ru.hollowhorizon.hollowengine.common.textures.TextureSource
 import ru.hollowhorizon.hollowengine.common.utils.math.Mat4f
 import ru.hollowhorizon.hollowengine.common.utils.math.MutableMat4f
 import ru.hollowhorizon.hollowengine.common.utils.math.TrsTransformF
@@ -417,8 +418,8 @@ class ModelInstanceIsolationTests {
                 val instance = assertIs<MaterialInstance>(first.sceneRoot.component(id))
                 val other = assertIs<MaterialInstance>(second.sceneRoot.component(id))
                 assertNotSame(instance, other)
-                instance.material = instance.material.copy(textures = mapOf("Albedo" to "test:replacement"))
-                assertEquals("test:source", other.material.textures["Albedo"])
+                instance.material = instance.material.copy(textures = mapOf("Albedo" to TextureSource.Asset("test:replacement")))
+                assertEquals(TextureSource.Asset("test:source"), other.material.textures["Albedo"])
                 assertEquals(ModelTexture.of("test:source".rl), sourceMaterial.texture)
             }
         }

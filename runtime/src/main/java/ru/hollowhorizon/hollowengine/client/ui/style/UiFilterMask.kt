@@ -3,7 +3,7 @@ package ru.hollowhorizon.hollowengine.client.ui.style
 import kotlinx.serialization.Serializable
 import ru.hollowhorizon.hollowengine.api.SchemaType
 import ru.hollowhorizon.hollowengine.api.schema.SchemaCopyable
-import ru.hollowhorizon.hollowengine.common.ui.scene.TextureSource
+import ru.hollowhorizon.hollowengine.common.textures.TextureSource
 
 @Serializable
 enum class MaskChannel { ALPHA, RED, GREEN, BLUE, LUMINANCE }

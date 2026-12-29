@@ -31,6 +31,7 @@ import ru.hollowhorizon.hollowengine.common.events.LogicalSide
 import ru.hollowhorizon.hollowengine.common.files.EngineAssets
 import ru.hollowhorizon.hollowengine.common.models.*
 import ru.hollowhorizon.hollowengine.common.scene.*
+import ru.hollowhorizon.hollowengine.common.textures.TextureSource
 import ru.hollowhorizon.hollowengine.common.utils.Color
 import ru.hollowhorizon.hollowengine.common.utils.math.Mat4f
 import ru.hollowhorizon.hollowengine.common.utils.math.MatrixArrayOrder
@@ -292,9 +293,9 @@ class ModelSurfaceTest {
     fun `draw data snapshots colors and overrides inherited render state`() {
         val tint = Color(1f, 0.6f, 0f, 0.5f)
         val textures = mutableMapOf(
-            "Albedo" to "pack:textures/gold.png",
-            "NormalMap" to "pack:textures/gold_n.png",
-            "SpecularMap" to "pack:textures/gold_s.png",
+            "Albedo" to TextureSource.Asset("pack:textures/gold.png"),
+            "NormalMap" to TextureSource.Asset("pack:textures/gold_n.png"),
+            "SpecularMap" to TextureSource.Asset("pack:textures/gold_s.png"),
         )
         val full = MaterialSpec(
             textures = textures,
@@ -302,7 +303,7 @@ class ModelSurfaceTest {
             state = MaterialState(MaterialBlend.ADDITIVE, cull = false, depthTest = false, castShadow = false),
         ).resolve(PbrMaterial())
         textures.clear()
-        assertEquals("pack:textures/gold.png", full.surface.textures["Albedo"])
+        assertEquals(TextureSource.Asset("pack:textures/gold.png"), full.surface.textures["Albedo"])
         assertEquals(ModelTexture.of("pack:textures/gold.png".rl), full.texture)
         assertEquals("pack:textures/gold_n.png".rl, full.normalTexture)
         assertEquals("pack:textures/gold_s.png".rl, full.specularTexture)
@@ -317,7 +318,7 @@ class ModelSurfaceTest {
         val faded = full.forDraw(0.5f, wireframe = false)
         assertEquals(0.25f, faded.color.a)
         assertEquals(faded.color, faded.surface.colors["Tint"])
-        val minimal = MaterialSpec(textures = mapOf("Albedo" to "minecraft:textures/block/stone.png")).resolve(PbrMaterial())
+        val minimal = MaterialSpec(textures = mapOf("Albedo" to TextureSource.Asset("minecraft:textures/block/stone.png"))).resolve(PbrMaterial())
         assertEquals(ModelTexture.of("minecraft:textures/block/stone.png".rl), minimal.texture)
         assertEquals(PbrMaterial.MISSING_NORMAL, minimal.normalTexture)
         assertEquals(PbrMaterial.MISSING_SPECULAR, minimal.specularTexture)
@@ -379,7 +380,7 @@ class ModelSurfaceTest {
         assertEquals(Color(1f, 0f, 0f), spec.colors["Emission"])
         assertEquals(3.5f, spec.arguments["EmissionStrength"])
         for (name in listOf("OcclusionMap", "EmissionMap", "MetallicRoughnessMap")) {
-            assertEquals("test:images/pbr.png", spec.textures[name])
+            assertEquals(TextureSource.Asset("test:images/pbr.png"), spec.textures[name])
         }
         assertFalse("SpecularMap" in spec.textures)
     }
@@ -387,7 +388,7 @@ class ModelSurfaceTest {
     @Test
     fun `inline and shared parameter schemas preserve HDR colors and player texture presets`() {
         val tint = Color(3f, 0.6f, 1f, 0.25f)
-        val spec = MaterialSpec(colors = mapOf("Tint" to tint), textures = mapOf("Albedo" to "#skin:Alex"))
+        val spec = MaterialSpec(colors = mapOf("Tint" to tint), textures = mapOf("Albedo" to TextureSource.Asset("#skin:Alex")))
         val inline = Mesh(material = MaterialRef.Inline(spec))
         val shared = MaterialInstance("example", spec)
         TestComponentTypes().use { types ->
@@ -408,7 +409,7 @@ class ModelSurfaceTest {
                 assertEquals(ComponentFields.readDiscrete(decoded, texture), ComponentFields.readDiscrete(edited, texture))
             }
         }
-        val mapped = spec.copy(textures = spec.textures + ("Spark" to "#cape:Alex")).resolve(PbrMaterial())
+        val mapped = spec.copy(textures = spec.textures + ("Spark" to TextureSource.Asset("#cape:Alex"))).resolve(PbrMaterial())
         assertEquals(ModelTexture.Preset("#skin:Alex"), mapped.texture)
         assertEquals(ModelTexture.Preset("#cape:Alex"), mapped.maps["Spark"])
     }

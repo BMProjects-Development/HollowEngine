@@ -7,8 +7,8 @@ import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorCategory
 import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorIcon
 import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorNotAnimated
 import ru.hollowhorizon.hollowengine.common.ui.scene.SurfaceResolution
-import ru.hollowhorizon.hollowengine.common.ui.scene.TextureContext
-import ru.hollowhorizon.hollowengine.common.ui.scene.TextureProvider
+import ru.hollowhorizon.hollowengine.common.textures.TextureContext
+import ru.hollowhorizon.hollowengine.common.textures.TextureProvider
 import kotlin.math.roundToInt
 
 /** Node-local -Z is forward. FOV is vertical in degrees, clipping distances are in scene units. */
@@ -27,6 +27,7 @@ class SceneCamera(
     @EditorNotAnimated var matchViewport: Boolean = false,
 ) : Component(), TextureProvider {
     val validClipRange get() = near.isFinite() && far.isFinite() && near > 0f && far > near
+    override fun textureSize(output: String) = if (width > 0 && height > 0) width to height else null
     override fun texture(output: String, context: TextureContext) = if (output in textureOutputs) context.camera(this) else null
 
     /** With adaptive resolution, width and height define only the aspect ratio. */

@@ -1,5 +1,6 @@
 package ru.hollowhorizon.hollowengine.client.models.gltf
 
+import ru.hollowhorizon.hollowengine.common.textures.TextureSource
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.Transient
@@ -13,12 +14,13 @@ import kotlin.math.sin
 private const val IMAGE_PREFIX = "/unnamed_texture_"
 
 /** Qualify old prefab references only against their own imported channel, never a global alias. */
-internal inline fun Map<String, String>.resolveEmbeddedTextures(imported: (String) -> String?): Map<String, String> {
-    var changed: MutableMap<String, String>? = null
-    for ((key, reference) in this) {
+internal inline fun Map<String, TextureSource>.resolveEmbeddedTextures(imported: (String) -> TextureSource?): Map<String, TextureSource> {
+    var changed: MutableMap<String, TextureSource>? = null
+    for ((key, binding) in this) {
+        val reference = (binding as? TextureSource.Asset)?.location ?: continue
         val index = reference.lastIndexOf(IMAGE_PREFIX)
         if (index < 0) continue
-        val source = imported(key) ?: continue
+        val source = (imported(key) as? TextureSource.Asset)?.location ?: continue
         if (source == reference) continue
         val model = source.substringBeforeLast(IMAGE_PREFIX, "")
         val path = model.removeSuffix(".gz")
@@ -31,7 +33,7 @@ internal inline fun Map<String, String>.resolveEmbeddedTextures(imported: (Strin
         val image = reference.substring(index + IMAGE_PREFIX.length).toIntOrNull() ?: continue
         if (image < 0) continue
         if (changed == null) changed = toMutableMap()
-        changed[key] = "$model$IMAGE_PREFIX$image"
+        changed[key] = TextureSource.Asset("$model$IMAGE_PREFIX$image")
     }
     return changed ?: this
 }

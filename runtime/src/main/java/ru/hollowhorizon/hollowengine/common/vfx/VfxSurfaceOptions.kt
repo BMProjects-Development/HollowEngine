@@ -1,5 +1,6 @@
 package ru.hollowhorizon.hollowengine.common.vfx
 
+import ru.hollowhorizon.hollowengine.common.textures.TextureSource
 import ru.hollowhorizon.hollowengine.api.schema.SchemaCopyable
 import ru.hollowhorizon.hollowengine.api.SchemaType
 import kotlinx.serialization.SerialName
@@ -42,7 +43,7 @@ internal const val UNLIT_MATERIAL = "hollowengine:materials/unlit.material"
 internal const val PARTICLE_TEXTURE = "hollowengine:textures/particle/circle.png"
 
 internal fun particleMaterial(texture: String = PARTICLE_TEXTURE, blend: MaterialBlend = MaterialBlend.BLEND) =
-    MaterialSpec(graph = UNLIT_MATERIAL, textures = mapOf(MaterialSpec.ALBEDO to texture),
+    MaterialSpec(graph = UNLIT_MATERIAL, textures = mapOf(MaterialSpec.ALBEDO to TextureSource.Asset(texture)),
         state = MaterialState(blend = blend, cull = false, depthTest = true, depthWrite = false))
 
 /**

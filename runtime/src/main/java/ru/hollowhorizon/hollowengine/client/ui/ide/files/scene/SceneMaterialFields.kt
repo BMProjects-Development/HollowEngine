@@ -18,7 +18,7 @@ import ru.hollowhorizon.hollowengine.client.utils.lang
 import ru.hollowhorizon.hollowengine.common.models.*
 import ru.hollowhorizon.hollowengine.common.scene.*
 import ru.hollowhorizon.hollowengine.common.ui.scene.SceneStyleModifiers
-import ru.hollowhorizon.hollowengine.common.ui.scene.TextureSource
+import ru.hollowhorizon.hollowengine.common.textures.TextureSource
 import ru.hollowhorizon.hollowengine.common.ui.scene.UiBackground
 import ru.hollowhorizon.hollowengine.common.ui.scene.UiFilter
 import ru.hollowhorizon.hollowengine.common.utils.Color

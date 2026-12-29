@@ -1,5 +1,6 @@
 package ru.hollowhorizon.hollowengine.common.ui.scene
 
+import ru.hollowhorizon.hollowengine.common.textures.TextureSource
 import ru.hollowhorizon.hollowengine.api.schema.SchemaField
 import ru.hollowhorizon.hollowengine.client.ui.style.UiFilterEffect.Shader
 import ru.hollowhorizon.hollowengine.client.ui.style.UiPaint

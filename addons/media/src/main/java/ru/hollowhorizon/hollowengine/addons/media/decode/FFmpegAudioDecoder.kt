@@ -1,11 +1,9 @@
 package ru.hollowhorizon.hollowengine.addons.media.decode
 
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
-import kotlinx.coroutines.flow.flowOn
 
 /** Video timing adapter over the same decoder used for standalone sound playback. */
 class FFmpegAudioDecoder(
@@ -22,8 +20,14 @@ class FFmpegAudioDecoder(
                 val pcm = stream.read(16_384)
                 if (!pcm.hasRemaining()) break
                 val duration = pcm.remaining().toDouble() / (format.channels * 2 * format.sampleRate)
-                emit(AudioChunk(pcm, format.sampleRate.toInt(), format.channels, stream.positionSeconds - duration, duration) {})
+                val chunk = AudioChunk(pcm, format.sampleRate.toInt(), format.channels, stream.positionSeconds - duration, duration) {}
+                try {
+                    emit(chunk)
+                } catch (error: Throwable) {
+                    chunk.close()
+                    throw error
+                }
             }
         }
-    }.flowOn(Dispatchers.IO)
+    }
 }

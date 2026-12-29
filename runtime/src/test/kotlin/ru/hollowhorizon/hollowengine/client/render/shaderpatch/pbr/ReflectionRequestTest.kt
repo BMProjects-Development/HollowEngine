@@ -2,6 +2,7 @@ package ru.hollowhorizon.hollowengine.client.render.shaderpatch.pbr
 
 import ru.hollowhorizon.hollowengine.client.models.internal.PbrMaterial
 import ru.hollowhorizon.hollowengine.client.shadergraph.*
+import ru.hollowhorizon.hollowengine.common.textures.TextureSource
 import ru.hollowhorizon.hollowengine.common.config.ScreenReflectionQuality
 import ru.hollowhorizon.hollowengine.common.models.MaterialBlend
 import ru.hollowhorizon.hollowengine.common.models.MaterialSpec
@@ -26,7 +27,7 @@ class ReflectionRequestTest {
         assertFalse(readsScene(surface(0f)))
     }
 
-    private fun surface(roughness: Float, maps: Map<String, String> = emptyMap()) = PbrMaterial(
+    private fun surface(roughness: Float, maps: Map<String, TextureSource> = emptyMap()) = PbrMaterial(
         surface = MaterialSpec(arguments = mapOf(ModelProperties.ROUGHNESS to roughness), textures = maps),
     )
 
@@ -37,7 +38,7 @@ class ReflectionRequestTest {
         assertTrue(readsScene(mirror))
         assertFalse(readsScene(mirror.copy(blend = MaterialBlend.BLEND)))
         assertFalse(readsScene(surface(1f)))
-        assertTrue(readsScene(surface(1f, mapOf(ModelProperties.METALLIC_ROUGHNESS_MAP to "test:mr.png"))))
+        assertTrue(readsScene(surface(1f, mapOf(ModelProperties.METALLIC_ROUGHNESS_MAP to TextureSource.Asset("test:mr.png")))))
     }
 
     @Test

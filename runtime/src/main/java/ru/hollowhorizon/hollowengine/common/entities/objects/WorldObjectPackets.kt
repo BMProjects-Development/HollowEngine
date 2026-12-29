@@ -15,6 +15,7 @@ import net.minecraft.world.entity.EntityType
 import net.minecraft.world.entity.player.Player
 import net.minecraft.world.level.Level
 import net.minecraft.world.phys.Vec3
+import org.joml.Vector3d
 import ru.hollowhorizon.hollowengine.client.editor.WorldHistory
 import ru.hollowhorizon.hollowengine.client.editor.WorldObjectEditing
 import ru.hollowhorizon.hollowengine.client.ui.ide.WorldObjectScene
@@ -37,7 +38,6 @@ import ru.hollowhorizon.hollowengine.common.scene.SceneWorldVariant
 import ru.hollowhorizon.hollowengine.common.scene.SceneEdit
 import ru.hollowhorizon.hollowengine.common.scene.ScenePrefab
 import ru.hollowhorizon.hollowengine.common.scene.applyTo
-import ru.hollowhorizon.hollowengine.common.scene.copyValidatedPoseTo
 import ru.hollowhorizon.hollowengine.common.utils.literal
 import ru.hollowhorizon.hollowengine.common.utils.math.QuatF
 import ru.hollowhorizon.hollowengine.common.utils.math.TrsTransformF
@@ -202,23 +202,14 @@ class WorldObjectPosePacket(
     override fun handle(player: Player) {
         val serverPlayer = player as? ServerPlayer ?: return
         if (!serverPlayer.canEditEntities() || rotation.size != 4 || orientation.size != 4 || scale.size != 3 || translation.size != 3) return
-        if (!x.isFinite() || !y.isFinite() || !z.isFinite()) return
         val target = serverPlayer.level().worldObject(entityId) ?: return
-        if (target.constrainedPlacement) return
-        fun validated(values: List<Float>): QuatF? {
-            val q = QuatF(values[0], values[1], values[2], values[3])
-            return q.takeIf { it.sqrLength().isFinite() && it.sqrLength() > 1e-12f }?.normed()
-        }
-        val hostRotation = validated(orientation) ?: return
-        val quat = validated(rotation) ?: return
+        val hostRotation = QuatF(orientation[0], orientation[1], orientation[2], orientation[3])
+        val quat = QuatF(rotation[0], rotation[1], rotation[2], rotation[3])
+        if (quat.sqrLength() <= 1e-12f) return
         val scl = Vec3f(scale[0], scale[1], scale[2])
         val tr = Vec3f(translation[0], translation[1], translation[2])
-        val transform = TrsTransformF().setCompositionOf(tr, quat, scl).copyValidatedPoseTo(TrsTransformF()) ?: return
-        target.placementRotation = hostRotation
-        target.snapPosition(x, y, z)
-        target.sceneObjectOrNull?.localTransform?.set(transform)
-        EntityStateSync.markDirty(target)
-        target.onComponentsChanged()
+        val transform = TrsTransformF().setCompositionOf(tr, quat, scl)
+        if (!WorldObjectTransform(Vector3d(x, y, z), transform, hostRotation).applyTo(target)) return
         if (sequence > 0) {
             WorldSceneEditAckPacket(
                 target.id,

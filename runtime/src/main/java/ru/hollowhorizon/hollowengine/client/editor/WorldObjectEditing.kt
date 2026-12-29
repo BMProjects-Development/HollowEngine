@@ -8,12 +8,7 @@ import net.minecraft.world.level.ClipContext
 import net.minecraft.world.phys.AABB
 import net.minecraft.world.phys.HitResult
 import net.minecraft.world.phys.Vec3
-import org.joml.Vector3d
-import ru.hollowhorizon.hollowengine.client.utils.math.rotateBy
-import ru.hollowhorizon.hollowengine.client.utils.math.conjugate
 import ru.hollowhorizon.hollowengine.client.keymap.HollowKeys
-import ru.hollowhorizon.hollowengine.client.render.buildNodeRenderBounds
-import ru.hollowhorizon.hollowengine.client.scene.ensureModelsReady
 import ru.hollowhorizon.hollowengine.client.ui.entity.EntityEditorClient
 import ru.hollowhorizon.hollowengine.client.ui.ide.WorldObjectParts
 import ru.hollowhorizon.hollowengine.client.ui.ide.WorldObjectScene
@@ -30,11 +25,7 @@ import ru.hollowhorizon.hollowengine.common.entities.objects.*
 import ru.hollowhorizon.hollowengine.common.events.ClientOnly
 import ru.hollowhorizon.hollowengine.common.scene.SceneAddress
 import ru.hollowhorizon.hollowengine.common.scene.ScenePrefab
-import ru.hollowhorizon.hollowengine.common.scene.calculateBounds
-import ru.hollowhorizon.hollowengine.common.scene.copyValidatedPoseTo
-import ru.hollowhorizon.hollowengine.common.utils.math.QuatF
 import ru.hollowhorizon.hollowengine.common.utils.math.TrsTransformF
-import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
 import java.util.*
 
 /** What editor does to world objects: placing, selecting, moving, regrouping and removing them. */
@@ -198,13 +189,9 @@ object WorldObjectEditing {
         val minecraft = Minecraft.getInstance()
         val level = minecraft.level ?: return
         val player = minecraft.player ?: return
-        val current = WorldObjectHistory.capture(target)
-        val local = current.localTransform
-        val offset = local.translation.rotateBy(current.orientation)
-        val worldX = current.position.x + offset.x
-        val worldY = current.position.y + offset.y
-        val worldZ = current.position.z + offset.z
-        val from = Vec3(worldX, worldY + GROUND_PROBE_LIFT, worldZ)
+        val current = WorldObjectTransform.capture(target)
+        val origin = current.worldPosition
+        val from = Vec3(origin.x, origin.y + GROUND_PROBE_LIFT, origin.z)
         val hit = level.clip(
             ClipContext(
                 from,
@@ -215,13 +202,8 @@ object WorldObjectEditing {
             )
         )
         if (hit.type == HitResult.Type.MISS) return
-        val next = WorldObjectTransform(
-            position = Vector3d(worldX, hit.location.y, worldZ),
-            orientation = current.orientation,
-            localTransform = TrsTransformF().setCompositionOf(Vec3f.ZERO, local.rotation, local.scale),
-        )
-        place(target, next)
-        WorldObjectHistory.recordPose(target, current)
+        origin.y = hit.location.y
+        if (place(target, current.withWorldPose(origin))) WorldObjectHistory.recordPose(target, current)
     }
 
     /**
@@ -277,53 +259,32 @@ object WorldObjectEditing {
         return resolveNodeWorldTransform(target, partialTick, target.sceneObjectOrNull?.localTransform)
     }
 
-    /**
-     * Box, that every editor tool outlines and picks the object by.
-     */
+    /** World-space bounds for editor selection and outlines. */
     fun bounds(target: WorldObjectEntity, partialTick: Float): AABB {
-        val placement = resolveNodeWorldTransform(target, partialTick)
-        val root = target.sceneObjectOrNull
-        val bounds = root?.let {
-            it.ensureModelsReady()
-            it.calculateBounds()?.let { local -> buildNodeRenderBounds(local, placement) }
-        }
-        if (bounds == null) {
-            val position = target.positionAt(partialTick)
-            return target.boundingBox.move(position.x - target.x, position.y - target.y, position.z - target.z)
-        }
-        return bounds
+        target.sceneObjectOrNull?.selectionBounds(target, partialTick)?.let { return it }
+        val position = target.positionAt(partialTick)
+        return target.boundingBox.move(position.x - target.x, position.y - target.y, position.z - target.z)
     }
 
     /** Moves the object to where the gizmo left it. */
     internal fun applyGizmo(target: WorldObjectEntity, values: GizmoTransformValues) {
         if (target.constrainedPlacement) return
-        val root = target.sceneObjectOrNull?.localTransform ?: TrsTransformF()
-        val orientation = (values.rotation * root.rotation.conjugate()).normed()
-        val offset = root.translation.rotateBy(orientation)
-        val next = WorldObjectTransform(
-            position = Vector3d(
-                values.translation.x.toDouble() - offset.x,
-                values.translation.y.toDouble() - offset.y,
-                values.translation.z.toDouble() - offset.z,
-            ),
-            orientation = orientation,
-            localTransform = TrsTransformF().setCompositionOf(root.translation, root.rotation, values.scale),
-        )
-        place(target, next)
+        val current = WorldObjectTransform.capture(target)
+        val origin = current.worldPosition
+        // Preserve the double-precision coordinates on axes the float gizmo did not move.
+        if (values.translation.x != origin.x.toFloat()) origin.x = values.translation.x.toDouble()
+        if (values.translation.y != origin.y.toFloat()) origin.y = values.translation.y.toDouble()
+        if (values.translation.z != origin.z.toFloat()) origin.z = values.translation.z.toDouble()
+        place(target, current.withWorldPose(origin, values.rotation, values.scale))
     }
 
     /** Clears the object's own rotation and scale, keeping its position in the world. */
     internal fun resetRotationAndScale(target: WorldObjectEntity) {
         if (target.constrainedPlacement) return
-        val before = WorldObjectHistory.capture(target)
-        val offset = before.localTransform.translation.rotateBy(before.orientation)
-        val worldOrigin = Vector3d(
-            before.position.x + offset.x,
-            before.position.y + offset.y,
-            before.position.z + offset.z,
-        )
-        place(target, WorldObjectTransform(worldOrigin, TrsTransformF()))
-        WorldObjectHistory.recordPose(target, before)
+        val before = WorldObjectTransform.capture(target)
+        if (place(target, WorldObjectTransform(before.worldPosition, TrsTransformF()))) {
+            WorldObjectHistory.recordPose(target, before)
+        }
     }
 
     /** The gizmo let go of the object: one step back in the history, and the inspector, if it shows it, is out of date now. */
@@ -338,13 +299,10 @@ object WorldObjectEditing {
         )
     }
 
-    internal fun place(target: WorldObjectEntity, transform: WorldObjectTransform) {
-        if (target.constrainedPlacement) return
-        target.placementRotation = transform.orientation
-        target.snapPosition(transform.position.x, transform.position.y, transform.position.z)
-        val validated = transform.localTransform.copyValidatedPoseTo(TrsTransformF()) ?: TrsTransformF()
-        target.sceneObjectOrNull?.localTransform?.set(validated)
-        target.onComponentsChanged()
+    internal fun place(target: WorldObjectEntity, transform: WorldObjectTransform): Boolean {
+        if (!transform.applyTo(target)) return false
+        WorldInspector.previewPlacement(target, transform)
+        val local = transform.localTransform
         val sequence = AttachmentRegistry.attachments(target).nextSceneEditSequence()
         WorldObjectPosePacket(
             entityId = target.id,
@@ -352,10 +310,11 @@ object WorldObjectEditing {
             y = transform.position.y,
             z = transform.position.z,
             orientation = transform.orientation.let { listOf(it.x, it.y, it.z, it.w) },
-            rotation = listOf(validated.rotation.x, validated.rotation.y, validated.rotation.z, validated.rotation.w),
-            scale = listOf(validated.scale.x, validated.scale.y, validated.scale.z),
-            translation = listOf(validated.translation.x, validated.translation.y, validated.translation.z),
+            rotation = listOf(local.rotation.x, local.rotation.y, local.rotation.z, local.rotation.w),
+            scale = listOf(local.scale.x, local.scale.y, local.scale.z),
+            translation = listOf(local.translation.x, local.translation.y, local.translation.z),
             sequence = sequence,
         ).send()
+        return true
     }
 }

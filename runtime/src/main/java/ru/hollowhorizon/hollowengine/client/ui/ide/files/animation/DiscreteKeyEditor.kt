@@ -16,7 +16,7 @@ import ru.hollowhorizon.hollowengine.common.animation.DiscreteValue
 import ru.hollowhorizon.hollowengine.common.attachments.editor.*
 import ru.hollowhorizon.hollowengine.common.models.ComponentFields
 import ru.hollowhorizon.hollowengine.common.scene.SceneObject
-import ru.hollowhorizon.hollowengine.common.ui.scene.TextureSource
+import ru.hollowhorizon.hollowengine.common.textures.TextureSource
 
 @Composable
 internal fun DiscreteKeyEditor(
@@ -29,17 +29,19 @@ internal fun DiscreteKeyEditor(
     fun update(next: Any?) {
         if (next != null) type.encode(next, field.schema)?.let(set)
     }
+    val annotations = field.schema?.annotations.orEmpty()
+    val assets = annotations.filterIsInstance<EditorAsset>().flatMap { it.extensions.toList() }
     if (current is TextureSource) {
         val node = root?.resolveRelative(path) ?: return
-        val extensions = if (field.name == "background" || field.name == "texture") uiImageExtensions else VfxTextureExtensions
-        TextureSourceField(root, node, id, field.name, current, extensions = extensions, set = ::update)
+        val extensions = assets.ifEmpty { if (field.name == "background") uiImageExtensions else VfxTextureExtensions }
+        val presets = extensions == VfxTextureExtensions
+        TextureSourceField(root, node, id, field.name, current, extensions = extensions, presets = presets, set = ::update)
         return
     }
 
-    val annotations = field.schema?.annotations.orEmpty()
     val descriptor = codec.descriptor.nonNullOriginal
     val hints = FieldHints(
-        asset = annotations.filterIsInstance<EditorAsset>().flatMap { it.extensions.toList() },
+        asset = assets,
         multiline = annotations.any { it is EditorMultiline },
         bone = annotations.any { it is EditorBone },
         componentField = field.schema?.key,

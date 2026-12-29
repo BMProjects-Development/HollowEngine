@@ -1,5 +1,6 @@
 package ru.hollowhorizon.hollowengine.client.ui.ide.preview
 
+import ru.hollowhorizon.hollowengine.common.textures.textureSource
 import org.joml.Vector3f
 import ru.hollowhorizon.hollowengine.client.render.WorldViewVisibility
 import ru.hollowhorizon.hollowengine.client.scene.ClientSceneContext

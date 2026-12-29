@@ -15,6 +15,7 @@ import ru.hollowhorizon.hollowengine.client.ui.ide.files.vfx.*
 import ru.hollowhorizon.hollowengine.client.ui.inspector.*
 import ru.hollowhorizon.hollowengine.client.utils.lang
 import ru.hollowhorizon.hollowengine.common.events.LogicalSide
+import ru.hollowhorizon.hollowengine.common.media.VideoPlayerComponent
 import ru.hollowhorizon.hollowengine.common.models.MaterialInstance
 import ru.hollowhorizon.hollowengine.common.models.poseName
 import ru.hollowhorizon.hollowengine.common.scene.*
@@ -36,8 +37,15 @@ internal fun componentLabel(value: Any, owner: ComponentOwner? = (value as? Comp
     }
     value.materialInstanceName()?.takeIf(String::isNotBlank)?.let { return it }
     val type = ComponentRegistry.typeOf(value)
-    return type?.let { ComponentLabels.componentName(it.id, it.codec.descriptor) }
+    val title = type?.let { ComponentLabels.componentName(it.id, it.codec.descriptor) }
         ?: value::class.simpleName.orEmpty()
+    val video = when (value) {
+        is VideoPlayerComponent -> value.source
+        is ComponentConfig if value.isType<VideoPlayerComponent>() -> value[VideoPlayerComponent::source]
+        else -> null
+    }
+    val file = video?.substringBefore('?')?.substringBefore('#')?.substringAfterLast('/')?.substringAfterLast('\\')
+    return if (file.isNullOrBlank()) title else "$title ($file)"
 }
 
 internal fun componentIcon(type: KClass<out Component>): String =

@@ -13,6 +13,7 @@ import ru.hollowhorizon.hollowengine.common.events.LogicalSide
 import ru.hollowhorizon.hollowengine.common.network.MAX_CHUNK_CAMERAS
 import ru.hollowhorizon.hollowengine.common.scene.*
 import ru.hollowhorizon.hollowengine.common.scene.pose.SceneAnimationSample
+import ru.hollowhorizon.hollowengine.common.textures.TextureConsumer
 import ru.hollowhorizon.hollowengine.common.ui.scene.*
 
 /** Evaluates only authored data. No entity attachments, behaviors, scripts or VFX run on this scene. */
@@ -57,7 +58,7 @@ internal class CutsceneChunkPlan(
                 }
                 if (node.spatialScope == null && node.componentOfType<SceneCamera>(includeDisabled = true) != null)
                     cameras += node
-                if (node.components.values.any { it is UiImage || it is UiFilter || it is UiBackground }) consumers += node
+                if (node.components.values.any { it is TextureConsumer || it is UiImage || it is UiFilter || it is UiBackground }) consumers += node
                 node.children.forEach(::visit)
             }
             visit(root)

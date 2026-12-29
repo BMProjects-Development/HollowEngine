@@ -32,6 +32,7 @@ import ru.hollowhorizon.hollowengine.common.scene.Renderable
 import ru.hollowhorizon.hollowengine.common.scene.addComponent
 import ru.hollowhorizon.hollowengine.common.scene.Scene
 import ru.hollowhorizon.hollowengine.common.scene.SceneContext
+import ru.hollowhorizon.hollowengine.common.textures.TextureSource
 import ru.hollowhorizon.hollowengine.common.ui.panels.UiPanel
 import ru.hollowhorizon.hollowengine.common.utils.Color
 import ru.hollowhorizon.hollowengine.common.utils.math.TrsTransformF
@@ -127,7 +128,7 @@ class ModelSceneComponentsTest {
                 assertEquals(1f, surfaces[1].material.color.b, 0.01f)
 
                 val spec = MaterialSpec(
-                    textures = mapOf("Albedo" to "test:textures/custom.png"),
+                    textures = mapOf("Albedo" to TextureSource.Asset("test:textures/custom.png")),
                     colors = mapOf("Tint" to Color(0.25f, 0.5f, 0.75f, 1f)),
                     state = MaterialState(blend = MaterialBlend.ADDITIVE, cull = false),
                 )

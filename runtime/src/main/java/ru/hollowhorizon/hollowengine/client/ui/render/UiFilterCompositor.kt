@@ -8,7 +8,7 @@ import ru.hollowhorizon.hollowengine.client.shadergraph.*
 import ru.hollowhorizon.hollowengine.client.ui.style.MaskChannel
 import ru.hollowhorizon.hollowengine.client.ui.style.UiFilterMask
 import ru.hollowhorizon.hollowengine.client.ui.style.UiFilterMask.Input
-import ru.hollowhorizon.hollowengine.common.ui.scene.TextureSource
+import ru.hollowhorizon.hollowengine.common.textures.TextureSource
 
 /** Both inputs are unchanged until the entire filter (including both blur axes) has finished. */
 internal class UiFilterCompositor(

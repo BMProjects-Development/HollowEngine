@@ -17,7 +17,7 @@ class VideoPlaybackController(
     parentScope: CoroutineScope,
 ) : AutoCloseable {
     private val job = SupervisorJob(parentScope.coroutineContext[Job])
-    private val scope = CoroutineScope(parentScope.coroutineContext + job + Dispatchers.Default)
+    private val scope = CoroutineScope(parentScope.coroutineContext + job + Dispatchers.IO)
     private val closed = AtomicBoolean(false)
     private val revision = AtomicLong()
     private val stateFlow = MutableStateFlow(VideoPlaybackState(source = source))
@@ -30,6 +30,7 @@ class VideoPlaybackController(
     private var audioQueue = newAudioQueue()
 
     private var decodeJob: Job? = null
+    private var pendingStart = options.startSeconds
 
     val states: StateFlow<VideoPlaybackState> = stateFlow.asStateFlow()
     val state: VideoPlaybackState get() = stateFlow.value
@@ -38,10 +39,10 @@ class VideoPlaybackController(
     fun start() {
         scope.launch {
             runCatching {
-                val info = withContext(Dispatchers.IO) { FFmpegMedia.readInfo(source) }
+                val info = FFmpegMedia.readInfo(source)
                 synchronized(this@VideoPlaybackController) {
-                    update { it.copy(info = info, status = VideoPlaybackStatus.BUFFERING) }
-                    launchDecoders(info, options.startSeconds)
+                    update { it.copy(info = info, status = VideoPlaybackStatus.BUFFERING, audioFinished = !info.hasAudio) }
+                    launchDecoders(info, pendingStart)
                 }
             }.onFailure { failUnlessCancelled(it) }
         }
@@ -53,8 +54,11 @@ class VideoPlaybackController(
      */
     @Synchronized
     fun seekTo(seconds: Double) {
-        val info = state.info ?: return
         if (closed.get() || state.status == VideoPlaybackStatus.FAILED) return
+        val info = state.info ?: run {
+            pendingStart = seconds.coerceAtLeast(0.0)
+            return
+        }
         revision.incrementAndGet()
         decodeJob?.cancel()
         val oldVideoQueue = videoQueue
@@ -81,7 +85,7 @@ class VideoPlaybackController(
         var next: YuvVideoFrame? = null
         while (true) {
             val candidate = queue.peek() ?: break
-            if (active != null && candidate.timestampSeconds > playbackSeconds + FrameLeadToleranceSeconds) break
+            if ((active != null || next != null) && candidate.timestampSeconds > playbackSeconds + FrameLeadToleranceSeconds) break
             next?.close()
             next = queue.poll()
         }
@@ -97,7 +101,7 @@ class VideoPlaybackController(
         val current = state
         if (current.status == VideoPlaybackStatus.FAILED) return true
         if (!current.videoFinished || !current.audioFinished) return false
-        if (videoQueue.isNotEmpty()) return false
+        if (videoQueue.isNotEmpty() || audioQueue.isNotEmpty()) return false
         return audioDrained || current.info?.hasAudio != true
     }
 
@@ -107,11 +111,12 @@ class VideoPlaybackController(
         val generation = revision.get()
         val targetVideoQueue = videoQueue
         val targetAudioQueue = audioQueue
+        val start = if (info.durationSeconds > 0) minOf(startSeconds, info.durationSeconds) else startSeconds
         val running = scope.launch(start = CoroutineStart.LAZY) {
             coroutineScope {
                 launch {
                     try {
-                        FFmpegVideoFrameDecoder(source, info, startSeconds).frames().collect { frame ->
+                        FFmpegVideoFrameDecoder(source, info, start).frames().collect { frame ->
                             putFrame(targetVideoQueue, frame)
                         }
                         update { if (generation == revision.get()) it.copy(videoFinished = true) else it }
@@ -122,7 +127,7 @@ class VideoPlaybackController(
                 if (info.hasAudio) {
                     launch {
                         try {
-                            FFmpegAudioDecoder(source, info, startSeconds).chunks().collect { chunk ->
+                            FFmpegAudioDecoder(source, info, start).chunks().collect { chunk ->
                                 putFrame(targetAudioQueue, chunk)
                             }
                             update { if (generation == revision.get()) it.copy(audioFinished = true) else it }
@@ -148,7 +153,10 @@ class VideoPlaybackController(
     private suspend fun <T : AutoCloseable> putFrame(queue: ArrayBlockingQueue<T>, frame: T) {
         var transferred = false
         try {
-            runInterruptible(Dispatchers.IO) { queue.put(frame); transferred = true }
+            runInterruptible {
+                queue.put(frame)
+                transferred = true
+            }
         } catch (error: Throwable) {
             // Emitters own failed sends; a completed send transfers ownership to the queue.
             if (!transferred) throw error

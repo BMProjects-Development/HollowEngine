@@ -1,5 +1,6 @@
 package ru.hollowhorizon.hollowengine.client.models.internal
 
+import ru.hollowhorizon.hollowengine.common.textures.TextureSource
 import ru.hollowhorizon.hollowengine.client.shadergraph.ModelProperties
 import ru.hollowhorizon.hollowengine.common.models.MaterialInstance
 import ru.hollowhorizon.hollowengine.common.models.MaterialSpec
@@ -48,9 +49,9 @@ internal fun PbrMaterial.specification(): MaterialSpec = surface.copy(
     colors = surface.colors + (ModelProperties.TINT to color.snapshot()),
     textures = buildMap {
         putAll(surface.textures)
-        if (texture != ModelTexture.MISSING) texture.reference?.let { put(ModelProperties.ALBEDO, it) }
-        if (normalTexture != PbrMaterial.MISSING_NORMAL) put(ModelProperties.NORMAL_MAP, normalTexture.toString())
-        if (specularTexture != PbrMaterial.MISSING_SPECULAR) put(ModelProperties.SPECULAR_MAP, specularTexture.toString())
+        if (texture != ModelTexture.MISSING) texture.reference?.let { put(ModelProperties.ALBEDO, TextureSource.Asset(it)) }
+        if (normalTexture != PbrMaterial.MISSING_NORMAL) putIfAbsent(ModelProperties.NORMAL_MAP, TextureSource.Asset(normalTexture.toString()))
+        if (specularTexture != PbrMaterial.MISSING_SPECULAR) putIfAbsent(ModelProperties.SPECULAR_MAP, TextureSource.Asset(specularTexture.toString()))
     },
     state = surface.state.copy(blend = blend.takeUnless { blendFromTexture }, cull = !doubleSided, alphaCutoff = alphaCutoff),
 )

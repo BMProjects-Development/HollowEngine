@@ -4,6 +4,7 @@ import org.joml.Matrix4f
 import org.joml.Vector3f
 import ru.hollowhorizon.hollowengine.common.decals.DecalProjection
 import ru.hollowhorizon.hollowengine.common.decals.Decal
+import ru.hollowhorizon.hollowengine.common.utils.math.BoundsBuilder
 
 /** The parts of a decal guide, each drawn its own way. */
 enum class DecalGuidePart {
@@ -46,6 +47,16 @@ object DecalShapes {
                 Matrix4f().rotateX(-Math.PI.toFloat() / 2f)
                     .mul(Matrix4f().setPerspective(fov, aspect, PROJECTOR_NEAR, range).invert())
             }
+        }
+    }
+
+    /** Preserve perspective division for projectors and take the AABB only after all rotations. */
+    internal fun includeBounds(cube: Matrix4f, bounds: BoundsBuilder) {
+        val corner = Vector3f()
+        for (index in 0 until 8) {
+            corner.set(sign(index, 1), sign(index, 2), sign(index, 4))
+            cube.transformProject(corner)
+            bounds.include(corner.x, corner.y, corner.z)
         }
     }
 

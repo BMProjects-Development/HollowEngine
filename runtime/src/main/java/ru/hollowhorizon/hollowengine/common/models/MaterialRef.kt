@@ -1,5 +1,7 @@
 package ru.hollowhorizon.hollowengine.common.models
 
+import ru.hollowhorizon.hollowengine.common.textures.TextureConsumer
+import ru.hollowhorizon.hollowengine.common.textures.TextureSource
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import ru.hollowhorizon.hollowengine.api.Local
@@ -47,7 +49,7 @@ data class MaterialSpec(
     val arguments: Map<String, Float> = emptyMap(),
     val colors: Map<String, Color> = emptyMap(),
     val vectors: Map<String, List<Float>> = emptyMap(),
-    val textures: Map<String, String> = emptyMap(),
+    val textures: Map<String, TextureSource> = emptyMap(),
     @EditorName("hollowengine.gui.material_ref.state") val state: MaterialState = MaterialState(),
 ) {
     companion object {
@@ -65,7 +67,9 @@ data class MaterialSpec(
 class MaterialInstance(
     @EditorName("hollowengine.gui.material_ref.name") @EditorNotAnimated var name: String = "",
     @EditorName("hollowengine.gui.material_ref.material") var material: MaterialSpec = MaterialSpec(),
-) : Component(), SharedTemplateComponent, ClipTimed {
+) : Component(), SharedTemplateComponent, ClipTimed, TextureConsumer {
+    override fun textureInputs() = material.textures.values
+
     @Local
     internal var revision = 0
         private set

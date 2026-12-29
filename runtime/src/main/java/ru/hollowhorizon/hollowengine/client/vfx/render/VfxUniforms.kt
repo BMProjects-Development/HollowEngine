@@ -1,5 +1,6 @@
 package ru.hollowhorizon.hollowengine.client.vfx.render
 
+import ru.hollowhorizon.hollowengine.common.textures.TextureSource
 import net.minecraft.client.Minecraft
 import net.minecraft.client.renderer.ShaderInstance
 import net.minecraft.client.renderer.texture.MissingTextureAtlasSprite
@@ -60,7 +61,7 @@ class VfxUniformValues(
         val named = samplers.filter { it.name.isNotBlank() && it.texture.isNotBlank() }.associate { it.name to it.texture }
         if (VfxGraphMaterials.isGraph(shader) && declaration != null) {
             for (name in declaration.samplers) {
-                val path = named[name] ?: inherited?.textures?.get(name) ?: declaration.samplerDefaults[name]
+                val path = named[name] ?: (inherited?.textures?.get(name) as? TextureSource.Asset)?.location ?: declaration.samplerDefaults[name]
                 val fallback = when (name) {
                     ModelProperties.NORMAL_MAP -> PbrMaterial.MISSING_NORMAL
                     ModelProperties.METALLIC_ROUGHNESS_MAP, ModelProperties.OCCLUSION_MAP, ModelProperties.EMISSION_MAP -> Mesh.WHITE_TEXTURE.rl
@@ -70,7 +71,7 @@ class VfxUniformValues(
             }
         } else {
             for (name in declaration?.samplers.orEmpty()) {
-                val path = inherited?.textures?.get(name) ?: continue
+                val path = (inherited?.textures?.get(name) as? TextureSource.Asset)?.location ?: continue
                 ModelTexture.parse(path)?.let { program.setSampler(name, it.textureId()) }
             }
             for ((name, texture) in named) program.setSampler(name, textures.getTexture(texture.rl).id)

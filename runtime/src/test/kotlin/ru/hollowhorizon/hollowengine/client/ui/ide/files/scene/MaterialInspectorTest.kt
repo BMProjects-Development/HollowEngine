@@ -10,12 +10,37 @@ import ru.hollowhorizon.hollowengine.client.ui.inspector.resetParameter
 import ru.hollowhorizon.hollowengine.client.ui.inspector.staleMaterialTracks
 import ru.hollowhorizon.hollowengine.client.ui.inspector.hasImportedValue
 import ru.hollowhorizon.hollowengine.client.ui.style.problems
+import ru.hollowhorizon.hollowengine.common.media.VideoPlayerComponent
 import ru.hollowhorizon.hollowengine.common.models.MaterialSpec
 import ru.hollowhorizon.hollowengine.common.models.MaterialState
+import ru.hollowhorizon.hollowengine.common.scene.*
+import ru.hollowhorizon.hollowengine.common.textures.TextureSource
 import ru.hollowhorizon.hollowengine.common.utils.Color
+import java.util.UUID
 import kotlin.test.*
 
 class MaterialInspectorTest {
+    @Test
+    fun `a prefab texture picker distinguishes players even when both use the same video`() {
+        TestComponentTypes().use { types ->
+            types.register(VideoPlayerComponent::class)
+            Scene(SceneContext.SERVER_DATA).use { scene ->
+                val root = scene.create("cinema")
+                val screen = root.create("screen")
+                val first = root.attach(VideoPlayerComponent("demo:videos/intro.mp4"))
+                val second = root.attach(VideoPlayerComponent("demo:videos/intro.mp4"))
+                val outputs = screen.samplerSources(root)
+                assertEquals(setOf(first, second), outputs.map { it.target.id }.toSet())
+                for (choice in outputs) {
+                    assertEquals("color", choice.output)
+                    assertSame(root.component(choice.target.id), choice.target.resolveComponent(screen))
+                }
+                root.detach(first)
+                assertEquals(second, screen.samplerSources(root).single().target.id)
+            }
+        }
+    }
+
     @Test
     fun `state tracks are matched against the material even when an override has the same name`() {
         val source = MaterialSpec(state = MaterialState(alphaCutoff = 0.2f))
@@ -44,7 +69,7 @@ class MaterialInspectorTest {
         val texture = "test:models/avatar/unnamed_texture_0"
         val tint = Color(0.9f, 0.6f, 0.3f, 1f)
         val inherited = MaterialSpec(
-            textures = mapOf(ModelProperties.ALBEDO to texture),
+            textures = mapOf(ModelProperties.ALBEDO to TextureSource.Asset(texture)),
             colors = mapOf(ModelProperties.TINT to tint),
             arguments = mapOf(ModelProperties.ROUGHNESS to 0.35f),
         )
@@ -95,13 +120,26 @@ class MaterialInspectorTest {
     }
 
     @Test
+    fun `editing material textures preserves component outputs and clears only the replaced binding`() {
+        val output = TextureSource.Output(ComponentAddress(SceneAddress.self(), UUID.randomUUID()), "color")
+        val image = TextureSource.Asset("test:base.png")
+        val initial = MaterialSpec(textures = mapOf("Preview" to output, "Albedo" to image))
+        val edited = initial.editorValues().withSource("Albedo", output)
+        assertEquals(initial.textures, initial.editorValues().editorTextures())
+        assertEquals(mapOf("Preview" to output, "Albedo" to output), edited.editorTextures())
+        assertEquals(mapOf("Preview" to output, "Albedo" to image), edited.withSource("Albedo", image).editorTextures())
+        assertEquals(mapOf("Albedo" to output), edited.withoutParameter("Preview").editorTextures())
+    }
+
+    @Test
     fun `map strength follows effective overrides and the original mesh normal fallback`() {
         val source = MaterialSpec(textures = mapOf(
-            ModelProperties.NORMAL_MAP to "test:normal.png", ModelProperties.OCCLUSION_MAP to "test:ao.png",
+            ModelProperties.NORMAL_MAP to TextureSource.Asset("test:normal.png"),
+            ModelProperties.OCCLUSION_MAP to TextureSource.Asset("test:ao.png"),
         ))
         val definition = ShaderNodeLibrary.defaultPbr()
         val code = ShaderGraphCompiler.compile(definition)
-        fun missing(key: String, base: MaterialSpec?, overrides: Map<String, String> = emptyMap()): String? {
+        fun missing(key: String, base: MaterialSpec?, overrides: Map<String, TextureSource> = emptyMap()): String? {
             val graph = definition.copy(properties = definition.modelParameters(code, base))
             return graph.missingModelTexture(assertNotNull(graph.property(key)), overrides, base)?.name
         }
@@ -111,9 +149,13 @@ class MaterialInspectorTest {
         assertEquals(ModelProperties.OCCLUSION_MAP, missing(ao, null))
         assertNull(missing(normal, source))
         assertNull(missing(ao, source))
-        assertNull(missing(normal, source, mapOf(ModelProperties.NORMAL_MAP to "")))
-        assertEquals(ModelProperties.OCCLUSION_MAP, missing(ao, source, mapOf(ModelProperties.OCCLUSION_MAP to "")))
-        assertEquals(ModelProperties.NORMAL_MAP, missing(normal, source, mapOf(ModelProperties.NORMAL_MAP to PbrMaterial.MISSING_NORMAL.toString())))
+        val empty = TextureSource.Asset("")
+        val missingNormal = TextureSource.Asset(PbrMaterial.MISSING_NORMAL.toString())
+        val output = TextureSource.Output(ComponentAddress(SceneAddress.self(), UUID.randomUUID()), "color")
+        assertNull(missing(normal, null, mapOf(ModelProperties.NORMAL_MAP to output)))
+        assertNull(missing(normal, source, mapOf(ModelProperties.NORMAL_MAP to empty)))
+        assertEquals(ModelProperties.OCCLUSION_MAP, missing(ao, source, mapOf(ModelProperties.OCCLUSION_MAP to empty)))
+        assertEquals(ModelProperties.NORMAL_MAP, missing(normal, source, mapOf(ModelProperties.NORMAL_MAP to missingNormal)))
         assertNull(missing(normal, null, source.textures))
         assertNull(missing(ao, null, source.textures))
     }
