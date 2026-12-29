@@ -142,6 +142,119 @@ class UndoHistoryTest {
     }
 
     @Test
+    fun `saving separates two edits even inside the merge window`() {
+        val history = history()
+        val value = Value("")
+        value.set("a", history, "typing")
+        history.markSaved()
+        now += 10
+        value.set("ab", history, "typing")
+
+        assertFalse(history.isAtSaved)
+        assertTrue(history.undo())
+        assertEquals("a", value.current)
+        assertTrue(history.isAtSaved)
+        assertTrue(history.redo())
+        assertEquals("ab", value.current)
+        assertFalse(history.isAtSaved)
+    }
+
+    @Test
+    fun `attaching to a saved step invalidates the unreachable saved state`() {
+        val history = history()
+        val value = Value("a")
+        val related = Value("x")
+        value.set("b", history)
+        history.markSaved()
+        history.attach(SnapshotStep(related, UndoLabel("related"), related.current, { related.current }, { related.current = it }))
+        related.current = "y"
+
+        assertFalse(history.isAtSaved)
+        assertTrue(history.undo())
+        assertEquals("a", value.current)
+        assertEquals("x", related.current)
+        assertFalse(history.isAtSaved)
+        assertTrue(history.redo())
+        assertEquals("b", value.current)
+        assertEquals("y", related.current)
+        assertFalse(history.isAtSaved)
+    }
+
+    @Test
+    fun `attaching a step enforces the same budget as recording one`() {
+        val history = history(budget = 10)
+        history.record(Step("older", cost = 4))
+        history.markSaved()
+        history.record(Step("main", cost = 4))
+        history.attach(Step("attached", cost = 4))
+
+        assertEquals(listOf("main"), history.steps.map { it.label.key })
+        assertFalse(history.isAtSaved)
+        assertTrue(history.undo())
+        assertTrue(history.isAtSaved)
+        assertEquals(listOf("undo attached", "undo main"), log)
+    }
+
+    @Test
+    fun `merging a growing step cannot exceed the budget by keeping older steps`() {
+        class GrowingStep(override val cost: Int) : UndoStep {
+            override val label = UndoLabel("growing")
+            override fun undo() = true
+            override fun redo() = true
+            override fun merge(next: UndoStep): UndoStep? =
+                if (next is GrowingStep) GrowingStep(cost + next.cost) else null
+        }
+        val history = history(budget = 10)
+        history.record(Step("older", cost = 4))
+        history.record(GrowingStep(4), "grow")
+        now += 10
+        history.record(GrowingStep(4), "grow")
+
+        assertEquals(listOf("growing"), history.steps.map { it.label.key })
+        assertEquals(8, history.steps.single().cost)
+    }
+
+    @Test
+    fun `the budget cannot overflow when two large costs are added`() {
+        val history = history()
+        history.record(Step("older", cost = Int.MAX_VALUE))
+        history.record(Step("newer", cost = 1))
+        assertEquals(listOf("newer"), history.steps.map { it.label.key })
+    }
+
+    @Test
+    fun `transaction and attachment costs do not overflow`() {
+        val history = history(budget = 10)
+        history.record(Step("older"))
+        history.transaction {
+            history.record(Step("large", cost = Int.MAX_VALUE))
+            history.record(Step("extra"))
+        }
+        assertEquals(Int.MAX_VALUE, history.steps.single().cost)
+
+        history.attach(Step("attached"))
+        assertEquals(Int.MAX_VALUE, history.steps.single().cost)
+    }
+
+    @Test
+    fun `removing several steps shifts both history cursors without losing the saved mark`() {
+        val history = history()
+        listOf("a", "b", "c").forEach { history.record(Step(it)) }
+        history.markSaved()
+        listOf("d", "e", "f").forEach { history.record(Step(it)) }
+        history.moveTo(4)
+        history.removeAll { it.label.key in setOf("a", "d", "f") }
+
+        assertEquals(listOf("b", "c", "e"), history.steps.map { it.label.key })
+        assertEquals(2, history.position)
+        assertTrue(history.isAtSaved)
+        assertTrue(history.redo())
+        assertFalse(history.isAtSaved)
+        assertTrue(history.undo())
+        assertTrue(history.isAtSaved)
+    }
+
+    @Test
     fun `moving to a step undoes or redoes everything between`() {
         val history = history()
         history.record(Step("a"))

@@ -66,7 +66,7 @@ class SnapshotStep<T : Any>(
 internal class JoinedStep(private val main: UndoStep, private val parts: List<UndoStep>) : UndoStep {
     override val label: UndoLabel get() = main.label
 
-    override val cost: Int get() = main.cost + parts.sumOf { it.cost }
+    override val cost: Int get() = (main.cost.toLong() + parts.sumOf { it.cost.toLong() }).saturatedCost()
 
     override val isEmpty: Boolean get() = main.isEmpty && parts.all { it.isEmpty }
 
@@ -93,7 +93,7 @@ internal class JoinedStep(private val main: UndoStep, private val parts: List<Un
 
 /** Steps taken as one, such as everything a gesture changed across several owners. */
 internal class CompositeStep(override val label: UndoLabel, private val steps: List<UndoStep>) : UndoStep {
-    override val cost: Int get() = steps.sumOf { it.cost }
+    override val cost: Int get() = steps.sumOf { it.cost.toLong() }.saturatedCost()
 
     override val isEmpty: Boolean get() = steps.all { it.isEmpty }
 
@@ -101,3 +101,5 @@ internal class CompositeStep(override val label: UndoLabel, private val steps: L
 
     override fun redo(): Boolean = steps.fold(false) { taken, step -> step.redo() || taken }
 }
+
+private fun Long.saturatedCost(): Int = coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
