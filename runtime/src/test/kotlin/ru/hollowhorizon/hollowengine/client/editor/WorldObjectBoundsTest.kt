@@ -6,7 +6,8 @@ import ru.hollowhorizon.hollowengine.client.decals.DecalGround
 import ru.hollowhorizon.hollowengine.client.scene.ClientSceneContext
 import ru.hollowhorizon.hollowengine.client.vfx.render.VfxDecalNode
 import ru.hollowhorizon.hollowengine.common.decals.Decal
-import ru.hollowhorizon.hollowengine.common.decals.DecalProjection
+import ru.hollowhorizon.hollowengine.common.models.MaterialRef
+import ru.hollowhorizon.hollowengine.common.models.MaterialSpec
 import ru.hollowhorizon.hollowengine.common.models.Mesh
 import ru.hollowhorizon.hollowengine.common.scene.*
 import ru.hollowhorizon.hollowengine.common.textures.textureSource
@@ -28,7 +29,7 @@ class WorldObjectBoundsTest {
                 val stamp = root.create("stamp")
                 stamp.localTransform.translate(0f, 0.25f, 0f)
                 val decal = stamp.addComponent<Decal> {
-                    texture = stamp.textureSource(camera)
+                    material = MaterialRef.Inline(MaterialSpec(textures = mapOf(MaterialSpec.ALBEDO to stamp.textureSource(camera))))
                     width = 4f
                 }
                 val culling = assertNotNull(root.calculateBounds())
@@ -82,11 +83,10 @@ class WorldObjectBoundsTest {
             Scene(ClientSceneContext()).use { scene ->
                 val root = scene.create("host")
                 val group = root.create("group")
-                val stamp = group.create("projector")
+                val stamp = group.create("stamp")
                 group.localTransform.rotate(QuatF.rotation(45f.deg, Vec3f.Y_AXIS))
                 stamp.localTransform.scale(Vec3f(2f, 1f, 1f))
-                stamp.attach(Decal(projection = DecalProjection.PROJECTOR, width = 4f, length = 2f,
-                    fieldOfView = 90f, reach = 2f))
+                stamp.attach(Decal(width = 8f, length = 4f, reach = 2f))
                 val placement = TrsTransformF().translate(10f, 4f, 0f).rotate(QuatF.rotation((-45f).deg, Vec3f.Y_AXIS))
                 val projected = assertNotNull(root.selectionBounds(placement))
                 assertEquals(2.0, projected.minX, 1e-4)

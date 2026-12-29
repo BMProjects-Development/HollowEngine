@@ -11,17 +11,17 @@ import ru.hollowhorizon.hollowengine.client.handlers.TickHandler
 import org.joml.Matrix4f
 import org.joml.Vector3f
 import org.lwjgl.opengl.GL33
+import org.lwjgl.system.MemoryStack
 import ru.hollowhorizon.hollowengine.HollowEngine
+import ru.hollowhorizon.hollowengine.bridge.client.ShaderBindingHolder
 import ru.hollowhorizon.hollowengine.client.render.FrameStorage
+import ru.hollowhorizon.hollowengine.client.render.RenderManager
+import ru.hollowhorizon.hollowengine.client.render.WorldViews
 import ru.hollowhorizon.hollowengine.client.render.plainUnpack
 import ru.hollowhorizon.hollowengine.client.shadergraph.drawScreenQuad
-import ru.hollowhorizon.hollowengine.client.vfx.render.VfxGlow.begin
+import ru.hollowhorizon.hollowengine.fabric.internal.IrisHelper
 
-/**
- * The glow of the frame: surfaces with a glow draw a second time into a float texture that shares the
- * depth of the frame, so the scene hides it where it hides them, and that texture is blurred down a
- * pyramid of halving levels and added over the frame.
- */
+/** Materials and projected decals share a linear emission mask with ribbons and a single blur chain. */
 object VfxGlow {
     private const val DOWNSAMPLE = "hollowengine:vfx/glow/downsample"
     private const val UPSAMPLE = "hollowengine:vfx/glow/upsample"
@@ -44,13 +44,11 @@ object VfxGlow {
     private var current: GlowChain? = null
     private val sceneAndGlow = intArrayOf(GL33.GL_COLOR_ATTACHMENT0, GL33.GL_COLOR_ATTACHMENT1)
 
-    private var collecting = false
-    private var maskEnabled = false
+    private var models: Mask? = null
+    private val maxDrawBuffers by lazy(LazyThreadSafetyMode.NONE) { GL33.glGetInteger(GL33.GL_MAX_DRAW_BUFFERS) }
 
     internal fun selectModelOutput(enabled: Boolean) {
-        if (!collecting || enabled == maskEnabled) return
-        if (enabled) GL33.glDrawBuffers(sceneAndGlow) else GL33.glDrawBuffer(GL33.GL_COLOR_ATTACHMENT0)
-        maskEnabled = enabled
+        models?.let { it.select(enabled || it.receivesDecals) }
     }
 
     private fun key(frame: RenderTarget) = frame.width.toLong() shl 32 or frame.height.toLong()
@@ -64,36 +62,144 @@ object VfxGlow {
 
     internal fun pending(frame: RenderTarget): Boolean = chains[key(frame)]?.pending(frame) == true
 
-    /** The vanilla material shader writes the mask alongside color, using the same coverage and depth. */
+    /** Models with their own emission can share the attachment across the whole batch. */
     internal fun collectModels(draw: () -> Unit) {
-        val frame = Minecraft.getInstance().mainRenderTarget
-        val target = GL33.GL_DRAW_FRAMEBUFFER
-        val extra = GL33.GL_COLOR_ATTACHMENT1
-        if (frame.frameBufferId <= 0 || GL33.glGetInteger(GL33.GL_DRAW_FRAMEBUFFER_BINDING) != frame.frameBufferId ||
-            GL33.glGetInteger(GL33.GL_DRAW_BUFFER0) != GL33.GL_COLOR_ATTACHMENT0 ||
-            GL33.glGetFramebufferAttachmentParameteri(target, extra, GL33.GL_FRAMEBUFFER_ATTACHMENT_OBJECT_TYPE) != GL33.GL_NONE
-        ) return draw()
-        val read = GL33.glGetInteger(GL33.GL_READ_FRAMEBUFFER_BINDING)
-        val chain = try {
-            chain(frame)
-        } finally {
-            GlStateManager._glBindFramebuffer(GL33.GL_FRAMEBUFFER, frame.frameBufferId)
-            GlStateManager._glBindFramebuffer(GL33.GL_READ_FRAMEBUFFER, read)
-        }
-        GL33.glFramebufferTexture2D(target, extra, GL33.GL_TEXTURE_2D, chain.base.texture, 0)
+        val mask = attach(Minecraft.getInstance().mainRenderTarget) ?: return draw()
+        models = mask
         try {
-            if (GL33.glCheckFramebufferStatus(target) == GL33.GL_FRAMEBUFFER_COMPLETE) {
-                collecting = true
-                selectModelOutput(true)
-                if (!chain.pending(frame)) GL33.glClearBufferfv(GL33.GL_COLOR, 1, transparent)
-                chain.mark(frame)
-            }
             draw()
         } finally {
-            GlStateManager._glBindFramebuffer(target, frame.frameBufferId)
-            selectModelOutput(false)
-            collecting = false
-            GL33.glFramebufferTexture2D(target, extra, GL33.GL_TEXTURE_2D, 0, 0)
+            models = null
+            mask.close()
+        }
+    }
+
+    /** Bound only on vanilla and Sodium receivers with an explicit second fragment output. */
+    internal fun decalOutput(): ShaderBindingHolder.Scoped = object : ShaderBindingHolder.Scoped {
+        private var owned: Mask? = null
+        private var shared: Mask? = null
+        private var protectedMask = -1
+
+        override fun run() {
+            val view = WorldViews.current
+            val frame = view.sceneLights
+            val eligible = view.inLevel && frame != null && !frame.studio && frame.buffers.decals.hasEmission &&
+                !RenderManager.isShadowPass && !IrisHelper.shaderPackInUse()
+            val batch = models
+            if (batch != null && batch.framebuffer == GL33.glGetInteger(GL33.GL_DRAW_FRAMEBUFFER_BINDING)) {
+                if (eligible) {
+                    shared = batch
+                    batch.receivesDecals = true
+                }
+                return
+            }
+            if (GL33.glGetInteger(GL33.GL_DRAW_BUFFER1) != GL33.GL_NONE) {
+                protectedMask = colorMask()
+                setColorMask(0)
+            } else if (eligible) {
+                owned = attach(Minecraft.getInstance().mainRenderTarget)
+            }
+        }
+
+        override fun release() {
+            if (protectedMask >= 0) setColorMask(protectedMask)
+            protectedMask = -1
+            shared?.receivesDecals = false
+            shared = null
+            owned?.close()
+            owned = null
+        }
+    }
+
+    private class Mask(val framebuffer: Int, val texture: Int) : AutoCloseable {
+        private var enabled = false
+        var receivesDecals = false
+
+        fun select(write: Boolean) {
+            if (enabled == write) return
+            if (GL33.glGetInteger(GL33.GL_DRAW_FRAMEBUFFER_BINDING) != framebuffer) return
+            if (write) GL33.glDrawBuffers(sceneAndGlow) else GL33.glDrawBuffer(GL33.GL_COLOR_ATTACHMENT0)
+            enabled = write
+        }
+
+        override fun close() {
+            val target = GL33.GL_DRAW_FRAMEBUFFER
+            val previous = GL33.glGetInteger(GL33.GL_DRAW_FRAMEBUFFER_BINDING)
+            if (previous != framebuffer && !GL33.glIsFramebuffer(framebuffer)) return
+            if (previous != framebuffer) GlStateManager._glBindFramebuffer(target, framebuffer)
+            try {
+                if (GL33.glGetFramebufferAttachmentParameteri(target, GL33.GL_COLOR_ATTACHMENT1,
+                        GL33.GL_FRAMEBUFFER_ATTACHMENT_OBJECT_NAME) != texture) return
+                select(false)
+                GL33.glFramebufferTexture2D(target, GL33.GL_COLOR_ATTACHMENT1, GL33.GL_TEXTURE_2D, 0, 0)
+            } finally {
+                if (previous != framebuffer) GlStateManager._glBindFramebuffer(target, previous)
+            }
+        }
+    }
+
+    private fun attach(frame: RenderTarget): Mask? {
+        val target = GL33.GL_DRAW_FRAMEBUFFER
+        val extra = GL33.GL_COLOR_ATTACHMENT1
+        if (frame.frameBufferId <= 0 || frame.width <= 0 || frame.height <= 0 || frame.depthTextureId <= 0 ||
+            GL33.glGetInteger(GL33.GL_DRAW_FRAMEBUFFER_BINDING) != frame.frameBufferId ||
+            GL33.glGetInteger(GL33.GL_DRAW_BUFFER0) != GL33.GL_COLOR_ATTACHMENT0 ||
+            GL33.glGetFramebufferAttachmentParameteri(target, extra, GL33.GL_FRAMEBUFFER_ATTACHMENT_OBJECT_TYPE) != GL33.GL_NONE ||
+            (1 until maxDrawBuffers).any { GL33.glGetInteger(GL33.GL_DRAW_BUFFER0 + it) != GL33.GL_NONE }
+        ) return null
+        val chain = chains[key(frame)]?.also { it.storage.touch() } ?: createChain(frame)
+        val mask = Mask(frame.frameBufferId, chain.base.texture)
+        GL33.glFramebufferTexture2D(target, extra, GL33.GL_TEXTURE_2D, mask.texture, 0)
+        try {
+            if (GL33.glCheckFramebufferStatus(target) != GL33.GL_FRAMEBUFFER_COMPLETE) {
+                mask.close()
+                return null
+            }
+            mask.select(true)
+            if (!chain.pending(frame)) clearMask()
+            chain.mark(frame)
+            return mask
+        } catch (failure: Throwable) {
+            mask.close()
+            throw failure
+        }
+    }
+
+    /** The first receiver may already have populated every shader sampler. */
+    private fun createChain(frame: RenderTarget): GlowChain {
+        val read = GL33.glGetInteger(GL33.GL_READ_FRAMEBUFFER_BINDING)
+        val texture = GL33.glGetInteger(GL33.GL_TEXTURE_BINDING_2D)
+        return try {
+            chain(frame)
+        } finally {
+            GlStateManager._glBindFramebuffer(GL33.GL_DRAW_FRAMEBUFFER, frame.frameBufferId)
+            GlStateManager._glBindFramebuffer(GL33.GL_READ_FRAMEBUFFER, read)
+            GlStateManager._bindTexture(texture)
+            GL33.glBindTexture(GL33.GL_TEXTURE_2D, texture)
+        }
+    }
+
+    private fun colorMask(): Int = MemoryStack.stackPush().use { stack ->
+        val mask = stack.malloc(4)
+        GL33.glGetBooleani_v(GL33.GL_COLOR_WRITEMASK, 1, mask)
+        var bits = 0
+        for (i in 0..3) if (mask[i].toInt() != 0) bits = bits or (1 shl i)
+        bits
+    }
+
+    private fun setColorMask(bits: Int) =
+        GL33.glColorMaski(1, bits and 1 != 0, bits and 2 != 0, bits and 4 != 0, bits and 8 != 0)
+
+    private fun clearMask() {
+        val scissor = GL33.glIsEnabled(GL33.GL_SCISSOR_TEST)
+        val mask = colorMask()
+        if (scissor) GL33.glDisable(GL33.GL_SCISSOR_TEST)
+        try {
+            setColorMask(15)
+            GL33.glClearBufferfv(GL33.GL_COLOR, 1, transparent)
+        } finally {
+            setColorMask(mask)
+            if (scissor) GL33.glEnable(GL33.GL_SCISSOR_TEST)
         }
     }
 

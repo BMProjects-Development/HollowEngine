@@ -8,7 +8,14 @@ import ru.hollowhorizon.hollowengine.client.ui.style.UiFilterEffect
 import ru.hollowhorizon.hollowengine.client.ui.style.UiPaint
 import ru.hollowhorizon.hollowengine.api.schema.GeneratedAccess
 import ru.hollowhorizon.hollowengine.api.schema.schema
+import ru.hollowhorizon.hollowengine.common.decals.Decal
+import ru.hollowhorizon.hollowengine.common.models.MaterialInstance
+import ru.hollowhorizon.hollowengine.common.models.MaterialRef
+import ru.hollowhorizon.hollowengine.common.models.MaterialSpec
+import ru.hollowhorizon.hollowengine.common.models.Mesh
+import ru.hollowhorizon.hollowengine.common.models.textureInputs
 import ru.hollowhorizon.hollowengine.common.scene.*
+import java.util.UUID
 
 internal fun UiSurface.availableTo(consumer: Scene) = availableTexture(consumer)
 
@@ -22,6 +29,13 @@ internal object SurfaceImages {
     fun outputs(value: Any): List<TextureSource.Output> = buildList {
         when (value) {
             is ComponentConfig -> when {
+                value.isType<MaterialInstance>() -> (value[MaterialInstance::material.name] as? MaterialSpec)
+                    ?.textures?.values?.filterIsInstanceTo(this)
+                value.isType<Mesh>() -> (value[Mesh::material.name] as? MaterialRef)
+                    ?.textureInputs()?.filterIsInstanceTo(this)
+                value.isType<Decal>() -> (value[Decal::material.name] as? MaterialRef)
+                    ?.textureInputs()?.filterIsInstanceTo(this)
+                value.isType<SpotLight>() -> (value[SpotLight::projection]?.texture as? TextureSource.Output)?.let(::add)
                 value.isType<UiImage>() -> value[UiImage::provider]?.let(::add)
                 value.isType<UiFilter>() -> {
                     (value["effect"] as? UiFilterEffect.Shader)?.let { addAll(it.providers.values) }
@@ -48,26 +62,43 @@ internal object SurfaceImages {
         }
     }
 
-    private fun inputs(node: SceneObject, value: Any): Collection<SceneAddress> = buildList {
+    private data class Target(val node: SceneObject, val material: UUID? = null)
+
+    private fun inputs(node: SceneObject, value: Any): List<Target> = buildList {
+        fun surface(address: SceneAddress) {
+            val root = node.resolveAddress(address) ?: return
+            if (root.hasType<UiSurface>(true)) add(Target(root))
+        }
         when (value) {
             is ComponentConfig -> when {
-                value.isType<UiImage>() && value[UiImage::provider] == null -> value.refAddress("surface")?.let(::add)
-                value.isType<UiFilter>() -> if (value.type.schema.property("surfaces") in value) addAll(value[UiFilter::surfaces].values)
+                value.isType<UiImage>() && value[UiImage::provider] == null -> value.refAddress("surface")?.let(::surface)
+                value.isType<UiFilter>() -> if (value.type.schema.property("surfaces") in value) {
+                    value[UiFilter::surfaces].values.forEach(::surface)
+                }
             }
-            is UiImage -> if (value.provider == null) value.refAddress("surface")?.let(::add)
-            is UiFilter -> addAll(value.surfaces.values)
+            is UiImage -> if (value.provider == null) value.refAddress("surface")?.let(::surface)
+            is UiFilter -> value.surfaces.values.forEach(::surface)
         }
-        for (link in outputs(value)) if (link.target.resolveComponent(node)?.hasComponentType<UiSurface>() == true) add(link.target.node)
+        for (link in outputs(value)) {
+            val owner = node.resolveAddress(link.target.node) ?: continue
+            val component = owner.component(link.target.id) ?: continue
+            when {
+                component.hasComponentType<UiSurface>() -> add(Target(owner))
+                component.hasComponentType<MaterialInstance>() -> add(Target(owner, link.target.id))
+            }
+        }
     }
 
-    fun problem(node: SceneObject, value: Any): String? {
+    fun problem(node: SceneObject, value: Any, consumer: UUID? = null): String? {
         for (link in outputs(value)) {
-            val component = node.resolveAddress(link.target.node)?.component(link.target.id) ?: continue
+            val component = link.target.resolveComponent(node) ?: continue
             if (link.output !in component.declaredTextureOutputs()) {
                 return "Invalid texture output '${link.output}' on ${link.target.node.path.joinToString("/")}"
             }
         }
-        return cycle(node, inputs(node, value))
+        val destination = if (consumer != null && node.component(consumer)?.hasComponentType<MaterialInstance>() == true)
+            Target(node, consumer) else UiHierarchy.surfaceOf(node.parent)?.let { Target(it) }
+        return cycle(inputs(node, value), destination)
     }
 
     fun placementProblem(branch: SceneObject, parent: SceneObject): String? {
@@ -76,36 +107,41 @@ internal object SurfaceImages {
         if (surface === UiHierarchy.surfaceOf(branch.parent)) return null
         fun check(node: SceneObject): String? {
             for (value in node.components.values) {
-                cycle(node, inputs(node, value), surface)?.let { return it }
+                cycle(inputs(node, value), Target(surface))?.let { return it }
             }
             return if (!node.components.values.any { it.hasComponentType<SceneScope>() }) node.children.firstNotNullOfOrNull(::check) else null
         }
         return check(branch)
     }
 
-    /** Follow only outgoing links of the proposed target. The owner has not been mutated yet. */
-    fun cycle(
-        node: SceneObject, inputs: Collection<SceneAddress>, destination: SceneObject? = null,
-    ): String? {
-        if (inputs.isEmpty()) return null
-        val owner = destination ?: UiHierarchy.surfaceOf(node.parent) ?: return null
-        val visited = hashSetOf<SceneObject>()
-        val path = mutableListOf(owner)
-        fun visit(surface: SceneObject): String? {
-            path.add(surface)
-            if (surface === owner) return "Cyclic UI image dependency: " +
-                path.joinToString(" -> ") { it.address.path.joinToString("/") }
+    /** Follow each material in its own scope, even when several share a node. */
+    private fun cycle(sources: List<Target>, destination: Target?): String? {
+        if (sources.isEmpty()) return null
+        val visited = hashSetOf<Target>()
+        val path = linkedSetOf<Target>()
+        if (destination != null) path.add(destination)
+        fun visit(target: Target): String? {
+            if (target in visited) return null
+            if (!path.add(target)) return "Cyclic UI image dependency: " +
+                (path.toList() + target).joinToString(" -> ") {
+                    val name = it.node.address.path.joinToString("/")
+                    if (it.material == null) name else "$name/${it.material}"
+                }
+
             fun scan(widget: SceneObject): String? {
-                for (value in widget.components.values) for (ref in inputs(widget, value)) {
-                    val target = widget.resolveAddress(ref)?.takeIf { it.hasType<UiSurface>(true) } ?: continue
-                    visit(target)?.let { return it }
+                for (value in widget.components.values) {
+                    inputs(widget, value).firstNotNullOfOrNull(::visit)?.let { return it }
                 }
                 return if (!widget.components.values.any { it.hasComponentType<SceneScope>() }) widget.children.firstNotNullOfOrNull(::scan) else null
             }
-            if (visited.add(surface)) surface.children.firstNotNullOfOrNull(::scan)?.let { return it }
-            path.removeAt(path.lastIndex)
-            return null
+
+            val id = target.material
+            val result = if (id == null) target.node.children.firstNotNullOfOrNull(::scan)
+            else target.node.component(id)?.let { inputs(target.node, it).firstNotNullOfOrNull(::visit) }
+            visited.add(target)
+            path.remove(target)
+            return result
         }
-        return inputs.firstNotNullOfOrNull { address -> node.resolveAddress(address)?.takeIf { it.hasType<UiSurface>(true) }?.let(::visit) }
+        return sources.firstNotNullOfOrNull(::visit)
     }
 }

@@ -11,6 +11,7 @@ import ru.hollowhorizon.hollowengine.client.scene.WorldSceneSystems
 import ru.hollowhorizon.hollowengine.client.decals.DecalGround
 import ru.hollowhorizon.hollowengine.client.decals.decalsOrNull
 import ru.hollowhorizon.hollowengine.client.render.*
+import ru.hollowhorizon.hollowengine.client.render.decals.ProjectedDecals
 import ru.hollowhorizon.hollowengine.client.utils.shouldOverrideShaders
 import ru.hollowhorizon.hollowengine.client.vfx.VFX_VIEW_KEY
 import ru.hollowhorizon.hollowengine.client.vfx.VfxScenes
@@ -160,18 +161,24 @@ internal class WorldEffects(private val worldView: WorldView) : AutoCloseable {
         frame.posts.addAll(posts)
         posts.clear()
         activePasses.clear()
-        world.decalsOrNull()?.draws?.let(frame.decals::addAll)
+        val projected = ProjectedDecals.active()
+        world.decalsOrNull()?.draws?.filterTo(frame.decals) { !projected || it.overlay }
         val boundEntries = world.vfxOrNull()?.entries?.takeIf { it.isNotEmpty() }?.let(::ArrayList).orEmpty()
         activePasses.absorbCommandsFrom(world)
         world.clear()
         deferred = false
         frameView = null
-        boundEntries.forEach { entry -> entry.behavior.collectInWorld(frame, entry.placement, camera) }
+        frame.modelView.set(RenderSystem.getModelViewMatrix())
+        boundEntries.forEach { entry ->
+            if (!projected || entry.behavior !is VfxDecalNode) {
+                entry.behavior.collectInWorld(frame, entry.placement, camera)
+            }
+        }
         val main = Minecraft.getInstance().mainRenderTarget
         if (frame.isEmpty && activePasses.isEmpty && !VfxGlow.pending(main)) return
 
         val time = RenderSystem.getShaderGameTime() * SECONDS_PER_DAY
-        val modelView = Matrix4f(RenderSystem.getModelViewMatrix())
+        val modelView = Matrix4f(frame.modelView)
         val projection = Matrix4f(RenderSystem.getProjectionMatrix())
         val vfxView = VfxView.ofCamera(modelView, projection, time, DecalGround.world(camera))
         val immediate = buffers ?: ViewBuffers().also { buffers = it }

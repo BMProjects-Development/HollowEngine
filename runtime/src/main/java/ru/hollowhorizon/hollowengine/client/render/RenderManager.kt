@@ -20,6 +20,7 @@ import org.joml.Matrix4fc
 import ru.hollowhorizon.hollowengine.client.vfx.VfxScenes
 import org.joml.Quaternionf
 import org.joml.Vector3d
+import ru.hollowhorizon.hollowengine.client.decals.hasDecalSources
 import ru.hollowhorizon.hollowengine.client.handlers.TickHandler
 import ru.hollowhorizon.hollowengine.client.models.internal.animator.AnimatorEvaluationContext
 import ru.hollowhorizon.hollowengine.client.models.internal.animator.fillAnimationVariables
@@ -68,6 +69,8 @@ import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
 import ru.hollowhorizon.hollowengine.common.utils.rl
 import ru.hollowhorizon.hollowengine.fabric.internal.IrisHelper
 import java.util.*
+
+private val Scene.hasSurfaceEffects get() = hasLightSources || hasDecalSources
 
 @ClientOnly
 object RenderManager {
@@ -164,11 +167,11 @@ object RenderManager {
         val scenes = view.prepareScenes()
         view.cameraScenes = scenes
         for ((scene, space) in scenes) {
-            if (scene.hasLightSources) sources.collect(scene, space)
+            if (scene.hasSurfaceEffects) sources.collect(scene, space)
         }
         VfxScenes.current()?.forEachPlayback { playback ->
             val scene = playback.scene
-            if (view.visibility.shows(playback.entity) && !scene.isClosed && scene.hasLightSources) {
+            if (view.visibility.shows(playback.entity) && !scene.isClosed && scene.hasSurfaceEffects) {
                 val point = playback.position
                 sources.collect(scene, SceneWorldSpace(Vector3d(point.x, point.y, point.z)))
             }
@@ -203,7 +206,7 @@ object RenderManager {
                 root = root,
                 worldTransform = worldTransform,
                 unbounded = unbounded,
-                culled = !unbounded && !hasConstraints && !hasUi && !root.scene.hasLightSources,
+                culled = !unbounded && !hasConstraints && !hasUi && !root.scene.hasSurfaceEffects,
             )
             prepared += entry
             byScene[root.scene] = entry
@@ -229,7 +232,7 @@ object RenderManager {
             val visibility = WorldViews.current.visibility
             val timer = Minecraft.getInstance().timer
             for ((scene, entry) in byScene) {
-                if (!scene.hasLightSources || !visibility.shows(entry.entity)) continue
+                if (!scene.hasSurfaceEffects || !visibility.shows(entry.entity)) continue
                 val host = entry.entity
                 val tick = if (host.tickCount == 0) 1f
                     else timer.getGameTimeDeltaPartialTick(!level.tickRateManager().isEntityFrozen(host))
@@ -363,7 +366,7 @@ object RenderManager {
         val context = scene.context as? ClientSceneContext
         if (context != null && context.hostEntity == null) context.hostEntity = entity
 
-        val thinned = isWorldPass && scene.vfxEffects?.hasDraws != true && !scene.hasLightSources && !scene.hasDisplacedMeshes()
+        val thinned = isWorldPass && scene.vfxEffects?.hasDraws != true && !scene.hasSurfaceEffects && !scene.hasDisplacedMeshes()
         poseSceneMounts(entity, scene, partialTick, worldTransform, frustum = null, culled = thinned)
 
         val drawnScene = scene.takeIf { it.hasDraws }

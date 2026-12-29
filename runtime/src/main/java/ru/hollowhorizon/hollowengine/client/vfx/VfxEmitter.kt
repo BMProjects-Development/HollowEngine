@@ -190,6 +190,7 @@ class VfxEmitter(
 
     internal val meshBranches get() = children.meshes
     internal val lightBranches get() = children.branches.lights
+    internal val decalBranches get() = children.branches.decals
 
     internal fun collectEmitters(out: MutableList<VfxEmitter>) = children.collectEmitters(out)
 

@@ -19,6 +19,7 @@ import ru.hollowhorizon.hollowengine.LOGGER
 import ru.hollowhorizon.hollowengine.bridge.client.ShaderSamplers
 import ru.hollowhorizon.hollowengine.client.models.internal.rendering.MATERIAL_SAMPLERS
 import ru.hollowhorizon.hollowengine.client.render.lighting.shadow.terrain.IrisTerrainDepth
+import ru.hollowhorizon.hollowengine.client.render.lighting.patches.WORLD_LIGHTING
 import ru.hollowhorizon.hollowengine.client.render.shaderpatch.*
 import ru.hollowhorizon.hollowengine.fabric.internal.IrisHelper
 import ru.hollowhorizon.hollowengine.fabric.internal.accessors.IrisRenderingPipelineAccessor
@@ -31,6 +32,10 @@ import java.util.function.Function
 /** Iris constructs all views of a dimension from the same ProgramSet. Keep its original set untouched. */
 internal object IrisShaderPatches : IrisShaderBridge {
     private val plans = WeakHashMap<ProgramSet, ShaderPatchPlan>()
+    fun hasWorldLighting(): Boolean {
+        val pipeline = IrisHelper.currentPipeline() as? IrisRenderingPipelineAccessor ?: return false
+        return plans[pipeline.programSet]?.accepted?.any { WORLD_LIGHTING in it.provides } == true
+    }
     private var construction: Construction? = null
 
     private class Construction {

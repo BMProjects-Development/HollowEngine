@@ -20,19 +20,18 @@ internal fun SceneObject.selectionBounds(host: Entity, partialTick: Float): AABB
     return selectionBounds(resolveNodeWorldTransform(host, partialTick))
 }
 
-/** Unrendered projectors use a compact source volume. Picking never traces the world again. */
+/** Unrendered decals use a compact source volume. Picking never traces the world again. */
 internal fun SceneObject.selectionBounds(placement: TrsTransformF): AABB? {
     val local = BoundsBuilder()
     var projections: BoundsBuilder? = null
     forEachBounded { node, component ->
         if (component is Decal) {
-            if (component.width <= 0f) return@forEachBounded
             val matrix = placement.matrixF.asMatrix4f().setTranslation(0f, 0f, 0f).mul(node.worldTransform.asMatrix4f())
             val extent = (component.clientRuntime as? VfxDecalNode)?.worldExtent
                 ?: DecalExtents.of(node, component, matrix, null)
-            if (extent.length <= 0f) return@forEachBounded
+            if (!extent.isValid) return@forEachBounded
             val bounds = projections ?: BoundsBuilder().also { projections = it }
-            DecalShapes.includeBounds(matrix.mul(DecalShapes.unitCube(component, extent)), bounds)
+            DecalShapes.includeBounds(matrix.mul(DecalShapes.unitCube(extent)), bounds)
         } else {
             component.includeBounds(node, local)
         }

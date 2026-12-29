@@ -170,7 +170,7 @@ private fun MaterialFields(document: VfxNodeEditing, state: VfxInspectorState, s
         val material = surface[VfxRibbonSpec::material]
         MaterialSpecEditor("vfx-material-${document.fieldKey}", material,
             particleMaterial(Mesh.WHITE_TEXTURE, material.state.blend ?: MaterialBlend.BLEND),
-            prefix = "material", effectSurface = true, shaderHint = vfxText("shader_ribbon_hint")) {
+            prefix = "material", target = MaterialEditorTarget.RIBBON, shaderHint = vfxText("shader_ribbon_hint")) {
             document.replace(surface.with(VfxRibbonSpec::material, it))
         }
     }

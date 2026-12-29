@@ -17,6 +17,8 @@ import ru.hollowhorizon.hollowengine.client.sounds.*
 import ru.hollowhorizon.hollowengine.client.vfx.ActiveSceneVfx
 import ru.hollowhorizon.hollowengine.client.vfx.vfxEffects
 import ru.hollowhorizon.hollowengine.common.decals.Decal
+import ru.hollowhorizon.hollowengine.common.models.MaterialRef
+import ru.hollowhorizon.hollowengine.common.models.MaterialSpec
 import ru.hollowhorizon.hollowengine.common.scene.Scene
 import ru.hollowhorizon.hollowengine.common.scene.ScenePrefab
 import ru.hollowhorizon.hollowengine.common.scene.addComponent
@@ -46,7 +48,10 @@ class SceneEffectSystemsTest {
             ).use { model ->
                 val bone = model.sceneRoot.children.single()
                 val modelScene = model.sceneRoot.scene
-                val defaultDecalId = bone.addComponent<Decal> { texture = TextureSource.Asset("hollowengine:textures/default_decal.png") }.componentId
+                val base = TextureSource.Asset("hollowengine:textures/default_decal.png")
+                val defaultDecalId = bone.addComponent<Decal> {
+                    material = MaterialRef.Inline(MaterialSpec(textures = mapOf(MaterialSpec.ALBEDO to base)))
+                }.componentId
                 assertTrue(bone.components.values.any { it is Decal })
                 prefab.applyTo(bone)
                 (bone.component(id) as Decal).width = 4f
@@ -63,7 +68,7 @@ class SceneEffectSystemsTest {
                 assertTrue(collect(modelScene, 0f).isEmpty())
                 bone.enabled = true
                 bone.detach(id)
-                assertEquals(TextureSource.Asset("hollowengine:textures/default_decal.png"), collect(modelScene, 0f).single().spec.texture)
+                assertEquals(base, collect(modelScene, 0f).single().spec.textureInputs().single())
                 bone.detach(defaultDecalId)
                 assertTrue(collect(modelScene, 0f).isEmpty())
             }

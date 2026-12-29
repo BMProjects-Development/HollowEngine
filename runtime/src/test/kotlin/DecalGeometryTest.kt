@@ -3,9 +3,10 @@ import org.joml.Matrix4f
 import org.joml.Quaternionf
 import org.joml.Vector3f
 import ru.hollowhorizon.hollowengine.client.decals.DecalExtent
+import ru.hollowhorizon.hollowengine.client.decals.DecalExtents
 import ru.hollowhorizon.hollowengine.client.decals.DecalGround
 import ru.hollowhorizon.hollowengine.client.decals.DecalShapes
-import ru.hollowhorizon.hollowengine.common.decals.DecalProjection
+import ru.hollowhorizon.hollowengine.client.decals.angleCos
 import ru.hollowhorizon.hollowengine.common.decals.Decal
 import ru.hollowhorizon.hollowengine.client.editor.decalPoseOf
 import kotlin.math.abs
@@ -17,7 +18,7 @@ class DecalGeometryTest {
     /** Where [point] of the decal frame lies in the unit cube, as the shader finds it. */
     private fun cubeOf(spec: Decal, point: Vector3f): Vector3f {
         val extent = DecalExtent(spec.width, spec.length ?: spec.width, spec.reach ?: 1f)
-        return Matrix4f(DecalShapes.unitCube(spec, extent)).invert().transformProject(Vector3f(point))
+        return Matrix4f(DecalShapes.unitCube(extent)).invert().transformPosition(Vector3f(point))
     }
 
     /** The picture coordinates the shader takes from a point of the unit cube. */
@@ -45,14 +46,21 @@ class DecalGeometryTest {
     }
 
     @Test
-    fun `a projector reaches down to its range, widening with distance`() {
-        val spec = Decal(projection = DecalProjection.PROJECTOR, width = 1f, length = 1f, reach = 10f, fieldOfView = 90f)
-        val near = cubeOf(spec, Vector3f(0.4f, -1f, 0f))
-        val far = cubeOf(spec, Vector3f(0.4f, -8f, 0f))
-        assertTrue(near.x > far.x && far.x > 0f, "the same offset is a smaller share of the picture further away")
-        assertTrue(abs(cubeOf(spec, Vector3f(0f, -12f, 0f)).z) > 1f, "past the range is outside")
-        val (_, northV) = pictureOf(cubeOf(spec, Vector3f(0f, -4f, -3.5f)))
-        assertTrue(northV < 0.1f, "north is the top of the picture, as for a box")
+    fun `automatic depth reaches both treads and preserves the same UV across a vertical step`() {
+        val steps = object : DecalGround {
+            override fun distance(origin: Vector3f, direction: Vector3f) = if (origin.x < 0f) 0.25f else 1.25f
+            override fun unitsPerBlock(origin: Vector3f, direction: Vector3f) = 1f
+        }
+        val spec = Decal(width = 2f)
+        val extent = DecalExtents.of(spec, Matrix4f().scale(1f, 2f, 1f), steps, 2f)
+        assertEquals(1.25f + DecalGround.PAST_SURFACE, extent.reach * 2f)
+        spec.reach = extent.reach
+        assertEquals(pictureOf(cubeOf(spec, Vector3f(0f, -0.125f, 0f))), pictureOf(cubeOf(spec, Vector3f(0f, -0.625f, 0f))))
+        assertTrue(0f >= spec.angleCos)
+        spec.angleLimit = 60f
+        assertEquals(0.5f, spec.angleCos, 1e-6f)
+        spec.angleLimit = 120f
+        assertEquals(-0.5f, spec.angleCos, 1e-6f)
     }
 
     @Test

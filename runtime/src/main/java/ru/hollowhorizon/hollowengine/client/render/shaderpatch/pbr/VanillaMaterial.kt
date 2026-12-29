@@ -70,7 +70,7 @@ internal fun ShaderPatchScope.vanillaMaterial(id: String, code: ShaderGraphCode,
     }
     program(id, ShaderStage.FRAGMENT) {
         val main = function("main")
-        main.call("linear_fog")
+        main.assignmentValues("fragColor").unique("model fragment output").call("linear_fog")
         declare("in vec4 he_MaterialTint; in vec3 he_ObjectPosition; in vec3 he_MaterialPosition;")
         val normal = if (lit) "he_ViewNormal" else "normal.xyz"
         val evaluate = """
@@ -82,7 +82,7 @@ internal fun ShaderPatchScope.vanillaMaterial(id: String, code: ShaderGraphCode,
             main.body("$evaluate\nif (s.alpha <= 0.0 || s.alpha < s.cutoff) discard;")
             return@program
         }
-        declare("""
+        if (!hasDeclaration("vec4", "he_Emission")) declare("""
             #extension GL_ARB_explicit_attrib_location : require
             layout(location = 1) out vec4 he_Emission;
         """.trimIndent())
@@ -91,7 +91,7 @@ internal fun ShaderPatchScope.vanillaMaterial(id: String, code: ShaderGraphCode,
             require(hasDeclaration("vec3", "he_ViewNormal") && functions("he_LightRadiance").size == 1)
             declare("in vec3 he_Sky0; in vec3 he_Sky1; in vec2 he_LightLevels;")
             declare(mappedNormal, GlslPlacement.BEFORE_MAIN)
-            declare(Principled.brdf, GlslPlacement.BEFORE_MAIN)
+            declare(Principled.surfaceBrdf, GlslPlacement.BEFORE_MAIN)
             declare(shaderSource("lighting/local_brdf.glsl"), GlslPlacement.BEFORE_MAIN)
             declare(Principled.studio, GlslPlacement.BEFORE_MAIN)
             declare(shaderSource("lighting/environment.glsl"), GlslPlacement.BEFORE_MAIN)
@@ -103,8 +103,15 @@ internal fun ShaderPatchScope.vanillaMaterial(id: String, code: ShaderGraphCode,
         val lighting = if (lit) """
             vec3 he_n = he_MappedNormal(he_MaterialPosition, texCoord0, gl_FrontFacing ? sg_normal : -sg_normal, s.normal);
             if (s.alpha < s.cutoff) discard;
+            HeDecals he_Layers = he_Decals(he_MaterialPosition);
+            s.baseColor = he_DecalLitBase(he_Layers, s.baseColor);
+            vec2 he_Props = he_DecalSurface(he_Layers, vec2(s.roughness, s.metallic));
+            s.roughness = he_Props.x;
+            s.metallic = he_Props.y;
+            s.emission = mix(s.emission, vec3(0.0), he_Layers.base.a) + he_Layers.emission;
             vec3 rgb = he_Principled(s, he_n, he_MaterialPosition, lightMapColor.rgb,
                                      he_Sky0, he_Sky1, he_LightLevels, $screen);
+            rgb *= 1.0 - he_Layers.unlit;
         """ else """
             if (s.alpha < s.cutoff) discard;
             vec3 rgb = s.baseColor;

@@ -19,15 +19,13 @@ import ru.hollowhorizon.hollowengine.common.scene.ComponentOwner
 import ru.hollowhorizon.hollowengine.common.scene.ownerAddress
 import ru.hollowhorizon.hollowengine.common.scene.resolveOwner
 import ru.hollowhorizon.hollowengine.common.attachments.api.sceneOrNull
-import ru.hollowhorizon.hollowengine.common.colliders.resolveNodeWorldTransform
 import ru.hollowhorizon.hollowengine.common.decals.Decal
 import ru.hollowhorizon.hollowengine.common.events.ClientOnly
 import ru.hollowhorizon.hollowengine.common.models.*
 import ru.hollowhorizon.hollowengine.common.scene.SceneAddress
 import ru.hollowhorizon.hollowengine.common.scene.SceneObject
+import ru.hollowhorizon.hollowengine.common.scene.SceneWorldSpace
 import ru.hollowhorizon.hollowengine.common.scene.hasComponentType
-import ru.hollowhorizon.hollowengine.common.utils.math.Mat4f
-import ru.hollowhorizon.hollowengine.common.utils.math.MutableMat4f
 import java.util.*
 
 internal object PartIcons {
@@ -228,14 +226,13 @@ internal object WorldObjectParts {
 
     fun selectedPart(): PartGizmo? = selected?.takeIf { it.isNode }?.let(WorldSceneComponentEditor::nodeGizmo)
 
-    fun selectedDecal(partialTick: Float): Pair<Decal, Mat4f>? {
+    fun selectedDecal(partialTick: Float): Pair<Decal, SceneWorldSpace>? {
         val selection = selected ?: return null
         val entity = WorldSceneComponentEditor.entity(selection) ?: return null
         val owner = WorldSceneComponentEditor.owner(entity, selection.address) ?: return null
         val decal = selection.componentId?.let { owner.component(it) as? Decal }
             ?: if (selection.isNode) owner.components.values.firstOrNull { it is Decal } as? Decal else null
         decal ?: return null
-        val world = resolveNodeWorldTransform(entity, partialTick).matrixF.mul(owner.worldTransform, MutableMat4f())
-        return decal to world
+        return decal to SceneWorldSpace.ofEntity(entity, partialTick)
     }
 }

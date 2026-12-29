@@ -65,21 +65,25 @@ internal fun ShaderRenderSettings(
             StateFlag(id, "cast_shadow", shown.castShadow) { update(state.copy(castShadow = it)) }
         }
         field(MaterialState::alphaCutoff.name) {
-            val threshold = shown.alphaCutoff
-            Row(tags = listOf("insp-input-row")) {
-                if (threshold == null) {
-                    StateLabel("alpha_cutoff")
-                    InspectorButton(stateLabel("override"), id = "$id-cutoff-enable", tags = listOf("material-state-edit")) {
-                        update(state.copy(alphaCutoff = inheritedCutoff ?: 0.1f))
-                    }
-                } else {
-                    MaterialNumberField(threshold, "$id-alpha-cutoff", stateLabel("alpha_cutoff"), min = 0f, max = 1f,
-                        modifier = Modifier.size(0.px).grow(1f)) { update(state.copy(alphaCutoff = it)) }
-                    MaterialReset("$id-cutoff-reset") { update(state.copy(alphaCutoff = null)) }
-                }
-            }
+            MaterialAlphaCutoff(id, shown.alphaCutoff, inheritedCutoff) { update(state.copy(alphaCutoff = it)) }
         }
         if (count > 0) InspectorButton(stateLabel("reset_state"), id = "$id-reset") { update(MaterialState()) }
+    }
+}
+
+@Composable
+internal fun MaterialAlphaCutoff(id: String, threshold: Float?, inherited: Float?, update: (Float?) -> Unit) {
+    Row(tags = listOf("insp-input-row")) {
+        if (threshold == null) {
+            StateLabel("alpha_cutoff")
+            InspectorButton(stateLabel("override"), id = "$id-cutoff-enable", tags = listOf("material-state-edit")) {
+                update(inherited ?: 0.1f)
+            }
+        } else {
+            MaterialNumberField(threshold, "$id-alpha-cutoff", stateLabel("alpha_cutoff"), min = 0f, max = 1f,
+                modifier = Modifier.size(0.px).grow(1f)) { update(it) }
+            MaterialReset("$id-cutoff-reset") { update(null) }
+        }
     }
 }
 

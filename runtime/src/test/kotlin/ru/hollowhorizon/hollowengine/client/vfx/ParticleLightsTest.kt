@@ -13,6 +13,7 @@ import ru.hollowhorizon.hollowengine.client.ui.scene.ClientUiSceneView
 import ru.hollowhorizon.hollowengine.common.config.LocalShadowQuality
 import ru.hollowhorizon.hollowengine.common.models.Mesh
 import ru.hollowhorizon.hollowengine.common.scene.*
+import ru.hollowhorizon.hollowengine.common.textures.TextureSource
 import ru.hollowhorizon.hollowengine.common.ui.scene.UiSceneView
 import ru.hollowhorizon.hollowengine.common.ui.scene.UiSurface
 import ru.hollowhorizon.hollowengine.common.utils.Color
@@ -20,6 +21,7 @@ import ru.hollowhorizon.hollowengine.common.utils.math.QuatF
 import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
 import ru.hollowhorizon.hollowengine.common.utils.math.deg
 import ru.hollowhorizon.hollowengine.common.vfx.*
+import ru.hollowhorizon.hollowengine.common.vfx.modules.VfxUvAnimationSpec
 import kotlin.test.*
 
 class ParticleLightsTest {
@@ -185,6 +187,43 @@ class ParticleLightsTest {
                 assertEquals(2f, light.intensity, 1e-5f)
                 assertEquals(filter.toLinear().g, light.color.y(), 1e-5f)
             }
+        }
+    }
+
+    @Test
+    fun particleProjectionRetainsRollAndSharesTheTemplateImage() {
+        Scene(ClientSceneContext()).use { scene ->
+            val owner = scene.create("emitter")
+            owner.attach(burst(2).apply { modules = listOf(VfxUvAnimationSpec(columns = 2, rows = 2)) })
+            val pivot = owner.create("pivot")
+            pivot.attach(ParticleAppearance(
+                particle = VfxAppearance(rotation = VfxVec3Value.of(0f, 0f, 90f), size = VfxVec3Value.all(2f)),
+                uv = VfxUvRect(0.75f, 0f, 0.25f, 1f),
+            ))
+            val lamp = pivot.create("lamp")
+            val image = LightProjection(TextureSource.Asset("test:frame"), aspectRatio = 2f)
+            lamp.attach(Mesh())
+            lamp.attach(SpotLight(projection = image, shadows = LightShadows(enabled = true)))
+            val effects = assertNotNull(scene.vfxEffects)
+            effects.update(0.05f)
+            val emitter = effects.emitters.single()
+            emitter.particles.frame[0] = 0f
+            emitter.particles.frame[1] = 3f
+            val mesh = emitter.meshBranches.single().instances(Matrix4f(), Matrix4f(), 0)
+            val lights = scene.lights()
+            assertEquals(2, lights.size)
+            val lens = assertNotNull(lights.first().projector)
+            assertSame(lamp, lens.owner)
+            for ((i, light) in lights.withIndex()) {
+                assertSame(lens, light.projector)
+                assertEquals(1f, light.projectorRight.y(), 1e-4f)
+                assertEquals(-1f, light.direction.z(), 1e-4f)
+                val window = assertNotNull(light.projectorWindow)
+                val uv = floatArrayOf(window.x(), window.y(), window.z(), window.w())
+                assertContentEquals(floatArrayOf(0.75f - i * 0.25f, i * 0.5f, -0.25f, 0.5f), uv)
+                assertContentEquals(mesh.uv.copyOfRange(4 * i, 4 * (i + 1)), uv)
+            }
+            assertNotEquals(assertNotNull(lights[0].shadow).key, assertNotNull(lights[1].shadow).key)
         }
     }
 

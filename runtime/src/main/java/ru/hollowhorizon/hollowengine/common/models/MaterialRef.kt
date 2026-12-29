@@ -1,7 +1,5 @@
 package ru.hollowhorizon.hollowengine.common.models
 
-import ru.hollowhorizon.hollowengine.common.textures.TextureConsumer
-import ru.hollowhorizon.hollowengine.common.textures.TextureSource
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import ru.hollowhorizon.hollowengine.api.Local
@@ -20,6 +18,7 @@ import ru.hollowhorizon.hollowengine.common.scene.ComponentConfig
 import ru.hollowhorizon.hollowengine.common.scene.cloneConfig
 import ru.hollowhorizon.hollowengine.common.scene.createDefaultComponent
 import ru.hollowhorizon.hollowengine.common.scene.hasDefaultComponent
+import ru.hollowhorizon.hollowengine.common.textures.*
 import ru.hollowhorizon.hollowengine.common.utils.Color
 
 const val DEFAULT_MODEL_MATERIAL = "hollowengine:materials/pbr.material"
@@ -62,13 +61,17 @@ data class MaterialSpec(
 @AllowMultiple
 @Syncable
 @SerialName("hollowengine:material_instance")
+@TextureOutputs(MaterialInstance.COLOR, MaterialInstance.NORMAL, MaterialInstance.SURFACE, MaterialInstance.EMISSION)
 @EditorName("hollowengine.gui.material_ref.instance")
 @EditorCategory("hollowengine.gui.component_categories.geometry")
 class MaterialInstance(
     @EditorName("hollowengine.gui.material_ref.name") @EditorNotAnimated var name: String = "",
     @EditorName("hollowengine.gui.material_ref.material") var material: MaterialSpec = MaterialSpec(),
-) : Component(), SharedTemplateComponent, ClipTimed, TextureConsumer {
+) : Component(), SharedTemplateComponent, ClipTimed, TextureConsumer, TextureProvider {
     override fun textureInputs() = material.textures.values
+
+    override fun texture(output: String, context: TextureContext) =
+        if (output in textureOutputs) context.material(this, output) else null
 
     @Local
     internal var revision = 0
@@ -97,6 +100,13 @@ class MaterialInstance(
     override fun onEnable() { revision++ }
 
     override fun onChanged(paths: Set<SchemaPath>) { revision++ }
+
+    companion object {
+        const val COLOR = "color"
+        const val NORMAL = "normal"
+        const val SURFACE = "surface"
+        const val EMISSION = "emission"
+    }
 }
 
 @Serializable
@@ -130,4 +140,10 @@ sealed interface MaterialRef : SchemaCopyable {
     @EditorName("hollowengine.gui.material_ref.inline")
     @SchemaType
     data class Inline(val material: MaterialSpec = MaterialSpec()) : MaterialRef
+}
+
+internal fun MaterialRef.textureInputs(): Collection<TextureSource> = when (this) {
+    MaterialRef.Default, is MaterialRef.Resource -> emptyList()
+    is MaterialRef.Inline -> material.textures.values
+    is MaterialRef.Instance -> listOf(TextureSource.Output(target, MaterialInstance.COLOR))
 }

@@ -6,10 +6,11 @@ import kotlinx.serialization.Serializable
 import net.minecraft.resources.ResourceLocation
 import net.minecraft.world.entity.Entity
 import ru.hollowhorizon.hollowengine.api.schema.SchemaCopyable
+import ru.hollowhorizon.hollowengine.common.models.MaterialInstance
 import ru.hollowhorizon.hollowengine.common.scene.*
 import ru.hollowhorizon.hollowengine.common.ui.scene.UiSurface
 
-/** A persistent color image binding. Render targets and pass results stay local to the render view. */
+/** A persistent texture binding. Render targets and pass results stay local to the render view. */
 @Serializable(with = TextureBindingSerializer::class)
 sealed interface TextureSource : SchemaCopyable {
     @Serializable
@@ -78,6 +79,7 @@ internal fun Component.availableTexture(consumer: Scene): Boolean {
 fun interface TextureContext {
     fun surface(surface: UiSurface): ResourceLocation?
     fun camera(camera: SceneCamera): ResourceLocation? = null
+    fun material(material: MaterialInstance, output: String): ResourceLocation? = null
 }
 
 fun <T> SceneObject.textureSource(provider: T, output: String = "color"): TextureSource.Output

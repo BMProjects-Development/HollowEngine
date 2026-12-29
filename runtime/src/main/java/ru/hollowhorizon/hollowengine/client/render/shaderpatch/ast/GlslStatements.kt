@@ -48,6 +48,22 @@ val GlslExpression.statement: GlslStatement
 val GlslExpression.blockStatements: List<GlslStatement>
     get() = requireNotNull(expression.getAncestor(CompoundStatement::class.java)).statements.map { GlslStatement(edits, it) }
 
+/** Includes enclosing blocks, excluding siblings and declarations after the expression. */
+internal fun GlslExpression.visibleLocals(): Set<String> = buildSet {
+    var child = expression.parent
+    while (child != null) {
+        val scope = child.parent
+        if (scope is CompoundStatement) {
+            for (statement in scope.statements) {
+                if (statement === child) break
+                val declaration = (statement as? DeclarationStatement)?.declaration as? TypeAndInitDeclaration ?: continue
+                declaration.members.mapTo(this) { it.name.name }
+            }
+        }
+        child = scope
+    }
+}
+
 fun GlslExpression.removeAssignment() {
     val assignment = expression.parent as? AssignmentExpression
     require(assignment != null && assignment.right === expression && assignment.parent is ExpressionStatement) {

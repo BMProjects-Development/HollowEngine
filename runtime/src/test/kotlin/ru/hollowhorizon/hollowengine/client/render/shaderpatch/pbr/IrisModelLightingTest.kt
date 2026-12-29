@@ -131,6 +131,12 @@ class IrisModelLightingTest {
             assertEquals("-viewPos", args[2].source)
             assertEquals("viewPos", args[3].call("he_PackViewPosition", 1).arguments.single().referenceName)
             assertEquals(1, stage.function("he_LocalBrdf").calls("he_LightRadiance").size)
+            val radiance = stage.function("he_LightRadiance")
+            assertEquals(1, radiance.calls("he_ProjectedLight").size)
+            assertEquals(1, radiance.calls("he_ShadowVisibility").size)
+            assertTrue(stage.hasDeclaration("sampler2DArray", "he_ProjectionAtlas"))
+            val texture = stage.function("he_ProjectionSample").call("textureLod", 3)
+            assertEquals("he_ProjectionAtlas", texture.arguments.first().referenceName)
             assertEquals(1, stage.function("he_LocalBrdf").calls("he_Brdf").size)
             assertEquals(if (complementary) 1 else 0, main.calls("sqrt").size)
         }
@@ -142,6 +148,7 @@ class IrisModelLightingTest {
             assertTrue(result.rejected.isEmpty(), result.rejected.toString())
             val stage = GlslStage.parse(result.changes.getValue(key))
             assertTrue(stage.functions("he_LocalBrdf").isEmpty())
+            assertTrue(stage.function("main").calls("he_Decals").isEmpty())
             assertEquals(1, stage.function("main").references("he_Surface").size)
         }
     }

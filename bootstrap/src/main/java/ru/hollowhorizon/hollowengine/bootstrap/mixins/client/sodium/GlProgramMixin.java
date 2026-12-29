@@ -22,4 +22,9 @@ public abstract class GlProgramMixin implements ShaderBindingHolder {
     private void hollowengine$applyBindings(CallbackInfo ci) {
         if (hollowengine$bindings != null) hollowengine$bindings.run();
     }
+
+    @Inject(method = {"unbind", "delete"}, at = @At("HEAD"))
+    private void hollowengine$releaseBindings(CallbackInfo ci) {
+        if (hollowengine$bindings instanceof ShaderBindingHolder.Scoped scoped) scoped.release();
+    }
 }

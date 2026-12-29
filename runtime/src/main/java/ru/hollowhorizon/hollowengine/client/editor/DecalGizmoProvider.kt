@@ -33,7 +33,8 @@ internal object DecalGizmoProvider : ComponentGizmoProvider<Decal> {
         val placement = nodeMatrix.asMatrix4f()
         val ground = if (host.sceneToWorld === Mat4f.IDENTITY) DecalGround.floor() else DecalGround.world(Vec3.ZERO)
         val extent = DecalExtents.of(node, component, placement, ground)
-        val shape = Matrix4f(placement).mul(DecalShapes.unitCube(component, extent))
+        if (!extent.isValid) return
+        val shape = Matrix4f(placement).mul(DecalShapes.unitCube(extent))
 
         DecalShapes.guide(shape) { start, end, kind ->
             gizmo.segment(

@@ -43,13 +43,12 @@ data class PbrMaterial(
     )
 
     /** Snapshot component outputs before batching. Resolving a camera or UI during shader binding would change GL state. */
-    private fun sampleTextures(): PbrMaterial {
-        val owner = textureOwner ?: return this
+    internal inline fun sampleTextures(resolve: (TextureSource.Output) -> ResourceLocation?): PbrMaterial {
         var albedo = texture
         var channels: MutableMap<String, ModelTexture>? = null
         for ((key, output) in surface.textures) {
             if (output !is TextureSource.Output) continue
-            val image = SceneTextures.resolve(owner, output)?.let(ModelTexture::of) ?: continue
+            val image = resolve(output)?.let(ModelTexture::of) ?: continue
             if (key == ModelProperties.ALBEDO) albedo = image
             else {
                 if (channels == null) channels = maps.toMutableMap()
@@ -69,7 +68,10 @@ data class PbrMaterial(
     }
 
     internal fun forDraw(opacity: Float, wireframe: Boolean): PbrMaterial {
-        val sampled = sampleTime().sampleTextures()
+        val timed = sampleTime()
+        val sampled = textureOwner?.let { owner ->
+            timed.sampleTextures { output -> SceneTextures.resolve(owner, output) }
+        } ?: timed
         val material = if (wireframe) sampled.withTexture(ModelTexture.MISSING) else sampled
         if (opacity >= 1f) return material
         val faded = color.mulAlpha(opacity)

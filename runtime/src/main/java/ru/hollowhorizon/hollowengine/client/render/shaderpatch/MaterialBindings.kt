@@ -20,7 +20,7 @@ import ru.hollowhorizon.hollowengine.client.shadergraph.defaults
 import ru.hollowhorizon.hollowengine.client.shadergraph.propertyUniform
 
 /** Declaring a draw input also supplies its writer. Only linked locations survive into the draw loop. */
-internal class MaterialBindings : ShaderResource {
+internal class MaterialBindings(private val bindTexture: ((Int, Int) -> Unit)? = null) : ShaderResource {
     var depthOnly = false
     var emits: ((PbrMaterial) -> Boolean)? = null
     private var readsScene: ((PbrMaterial) -> Boolean)? = null
@@ -32,7 +32,7 @@ internal class MaterialBindings : ShaderResource {
 
     /** A driver may fold a generated expression away. If any input survives, the entire group is required. */
     fun expression(declare: MaterialBindings.() -> Unit): Set<ShaderInput> {
-        val group = MaterialBindings().apply(declare)
+        val group = MaterialBindings(bindTexture).apply(declare)
         val inputs = group.inputs
         require(inputs.isNotEmpty() && group.foldedGroups.isEmpty())
         foldedGroups += inputs
@@ -74,6 +74,11 @@ internal class MaterialBindings : ShaderResource {
     fun register(scope: ShaderPatchScope): List<ShaderInput> {
         scope.resource(this)
         return inputs.toList().onEach(scope::resource)
+    }
+
+    /** A standalone program has no host requirements. Unused surface channels can be optimized out. */
+    fun standaloneInputs(): Set<ShaderInput> = inputs.also { declared ->
+        for (input in declared) foldedGroups.add(setOf(input))
     }
 
     fun link(bindings: ShaderBindings): MaterialWriter {
@@ -130,6 +135,7 @@ internal class MaterialBindings : ShaderResource {
     }
 
     private fun bind(unit: Int, id: Int) {
+        if (bindTexture != null) return bindTexture(unit, id)
         glActiveTexture(GL_TEXTURE0 + unit)
         glBindTexture(GL_TEXTURE_2D, id)
         glActiveTexture(GlStateManager._getActiveTexture())

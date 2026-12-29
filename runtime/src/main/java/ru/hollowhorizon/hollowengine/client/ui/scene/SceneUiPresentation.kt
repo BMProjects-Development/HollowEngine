@@ -13,6 +13,7 @@ import net.minecraft.world.entity.Entity
 import ru.hollowhorizon.hollowengine.client.shadergraph.ShaderMaterials
 import ru.hollowhorizon.hollowengine.client.shadergraph.ShaderTarget
 import ru.hollowhorizon.hollowengine.client.shadergraph.ShaderType
+import ru.hollowhorizon.hollowengine.client.textures.SceneTextures
 import ru.hollowhorizon.hollowengine.client.ui.*
 import ru.hollowhorizon.hollowengine.client.ui.ide.preview.SceneCameraImages
 import ru.hollowhorizon.hollowengine.client.ui.layout.UiLayoutAnchor
@@ -25,6 +26,7 @@ import ru.hollowhorizon.hollowengine.client.ui.style.UiFilterMask
 import ru.hollowhorizon.hollowengine.client.ui.style.UiPaint
 import ru.hollowhorizon.hollowengine.client.ui.style.UiProps
 import ru.hollowhorizon.hollowengine.common.scene.*
+import ru.hollowhorizon.hollowengine.common.models.MaterialInstance
 import ru.hollowhorizon.hollowengine.common.ui.scene.*
 import ru.hollowhorizon.hollowengine.common.utils.math.QuatF
 import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
@@ -353,6 +355,8 @@ class SceneUiPresentation internal constructor(
                     }
 
                 override fun camera(camera: SceneCamera) = SceneCameraImages.image(camera)
+
+                override fun material(material: MaterialInstance, output: String) = SceneTextures.material(material, output)
             }
             fun cameraRequest(camera: SceneCamera?, consumer: CameraConsumer) =
                 CameraImageRequest(camera, nodeId, contentId, host.editorPreview, context, consumer)
@@ -373,6 +377,8 @@ class SceneUiPresentation internal constructor(
                 val provider = link.resolve(node)
                 val target = provider?.takeIf { it is Component && it.availableTexture(node.scene) }
                 val location = when {
+                    target is MaterialInstance && requests != null ->
+                        request(MaterialImageRequest(node, link, nodeId, contentId))
                     provider is SceneCamera || (provider == null && consumer != CameraConsumer.Auxiliary) ->
                         request(cameraRequest(target as? SceneCamera, consumer))
                     else -> request {

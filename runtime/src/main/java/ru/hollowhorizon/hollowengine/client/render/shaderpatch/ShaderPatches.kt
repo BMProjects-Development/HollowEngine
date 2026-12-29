@@ -85,9 +85,11 @@ object ShaderPatches {
             ShaderBackend.IRIS -> if (ModelPass.OPAQUE.program in shaders && ModelPass.TRANSLUCENT.program in shaders) {
                 val hosts = ModelPass.entries.filter { it != ModelPass.SHADOW || it.program in shaders }
                     .associateWith { it.program }
+                val unlit = setOf(localLighting, packHighlights)
                 for (adapter in listOf(bslMaterials, complementaryMaterials, complementaryIntegrated)) {
                     for (model in listOf(PRINCIPLED, UNLIT)) {
-                        shaders.material(model, hosts, irisInstancing, id = adapter.id, accepts = adapter.accepts) { program, code, pass ->
+                        val replaces = if (model == UNLIT) unlit else emptySet()
+                        shaders.material(model, hosts, irisInstancing, replaces = replaces, id = adapter.id, accepts = adapter.accepts) { program, code, pass ->
                             materialModule(program, code)
                             irisMaterial(program, code, pass == ModelPass.SHADOW, adapter)
                         }

@@ -1,9 +1,12 @@
 package ru.hollowhorizon.hollowengine.common.scene
 
 import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
 import ru.hollowhorizon.hollowengine.api.Registerable
+import ru.hollowhorizon.hollowengine.api.SchemaType
 import ru.hollowhorizon.hollowengine.api.Syncable
 import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorCategory
+import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorDefault
 import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorDescription
 import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorIcon
 import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorName
@@ -11,6 +14,8 @@ import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorNotAnimated
 import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorRange
 import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorWidget
 import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorWidgets
+import ru.hollowhorizon.hollowengine.common.textures.TextureConsumer
+import ru.hollowhorizon.hollowengine.common.textures.TextureSource
 import ru.hollowhorizon.hollowengine.common.utils.Color
 import kotlin.math.sqrt
 
@@ -64,7 +69,31 @@ class PointLight(
     override var shadows: LightShadows = LightShadows(),
 ) : LightSource(color, intensity, range)
 
-/** Half-angles in degrees from the node's local -Z axis. Equal angles give a hard edge. */
+private const val PROJECTION_LANG = "hollowengine.component.hollowengine.spot_light.projection"
+
+/** Vertical field of view in degrees. The image follows local +Y and keeps its aspect ratio by default. */
+@Serializable
+@SchemaType
+data class LightProjection(
+    @EditorName("$PROJECTION_LANG.texture")
+    @EditorDescription("$PROJECTION_LANG.texture_hint")
+    val texture: TextureSource = TextureSource.Asset(""),
+    @EditorName("$PROJECTION_LANG.fov")
+    @EditorRange(min = MIN_FOV, max = MAX_FOV, slider = true)
+    val fieldOfView: Float = 45f,
+    @EditorName("$PROJECTION_LANG.aspect")
+    @EditorDescription("$PROJECTION_LANG.aspect_hint")
+    @EditorDefault("1.0")
+    @EditorRange(min = 0.001)
+    val aspectRatio: Float? = null,
+) {
+    companion object {
+        internal const val MIN_FOV = 1.0
+        internal const val MAX_FOV = 179.0
+    }
+}
+
+/** Half-angles in degrees from local -Z. A projection replaces the circular cone with a rectangular beam. */
 @Registerable
 @Syncable
 @SerialName("hollowengine:spot_light")
@@ -79,4 +108,9 @@ class SpotLight(
     @EditorRange(min = 0.0, max = 90.0, slider = true) var outerAngle: Float = 30f,
     @EditorName(LIGHT_SHADOWS_LANG) @EditorWidget(EditorWidgets.LIGHT_SHADOWS)
     override var shadows: LightShadows = LightShadows(),
-) : LightSource(color, intensity, range)
+    @EditorName(PROJECTION_LANG)
+    @EditorDescription("$PROJECTION_LANG.hint")
+    var projection: LightProjection? = null,
+) : LightSource(color, intensity, range), TextureConsumer {
+    override fun textureInputs() = listOfNotNull(projection?.texture)
+}

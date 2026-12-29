@@ -1,7 +1,6 @@
 package ru.hollowhorizon.hollowengine.common.models
 
 import ru.hollowhorizon.hollowengine.common.textures.TextureConsumer
-import ru.hollowhorizon.hollowengine.common.textures.TextureSource
 import kotlinx.serialization.SerialName
 import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorCategory
 import kotlinx.serialization.Serializable
@@ -126,7 +125,7 @@ open class Mesh(
     @EditorName("hollowengine.gui.scene_mesh.material")
     var material: MaterialRef = MaterialRef.Default,
 ) : Component(), Bounded, ClipTimed, TextureConsumer {
-    override fun textureInputs() = (material as? MaterialRef.Inline)?.material?.textures?.values.orEmpty()
+    override fun textureInputs() = material.textureInputs()
 
     /** When set, supplies the material's base color texture. */
     var surface: UiSurface? by componentRef()

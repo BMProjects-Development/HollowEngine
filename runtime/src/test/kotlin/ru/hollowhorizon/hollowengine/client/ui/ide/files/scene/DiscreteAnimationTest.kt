@@ -9,6 +9,8 @@ import ru.hollowhorizon.hollowengine.common.animation.*
 import ru.hollowhorizon.hollowengine.common.decals.Decal
 import ru.hollowhorizon.hollowengine.common.models.ComponentFields
 import ru.hollowhorizon.hollowengine.common.models.LayerBlendMode
+import ru.hollowhorizon.hollowengine.common.models.MaterialRef
+import ru.hollowhorizon.hollowengine.common.models.MaterialSpec
 import ru.hollowhorizon.hollowengine.common.scene.*
 import ru.hollowhorizon.hollowengine.common.ui.scene.*
 import ru.hollowhorizon.hollowengine.common.utils.Color
@@ -202,16 +204,19 @@ class DiscreteAnimationTest : SceneEditorFixture() {
     fun `asset fields retain their type and do not require the file to be loaded`() {
         val base = TextureSource.Asset("test:base.png")
         val missing = TextureSource.Asset("test:missing.png")
-        val decal = Decal(texture = base)
-        val field = ComponentFields.animatable(decal).single { it.name == "texture" }
+        val decal = Decal(material = MaterialRef.Inline(MaterialSpec(textures = mapOf(MaterialSpec.ALBEDO to base))))
+        val property = "material.material.textures.${MaterialSpec.ALBEDO}"
+        val field = ComponentFields.animatable(decal).single { it.name == property }
         assertEquals(step(base), field.discrete)
-        assertEquals(field.discrete, ComponentFields.readDiscrete(decal, "texture"))
-        val track = PropertyAnimationTrack(property = "texture", discrete = listOf(DiscreteKey(1f, step(missing))))
+        assertEquals(field.discrete, ComponentFields.readDiscrete(decal, property))
+        val track = PropertyAnimationTrack(property = property, discrete = listOf(DiscreteKey(1f, step(missing))))
         val data = AnimationFormat.write(AnimationAsset(properties = listOf(track)))
         val loaded = AnimationFormat.read(data).properties.single()
-        assertEquals(missing, (ComponentFields.drive(decal, "texture", 1f, loaded, 1f) as Decal).texture)
-        assertEquals(base, (ComponentFields.drive(decal, "texture", 1f, loaded.copy(discreteVisible = false), 1f) as Decal).texture)
-        assertEquals(base, decal.texture)
+        fun drive(value: PropertyAnimationTrack) =
+            (ComponentFields.drive(decal, property, 1f, value, 1f) as Decal).textureInputs().single()
+        assertEquals(missing, drive(loaded))
+        assertEquals(base, drive(loaded.copy(discreteVisible = false)))
+        assertEquals(base, decal.textureInputs().single())
     }
 
     @Test

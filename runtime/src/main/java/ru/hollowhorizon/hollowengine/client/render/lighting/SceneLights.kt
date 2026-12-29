@@ -10,6 +10,7 @@ import org.joml.Matrix4fc
 import org.joml.Vector3d
 import org.joml.Vector3dc
 import org.joml.Vector3fc
+import ru.hollowhorizon.hollowengine.client.decals.SceneDecal
 import ru.hollowhorizon.hollowengine.client.render.WorldViews
 import ru.hollowhorizon.hollowengine.client.render.lighting.shadow.ShadowStatistics
 import ru.hollowhorizon.hollowengine.common.config.HollowEngineConfig
@@ -27,6 +28,7 @@ internal class SceneLightFrame(
     val lights: List<SceneLight>, val sky: SkyLight?,
     val studio: Boolean, val debug: ClusterDebug, val collectionNanos: Long,
     val buffers: ClusteredLightBuffers, val shadowQuality: LocalShadowQuality,
+    val decals: List<SceneDecal> = emptyList(),
 ) {
     val viewToWorld: Matrix3fc by lazy(LazyThreadSafetyMode.NONE) { Matrix3f().set(viewMatrix).invert() }
 }
@@ -71,7 +73,7 @@ object SceneLights {
             collector.eye,
             ++nextRevision, Matrix4f(collector.view), Matrix4f(collector.projection), collector.finish(),
             sky, studio, if (HollowEngineConfig.debugMode) debug else ClusterDebug.OFF,
-            collector.collectionNanos, buffers, collector.shadowQuality,
+            collector.collectionNanos, buffers, collector.shadowQuality, collector.finishDecals(),
         )
         buffers.begin(frame)
         WorldViews.current.sceneLights = frame
@@ -90,7 +92,7 @@ object SceneLights {
         val previous = owner.sceneLights
         val relative = Matrix4f(view).setTranslation(0f, 0f, 0f)
         val buffers = previous?.buffers?.nested() ?: owner.lightBuffers
-        val collector = SceneLightCollector(Vector3d(eye), relative, projection, buffers.pool, LocalShadowQuality.OFF)
+        val collector = SceneLightCollector(Vector3d(eye), relative, projection, buffers.pool, LocalShadowQuality.OFF, preview = true)
         if (scene != null) collector.collect(scene, SceneWorldSpace.IDENTITY, scope)
         publish(collector, sky = null, studio = true, buffers = buffers)
         return AutoCloseable {

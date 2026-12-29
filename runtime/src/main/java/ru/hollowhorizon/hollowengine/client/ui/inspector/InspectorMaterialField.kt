@@ -13,12 +13,14 @@ import ru.hollowhorizon.hollowengine.client.scene.ClientModelMount
 import ru.hollowhorizon.hollowengine.client.shadergraph.*
 import ru.hollowhorizon.hollowengine.client.ui.*
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.scene.*
+import ru.hollowhorizon.hollowengine.client.ui.ide.files.shadergraph.MaterialAlphaCutoff
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.shadergraph.ShaderRenderSettings
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.shadergraph.graphText
 import ru.hollowhorizon.hollowengine.client.ui.style.UiFilterEffect.Shader
 import ru.hollowhorizon.hollowengine.client.ui.style.problems
 import ru.hollowhorizon.hollowengine.client.ui.widgets.*
 import ru.hollowhorizon.hollowengine.client.utils.lang
+import ru.hollowhorizon.hollowengine.common.decals.Decal
 import ru.hollowhorizon.hollowengine.common.models.*
 import ru.hollowhorizon.hollowengine.common.scene.*
 import java.util.UUID
@@ -26,8 +28,10 @@ import java.util.UUID
 internal fun Any.materialSpecOrNull(): MaterialSpec? = when (this) {
     is MaterialInstance -> material
     is Mesh -> (material as? MaterialRef.Inline)?.material
+    is Decal -> (material as? MaterialRef.Inline)?.material
     is ComponentConfig if isType<MaterialInstance>() -> this[MaterialInstance::material.name] as? MaterialSpec
     is ComponentConfig if isType<Mesh>() -> (this[Mesh::material.name] as? MaterialRef.Inline)?.material
+    is ComponentConfig if isType<Decal>() -> (this[Decal::material.name] as? MaterialRef.Inline)?.material
     else -> null
 }
 
@@ -89,22 +93,26 @@ internal object InspectorMaterialField : InspectorWidget {
             runCatching { format.decodeFromJsonElement(MaterialSpec.serializer(), field.value) }.getOrNull()
         } ?: return UnsupportedField(field.label, field.descriptor)
         val defaults = materialDefaults(LocalInspectorSceneOwner.current as? SceneObject, field.componentId)
-        MaterialSpecEditor(field.path, value, defaults, query = field.query) {
-            field.onChange(format.encodeToJsonElement(MaterialSpec.serializer(), it))
+        CompositionLocalProvider(LocalTextureConsumer provides field.componentId) {
+            MaterialSpecEditor(field.path, value, defaults, query = field.query) {
+                field.onChange(format.encodeToJsonElement(MaterialSpec.serializer(), it))
+            }
         }
     }
 }
 
 private fun materialText(key: String) = "hollowengine.gui.material_ref.$key".lang
 
+internal enum class MaterialEditorTarget { MESH, RIBBON, DECAL }
+
 @Composable
 internal fun MaterialSpecEditor(
     id: String, value: MaterialSpec, defaults: MaterialSpec?, prefix: String = "",
     tracks: List<String> = emptyList(), sampled: MaterialSpec? = null, query: String = "",
-    effectSurface: Boolean = false, shaderHint: String? = null,
+    target: MaterialEditorTarget = MaterialEditorTarget.MESH, shaderHint: String? = null,
     edit: (MaterialSpec) -> Unit,
 ) {
-    val core = effectSurface && !ShaderMaterials.isGraph(value.graph)
+    val core = target == MaterialEditorTarget.RIBBON && !ShaderMaterials.isGraph(value.graph)
     val graph = if (!core) ShaderMaterials.read(value.graph) else {
         val declaration = VfxShaderDeclarations.of(value.graph)
         remember(declaration) { declaration?.materialDefinition() }
@@ -122,9 +130,9 @@ internal fun MaterialSpecEditor(
         if (graph?.target != ShaderTarget.SURFACE) {
             Hint(surfaceText(if (graph == null) "missing_graph" else "wrong_graph"))
         } else {
-            val definition = if (core) graph else remember(ShaderMaterials.version, value.graph, defaults, effectSurface) {
+            val definition = if (core) graph else remember(ShaderMaterials.version, value.graph, defaults, target) {
                 val parameters = ShaderMaterials.modelParameters(value.graph, defaults)
-                graph.copy(properties = if (effectSurface) parameters.filterNot {
+                graph.copy(properties = if (target != MaterialEditorTarget.MESH) parameters.filterNot {
                     it.name == ModelProperties.ENVIRONMENT_MAP && graph.property(it.name) == null
                 } else parameters)
             }
@@ -171,8 +179,17 @@ internal fun MaterialSpecEditor(
         }
         val cutoff = graph?.state?.alphaCutoff ?: defaults?.state?.alphaCutoff
         val statePath = if (prefix.isEmpty()) MaterialSpec::state.name else "$prefix.${MaterialSpec::state.name}"
-        ShaderRenderSettings("material-state-$id", value.state, cutoff, preview?.state, statePath, shadows = !effectSurface) {
-            edit(value.copy(state = it))
+        val settings = "material-state-$id"
+        if (target == MaterialEditorTarget.DECAL) {
+            AnimatedField(LocalAnimatedFields.current, "$statePath.${MaterialState::alphaCutoff.name}") {
+                MaterialAlphaCutoff(settings, (preview ?: value).state.alphaCutoff, cutoff) {
+                    edit(value.copy(state = value.state.copy(alphaCutoff = it)))
+                }
+            }
+        } else {
+            ShaderRenderSettings(settings, value.state, cutoff, preview?.state, statePath, shadows = target == MaterialEditorTarget.MESH) {
+                edit(value.copy(state = it))
+            }
         }
     }
 }

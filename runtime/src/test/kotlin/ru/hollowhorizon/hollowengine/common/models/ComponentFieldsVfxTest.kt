@@ -158,24 +158,24 @@ class ComponentFieldsVfxTest {
         assertEquals(2.5f, drivenPlane.material.arguments["Amount"])
         assertEquals(Color(0.9f, 0.2f, 0.3f, 1f), drivenPlane.material.colors["Tint"])
 
-        val decal = Decal()
+        val decal = Decal(material = MaterialRef.Inline(MaterialSpec(colors = mapOf("Tint" to Color.WHITE))), angleLimit = 45f)
         val decalFields = ComponentFields.animatable(decal).associateBy { it.name }
-        assertEquals(ComponentFields.Kind.COLOR, decalFields["color"]?.kind)
-        assertEquals(ComponentFields.Kind.NUMBER, decalFields["opacity"]?.kind)
+        assertEquals(ComponentFields.Kind.COLOR, decalFields["material.material.colors.Tint"]?.kind)
+        assertEquals(ComponentFields.Kind.NUMBER, decalFields["angleLimit"]?.kind)
         val drivenDecal = assertIs<Decal>(
             ComponentFields.drive(
                 decal,
-                "opacity",
+                "material.material.colors.Tint",
                 0f,
                 PropertyAnimationTrack(
                     componentId = id,
-                    property = "opacity",
-                    curves = listOf(TrackCurve(0, keys = listOf(CurveKey(0f, 0.35f, CurveInterpolation.LINEAR)))),
+                    property = "material.material.colors.Tint",
+                    curves = listOf(TrackCurve(3, keys = listOf(CurveKey(0f, 0.35f, CurveInterpolation.LINEAR)))),
                 ),
                 1f,
             )
         )
-        assertEquals(VfxValue.Const(0.35f), drivenDecal.opacity)
+        assertEquals(0.35f, assertIs<MaterialRef.Inline>(drivenDecal.material).material.colors.getValue("Tint").a)
 
         val sound = VfxSoundSpec(volume = VfxValue.Const(1f), pitch = VfxValue.Const(1f))
         val drivenSound = assertIs<VfxSoundSpec>(

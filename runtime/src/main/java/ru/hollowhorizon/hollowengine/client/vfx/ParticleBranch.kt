@@ -10,6 +10,8 @@ import ru.hollowhorizon.hollowengine.client.models.internal.rendering.StaticInst
 import ru.hollowhorizon.hollowengine.client.models.internal.rendering.modelMeshes
 import ru.hollowhorizon.hollowengine.client.render.RenderFrame
 import ru.hollowhorizon.hollowengine.client.utils.math.copyTo
+import ru.hollowhorizon.hollowengine.client.vfx.render.VfxDecalNode
+import ru.hollowhorizon.hollowengine.common.decals.Decal
 import ru.hollowhorizon.hollowengine.common.models.Mesh
 import ru.hollowhorizon.hollowengine.common.scene.LightSource
 import ru.hollowhorizon.hollowengine.common.scene.SceneObject
@@ -50,10 +52,12 @@ internal class ParticleChannels(owner: SceneObject, id: UUID, spec: ParticleAppe
 internal class ParticleBranches {
     val meshes = ArrayList<ParticleBranch>()
     val lights = ArrayList<ParticleLightBranch>()
+    val decals = ArrayList<VfxDecalNode>()
 
     fun rebuild(emitter: VfxEmitter, behaviors: List<VfxBehaviorComponent<*>>) {
         clear()
         val channels = behaviors.filterIsInstance<ParticleChannels>().associateBy { it.owner }
+        val stamps = behaviors.filterIsInstance<VfxDecalNode>().associateBy { it.spec }
         val nodes = ArrayList<SceneObject>()
         fun visit(parent: SceneObject) {
             for (child in parent.physicalChildren) {
@@ -61,11 +65,15 @@ internal class ParticleBranches {
                 nodes.add(child)
                 var path: ParticlePath? = null
                 for ((id, component) in child.components) {
-                    if (component !is Mesh && component !is LightSource) continue
+                    if (component !is Mesh && component !is LightSource && component !is Decal) continue
                     val shared = path ?: ParticlePath(emitter, nodes, channels).also { path = it }
                     when (component) {
                         is Mesh -> meshes += ParticleBranch(shared, component, id)
                         is LightSource -> lights += ParticleLightBranch(shared, component, id)
+                        is Decal -> stamps[component]?.let {
+                            it.path = shared
+                            decals += it
+                        }
                     }
                 }
                 visit(child)
@@ -78,6 +86,7 @@ internal class ParticleBranches {
     fun clear() {
         meshes.clear()
         lights.clear()
+        decals.clear()
     }
 }
 
@@ -106,8 +115,6 @@ internal class ParticleBranch(
         val stream = storage?.acquire(count, base) ?: MeshInstanceStream(count, base)
         storage = stream
         val source = path.source
-        val columns = source?.uvColumns ?: 1
-        val rows = source?.uvRows ?: 1
         path.forEach(base, view) { index, matrix, color, uv ->
             matrix.get(stream.transforms, index * StaticInstance.MATRIX_FLOATS)
             stream.lights[index] = source?.particles?.light?.get(index) ?: light
@@ -116,13 +123,10 @@ internal class ParticleBranch(
             stream.colors[offset + 1] = color.y()
             stream.colors[offset + 2] = color.z()
             stream.colors[offset + 3] = color.w()
-            val cell = (source?.particles?.frame?.get(index)?.toInt() ?: 0).coerceIn(0, columns * rows - 1)
-            val width = uv.z() / columns
-            val height = uv.w() / rows
-            stream.uv[offset] = uv.x() + (cell % columns) * width
-            stream.uv[offset + 1] = uv.y() + (cell / columns) * height
-            stream.uv[offset + 2] = width
-            stream.uv[offset + 3] = height
+            stream.uv[offset] = uv.x()
+            stream.uv[offset + 1] = uv.y()
+            stream.uv[offset + 2] = uv.z()
+            stream.uv[offset + 3] = uv.w()
         }
         return stream
     }
@@ -137,7 +141,10 @@ internal class ParticleBranch(
     }
 }
 
-/** Meshes and lights apply the same animated transforms, facing constraints and appearance channels. */
+internal val Vector4fc.isFullUvWindow: Boolean
+    get() = x() == 0f && y() == 0f && z() == 1f && w() == 1f
+
+/** Meshes, decals and lights share animated transforms, facing constraints and appearance channels. */
 internal class ParticlePath(
     val source: VfxEmitter?,
     nodes: List<SceneObject>,
@@ -150,12 +157,12 @@ internal class ParticlePath(
     fun visible(id: UUID): Boolean = owner.isVisible && owner.componentEnabled(id) &&
             (source == null || isEnabledUpTo(owner, source.owner))
 
-    /** All arguments are borrowed for this call only. The matrix is relative to the simulation space. */
+    /** Borrowed simulation-space matrix and UV window (origin and signed size) including the flipbook cell. */
     fun interface Consumer {
         fun accept(index: Int, matrix: Matrix4fc, color: Vector4fc, uv: Vector4fc)
     }
 
-    fun forEach(base: Matrix4fc, view: Matrix4fc, consumer: Consumer) {
+    fun forEach(base: Matrix4fc, view: Matrix4fc, appearance: VfxParticleLook? = null, consumer: Consumer) {
         val particles = source?.particles
         val uv = Vector4f(0f, 0f, 1f, 1f)
         var oriented = false
@@ -169,6 +176,13 @@ internal class ParticlePath(
             uv.z *= rect.width
             uv.w *= rect.height
         }
+        val columns = source?.uvColumns ?: 1
+        val rows = source?.uvRows ?: 1
+        val animated = columns > 1 || rows > 1
+        val u = uv.x
+        val v = uv.y
+        uv.z /= columns
+        uv.w /= rows
         val facing = if (oriented) Orientation(Matrix4f(view).mul(base)) else null
         val matrix = Matrix4f()
         val color = Vector4f()
@@ -183,6 +197,13 @@ internal class ParticlePath(
             val rot = offset + VfxParticleLook.ROTATION
             val size = offset + VfxParticleLook.SIZE
             for (part in parts) {
+                if (appearance != null && part.node === owner) {
+                    val data = appearance.data
+                    val at = offset + VfxParticleLook.COLOR
+                    matrix.rotateZYX(data[rot + 2] * DEG, data[rot + 1] * DEG, data[rot] * DEG)
+                        .scale(data[size], data[size + 1], data[size + 2])
+                    color.mul(data[at], data[at + 1], data[at + 2], data[at + 3])
+                }
                 val spec = part.spec
                 if (spec == null) {
                     matrix.mul(part.local)
@@ -205,6 +226,11 @@ internal class ParticlePath(
                 matrix.scale(data[size], data[size + 1], data[size + 2])
                 val at = offset + VfxParticleLook.COLOR
                 color.mul(data[at], data[at + 1], data[at + 2], data[at + 3])
+            }
+            if (animated && particles != null) {
+                val cell = particles.frame[index].toInt().coerceIn(0, columns * rows - 1)
+                uv.x = u + (cell % columns) * uv.z
+                uv.y = v + (cell / columns) * uv.w
             }
             consumer.accept(index, matrix, color, uv)
         }

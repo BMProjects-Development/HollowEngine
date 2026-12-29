@@ -2,6 +2,7 @@ package ru.hollowhorizon.hollowengine.client.vfx.render
 
 import org.joml.Matrix4f
 import org.joml.Vector3f
+import org.lwjgl.opengl.GL33.GL_DEPTH_BUFFER_BIT
 import ru.hollowhorizon.hollowengine.client.decals.DecalDraw
 import ru.hollowhorizon.hollowengine.client.decals.DecalGround
 import ru.hollowhorizon.hollowengine.client.render.SceneTextureCopy
@@ -64,6 +65,7 @@ class VfxSkyDraw(val shader: String, val uniforms: VfxUniformValues, val positio
  * Everything the playing effects draw this frame, sorted by how it is drawn.
  */
 class VfxDrawList {
+    internal val modelView = Matrix4f()
     val ribbons = ArrayList<VfxRibbonDraw>()
     val posts = ArrayList<VfxPostDraw>()
     val skies = ArrayList<VfxSkyDraw>()
@@ -83,7 +85,7 @@ class VfxDrawList {
     val readsScene: Boolean get() = requiredSceneMask() != 0
 
     internal fun requiredSceneMask(): Int {
-        var mask = 0
+        var mask = if (decals.isEmpty()) 0 else GL_DEPTH_BUFFER_BIT
         for (ribbon in ribbons) {
             mask = mask or ribbon.sceneMask()
             if (mask == SceneTextureCopy.BOTH) break

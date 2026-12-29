@@ -14,6 +14,7 @@ import ru.hollowhorizon.hollowengine.client.ui.ide.files.scene.registerMaterialE
 import ru.hollowhorizon.hollowengine.client.ui.inspector.withField
 import ru.hollowhorizon.hollowengine.common.scene.Component
 import ru.hollowhorizon.hollowengine.common.scene.ComponentConfig
+import ru.hollowhorizon.hollowengine.common.scene.SpotLight
 import kotlin.reflect.KClass
 
 internal val LocalEntityEditorSession: ProvidableCompositionLocal<EntityEditorSession?> = compositionLocalOf { null }
@@ -59,6 +60,10 @@ object ComponentEditors {
     init {
         registerSurfaceEditors()
         registerMaterialEditors()
+        register(SpotLight::class) {
+            if (current[SpotLight::projection] == null) Fields()
+            else Fields(exclude = setOf(SpotLight::innerAngle.name, SpotLight::outerAngle.name))
+        }
     }
 
     /** A more specific class can override a base editor, including for a sided implementation. */

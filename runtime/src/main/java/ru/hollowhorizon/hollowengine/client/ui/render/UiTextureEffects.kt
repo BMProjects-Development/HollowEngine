@@ -5,6 +5,7 @@ import com.mojang.blaze3d.systems.RenderSystem
 import com.mojang.blaze3d.vertex.*
 import net.minecraft.client.renderer.GameRenderer
 import net.minecraft.resources.ResourceLocation
+import ru.hollowhorizon.hollowengine.client.textures.MaterialBaker
 import org.joml.Matrix4f
 import ru.hollowhorizon.hollowengine.client.ui.UiInsets
 import ru.hollowhorizon.hollowengine.client.ui.UiMatrix4
@@ -128,8 +129,9 @@ internal object UiTextureEffects {
         quads: List<UiTexturedQuad>,
     ) {
         if (quads.isEmpty()) return
-        val textureSize = textureSize(texture)
-        val shaderTextureSize = textureSize ?: (1f to 1f)
+        val physical = textureSize(texture)
+        val textureSize = MaterialBaker.imageSize(texture) ?: physical
+        val shaderTextureSize = physical ?: (1f to 1f)
         RenderSystem.setShaderTexture(0, texture)
         setTextureShader(shaderTextureSize.first, shaderTextureSize.second, alphaMask = quads.any { it.alphaMask })
         val tessellator = Tesselator.getInstance()
@@ -505,7 +507,7 @@ internal object UiTextureEffects {
         flipY: Boolean,
         tint: Color,
     ) {
-        val textureSize = texture?.let(::textureSize) ?: (placement.width to placement.height)
+        val textureSize = texture?.let(::imageSourceSize) ?: (placement.width to placement.height)
         val sourceSize = textureSize.first * abs(placement.u1 - placement.u0) to
                 textureSize.second * abs(placement.v1 - placement.v0)
         val slices =

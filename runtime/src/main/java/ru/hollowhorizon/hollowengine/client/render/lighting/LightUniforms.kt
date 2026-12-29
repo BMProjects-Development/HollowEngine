@@ -19,12 +19,18 @@ internal object LocalLightInputs {
     private val dimensions = uniform<Vector4i>("he_ClusterGrid")
     private val depth = uniform<Vector3f>("he_ClusterDepth")
     private val global = uniform<Vector3i>("he_GlobalLights")
+    private val decalGrid = uniform<Vector4i>("he_DecalGrid")
+    private val decalDepth = uniform<Vector3f>("he_DecalDepth")
+    private val decalRanges = uniform<Vector3i>("he_DecalRanges")
     private val shadowBasis = uniform<Matrix3f>("he_ShadowViewToWorld")
     private val shadowAtlas = ShadowArraySampler("he_ShadowAtlas")
+    private val projectionAtlas = TextureArraySampler("he_ProjectionAtlas")
     private val lights = BufferSampler("he_Lights", 3)
     private val cells = BufferSampler("he_Clusters", 2, BufferSampleType.UINT)
-    val inputs = arrayOf<ShaderInput>(count, projection, dimensions, depth, global, lights, cells, shadowBasis, shadowAtlas)
-    val resources = inputs.toList() + ShaderBinder(::link)
+    val inputs = arrayOf<ShaderInput>(count, projection, dimensions, depth, global, lights, cells, shadowBasis, shadowAtlas, projectionAtlas)
+    val surfaceInputs = inputs + arrayOf(decalGrid, decalDepth, decalRanges)
+    val binder = ShaderBinder(::link)
+    val resources = inputs.toList() + binder
 
     private fun link(bindings: ShaderBindings): Runnable {
         val countLocation = bindings[count]
@@ -35,23 +41,39 @@ internal object LocalLightInputs {
         val lightUnit = bindings.textureUnit(lights)
         val clusterUnit = bindings.textureUnit(cells)
         val shadowUnit = bindings.textureUnit(shadowAtlas)
+        val atlasUnit = bindings.textureUnit(projectionAtlas)
         val basisLocation = bindings[shadowBasis]
+        val surface = decalGrid.name in bindings.activeUniforms
+        val decalLocation = if (surface) bindings[decalGrid] else -1
+        val decalLayers = if (surface) bindings[decalDepth] else -1
+        val decalOffset = if (surface) bindings[decalRanges] else -1
         var uploaded = Long.MIN_VALUE
 
         return Runnable {
             if (LocalShadows.rendering) {
                 glUniform1i(countLocation, 0)
+                if (decalLocation >= 0) glUniform4i(decalLocation, 0, 0, 0, 0)
                 uploaded = Long.MIN_VALUE
                 return@Runnable
             }
             val view = WorldViews.current
             val frame = view.sceneLights
             val buffers = frame?.buffers ?: view.lightBuffers
-            buffers.bind(frame, lightUnit, clusterUnit, shadowUnit, bindings.maxBufferTexels)
+            buffers.bind(frame, lightUnit, clusterUnit, shadowUnit, atlasUnit, bindings.maxBufferTexels)
             val revision = frame?.revision ?: 0L
             if (uploaded == revision) return@Runnable
             glUniform1i(countLocation, buffers.count)
-            if (frame != null && buffers.count > 0) {
+            if (decalLocation >= 0) {
+                val decals = buffers.decals
+                if (frame == null || decals.size == 0) glUniform4i(decalLocation, 0, 0, 0, 0)
+                else {
+                    val grid = decals.grid
+                    glUniform4i(decalLocation, grid.nx, grid.ny, grid.nz, decals.cellOffset)
+                    glUniform3f(decalLayers, grid.zScale, grid.zBias, if (grid.logarithmic) 1f else 0f)
+                    glUniform3i(decalOffset, decals.recordOffset, grid.globalOffset, grid.globalCount)
+                }
+            }
+            if (frame != null && (buffers.count > 0 || buffers.decals.size > 0)) {
                 val grid = buffers.grid
                 glUniform4i(gridLocation, grid.nx, grid.ny, grid.nz, frame.debug.mode)
                 glUniform3f(depthLocation, grid.zScale, grid.zBias, if (grid.logarithmic) 1f else 0f)
@@ -67,6 +89,7 @@ internal object LocalLightInputs {
 }
 
 internal fun ShaderPatchScope.localLights(): Array<ShaderInput> {
-    LocalLightInputs.resources.forEach(::resource)
-    return LocalLightInputs.inputs
+    LocalLightInputs.surfaceInputs.forEach(::resource)
+    resource(LocalLightInputs.binder)
+    return LocalLightInputs.surfaceInputs
 }

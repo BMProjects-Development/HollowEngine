@@ -16,6 +16,7 @@ import ru.hollowhorizon.hollowengine.client.utils.lang
 import ru.hollowhorizon.hollowengine.common.animation.*
 import ru.hollowhorizon.hollowengine.common.models.ComponentFields
 import ru.hollowhorizon.hollowengine.common.models.MaterialSpec
+import ru.hollowhorizon.hollowengine.common.decals.Decal
 import ru.hollowhorizon.hollowengine.common.models.Mesh
 import ru.hollowhorizon.hollowengine.common.scene.*
 import ru.hollowhorizon.hollowengine.common.vfx.*
@@ -130,7 +131,7 @@ private fun Any.driverLabels(): Map<String, String> {
         is ComponentConfig if isType<VfxRibbonSpec>() -> this[VfxRibbonSpec::material.name] as? MaterialSpec
         else -> materialSpecOrNull()
     } ?: return emptyMap()
-    val prefix = if (hasComponentType<Mesh>()) "material.material" else "material"
+    val prefix = if (hasComponentType<Mesh>() || hasComponentType<Decal>()) "material.material" else "material"
     val values = material.editorValues()
     return buildMap {
         for (parameter in ShaderMaterials.modelParameters(material.graph, null)) {

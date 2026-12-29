@@ -7,12 +7,17 @@ import net.minecraft.world.phys.Vec3
 import net.minecraft.world.phys.shapes.CollisionContext
 import org.joml.Matrix4f
 import org.joml.Vector3f
+import org.joml.Vector4fc
 import ru.hollowhorizon.hollowengine.client.textures.SceneTextures
 import ru.hollowhorizon.hollowengine.common.decals.Decal
 import ru.hollowhorizon.hollowengine.common.scene.SceneObject
+import kotlin.math.abs
 
 /** How big a decal is as it is drawn: its own sizes, with the picture's proportions and the reach to a surface filled in. */
-class DecalExtent(val width: Float, val length: Float, val reach: Float)
+class DecalExtent(val width: Float, val length: Float, val reach: Float) {
+    val isValid: Boolean
+        get() = width.isFinite() && width > 0f && length.isFinite() && length > 0f && reach.isFinite() && reach > 0f
+}
 
 /**
  * Where a decal that reaches the surface below finds it: the surface along a ray, in the space the decal is placed
@@ -28,7 +33,7 @@ interface DecalGround {
     /** The level the camera is in, placements being camera-relative from [camera]. */
     class World(val camera: Vec3) : DecalGround {
         override fun distance(origin: Vector3f, direction: Vector3f): Float? {
-            val level = Minecraft.getInstance().level ?: return null
+            val level = Minecraft.getInstance()?.level ?: return null
             val from = camera.add(origin.x.toDouble(), origin.y.toDouble(), origin.z.toDouble())
             val to = from.add(direction.x * SEARCH.toDouble(), direction.y * SEARCH.toDouble(), direction.z * SEARCH.toDouble())
             val hit = level.clip(ClipContext(from, to, ClipContext.Block.VISUAL, ClipContext.Fluid.NONE, CollisionContext.empty()))
@@ -72,9 +77,13 @@ object DecalExtents {
 
     internal fun length(owner: SceneObject, spec: Decal): Float {
         spec.length?.let { return it }
-        val (w, h) = SceneTextures.size(owner, spec.texture) ?: return spec.width
+        val (w, h) = SceneTextures.size(owner, spec.material) ?: return spec.width
         return if (w > 0 && h > 0) spec.width * h / w else spec.width
     }
+
+    /** A flipbook cell can have a different aspect ratio than its sheet. */
+    internal fun cellLength(spec: Decal, length: Float, uv: Vector4fc?): Float =
+        if (spec.length == null && uv != null) length * abs(uv.w() / uv.z()) else length
 
     /** Length and reach are measured in the decal's local space. */
     fun of(owner: SceneObject, spec: Decal, placement: Matrix4f, ground: DecalGround?): DecalExtent =
@@ -82,33 +91,27 @@ object DecalExtents {
 
     internal fun of(spec: Decal, placement: Matrix4f, ground: DecalGround?, length: Float): DecalExtent {
         val width = spec.width
-        val reach = spec.reach ?: autoReach(spec, placement, DecalExtent(width, length, DecalGround.SEARCH), ground)
+        val reach = spec.reach ?: autoReach(placement, width, length, ground)
         return DecalExtent(width, length, reach)
     }
 
-    /**
-     * How deep the decal reaches to lie on every surface it is cast at: rays across its source face, straight down for a
-     * box and through the cone for a projector, the deepest surface any of them meets setting it, measured down the
-     * axis, and a little past it for steps.
-     */
-    private fun autoReach(spec: Decal, placement: Matrix4f, search: DecalExtent, ground: DecalGround?): Float {
+    /** Parallel rays start on the source face. Their distances are already measured along the projection axis. */
+    private fun autoReach(placement: Matrix4f, width: Float, length: Float, ground: DecalGround?): Float {
+        if (!width.isFinite() || width <= 0f || !length.isFinite() || length <= 0f || !placement.isFinite) return 0f
         val down = placement.transformDirection(Vector3f(0f, -1f, 0f))
         val scale = down.length()
         if (scale <= 1e-6f) return FALLBACK_REACH
         down.div(scale)
         val origin = placement.getTranslation(Vector3f())
         val blocks = ground?.unitsPerBlock(origin, down) ?: return FALLBACK_REACH / scale
-        val cube = Matrix4f(placement).mul(DecalShapes.unitCube(spec, search))
-
+        val start = Vector3f()
         var deepest = -1f
         for (column in 0 until RAYS) for (row in 0 until RAYS) {
-            val x = column * 2f / (RAYS - 1) - 1f
-            val y = row * 2f / (RAYS - 1) - 1f
-            val near = cube.transformProject(Vector3f(x, y, -1f))
-            val direction = cube.transformProject(Vector3f(x, y, 1f)).sub(near).normalize()
-            val distance = ground.distance(near, direction) ?: continue
-            val hit = Vector3f(direction).mul(distance).add(near)
-            deepest = maxOf(deepest, Vector3f(hit).sub(origin).dot(down))
+            val x = column.toFloat() / (RAYS - 1) - 0.5f
+            val z = row.toFloat() / (RAYS - 1) - 0.5f
+            placement.transformPosition(start.set(x * width, 0f, z * length))
+            val distance = ground.distance(start, down) ?: continue
+            deepest = maxOf(deepest, distance)
         }
         if (deepest < 0f) return FALLBACK_REACH * blocks / scale
         return (deepest + DecalGround.PAST_SURFACE * blocks) / scale

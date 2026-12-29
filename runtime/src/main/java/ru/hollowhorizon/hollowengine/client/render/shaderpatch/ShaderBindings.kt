@@ -2,6 +2,32 @@ package ru.hollowhorizon.hollowengine.client.render.shaderpatch
 
 import org.lwjgl.opengl.GL33.*
 import org.lwjgl.system.MemoryStack
+import ru.hollowhorizon.hollowengine.bridge.client.ShaderBindingHolder
+
+/** Unwind scoped state on rebind and on failed setup, even if the host never reaches clear(). */
+internal fun combineShaderUpdates(updates: List<Runnable>): Runnable? {
+    if (updates.isEmpty()) return null
+    if (updates.none { it is ShaderBindingHolder.Scoped }) {
+        return updates.singleOrNull() ?: Runnable { for (index in updates.indices) updates[index].run() }
+    }
+    return object : ShaderBindingHolder.Scoped {
+        private var bound = 0
+
+        override fun run() {
+            release()
+            try {
+                while (bound < updates.size) updates[bound++].run()
+            } catch (failure: Throwable) {
+                release()
+                throw failure
+            }
+        }
+
+        override fun release() {
+            while (bound > 0) (updates[--bound] as? ShaderBindingHolder.Scoped)?.release()
+        }
+    }
+}
 
 internal fun requireLinkedProgram(program: Int) {
     check(glGetProgrami(program, GL_LINK_STATUS) == GL_TRUE) {
@@ -55,11 +81,7 @@ class ShaderBindings private constructor(
         for (resource in resources) {
             if (resource is ShaderBinder) resource.link(this)?.let(updates::add)
         }
-        return when (updates.size) {
-            0 -> null
-            1 -> updates.first()
-            else -> Runnable { for (index in updates.indices) updates[index].run() }
-        }
+        return combineShaderUpdates(updates)
     }
 
     companion object {

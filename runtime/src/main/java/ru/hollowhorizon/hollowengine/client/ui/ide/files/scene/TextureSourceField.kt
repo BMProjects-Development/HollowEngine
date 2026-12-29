@@ -14,14 +14,15 @@ import ru.hollowhorizon.hollowengine.common.textures.declaredTextureOutputs
 import ru.hollowhorizon.hollowengine.common.ui.scene.*
 import java.util.UUID
 
-internal fun SceneObject.samplerSources(root: SceneObject): List<TextureSource.Output> = buildList {
+internal val LocalTextureConsumer = compositionLocalOf<UUID?> { null }
+
+internal fun SceneObject.samplerSources(root: SceneObject, consumer: UUID? = null): List<TextureSource.Output> = buildList {
     fun visit(candidate: SceneObject) {
         for ((id, component) in candidate.components) {
             val outputs = component.declaredTextureOutputs()
             if (outputs.isEmpty()) continue
-            if (component.hasComponentType<UiSurface>() && SurfaceImages.cycle(this@samplerSources,
-                    listOf(targetAddressOf(candidate))) != null) continue
             val target = ComponentAddress(addressOf(candidate), id)
+            if (SurfaceImages.problem(this@samplerSources, TextureSource.Output(target, outputs.first()), consumer) != null) continue
             for (output in outputs.sorted()) add(TextureSource.Output(target, output))
         }
         candidate.children.forEach(::visit)
@@ -122,6 +123,7 @@ private fun TextureSourcePicker(
     var open by remember(id) { mutableStateOf(false) }
     val output = source as? TextureSource.Output
     val search = surfaceText("texture_search")
+    val consumer = LocalTextureConsumer.current
     fun SceneAddress.label() = path.joinToString("/").ifBlank { node?.resolveAddress(this)?.name ?: root?.name.orEmpty() }
     fun TextureSource.Output.component() = node?.let { target.resolveComponent(it) }
         ?.takeIf { this.output in it.declaredTextureOutputs() }
@@ -143,7 +145,7 @@ private fun TextureSourcePicker(
             if (!asset) set(TextureSource.Asset(""))
         })
         if (root == null || node == null) return@buildList
-        val choices = node.samplerSources(root)
+        val choices = node.samplerSources(root, consumer)
         for (choice in choices) {
             val active = choice == output || legacy != null && choice.target.node == legacy
             val name = choice.title(choice.component())

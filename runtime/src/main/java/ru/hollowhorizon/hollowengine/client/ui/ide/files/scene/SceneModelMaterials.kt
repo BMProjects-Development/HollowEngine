@@ -27,15 +27,9 @@ internal fun ComponentEditors.registerMaterialEditors() {
         val ref = current[Mesh::material]
         fun select(next: MaterialRef) = change(current.with(Mesh::material, next), null)
         FieldLabel("hollowengine.gui.material_ref.material".lang, null)
-        ReferencePicker(ref, ::select)
-        when (ref) {
-            is MaterialRef.Resource -> GraphPicker(id.toString(), ref.id, ShaderTarget.SURFACE) {
-                change(current.with(Mesh::material, MaterialRef.Resource(it)))
-            }
-            is MaterialRef.Inline -> SurfaceFields(ref.material, "material.material") {
-                change(current.with(Mesh::material, MaterialRef.Inline(it)))
-            }
-            else -> Unit
+        MaterialReferencePicker(id.toString(), node, state.root, ref, ::select)
+        if (ref is MaterialRef.Inline) SurfaceFields(ref.material, "material.material") {
+            change(current.with(Mesh::material, MaterialRef.Inline(it)))
         }
     }
 }
@@ -59,13 +53,15 @@ internal fun SceneObject.materialTargets(root: SceneObject): List<ComponentAddre
 }
 
 @Composable
-private fun SceneComponentScope<Mesh>.ReferencePicker(ref: MaterialRef, select: (MaterialRef) -> Unit) {
+internal fun MaterialReferencePicker(
+    id: String, node: SceneObject?, root: SceneObject?, ref: MaterialRef, select: (MaterialRef) -> Unit,
+) {
     var open by remember(id) { mutableStateOf(false) }
     fun title(value: MaterialRef) = when (value) {
         MaterialRef.Default -> "hollowengine.gui.material_ref.default".lang
         is MaterialRef.Inline -> "hollowengine.gui.material_ref.inline".lang
         is MaterialRef.Resource -> "hollowengine.gui.material_ref.resource".lang
-        is MaterialRef.Instance -> value.target.label(node)
+        is MaterialRef.Instance -> node?.let { value.target.label(it) } ?: surfaceText("missing_target")
     }
     val items = if (!open) emptyList() else buildList {
         fun choice(value: MaterialRef, selected: Boolean, label: String = title(value)) {
@@ -79,7 +75,8 @@ private fun SceneComponentScope<Mesh>.ReferencePicker(ref: MaterialRef, select: 
         }
         choice(MaterialRef.Resource(graph), ref is MaterialRef.Resource)
         choice(MaterialRef.Inline(MaterialSpec(graph)), ref is MaterialRef.Inline)
-        val names = node.materialTargets(state.root).associateWith { it.label(node) }
+        if (node == null || root == null) return@buildList
+        val names = node.materialTargets(root).associateWith { it.label(node) }
         val count = names.values.groupingBy { it }.eachCount()
         for ((target, name) in names) {
             val value = MaterialRef.Instance(target)
@@ -88,6 +85,7 @@ private fun SceneComponentScope<Mesh>.ReferencePicker(ref: MaterialRef, select: 
         }
     }
     UiDropdown("material-ref-$id", title(ref), open, { open = it }, items, tags = listOf("texture-source"))
+    if (ref is MaterialRef.Resource) GraphPicker(id, ref.id, ShaderTarget.SURFACE) { select(MaterialRef.Resource(it)) }
 }
 
 /** Only the editor rows are shared with UI effects. Model state stays in the scene component. */

@@ -99,7 +99,7 @@ internal fun sceneComponentInspector(
                     RenderSystem.recordRenderCall { previous.close() }
                 }
             }
-            val underEmitter = (owner as? SceneObject)?.parent?.let { it.hasType<VfxEmitterSpec>() } == true
+            val underEmitter = (owner as? SceneObject)?.isTemplate == true
             val editing = remember(key, owner, history, change) {
                 SceneVfxNodeEditing(key, owner as? SceneObject, history, change)
             }

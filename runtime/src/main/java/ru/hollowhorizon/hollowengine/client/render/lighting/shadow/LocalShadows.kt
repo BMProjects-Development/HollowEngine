@@ -1,9 +1,7 @@
 package ru.hollowhorizon.hollowengine.client.render.lighting.shadow
 
-import com.mojang.blaze3d.platform.GlStateManager
 import net.minecraft.client.Minecraft
 import net.minecraft.client.multiplayer.ClientLevel
-import org.lwjgl.opengl.GL
 import org.lwjgl.opengl.GL33.*
 import ru.hollowhorizon.hollowengine.bridge.client.TerrainSectionEvents
 import ru.hollowhorizon.hollowengine.client.handlers.TickHandler
@@ -92,8 +90,6 @@ internal class ShadowSet : AutoCloseable {
     private var terrainFaces = 0
     private var dynamicFaces = 0
     private var sections = 0
-    private var saved = IntArray(0)
-    private var savedCount = 0
     private var registered = false
     var statistics = EMPTY
         private set
@@ -194,36 +190,7 @@ internal class ShadowSet : AutoCloseable {
             sections, atlas.bytes, System.nanoTime() - start)
     }
 
-    /** The host may leave a sampler object on a free unit, overriding depth comparison. */
-    fun bind(unit: Int, count: Int) {
-        if (count == 0 || LocalShadows.rendering) return
-        val samplers = GL.getCapabilities().let { it.OpenGL33 || it.GL_ARB_sampler_objects }
-        glActiveTexture(GL_TEXTURE0 + unit)
-        var known = false
-        for (i in 0 until savedCount step 3) if (saved[i] == unit) known = true
-        if (!known) {
-            if (savedCount + 3 > saved.size) saved = saved.copyOf(maxOf(12, saved.size * 2))
-            saved[savedCount++] = unit
-            saved[savedCount++] = glGetInteger(GL_TEXTURE_BINDING_2D_ARRAY)
-            saved[savedCount++] = if (samplers) glGetInteger(GL_SAMPLER_BINDING) else 0
-        }
-        if (samplers) glBindSampler(unit, 0)
-        glBindTexture(GL_TEXTURE_2D_ARRAY, atlas.texture)
-    }
-
-    fun restore() {
-        if (savedCount == 0) return
-        for (i in 0 until savedCount step 3) {
-            val unit = saved[i]
-            glActiveTexture(GL_TEXTURE0 + unit)
-            if (glGetInteger(GL_TEXTURE_BINDING_2D_ARRAY) == atlas.texture) {
-                glBindTexture(GL_TEXTURE_2D_ARRAY, saved[i + 1])
-                if (saved[i + 2] != 0 && glGetInteger(GL_SAMPLER_BINDING) == 0) glBindSampler(unit, saved[i + 2])
-            }
-        }
-        savedCount = 0
-        glActiveTexture(GlStateManager._getActiveTexture())
-    }
+    val texture get() = if (LocalShadows.rendering) 0 else atlas.texture
 
     override fun close() {
         storage.forget()
@@ -234,7 +201,6 @@ internal class ShadowSet : AutoCloseable {
         if (!registered) return
         registered = false
         LocalShadows.unregister(this)
-        restore()
         cache.clear()
         atlas.close()
         scheduler.clear()

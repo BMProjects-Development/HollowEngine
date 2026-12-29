@@ -6,6 +6,7 @@ import io.github.douira.glsl_transformer.ast.node.declaration.*
 import io.github.douira.glsl_transformer.ast.node.external_declaration.DeclarationExternalDeclaration
 import io.github.douira.glsl_transformer.ast.node.external_declaration.ExtensionDirective
 import io.github.douira.glsl_transformer.ast.node.external_declaration.FunctionDefinition
+import io.github.douira.glsl_transformer.ast.node.type.qualifier.StorageQualifier
 import io.github.douira.glsl_transformer.ast.node.type.struct.StructSpecifier
 import io.github.douira.glsl_transformer.ast.print.ASTPrinter
 
@@ -30,6 +31,20 @@ class GlslStage private constructor(edits: GlslEdits) : GlslScope(edits, edits.u
         val declaration = (it as? DeclarationExternalDeclaration)?.declaration as? TypeAndInitDeclaration
         declaration != null && declaration.members.any { member -> member.name.name == name } &&
                 ASTPrinter.printCompact(declaration.type.typeSpecifier) == type
+    }
+
+    /** Extra fragment targets are safe only for hosts with a single, non-array output. */
+    internal fun hasSingleOutput(name: String): Boolean {
+        val outputs = edits.unit.children.filterIsInstance<DeclarationExternalDeclaration>().mapNotNull {
+            val declaration = it.declaration as? TypeAndInitDeclaration ?: return@mapNotNull null
+            declaration.takeIf { value ->
+                value.type.typeQualifier?.parts?.any { part ->
+                    part is StorageQualifier && part.storageType == StorageQualifier.StorageType.OUT
+                } == true
+            }
+        }
+        val output = outputs.singleOrNull()?.members?.singleOrNull() ?: return false
+        return output.name.name == name && output.arraySpecifier == null
     }
 
     fun declare(

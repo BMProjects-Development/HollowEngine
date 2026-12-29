@@ -28,7 +28,20 @@ internal fun GlslStage.modelRadiance(light: GlslCall, mappedNormal: String, unli
         diffuse.replace("vec3(0.0)")
         diffuse.arguments.first()
     }
-    if (unlit) return emission
+    val decals = function("main").calls("he_Decals").singleOrNull()
+    if (unlit) {
+        decals?.replace("he_NoDecals()")
+        return emission
+    }
+    if (decals != null) {
+        light.before("""
+            he_Surface.baseColor = he_DecalLitBase(he_Layers, he_Surface.baseColor);
+            vec2 he_Changes = he_DecalSurface(he_Layers, vec2(he_Surface.roughness, he_Surface.metallic));
+            he_Surface.roughness = he_Changes.x;
+            he_Surface.metallic = he_Changes.y;
+            he_Surface.emission *= 1.0 - he_Layers.base.a;
+        """.trimIndent())
+    }
     if (receiver.referenceName == RECEIVER_POSITION) {
         require(hasDeclaration("vec3", RECEIVER_POSITION))
     } else {
@@ -37,8 +50,9 @@ internal fun GlslStage.modelRadiance(light: GlslCall, mappedNormal: String, unli
     val receiverPosition = receiver.source
     require(hasDeclaration("int", LIGHT_COUNT))
     function("he_ShadowReceiver", listOf("vec3", "vec3"))
-    function("he_LightRadiance", listOf("int", "vec3", "vec3", "vec3", "vec3", "float"))
+    function("he_LightRadiance", listOf("int", "vec3", "vec3", "HeLightReceiver", "vec3", "float"))
     declare(if (highlights) Principled.surfaceBrdf else Principled.brdf, GlslPlacement.BEFORE_MAIN)
     declare(shaderSource("lighting/local_brdf.glsl"), GlslPlacement.BEFORE_MAIN)
-    return "$emission + he_LocalBrdf(he_Surface, $mappedNormal, -viewPos, $receiverPosition)"
+    val brdf = "he_LocalBrdf(he_Surface, $mappedNormal, -viewPos, $receiverPosition)"
+    return if (decals == null) "$emission + $brdf" else "$emission + $brdf * (1.0 - he_Layers.unlit)"
 }

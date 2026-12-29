@@ -2,6 +2,7 @@ package ru.hollowhorizon.hollowengine.client.ui.scene
 
 import net.minecraft.resources.ResourceLocation
 import ru.hollowhorizon.hollowengine.client.shadergraph.ShaderMaterials
+import ru.hollowhorizon.hollowengine.client.textures.SceneTextures
 import ru.hollowhorizon.hollowengine.client.ui.HollowUiFrame
 import ru.hollowhorizon.hollowengine.client.ui.UiNode
 import ru.hollowhorizon.hollowengine.client.ui.ide.preview.SceneCameraImages
@@ -10,8 +11,10 @@ import ru.hollowhorizon.hollowengine.client.ui.layout.intersect
 import ru.hollowhorizon.hollowengine.client.ui.layout.shownRect
 import ru.hollowhorizon.hollowengine.client.ui.style.opacity
 import ru.hollowhorizon.hollowengine.common.scene.SceneCamera
+import ru.hollowhorizon.hollowengine.common.scene.SceneObject
 import ru.hollowhorizon.hollowengine.common.scene.spatialScope
 import ru.hollowhorizon.hollowengine.common.textures.TextureContext
+import ru.hollowhorizon.hollowengine.common.textures.TextureSource
 import ru.hollowhorizon.hollowengine.common.ui.scene.SurfaceResolution
 import kotlin.math.roundToInt
 
@@ -30,15 +33,10 @@ internal sealed interface CameraConsumer {
     class Material(val path: String) : CameraConsumer
 }
 
-/** Only render-thread consumers measure camera outputs or resolve their GL textures. */
-internal class CameraImageRequest(
-    private val camera: SceneCamera?, private val nodeId: String, private val contentId: String,
-    private val editor: Boolean, private val context: TextureContext,
-    private val consumer: CameraConsumer,
+/** Measurements are taken from the frame being drawn, after layout and clipping. */
+internal abstract class SizedImageRequest(
+    private val nodeId: String, private val contentId: String,
 ) : () -> ResourceLocation? {
-    private var prepared = false
-    private var visible = false
-
     data class Output(val bounds: UiRect, val visible: Boolean) {
         /** Fit the full UI into the physical target independently of the editor's visible window. */
         fun pixelSize(viewport: UiRect, width: Int, height: Int): SurfaceResolution? {
@@ -64,7 +62,30 @@ internal class CameraImageRequest(
         return Output(size, widget.hasVisibleOpacity())
     }
 
-    fun prepare(frame: HollowUiFrame, width: Int, height: Int, beforeWorld: Boolean) {
+    abstract fun prepare(frame: HollowUiFrame, width: Int, height: Int, beforeWorld: Boolean)
+}
+
+internal class MaterialImageRequest(
+    private val node: SceneObject, private val source: TextureSource.Output, nodeId: String, contentId: String,
+) : SizedImageRequest(nodeId, contentId) {
+    private var size: SurfaceResolution? = null
+
+    override fun prepare(frame: HollowUiFrame, width: Int, height: Int, beforeWorld: Boolean) {
+        size = output(frame)?.takeIf { it.visible }?.pixelSize(frame.layout[frame.root].rect, width, height)
+    }
+
+    override fun invoke() = size?.let { SceneTextures.resolve(node, source, it.width, it.height) }
+}
+
+internal class CameraImageRequest(
+    private val camera: SceneCamera?, nodeId: String, contentId: String,
+    private val editor: Boolean, private val context: TextureContext,
+    private val consumer: CameraConsumer,
+) : SizedImageRequest(nodeId, contentId) {
+    private var prepared = false
+    private var visible = false
+
+    override fun prepare(frame: HollowUiFrame, width: Int, height: Int, beforeWorld: Boolean) {
         if (prepared && !beforeWorld) return
         prepared = beforeWorld
         val output = output(frame)
@@ -116,5 +137,5 @@ fun HollowUiFrame.cameraPresentation(): CameraPresentation {
 
 /** A playback host can request the current frame before the world's camera passes start. */
 fun HollowUiFrame.prepareCameraImages(width: Int, height: Int, beforeWorld: Boolean = true) {
-    for (request in textureRequests.values) if (request is CameraImageRequest) request.prepare(this, width, height, beforeWorld)
+    for (request in textureRequests.values) if (request is SizedImageRequest) request.prepare(this, width, height, beforeWorld)
 }

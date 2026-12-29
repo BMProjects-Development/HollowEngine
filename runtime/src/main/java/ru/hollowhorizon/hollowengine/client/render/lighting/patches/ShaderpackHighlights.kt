@@ -30,7 +30,7 @@ internal val packHighlights = shaderPatch(
         stage.declare(shaderSource("lighting/pack_lighting.glsl"), GlslPlacement.BEFORE_MAIN)
         inputs.call.before(
             "$PACK_DIFFUSE = $PACK_LIGHTING($position, ${inputs.normal}, ${inputs.roughness}, " +
-                "${inputs.reflectance}, ${inputs.strength}, $PACK_SPECULAR);"
+                "${inputs.reflectance}, (${inputs.strength}) * (1.0 - he_Layers.unlit), $PACK_SPECULAR);"
         )
         site.contribute(PACK_DIFFUSE)
     }

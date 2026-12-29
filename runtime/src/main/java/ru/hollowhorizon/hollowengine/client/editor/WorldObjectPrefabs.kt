@@ -6,6 +6,8 @@ import org.joml.Quaternionf
 import org.joml.Vector3f
 import ru.hollowhorizon.hollowengine.common.decals.Decal
 import ru.hollowhorizon.hollowengine.common.media.VideoPlayerComponent
+import ru.hollowhorizon.hollowengine.common.models.MaterialRef
+import ru.hollowhorizon.hollowengine.common.models.MaterialSpec
 import ru.hollowhorizon.hollowengine.common.scene.Scene
 import ru.hollowhorizon.hollowengine.common.scene.SceneContext
 import ru.hollowhorizon.hollowengine.common.scene.SceneObject
@@ -29,7 +31,8 @@ internal fun projectedAssetPrefab(asset: String, face: Direction): ScenePrefab =
             attach(player)
             textureSource(player)
         } else TextureSource.Asset(asset)
-        attach(Decal(texture = texture))
+        val material = MaterialSpec(textures = mapOf(MaterialSpec.ALBEDO to texture))
+        attach(Decal(material = MaterialRef.Inline(material)))
     }
 }
 

@@ -1,7 +1,6 @@
 package ru.hollowhorizon.hollowengine.client.render.lighting
 
 import com.mojang.blaze3d.platform.GlStateManager
-import org.joml.Vector3f
 import org.lwjgl.BufferUtils
 import org.lwjgl.opengl.GL33.*
 import org.lwjgl.opengl.GL44.GL_TEXTURE_BUFFER_BINDING
@@ -9,7 +8,8 @@ import ru.hollowhorizon.hollowengine.HollowEngine
 import ru.hollowhorizon.hollowengine.client.models.internal.utils.VboWrapper
 import ru.hollowhorizon.hollowengine.client.render.FrameStorage
 import ru.hollowhorizon.hollowengine.client.render.cluster.ClusterGrid
-import ru.hollowhorizon.hollowengine.client.render.lighting.shadow.ShadowRecords
+import ru.hollowhorizon.hollowengine.client.render.decals.DecalRecords
+import ru.hollowhorizon.hollowengine.client.render.decals.ProjectionAtlas
 import ru.hollowhorizon.hollowengine.client.render.lighting.shadow.ShadowSet
 
 enum class ClusterDebug(internal val mode: Int) { OFF(0), DENSITY(1), COVERAGE(2), CELLS(3) }
@@ -22,20 +22,23 @@ data class ClusterStatistics(
     val references: Long = 0, val global: Int = 0, val peak: Int = 0,
     val bytes: Int = 0,
     val collectNanos: Long = 0, val buildNanos: Long = 0, val uploadNanos: Long = 0,
+    val decals: Int = 0, val atlasBytes: Long = 0, val atlasCopies: Int = 0,
 )
 
 /** One view owns the two backing textures. Programs own only their assigned texture units. */
 internal class ClusteredLightBuffers : AutoCloseable {
     val shadows = ShadowSet()
-    private val records = ShadowRecords()
-    val shadowCount get() = records.count
+    val atlas = ProjectionAtlas()
+    private val arrays = ArrayTextureBindings()
+    val decals = DecalRecords()
+    private val records = LightRecords()
+    val shadowCount get() = records.shadowCount
     val pool = ArrayList<SceneLight>()
     var grid = ClusterGrid()
         private set
     private val lights = TextureBuffer(GL_RGBA32F)
     private val cells = TextureBuffer(GL_R32UI)
     private var packed = BufferUtils.createFloatBuffer(0)
-    private val vector = Vector3f()
     private val viewport = IntArray(4)
     private val storage = FrameStorage.Entry(::release)
     private var child: ClusteredLightBuffers? = null
@@ -53,7 +56,7 @@ internal class ClusteredLightBuffers : AutoCloseable {
 
     fun begin(frame: SceneLightFrame) {
         frameLights = frame.lights
-        statistics = ClusterStatistics(frame.revision, frame.lights.size, collectNanos = frame.collectionNanos)
+        statistics = ClusterStatistics(frame.revision, frame.lights.size, collectNanos = frame.collectionNanos, atlasBytes = atlas.bytes)
     }
 
     /** A view can use different free units in each program. Save each binding only on first use. */
@@ -66,9 +69,9 @@ internal class ClusteredLightBuffers : AutoCloseable {
     }
 
     fun restore() {
-        for (i in frameLights.indices) frameLights[i].shadow = null
+        for (i in frameLights.indices) frameLights[i].clearFrame()
         frameLights = emptyList()
-        shadows.restore()
+        arrays.restore()
         if (slots == 0) return
         val active = glGetInteger(GL_ACTIVE_TEXTURE)
         try {
@@ -85,19 +88,22 @@ internal class ClusteredLightBuffers : AutoCloseable {
         }
     }
 
-    fun bind(frame: SceneLightFrame?, lightUnit: Int, clusterUnit: Int, shadowUnit: Int, limit: Int) {
+    fun bind(frame: SceneLightFrame?, lightUnit: Int, clusterUnit: Int, shadowUnit: Int, atlasUnit: Int, limit: Int) {
         try {
             val current = frame?.revision ?: 0L
             if (revision != current) {
                 val visible = frame?.lights?.size ?: 0
-                count = minOf(visible, limit / TEXELS_PER_LIGHT)
+                val ordered = records.order(frame?.lights.orEmpty(), limit)
+                count = ordered.size
                 if (visible > count && !overflow) {
                     HollowEngine.LOGGER.warn("Light buffer hardware limit reached. Displaying {} of {} lights", count, visible)
                 }
                 overflow = visible > count
-                if (frame != null && count > 0) {
+                atlas.begin()
+                decals.clear()
+                if (frame != null && (count > 0 || frame.decals.isNotEmpty())) {
                     storage.touch()
-                    upload(frame, limit)
+                    upload(frame, limit, ordered)
                 } else {
                     records.clear()
                     if (!lights.ready) initializeEmpty()
@@ -108,7 +114,8 @@ internal class ClusteredLightBuffers : AutoCloseable {
             lights.bind()
             activate(clusterUnit)
             cells.bind()
-            shadows.bind(shadowUnit, shadowCount)
+            if (shadowCount > 0) arrays.bind(shadowUnit, shadows.texture)
+            arrays.bind(atlasUnit, atlas.activeTexture)
         } finally {
             glActiveTexture(GlStateManager._getActiveTexture())
         }
@@ -124,18 +131,20 @@ internal class ClusteredLightBuffers : AutoCloseable {
         }
     }
 
-    private fun upload(frame: SceneLightFrame, limit: Int) {
+    private fun upload(frame: SceneLightFrame, limit: Int, visible: List<SceneLight>) {
         val start = System.nanoTime()
         glGetIntegerv(GL_VIEWPORT, viewport)
-        val source = if (count < frame.lights.size) frame.lights.subList(0, count) else frame.lights
-        val visible = records.order(source, limit - count * TEXELS_PER_LIGHT)
         grid.build(frame.projection, viewport[2], viewport[3], frame.viewMatrix, visible, limit)
         pack(visible, frame)
-        val table = grid.buffer
+        decals.prepare(frame, viewport[2], viewport[3], limit, packed, grid.buffer)
+        atlas.finish()
+        val data = decals.dataWithLights(packed)
+        val table = decals.cellsWithLights(grid.buffer)
         val built = System.nanoTime()
         val previous = glGetInteger(GL_TEXTURE_BUFFER_BINDING)
         try {
-            lights.buffer.uploadData(packed, GL_STREAM_DRAW)
+            if (data.hasRemaining()) lights.buffer.uploadData(data, GL_STREAM_DRAW)
+            else if (!lights.ready) lights.buffer.allocate(16L, GL_STREAM_DRAW)
             cells.buffer.uploadData(table, GL_STREAM_DRAW)
         } finally {
             glBindBuffer(GL_TEXTURE_BUFFER, previous)
@@ -143,31 +152,26 @@ internal class ClusteredLightBuffers : AutoCloseable {
         statistics = ClusterStatistics(
             frame.revision, frame.lights.size, count, grid.nx, grid.ny, grid.nz,
             grid.localReferences, grid.globalCount, grid.peakCount,
-            packed.remaining() * Float.SIZE_BYTES + table.remaining() * Int.SIZE_BYTES,
+            data.remaining() * Float.SIZE_BYTES + table.remaining() * Int.SIZE_BYTES,
             frame.collectionNanos, built - start, System.nanoTime() - built,
+            decals.size, atlas.bytes, atlas.copies,
         )
     }
 
     private fun pack(data: List<SceneLight>, frame: SceneLightFrame) {
-        val view = frame.viewMatrix
-        val needed = (data.size * TEXELS_PER_LIGHT + shadowCount * ShadowRecords.STRIDE) * 4
+        val needed = records.floatCount
         if (packed.capacity() < needed) packed = BufferUtils.createFloatBuffer(maxOf(needed, packed.capacity() * 2))
         packed.clear()
-        for (i in data.indices) {
-            val source = data[i]
-            val pos = view.transformPosition(source.position, vector)
-            packed.put(pos.x).put(pos.y).put(pos.z).put(source.range)
-            val axis = if (source.isSpot) view.transformDirection(source.direction, vector).normalize() else vector.zero()
-            packed.put(axis.x).put(axis.y).put(axis.z).put(source.innerCos)
-            val rgb = vector.set(source.color).mul(source.intensity)
-            packed.put(rgb.x).put(rgb.y).put(rgb.z).put(source.outerCos)
+        records.write(frame, data, packed, viewport[2], viewport[3]) { lens, width, height ->
+            atlas.image(lens.owner, lens.texture, width, height)
         }
-        records.write(frame, packed)
         packed.flip()
     }
 
     override fun close() {
         storage.forget()
+        restore()
+        atlas.close()
         shadows.close()
         child?.close()
         child = null
@@ -176,6 +180,7 @@ internal class ClusteredLightBuffers : AutoCloseable {
 
     private fun release() {
         restore()
+        decals.clear()
         records.clear()
         revision = Long.MIN_VALUE
         lights.close()
@@ -209,7 +214,4 @@ internal class ClusteredLightBuffers : AutoCloseable {
         }
     }
 
-    private companion object {
-        const val TEXELS_PER_LIGHT = 3
-    }
 }

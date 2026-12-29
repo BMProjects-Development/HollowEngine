@@ -1,11 +1,11 @@
 vec3 he_PackLighting(vec3 pos, vec3 n, float roughness, vec3 f0, float strength, out vec3 specular) {
     specular = vec3(0.0);
-    vec3 receiver = he_ShadowReceiver(pos, n);
+    HeLightReceiver receiver = he_ShadowReceiver(pos, n);
     float n2 = dot(n, n);
     if (he_LightCount == 0 || !(n2 > 0.0)) return vec3(0.0);
     ivec2 span = he_LightRange(pos);
     int count = span.y + he_GlobalLights.y;
-    if (he_ClusterGrid.w != 0) return he_DebugClusters(span, count, pos);
+    if (he_ClusterGrid.w != 0) return he_DebugClusters(span, count, pos, receiver);
     if (count == 0) return vec3(0.0);
     n *= inversesqrt(n2);
     vec3 v = -pos * inversesqrt(max(dot(pos, pos), 1e-8));

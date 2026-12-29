@@ -448,6 +448,7 @@ object ComponentGizmoRegistry {
             builtinsRegistered = true
             register(VfxEmitterGizmoProvider)
             register(DecalGizmoProvider)
+            register(ProjectorGizmoProvider)
             register(ColliderGizmoProvider)
         }
     }

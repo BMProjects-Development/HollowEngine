@@ -109,7 +109,8 @@ internal object SceneDebugOverlays {
         forEachEnabledAttachment<Decal>(root) { node, bindingId, spec, holder ->
             val placement = Matrix4f(holder.asMatrix4f())
             val extent = DecalExtents.of(node, spec, placement, DecalGround.floor())
-            val shape = Matrix4f(placement).mul(DecalShapes.unitCube(spec, extent))
+            if (!extent.isValid) return@forEachEnabledAttachment
+            val shape = Matrix4f(placement).mul(DecalShapes.unitCube(extent))
             if (selectedId != bindingId) {
                 DecalShapes.edges(shape) { start, end ->
                     lines.line(

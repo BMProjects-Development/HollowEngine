@@ -2,6 +2,8 @@ package ru.hollowhorizon.hollowengine.client.render.lighting
 
 import org.joml.*
 import net.minecraft.world.phys.Vec3
+import ru.hollowhorizon.hollowengine.client.decals.DecalCollector
+import ru.hollowhorizon.hollowengine.client.decals.hasDecalSources
 import ru.hollowhorizon.hollowengine.client.render.lighting.shadow.ShadowKey
 import ru.hollowhorizon.hollowengine.client.render.lighting.shadow.ShadowRequest
 import ru.hollowhorizon.hollowengine.common.config.LocalShadowQuality
@@ -15,7 +17,10 @@ internal class SceneLightCollector(
     internal val projection: Matrix4fc,
     private val pool: MutableList<SceneLight> = ArrayList(),
     internal val shadowQuality: LocalShadowQuality = LocalShadowQuality.DEFAULT,
+    private val preview: Boolean = false,
 ) {
+    private var decals: DecalCollector? = null
+    internal fun finishDecals() = decals?.finish().orEmpty()
     internal val shadowsEnabled get() = shadowQuality != LocalShadowQuality.OFF
     private val frustum = FrustumIntersection(Matrix4f(projection).mul(view))
     private val scenes = HashSet<Scene>()
@@ -26,6 +31,8 @@ internal class SceneLightCollector(
         private set
     private val point = Vector3f()
     private val axis = Vector3f()
+    private val up = Vector3f()
+    private val right = Vector3f()
     private val rgb = Vector3f()
     private val scratch = LightSample()
     private val rotation = Quaternionf()
@@ -34,6 +41,10 @@ internal class SceneLightCollector(
     fun collect(scene: Scene, space: SceneWorldSpace, scope: LocalSceneScope? = null) {
         if (scene.context.side != LogicalSide.CLIENT || scene.isClosed || !scenes.add(scene)) return
         val start = System.nanoTime()
+        if (!preview && scene.hasDecalSources) {
+            val receiver = decals ?: DecalCollector(eye, view, projection).also { decals = it }
+            receiver.collect(scene, space, scope)
+        }
         val r = space.rotation
         basis.rotation(orientation.set(r.x.toDouble(), r.y.toDouble(), r.z.toDouble(), r.w.toDouble()).normalize())
             .scale(space.scale.x.toDouble(), space.scale.y.toDouble(), space.scale.z.toDouble())
@@ -41,11 +52,16 @@ internal class SceneLightCollector(
         scene.forEachVisibleLight(space, eye, frustum, scope, scratch) { sample ->
             val p = sample.position
             basis.transform(world.set(p.x.toDouble(), p.y.toDouble(), p.z.toDouble())).add(space.position)
-            val direction = if (sample.outerCos >= 0f) rotation.transform(sample.axis, axis) else null
             point.set(
                 (world.x - eye.x()).toFloat(), (world.y - eye.y()).toFloat(), (world.z - eye.z()).toFloat(),
             )
-            addRelative(sample, point, direction, null)
+            val direction = if (sample.source is SpotLight) rotation.transform(sample.rotation.transform(axis.set(0f, 0f, -1f))) else null
+            val lens = sample.projection?.let {
+                if (sample.intensity <= 0f) return@forEachVisibleLight
+                rotation.transform(sample.rotation.transform(up.set(0f, 1f, 0f)))
+                ProjectorLens.resolve(checkNotNull(sample.source.sceneObject), it) ?: return@forEachVisibleLight
+            }
+            addRelative(sample, point, direction, null, lens, up)
         }
         collectParticleLights(scene, space, scope)
         collectionNanos += System.nanoTime() - start
@@ -54,7 +70,8 @@ internal class SceneLightCollector(
     /** Copies scratch vectors immediately. Tint is linear RGBA, direction points along the cone. */
     internal fun addRelative(
         sample: LightSample, point: Vector3fc, worldDirection: Vector3fc?, tint: Vector4fc?,
-        particlePath: Any? = null, spawn: Long = 0L,
+        projector: ProjectorLens?, worldUp: Vector3fc,
+        particlePath: Any? = null, spawn: Long = 0L, window: Vector4fc? = null,
     ) {
         val intensity = sample.intensity * (tint?.w() ?: 1f)
         if (!intensity.isFinite() || intensity <= 0f) return
@@ -66,15 +83,20 @@ internal class SceneLightCollector(
         if (tint != null) rgb.mul(tint.x(), tint.y(), tint.z())
         if (!rgb.isFinite || rgb.lengthSquared() == 0f) return
 
-        val inner = sample.innerCos
-        val outer = sample.outerCos
+        val inner = projector?.outerCos ?: sample.innerCos
+        val outer = projector?.outerCos ?: sample.outerCos
         if (outer >= 0f) {
             if (worldDirection == null) return
             axis.set(worldDirection).normalize()
             if (!axis.isFinite) return
+            if (projector != null) {
+                axis.cross(worldUp, right).normalize()
+                if (!right.isFinite) return
+            }
         } else axis.zero()
         if (count < pool.size) pool[count].set(point, axis, rgb, intensity, range, inner, outer)
         else pool.add(SceneLight(point, axis, rgb, intensity, range, inner, outer))
+        if (projector != null) pool[count].project(projector, right, window)
         val settings = sample.source.shadows
         val distance = if (shadowsEnabled) settings.effectiveRange(range) else 0f
         if (distance > 0f && settings.color.a > 0f && frustum.testSphere(point, distance)) {

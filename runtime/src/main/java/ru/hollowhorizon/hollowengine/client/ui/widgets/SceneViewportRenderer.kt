@@ -13,9 +13,7 @@ import org.joml.Vector3f
 import org.lwjgl.opengl.GL33
 import ru.hollowhorizon.hollowengine.client.camera.CameraContext
 import ru.hollowhorizon.hollowengine.client.camera.CameraTransform
-import ru.hollowhorizon.hollowengine.client.decals.DecalDraw
 import ru.hollowhorizon.hollowengine.client.decals.DecalGround
-import ru.hollowhorizon.hollowengine.client.decals.DecalRenderer
 import ru.hollowhorizon.hollowengine.client.decals.decalsOrNull
 import ru.hollowhorizon.hollowengine.client.handlers.TickHandler
 import ru.hollowhorizon.hollowengine.client.models.internal.rendering.MODEL_RENDER_PARAMS_KEY
@@ -144,7 +142,7 @@ internal class SceneViewportRenderer {
                     buffers.endBatch(DebugLines.PANEL_DEPTH)
                 }
 
-                var sceneDecals: List<DecalDraw> = emptyList()
+                vfxFrame.modelView.set(view)
                 if (sceneRoot != null && !sceneRoot.isRemoved && !sceneRoot.scene.isClosed) {
                     if (worldProjection != null) {
                         (sceneRoot.scene.context as? ClientSceneContext)?.sounds?.updateAudition(viewport.playsSounds)
@@ -176,11 +174,11 @@ internal class SceneViewportRenderer {
 
                     val collectedDecals = renderFrame.decalsOrNull()?.draws.orEmpty()
                     val overlayFilter = if (guides) viewport.decalOverlay else null
-                    sceneDecals = if (overlayFilter == null) {
-                        collectedDecals
-                    } else {
-                        collectedDecals + collectedDecals.filter { draw -> draw.key?.let(overlayFilter) == true }
-                            .map(DecalDraw::asOverlay)
+                    vfxFrame.decals += collectedDecals
+                    if (overlayFilter != null) {
+                        for (draw in collectedDecals) {
+                            if (draw.key?.let(overlayFilter) == true) vfxFrame.decals += draw.asOverlay()
+                        }
                     }
 
                     renderFrame.vfxOrNull()?.entries?.forEach { entry ->
@@ -201,9 +199,8 @@ internal class SceneViewportRenderer {
                 }
 
                 if (viewport.hasPreviewFloor && local == null && worldProjection == null &&
-                    (vfxFrame.decals.isNotEmpty() || sceneDecals.isNotEmpty())
+                    vfxFrame.decals.isNotEmpty()
                 ) drawFloorDepth()
-                if (sceneDecals.isNotEmpty()) DecalRenderer.render(sceneDecals, vfxView)
                 if (!vfxFrame.isEmpty) VfxFrameRenderer.renderSurfaces(vfxFrame, vfxView, offscreen)
 
                 val remainingPasses =

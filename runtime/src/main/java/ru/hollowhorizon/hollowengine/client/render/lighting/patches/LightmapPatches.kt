@@ -1,14 +1,17 @@
 package ru.hollowhorizon.hollowengine.client.render.lighting.patches
 
+import org.lwjgl.opengl.GL33.glGetFragDataLocation
 import ru.hollowhorizon.hollowengine.client.render.lighting.localLights
 import ru.hollowhorizon.hollowengine.client.render.shaderpatch.GLTF_ENTITY
 import ru.hollowhorizon.hollowengine.client.render.shaderpatch.ShaderInput
 import ru.hollowhorizon.hollowengine.client.render.shaderpatch.ShaderStage.FRAGMENT
 import ru.hollowhorizon.hollowengine.client.render.shaderpatch.ShaderStage.VERTEX
 import ru.hollowhorizon.hollowengine.client.render.shaderpatch.ShaderBackend
+import ru.hollowhorizon.hollowengine.client.render.shaderpatch.ShaderPatchScope
 import ru.hollowhorizon.hollowengine.client.render.shaderpatch.ast.GlslStage
 import ru.hollowhorizon.hollowengine.client.render.shaderpatch.ast.unique
 import ru.hollowhorizon.hollowengine.client.render.shaderpatch.shaderPatch
+import ru.hollowhorizon.hollowengine.client.vfx.render.VfxGlow
 
 private val terrain = setOf(
     "rendertype_solid", "rendertype_cutout", "rendertype_cutout_mipped", "rendertype_translucent",
@@ -33,6 +36,7 @@ internal val vanillaLighting = shaderPatch(
     val selected = programs.filter(::isLitProgram)
     matches(selected.isNotEmpty())
     val lightInputs = localLights()
+    decalBloom()
     for (id in selected) {
         val separateLightmap = stage(id, FRAGMENT).hasDeclaration("vec4", "lightMapColor")
         program(id, VERTEX) {
@@ -80,6 +84,7 @@ internal val sodiumLighting = shaderPatch("hollowengine:sodium_lighting", Shader
     val name = "sodium:chunk_shader"
     matches(name in programs)
     val lightInputs = localLights()
+    decalBloom()
     program(name, VERTEX) {
         require(version >= 330 && hasDeclaration("mat4", "u_ModelViewMatrix"))
         val main = function("main")
@@ -102,6 +107,11 @@ private fun GlslStage.passTint(attribute: String) {
     function("main").append("he_Tint = $attribute.rgb;")
 }
 
+/** Runs after localLights has prepared the visible material channels for this view. */
+private fun ShaderPatchScope.decalBloom() = onLink { bindings ->
+    if (glGetFragDataLocation(bindings.program, "he_Emission") == 1) VfxGlow.decalOutput() else null
+}
+
 private fun GlslStage.lightmap(lightInputs: Array<ShaderInput>, normal: String, separate: Boolean, vertexColor: String = "vertexColor") {
     val input = if (separate) "lightMapColor" else vertexColor
     require(hasDeclaration("vec4", input))
@@ -109,18 +119,36 @@ private fun GlslStage.lightmap(lightInputs: Array<ShaderInput>, normal: String, 
     val reference = main.references(input).unique("fragment read of $input")
     declareLightmap(lightInputs)
     declare("in vec3 he_ViewPosition; in vec3 he_Tint;")
-    if (!separate) {
-        reference.replace("he_LitInput($input, he_Tint, he_ViewPosition, $normal)")
-        return
-    }
-
-    require(hasDeclaration("vec4", "ColorModulator") && hasDeclaration("vec4", "overlayColor"))
-    require(main.call("linear_fog").arguments.first().referenceName == "color")
-    val texture = main.localInitializers("color").unique("entity color").call("texture", 2)
-    texture.before("vec4 he_Diffuse = ${texture.source};")
-    texture.replace("he_Diffuse")
-    reference.after("""
-        vec3 he_Albedo = mix(overlayColor.rgb, he_Diffuse.rgb * he_Tint * ColorModulator.rgb, overlayColor.a);
-        color = he_LitInput(color, he_Albedo, he_ViewPosition, $normal);
+    val texture = main.localInitializers("color").unique("surface color").call("texture")
+    texture.before("""
+        vec4 he_Diffuse = ${texture.source};
+        HeDecals he_Layers = he_Decals(he_ViewPosition);
+        he_Diffuse.rgb = he_DecalSrgb(he_Layers, he_Diffuse.rgb);
     """.trimIndent())
+    texture.replace("he_Diffuse")
+    val albedo = if (separate) {
+        require(hasDeclaration("vec4", "ColorModulator") && hasDeclaration("vec4", "overlayColor"))
+        require(main.call("linear_fog").arguments.first().referenceName == "color")
+        "mix(overlayColor.rgb, he_Diffuse.rgb * he_Tint * ColorModulator.rgb, overlayColor.a)"
+    } else "he_Diffuse.rgb * he_Tint"
+    reference.after("""
+        color = he_LitInput(color, $albedo, he_ViewPosition, $normal, he_Layers);
+    """.trimIndent())
+    if (!hasSingleOutput("fragColor") || !hasDeclaration("vec4", "fragColor")) return
+    declare("""
+        #extension GL_ARB_explicit_attrib_location : require
+        layout(location = 1) out vec4 he_Emission;
+    """.trimIndent())
+    val emission = "vec4(he_Layers.emission, fragColor.a)"
+    val fog = main.calls("linear_fog").singleOrNull() ?: main.calls("_linearFog").singleOrNull()
+    val args = fog?.arguments
+    val visible = if (fog != null && args != null && args.size == 5 && args.drop(1).all { it.referenceName != null }) {
+        val position = if (fog.name == "linear_fog") 4 else 2
+        val tail = (1..4).joinToString(", ") {
+            val name = args[it].referenceName
+            if (it == position) "vec4(0.0, 0.0, 0.0, $name.a)" else checkNotNull(name)
+        }
+        "${fog.name}($emission, $tail)"
+    } else emission
+    main.append("he_Emission = $visible;")
 }

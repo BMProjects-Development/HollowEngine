@@ -13,7 +13,7 @@ import kotlin.math.floor
 
 /**
  * Broad phase over occupied sections. An item lives only in the section of its center.
- * The center is scene-local, the conservative influence radius is in world blocks.
+ * The center is scene-local. Radii default to world blocks, with an optional conversion per query.
  */
 internal class SpatialIndex<T : Any> {
     private data class Key(val x: Int, val y: Int, val z: Int)
@@ -69,6 +69,12 @@ internal class SpatialIndex<T : Any> {
     /** Test in camera-relative space. Moving, rotating or scaling the host does not reindex the scene. */
     fun forEachCandidate(
         space: SceneWorldSpace, eye: Vector3dc, frustum: FrustumIntersection, visit: (T) -> Unit,
+    ) = forEachCandidate(space, eye, frustum, 1f, 0f, visit)
+
+    /** Convert the indexed radius to blocks and include any additional world-space reach. */
+    fun forEachCandidate(
+        space: SceneWorldSpace, eye: Vector3dc, frustum: FrustumIntersection,
+        radiusScale: Float, padding: Float, visit: (T) -> Unit,
     ) {
         if (cells.isEmpty()) return
         val q = space.rotation
@@ -86,7 +92,7 @@ internal class SpatialIndex<T : Any> {
             val key = cell.key
             center.set(origin(key.x) + half, origin(key.y) + half, origin(key.z) + half)
             basis.transform(center).add(x, y, z)
-            val r = cell.radius()
+            val r = cell.radius() * radiusScale + padding
             if (frustum.testAab(
                     (center.x - dx - r).toFloat(), (center.y - dy - r).toFloat(), (center.z - dz - r).toFloat(),
                     (center.x + dx + r).toFloat(), (center.y + dy + r).toFloat(), (center.z + dz + r).toFloat(),

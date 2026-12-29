@@ -1,6 +1,5 @@
 package ru.hollowhorizon.hollowengine.client.render.shaderpatch.pbr
 
-import ru.hollowhorizon.hollowengine.client.render.shaderpatch.ast.GlslStage
 import org.joml.Vector2f
 import org.joml.Vector3f
 import org.joml.Vector4f
@@ -27,7 +26,7 @@ internal fun ShaderPatchScope.materialModule(
     bindings.extra()
     val uv = MaterialUv(code)
     val frameInputs = uv.register(bindings)
-    val fragmentBody = code.materialFragment(stage(program, ShaderStage.FRAGMENT), bindings, viewDirection, uv)
+    val fragmentBody = code.materialFragment(stage(program, ShaderStage.FRAGMENT).version, bindings, viewDirection, uv.localInput)
     val slots = bindings.register(this)
     val fragment = stage(program, ShaderStage.FRAGMENT)
     val vertex = stage(program, ShaderStage.VERTEX)
@@ -49,10 +48,10 @@ internal fun ShaderPatchScope.materialModule(
     }
 }
 
-private fun ShaderGraphCode.materialFragment(
-    stage: GlslStage, bindings: MaterialBindings, viewDirection: String, uv: MaterialUv,
+internal fun ShaderGraphCode.materialFragment(
+    version: Int, bindings: MaterialBindings, viewDirection: String, localUv: String,
 ) = buildString {
-    val sample = ShaderGlslVersions.textureFunction(stage.version)
+    val sample = ShaderGlslVersions.textureFunction(version)
     if (Input.SCENE_DEPTH in inputs || Input.FRAGMENT_DEPTH in inputs) {
         bindings.sharedUniform<Vector4f>("he_DepthProjection") { location ->
             val p = RenderSystem.getProjectionMatrix()
@@ -93,7 +92,7 @@ private fun ShaderGraphCode.materialFragment(
         }
         HeSurface he_EvaluateMaterial(vec2 sg_texture_uv, vec4 texel, vec4 sg_color, vec3 sg_position,
                                       vec3 sg_normal, vec3 sg_object_position, sampler2D Sampler0) {
-            vec2 sg_uv = ${uv.localInput};
+            vec2 sg_uv = $localUv;
             vec3 sg_view_direction = $viewDirection;
             vec3 sg_baseColor = he_Linear(texel.rgb) * sg_color.rgb;
             float sg_baseAlpha = texel.a * sg_color.a;

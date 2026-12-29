@@ -48,6 +48,7 @@ internal fun ShaderPatchScope.applyLocalLighting(contribute: (String, DirectLigh
             site.stage.declare(shaderSource("lighting/pack_position.glsl"))
             "he_PackViewPosition(${site.viewPosition})"
         }
+        site.stage.projectDecals(program, receiver)
         contribute(program, site, receiver)
     }
 }

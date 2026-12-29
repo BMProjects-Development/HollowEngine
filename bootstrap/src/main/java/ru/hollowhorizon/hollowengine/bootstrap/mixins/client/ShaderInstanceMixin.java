@@ -61,4 +61,9 @@ public abstract class ShaderInstanceMixin implements ShaderBindingHolder {
     private void hollowengine$applyBindings(CallbackInfo ci) {
         if (hollowengine$bindings != null && programId == hollowengine$bindingProgram) hollowengine$bindings.run();
     }
+
+    @Inject(method = {"clear", "close"}, at = @At("HEAD"))
+    private void hollowengine$releaseBindings(CallbackInfo ci) {
+        if (hollowengine$bindings instanceof ShaderBindingHolder.Scoped scoped) scoped.release();
+    }
 }

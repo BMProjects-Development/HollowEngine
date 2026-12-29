@@ -170,19 +170,20 @@ class VfxSceneHierarchyTest {
     }
 
     @Test
-    fun `standalone decals apply color and opacity once and ignore the particle appearance`() {
+    fun `standalone decals leave material color intact and ignore particle appearance`() {
         Scene(ClientSceneContext()).use { scene ->
+            val surface = MaterialSpec(colors = mapOf("Tint" to Color(0.25f, 0.5f, 1f, 0.5f)))
             val stamp = scene.create("stamp").addComponent<Decal> {
-                color = VfxColorValue.Solid(Color(0.25f, 0.5f, 1f, 0.5f))
-                opacity = VfxValue.Const(0.5f)
+                material = MaterialRef.Inline(surface)
                 particle = VfxAppearance(size = VfxVec3Value.all(3f))
             }
             fun render() = RenderFrame(isPreview = true).also { scene.collectDraws(it, Matrix4f()) }
             val draw = assertNotNull(render().decalsOrNull()).draws.single()
-            assertContentEquals(floatArrayOf(0.25f, 0.5f, 1f, 0.25f), draw.tint)
+            assertNull(draw.tint)
+            assertEquals(surface, assertIs<MaterialRef.Inline>(draw.spec.material).material)
             assertEquals(1f, draw.placement.m00())
-            stamp.opacity = VfxValue.ZERO
-            assertTrue(render().decalsOrNull()?.draws.orEmpty().isEmpty())
+            stamp.material = MaterialRef.Resource("test:other.material")
+            assertEquals(stamp.material, assertNotNull(render().decalsOrNull()).draws.single().spec.material)
         }
     }
 
@@ -225,9 +226,8 @@ class VfxSceneHierarchyTest {
 
             val first = draws()
             assertEquals(3, first.size)
-            assertTrue(first.all { it.spec.width == 2f && !it.carried })
-            decal.opacity = VfxValue.Const(0.25f)
-            decal.color = VfxColorValue.Solid(Color(0.5f, 1f, 1f, 1f))
+            assertTrue(first.all { it.spec.width == 2f && it.tint != null })
+            decal.particle = decal.particle.copy(color = VfxColorValue.Solid(Color(0.5f, 1f, 1f, 0.25f)))
             val edited = draws()
             assertEquals(3, edited.size)
             val tint = assertNotNull(edited.first().tint)
@@ -237,7 +237,7 @@ class VfxSceneHierarchyTest {
             root.setComponentEnabled(emitter, false)
             assertTrue(draws().isEmpty())
             root.detach(emitter)
-            assertTrue(draws().single().carried)
+            assertNull(draws().single().tint)
         }
     }
 

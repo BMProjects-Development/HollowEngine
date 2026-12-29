@@ -2,8 +2,6 @@ package ru.hollowhorizon.hollowengine.client.decals
 
 import org.joml.Matrix4f
 import org.joml.Vector3f
-import ru.hollowhorizon.hollowengine.common.decals.DecalProjection
-import ru.hollowhorizon.hollowengine.common.decals.Decal
 import ru.hollowhorizon.hollowengine.common.utils.math.BoundsBuilder
 
 /** The parts of a decal guide, each drawn its own way. */
@@ -20,42 +18,19 @@ enum class DecalGuidePart {
 
 /** The shape a decal reaches, as what takes the unit cube to the frame of the decal, and the guide drawn over it. */
 object DecalShapes {
-    /** How close to the projector a cone starts, in blocks. */
-    private const val PROJECTOR_NEAR = 0.05f
+    /** Maps [-1, 1]^3 to a decal. Local x is right, y is up the picture and z points into the surface. */
+    fun unitCube(extent: DecalExtent, dest: Matrix4f = Matrix4f()): Matrix4f = dest.set(
+        extent.width * 0.5f, 0f, 0f, 0f,
+        0f, 0f, -extent.length * 0.5f, 0f,
+        0f, -extent.reach * 0.5f, 0f, 0f,
+        0f, -extent.reach * 0.5f, 0f, 1f,
+    )
 
-    /**
-     * Takes the unit cube to the decal frame, as big as [extent] says: x across the picture, y along it, z into the surface, its near face at
-     * z = -1 on the place of the decal. A box reaches from there straight down its depth; a projector casts from
-     * there, its cone opening with the field of view as far as its range.
-     */
-    fun unitCube(spec: Decal, extent: DecalExtent): Matrix4f {
-        val width = extent.width
-        val length = extent.length
-        val reach = extent.reach
-        return when (spec.projection) {
-            DecalProjection.BOX -> Matrix4f(
-                width / 2f, 0f, 0f, 0f,
-                0f, 0f, -length / 2f, 0f,
-                0f, -reach / 2f, 0f, 0f,
-                0f, -reach / 2f, 0f, 1f,
-            )
-
-            DecalProjection.PROJECTOR -> {
-                val aspect = (width / length.coerceAtLeast(1e-3f)).coerceAtLeast(1e-3f)
-                val range = reach.coerceAtLeast(PROJECTOR_NEAR * 2f)
-                val fov = Math.toRadians(spec.fieldOfView.coerceIn(1f, 170f).toDouble()).toFloat()
-                Matrix4f().rotateX(-Math.PI.toFloat() / 2f)
-                    .mul(Matrix4f().setPerspective(fov, aspect, PROJECTOR_NEAR, range).invert())
-            }
-        }
-    }
-
-    /** Preserve perspective division for projectors and take the AABB only after all rotations. */
     internal fun includeBounds(cube: Matrix4f, bounds: BoundsBuilder) {
         val corner = Vector3f()
         for (index in 0 until 8) {
             corner.set(sign(index, 1), sign(index, 2), sign(index, 4))
-            cube.transformProject(corner)
+            cube.transformPosition(corner)
             bounds.include(corner.x, corner.y, corner.z)
         }
     }
@@ -95,7 +70,7 @@ object DecalShapes {
         segment(Vector3f(back).sub(Vector3f(across).mul(head * 0.5f)), to, DecalGuidePart.DIRECTION)
     }
 
-    private fun Matrix4f.at(x: Float, y: Float, z: Float): Vector3f = transformProject(Vector3f(x, y, z))
+    private fun Matrix4f.at(x: Float, y: Float, z: Float): Vector3f = transformPosition(Vector3f(x, y, z))
 
     private fun sign(index: Int, bit: Int) = if (index and bit != 0) 1f else -1f
 

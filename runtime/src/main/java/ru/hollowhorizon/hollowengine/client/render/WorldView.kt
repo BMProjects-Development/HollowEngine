@@ -11,7 +11,6 @@ import net.minecraft.client.player.LocalPlayer
 import net.minecraft.world.entity.Entity
 import net.minecraft.world.entity.player.Player
 import net.minecraft.world.level.Level
-import ru.hollowhorizon.hollowengine.client.decals.DecalDepth
 import ru.hollowhorizon.hollowengine.client.models.internal.rendering.ModelDrawQueue
 import ru.hollowhorizon.hollowengine.client.render.lighting.ClusteredLightBuffers
 import ru.hollowhorizon.hollowengine.client.render.lighting.shadow.LocalShadows
@@ -186,7 +185,6 @@ internal class WorldView(val context: WorldViewContext) : AutoCloseable {
     val effects = WorldEffects(this)
     val sceneTextures = SceneTextureCopy()
     val reflections = ScreenReflections()
-    val decalDepth = DecalDepth()
     val lightmap = WorldSceneLighting()
     var cameraScenes: List<PlacedWorldScene>? = null
     val lightBuffers = ClusteredLightBuffers()
@@ -236,7 +234,6 @@ internal class WorldView(val context: WorldViewContext) : AutoCloseable {
     fun releaseSnapshots() {
         sceneTextures.close()
         reflections.close()
-        decalDepth.close()
     }
 }
 
@@ -269,7 +266,6 @@ object WorldViews {
             view.frameVisibility = previousVisibility
             view.inLevel = false
             view.sceneTextures.invalidate()
-            view.decalDepth.blocks.invalidate()
             view.batches.clear()
             view.frame.clear()
         }
