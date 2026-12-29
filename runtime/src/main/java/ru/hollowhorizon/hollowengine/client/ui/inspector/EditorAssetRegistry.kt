@@ -132,6 +132,8 @@ object EditorAssetRegistry {
 
     fun dotExtensionsOf(registrationId: String): List<String> = extensionsOf(registrationId).map { ".$it" }
 
+    val textureExtensions: List<String> get() = dotExtensionsOf("texture")
+
     fun matchesType(registrationId: String, path: String): Boolean = find(registrationId)?.matchesPath(path) == true
 
     fun findByExtension(extension: String): EditorAssetType? =

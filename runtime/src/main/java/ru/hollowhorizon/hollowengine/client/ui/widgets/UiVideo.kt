@@ -2,6 +2,7 @@ package ru.hollowhorizon.hollowengine.client.ui.widgets
 
 import androidx.compose.runtime.*
 import com.mojang.blaze3d.systems.RenderSystem
+import kotlinx.coroutines.launch
 import ru.hollowhorizon.hollowengine.api.VideoApi
 import ru.hollowhorizon.hollowengine.api.VideoPlaybackOptions
 import ru.hollowhorizon.hollowengine.api.VideoPlayer
@@ -11,8 +12,23 @@ import ru.hollowhorizon.hollowengine.client.ui.style.UiGradientStop
 import ru.hollowhorizon.hollowengine.client.ui.style.UiImageFit
 import ru.hollowhorizon.hollowengine.client.ui.style.UiShadow
 import ru.hollowhorizon.hollowengine.client.utils.lang
+import ru.hollowhorizon.hollowengine.common.addons.HollowAddonsChangedEvent
 import ru.hollowhorizon.hollowengine.common.utils.Color
 import kotlin.math.abs
+
+@Composable
+internal fun rememberVideoApi(): VideoApi? {
+    var api by remember { mutableStateOf(VideoApi.find(), referentialEqualityPolicy()) }
+    val scope = rememberCoroutineScope()
+    DisposableEffect(Unit) {
+        val changes = HollowAddonsChangedEvent.register {
+            scope.launch { api = VideoApi.find() }
+        }
+        api = VideoApi.find()
+        onDispose { changes.close() }
+    }
+    return api
+}
 
 /**
  * Inline video playback. Decoding is provided by the video addon through [VideoApi]; when the addon
@@ -31,7 +47,7 @@ fun Video(
     fit: UiImageFit = UiImageFit.CONTAIN,
     onEnded: (() -> Unit)? = null,
 ) {
-    val api = remember { VideoApi.find() }
+    val api = rememberVideoApi()
     if (api == null) {
         VideoPlaceholder(id, tags, modifier) {
             Text("hollowengine.gui.video.missing_addon".lang, tags = listOf("video-message"))
@@ -39,8 +55,8 @@ fun Video(
         return
     }
 
-    var player by remember(source) { mutableStateOf<VideoPlayer?>(null) }
-    DisposableEffect(source) {
+    var player by remember(api, source) { mutableStateOf<VideoPlayer?>(null) }
+    DisposableEffect(api, source) {
         val created = api.createPlayer(
             source,
             VideoPlaybackOptions(

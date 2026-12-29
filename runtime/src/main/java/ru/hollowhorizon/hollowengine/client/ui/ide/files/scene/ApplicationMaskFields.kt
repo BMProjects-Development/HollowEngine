@@ -2,7 +2,7 @@ package ru.hollowhorizon.hollowengine.client.ui.ide.files.scene
 
 import androidx.compose.runtime.*
 import ru.hollowhorizon.hollowengine.client.ui.*
-import ru.hollowhorizon.hollowengine.client.ui.ide.files.vfx.VfxTextureExtensions
+import ru.hollowhorizon.hollowengine.client.ui.inspector.EditorAssetRegistry
 import ru.hollowhorizon.hollowengine.client.ui.style.*
 import ru.hollowhorizon.hollowengine.client.ui.style.UiFilterMask.Input
 import ru.hollowhorizon.hollowengine.client.ui.widgets.*
@@ -44,7 +44,7 @@ internal fun ApplicationMaskFields(
         }
         is Input.Image -> {
             TextureSourceField(state, node, "mask-$id", surfaceText("texture"), input.source,
-                extensions = VfxTextureExtensions, field = "mask.input.source") { set(mask.copy(input = input.copy(source = it))) }
+                extensions = EditorAssetRegistry.textureExtensions, field = "mask.input.source") { set(mask.copy(input = input.copy(source = it))) }
             var channels by remember(id) { mutableStateOf(false) }
             fun label(channel: MaskChannel) = surfaceText("mask_${channel.name.lowercase()}")
             UiDropdown("mask-channel-$id", label(input.channel), channels, { channels = it }, MaskChannel.entries.map { channel ->

@@ -1,4 +1,4 @@
 {
-  "missing_addon": "Media addon is not installed",
+  "missing_addon": "Install or enable the Media addon to play videos.",
   "playback_failed": "Video playback failed"
 }

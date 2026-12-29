@@ -121,7 +121,8 @@ object DecalRenderer {
                     bound.safeGetUniform("DecalColor").set(
                         tint?.get(0) ?: 1f, tint?.get(1) ?: 1f, tint?.get(2) ?: 1f, opacity,
                     )
-                    bound.safeGetUniform("AngleFade").set(cos(Math.toRadians(draw.spec.angleFade.toDouble())).toFloat())
+                    val angle = draw.spec.angleFade.coerceIn(0f, 90f)
+                    bound.safeGetUniform("AngleFade").set(if (angle == 90f) 0f else cos(Math.toRadians(angle.toDouble())).toFloat())
                     val lit = !draw.spec.emissive && draw.light != LightTexture.FULL_BRIGHT
                     bound.safeGetUniform("LightUV").set(
                         if (lit) (draw.light and 0xFFFF).toFloat() else -1f,

@@ -8,6 +8,7 @@ import ru.hollowhorizon.hollowengine.client.shadergraph.ShaderMaterials
 import ru.hollowhorizon.hollowengine.client.shadergraph.ShaderTarget
 import ru.hollowhorizon.hollowengine.client.ui.*
 import ru.hollowhorizon.hollowengine.client.ui.inspector.AutoFields
+import ru.hollowhorizon.hollowengine.client.ui.inspector.EditorAssetRegistry
 import ru.hollowhorizon.hollowengine.client.ui.inspector.InspectorIconButton
 import ru.hollowhorizon.hollowengine.client.vfx.render.VfxGraphMaterials
 import ru.hollowhorizon.hollowengine.client.vfx.render.VfxShaderDeclarations
@@ -183,7 +184,7 @@ internal fun VfxShaderFields(
 
     declaration.samplers.forEach { name ->
         val texture = samplers.firstOrNull { it.name == name }?.texture.orEmpty()
-        VfxAssetRow(name, texture, VfxTextureExtensions, id = "vfx-sampler-$name") { typed ->
+        VfxAssetRow(name, texture, EditorAssetRegistry.textureExtensions, id = "vfx-sampler-$name") { typed ->
             val kept = samplers.filterNot { it.name == name }
             onSamplers(if (typed.isBlank()) kept else samplers.upsert(VfxSamplerSpec(name, typed)) { it.name })
         }

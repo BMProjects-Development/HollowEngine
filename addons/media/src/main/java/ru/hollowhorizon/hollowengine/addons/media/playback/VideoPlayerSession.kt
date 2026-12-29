@@ -77,10 +77,9 @@ class VideoPlayerSession(
         if (!paused) {
             val seconds = playbackSeconds()
             if (state.info?.hasAudio == true) audioOutput.pump(controller.pendingAudio, seconds)
-            val frame = controller.pollFrame(seconds)
-            if (frame != null) {
+            controller.pollFrame(seconds)?.use {
                 if (clockMarkNanos == 0L) clockMarkNanos = System.nanoTime()
-                surface.upload(frame)
+                surface.upload(it)
             }
             // A silent clip's last frame still occupies the rest of the media duration.
             if (!endedInternal && seconds >= durationSeconds && controller.shouldFinish(audioOutput.isDrained())) {
@@ -90,9 +89,9 @@ class VideoPlayerSession(
                 VideoPlaybackEvent.Finished.post(VideoPlaybackEvent.Finished(source))
             }
         } else if (seekPreviewPending || !surface.ready) {
-            controller.pollFrame(clockBase)?.let { frame ->
+            controller.pollFrame(clockBase)?.use {
                 seekPreviewPending = false
-                surface.upload(frame)
+                surface.upload(it)
             }
         }
 

@@ -121,6 +121,7 @@ internal fun sceneComponentInspector(
         ) {
             Column(tags = listOf("insp-section")) {
                 ComponentLabels.componentDescription(serializer.descriptor)?.let { Hint(it) }
+                ComponentAvailabilityHint(current)
                 headerExtra?.invoke()
                 if (fields != null) {
                     fields(current)

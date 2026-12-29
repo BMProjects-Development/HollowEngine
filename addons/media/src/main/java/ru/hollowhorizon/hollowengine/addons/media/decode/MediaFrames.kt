@@ -17,16 +17,20 @@ enum class VideoPixelFormat {
     NV12,
 }
 
+sealed interface MediaFrame : AutoCloseable {
+    val timestampSeconds: Double
+}
+
 class YuvVideoFrame(
     val data: ByteBuffer,
     val format: VideoPixelFormat,
     val width: Int,
     val height: Int,
-    val timestampSeconds: Double,
+    override val timestampSeconds: Double,
     val fullRange: Boolean,
     val bt709: Boolean,
     private val release: (ByteBuffer) -> Unit,
-) : AutoCloseable {
+) : MediaFrame {
     val chromaWidth: Int get() = (width + 1) / 2
     val chromaHeight: Int get() = (height + 1) / 2
     val lumaBytes: Int get() = width * height
@@ -47,9 +51,9 @@ data class AudioChunk(
     val pcm: ByteBuffer,
     val sampleRate: Int,
     val channels: Int,
-    val timestampSeconds: Double,
+    override val timestampSeconds: Double,
     val durationSeconds: Double,
     private val release: (ByteBuffer) -> Unit,
-) : AutoCloseable {
+) : MediaFrame {
     override fun close() = release(pcm)
 }

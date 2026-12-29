@@ -209,6 +209,7 @@ private fun ComponentCard(session: EntityEditorSession, entry: ComponentEntry, q
 
         ComponentLabels.componentDescription(descriptor)?.let { Text(it, tags = listOf("insp-hint")) }
 
+        ComponentAvailabilityHint(entry.value)
         val extras = ComponentEditors.of(entry.id)
         val scope = ComponentEditorScope(entry, draft, { session.update(entry, it) }, apply)
 

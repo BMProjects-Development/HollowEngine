@@ -2,14 +2,27 @@
 
 package ru.hollowhorizon.hollowengine.client.ui.inspector
 
+import androidx.compose.runtime.Composable
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.descriptors.SerialDescriptor
 import net.minecraft.locale.Language
-import ru.hollowhorizon.hollowengine.common.scene.ComponentRegistry
-import ru.hollowhorizon.hollowengine.common.scripting.nodes.NodeFactory
 import net.minecraft.resources.ResourceLocation
+import ru.hollowhorizon.hollowengine.client.ui.Text
 import ru.hollowhorizon.hollowengine.client.ui.ide.PartIcons
+import ru.hollowhorizon.hollowengine.client.ui.widgets.rememberVideoApi
+import ru.hollowhorizon.hollowengine.client.utils.lang
 import ru.hollowhorizon.hollowengine.common.attachments.editor.*
+import ru.hollowhorizon.hollowengine.common.media.VideoPlayerComponent
+import ru.hollowhorizon.hollowengine.common.scene.ComponentRegistry
+import ru.hollowhorizon.hollowengine.common.scene.hasComponentType
+import ru.hollowhorizon.hollowengine.common.scripting.nodes.NodeFactory
+
+@Composable
+internal fun ComponentAvailabilityHint(component: Any) {
+    if (component.hasComponentType<VideoPlayerComponent>() && rememberVideoApi() == null) {
+        Text("hollowengine.gui.video.missing_addon".lang, tags = listOf("insp-hint", "warning"))
+    }
+}
 
 /**
  * What a field or a component is called, and how it wants to be edited.

@@ -11,7 +11,6 @@ import ru.hollowhorizon.hollowengine.common.utils.Color
 import ru.hollowhorizon.hollowengine.common.vfx.*
 
 internal val VfxModelExtensions: List<String> get() = EditorAssetRegistry.dotExtensionsOf("model")
-internal val VfxTextureExtensions: List<String> get() = EditorAssetRegistry.dotExtensionsOf("texture")
 
 /** A path to a file of one of [extensions], offered from the loaded packs. */
 @Composable
@@ -23,7 +22,7 @@ internal fun VfxAssetRow(
     id: String = "vfx-asset-$label",
     onChange: (String) -> Unit,
 ) = VfxAssetRow(label, value, hint, id, candidates = { host -> host.assets(extensions) },
-    exists = if (extensions == VfxTextureExtensions) textureValidator(value, presets = true) else ::resourceExists,
+    exists = if (extensions == EditorAssetRegistry.textureExtensions) textureValidator(value, presets = true) else ::resourceExists,
     onChange = onChange)
 
 /**

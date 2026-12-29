@@ -1,13 +1,35 @@
 package ru.hollowhorizon.hollowengine.client.ui.widgets
 
 import androidx.compose.runtime.mutableStateOf
+import ru.hollowhorizon.hollowengine.client.ui.DrawTextCommand
 import ru.hollowhorizon.hollowengine.client.ui.HollowUiSurface
+import ru.hollowhorizon.hollowengine.client.ui.UiCommandRenderer
+import ru.hollowhorizon.hollowengine.client.ui.inspector.ComponentAvailabilityHint
+import ru.hollowhorizon.hollowengine.client.utils.lang
 import ru.hollowhorizon.hollowengine.common.media.TestVideoPlayer
+import ru.hollowhorizon.hollowengine.common.media.VideoPlayerComponent
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 
 class UiVideoTest {
+    @Test
+    fun missingMediaExplainsBothTheEmptyTextureAndTheVideoPlaceholder() {
+        val player = VideoPlayerComponent("demo:videos/intro.mp4")
+        val expected = "hollowengine.gui.video.missing_addon".lang
+        for (inspector in listOf(true, false)) {
+            HollowUiSurface().use { surface ->
+                surface.setContent {
+                    if (inspector) ComponentAvailabilityHint(player) else Video(player.source)
+                }
+                val frame = surface.frame(480f, 160f, -1f, -1f, 0L)
+                val messages = UiCommandRenderer().collect(frame.root, frame.layout)
+                    .filterIsInstance<DrawTextCommand>().map { it.text }
+                assertEquals(listOf(expected), messages)
+            }
+        }
+    }
+
     @Test
     fun removingAnObserverKeepsSharedPlaybackAndOtherViewsAlive() {
         val player = TestVideoPlayer("demo:videos/intro.mp4")

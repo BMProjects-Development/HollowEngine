@@ -8,7 +8,7 @@ import org.lwjgl.openal.SOFTSourceSpatialize.AL_SOURCE_SPATIALIZE_SOFT
 import ru.hollowhorizon.hollowengine.addons.media.decode.AudioChunk
 import ru.hollowhorizon.hollowengine.api.VideoAudioPlacement
 import java.nio.ByteBuffer
-import java.util.*
+import java.util.ArrayDeque
 
 class VideoAudioOutput(
     private val bufferCount: Int = 8,
@@ -95,13 +95,12 @@ class VideoAudioOutput(
         lastClockSeconds = 0.0
     }
 
-    fun pump(chunks: Queue<AudioChunk>, positionSeconds: Double) {
+    internal fun pump(chunks: FrameChannel<AudioChunk>, positionSeconds: Double) {
         initialize()
         if (source == 0) {
             while (true) {
-                val next = chunks.peek() ?: break
-                if (next.timestampSeconds > positionSeconds) break
-                chunks.poll()?.close()
+                val next = chunks.poll(positionSeconds) ?: break
+                next.close()
             }
             return
         }
@@ -114,7 +113,7 @@ class VideoAudioOutput(
         recycleProcessedBuffers()
         while (freeBuffers.isNotEmpty()) {
             val chunk = chunks.poll() ?: break
-            queue(chunk)
+            chunk.use(::queue)
         }
         if (!paused && queued.isNotEmpty() && alGetSourcei(source, AL_SOURCE_STATE) != AL_PLAYING) {
             alSourcePlay(source)
@@ -144,7 +143,6 @@ class VideoAudioOutput(
             2 -> if (downmix) AL_FORMAT_MONO16 else AL_FORMAT_STEREO16
             else -> {
                 freeBuffers.addLast(buffer)
-                chunk.close()
                 error("Unsupported OpenAL channel count: ${chunk.channels}")
             }
         }
@@ -153,7 +151,6 @@ class VideoAudioOutput(
         alBufferData(buffer, format, chunk.pcm, chunk.sampleRate)
         alSourceQueueBuffers(source, buffer)
         queued.addLast(AudioBufferMeta(buffer, chunk.timestampSeconds, chunk.durationSeconds))
-        chunk.close()
     }
 
     private fun recycleProcessedBuffers() {

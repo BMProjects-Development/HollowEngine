@@ -99,7 +99,7 @@ internal fun MaterialParameterRow(
                     texture(label, path)
                 } else AnimatedField(LocalAnimatedFields.current, path) {
                     InspectorTextureSource("material-$id-$key", label, sampled.source(key) ?: value.source(key),
-                        VfxTextureExtensions, presets = true) { next -> set(effect.withSource(key, next)) }
+                        EditorAssetRegistry.textureExtensions, presets = true) { next -> set(effect.withSource(key, next)) }
                 }
                 key in value.colors -> {
                     val shown = sampled.colors[key] ?: value.colors.getValue(key)

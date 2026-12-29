@@ -55,6 +55,13 @@ vec2 pictureAt(vec3 cube) {
     return vec2(cube.x * 0.5 + 0.5, 0.5 - cube.y * 0.5);
 }
 
+float angleOpacity(float facing) {
+    if (facing <= 0.0) return 0.0;
+    if (AngleFade <= 0.0) return 1.0;
+    if (AngleFade >= 1.0) return step(1.0 - 1e-6, facing);
+    return smoothstep(AngleFade, min(AngleFade + 0.15, 1.0), facing);
+}
+
 void main() {
     vec2 pixel = gl_FragCoord.xy - Viewport.xy;
     vec3 surface = surfaceAt(pixel);
@@ -77,8 +84,7 @@ void main() {
     vec3 toSource = CastFrom.w > 0.5 ? normalize(CastFrom.xyz - surface) : DecalUp;
     vec3 normal = normalize(cross(across, along));
     if (dot(normal, surface) > 0.0) normal = -normal;
-    float facing = dot(normal, toSource);
-    float fade = smoothstep(AngleFade, min(AngleFade + 0.15, 1.0), facing);
+    float fade = angleOpacity(dot(normal, toSource));
 
     if (Overlay > 0.5) {
         float edge = min(min(uv.x, 1.0 - uv.x), min(uv.y, 1.0 - uv.y));

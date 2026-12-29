@@ -44,7 +44,6 @@ private const val LANG = "hollowengine.gui.decal"
 class Decal(
     @EditorName("$LANG.texture")
     @EditorDescription("$LANG.texture.hint")
-    @EditorAsset(".png")
     var texture: TextureSource = TextureSource.Asset(""),
     @EditorName("$LANG.projection")
     @EditorDescription("$LANG.projection.hint")

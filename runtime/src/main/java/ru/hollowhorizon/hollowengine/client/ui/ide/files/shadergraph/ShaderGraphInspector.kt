@@ -255,7 +255,7 @@ private fun GraphFields(document: HollowIdeShaderGraphDocument) {
 @Composable
 private fun TextureRow(label: String, value: String, id: String, presets: Boolean = false, update: (String) -> Unit) {
     Label(label)
-    AssetPathField(value, label, id, { it.assets(EditorAssetRegistry.dotExtensionsOf("texture")) },
+    AssetPathField(value, label, id, { it.assets(EditorAssetRegistry.textureExtensions) },
         exists = textureValidator(value, presets), onChange = update)
 }
 

@@ -6,7 +6,6 @@ import ru.hollowhorizon.hollowengine.client.ui.*
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.shadergraph.graphText
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.shadergraph.MaterialParameterMenu
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.shadergraph.formatValue
-import ru.hollowhorizon.hollowengine.client.ui.ide.files.vfx.VfxTextureExtensions
 import ru.hollowhorizon.hollowengine.client.ui.inspector.*
 import ru.hollowhorizon.hollowengine.client.ui.style.UiFilterEffect.Shader
 import ru.hollowhorizon.hollowengine.client.ui.style.UiFilterPresets
@@ -136,7 +135,7 @@ internal fun MaterialFields(
             },
             texture = { label, path ->
                 TextureSourceField(state, node, "material-$id-$name", label, effect.source(name), sources[name],
-                    VfxTextureExtensions, path) { next ->
+                    EditorAssetRegistry.textureExtensions, path) { next ->
                     update(effect.withSource(name, next), sources - name)
                 }
             },

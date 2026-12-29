@@ -18,6 +18,7 @@ import ru.hollowhorizon.hollowengine.client.ui.ide.HollowIdeFileDrag
 import ru.hollowhorizon.hollowengine.client.ui.ide.SceneAssetDrop
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.sounds.AudioFileExtensions
 import ru.hollowhorizon.hollowengine.client.ui.ide.projectPathReference
+import ru.hollowhorizon.hollowengine.client.ui.inspector.EditorAssetRegistry
 import ru.hollowhorizon.hollowengine.client.ui.layout.UiRect
 import ru.hollowhorizon.hollowengine.client.ui.notification.HollowNotifications
 import ru.hollowhorizon.hollowengine.client.utils.lang
@@ -59,7 +60,7 @@ internal object GameViewportDrop {
         return file.takeIf {
             reference.endsWith(VfxFormat.EXTENSION, ignoreCase = true) || HollowModelManager.supports(reference) ||
                     AudioFileExtensions.any { reference.endsWith(it, ignoreCase = true) } ||
-                    reference.endsWith(".png", ignoreCase = true) || VideoPlayerComponent.isVideoAsset(reference)
+                    EditorAssetRegistry.matchesType("texture", reference) || VideoPlayerComponent.isVideoAsset(reference)
         }
     }
 

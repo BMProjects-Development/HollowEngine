@@ -155,8 +155,11 @@ private fun TextureSourcePicker(
     }
     if (!asset) {
         val component = output?.component()
-        UiDropdown("source-$id", output?.title(component) ?: legacy?.label().orEmpty(), open, { open = it }, items,
-            icon = component?.let { componentIcon(it) }, tags = listOf("texture-source"), search = search)
+        Column(modifier = Modifier.size(100.percent)) {
+            UiDropdown("source-$id", output?.title(component) ?: legacy?.label().orEmpty(), open, { open = it }, items,
+                icon = component?.let { componentIcon(it) }, tags = listOf("texture-source"), search = search)
+            if (component != null) ComponentAvailabilityHint(component)
+        }
         return
     }
     val path = (source as? TextureSource.Asset)?.location.orEmpty()
@@ -167,7 +170,7 @@ private fun TextureSourcePicker(
             AssetPickerButton(extensions, path, label, ::select)
             if (node != null) {
                 var anchor by remember(id) { mutableStateOf(UiRect.Zero) }
-                InspectorIconButton("hollowengine:textures/gui/icons/link.svg", surfaceText("texture_link"),
+                InspectorIconButton("hollowengine:textures/gui/icons/layers.svg", surfaceText("texture_from_scene"),
                     "source-$id", Modifier.onPlaced { anchor = it }, active = open) { open = !open }
                 if (open) ContextMenu("sources-$id", anchor, items, search = search, onExpandedChange = { open = it })
             }

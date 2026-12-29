@@ -2063,7 +2063,7 @@ object HollowIdeOverlay {
                 val range = action.range ?: (decoded.start until decoded.end)
                 val text = file.text
                 if (range.first < 0 || range.last >= text.length || text.substring(range) != decoded.literal) return
-                val candidates = IdeInspectorHost.assets(EditorAssetRegistry.dotExtensionsOf("texture"))
+                val candidates = IdeInspectorHost.assets(EditorAssetRegistry.textureExtensions)
                 IdeInspectorHost.pickAsset(InspectorAssetRequest("hollowengine.gui.scene_ui.texture".lang, candidates, decoded.literal.drop(1).dropLast(1)) { path ->
                     if (model.files[file.path] === file && file.text == text && !file.readOnly) {
                         val literal = "\"$path\""

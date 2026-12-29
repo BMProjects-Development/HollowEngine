@@ -8,7 +8,7 @@ import kotlinx.serialization.KSerializer
 import kotlinx.serialization.descriptors.nonNullOriginal
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.scene.TextureSourceField
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.scene.uiImageExtensions
-import ru.hollowhorizon.hollowengine.client.ui.ide.files.vfx.VfxTextureExtensions
+import ru.hollowhorizon.hollowengine.client.ui.inspector.EditorAssetRegistry
 import ru.hollowhorizon.hollowengine.client.ui.inspector.FieldHints
 import ru.hollowhorizon.hollowengine.client.ui.inspector.SchemaControl
 import ru.hollowhorizon.hollowengine.common.animation.DiscreteType
@@ -33,8 +33,8 @@ internal fun DiscreteKeyEditor(
     val assets = annotations.filterIsInstance<EditorAsset>().flatMap { it.extensions.toList() }
     if (current is TextureSource) {
         val node = root?.resolveRelative(path) ?: return
-        val extensions = assets.ifEmpty { if (field.name == "background") uiImageExtensions else VfxTextureExtensions }
-        val presets = extensions == VfxTextureExtensions
+        val extensions = assets.ifEmpty { if (field.name == "background") uiImageExtensions else EditorAssetRegistry.textureExtensions }
+        val presets = extensions == EditorAssetRegistry.textureExtensions
         TextureSourceField(root, node, id, field.name, current, extensions = extensions, presets = presets, set = ::update)
         return
     }

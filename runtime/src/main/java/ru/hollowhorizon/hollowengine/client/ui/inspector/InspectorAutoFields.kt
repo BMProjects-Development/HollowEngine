@@ -10,7 +10,6 @@ import net.minecraft.resources.ResourceLocation
 import org.lwjgl.glfw.GLFW
 import ru.hollowhorizon.hollowengine.client.ui.*
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.scene.InspectorTextureSource
-import ru.hollowhorizon.hollowengine.client.ui.ide.files.vfx.VfxTextureExtensions
 import ru.hollowhorizon.hollowengine.client.ui.layout.UiRect
 import ru.hollowhorizon.hollowengine.client.ui.widgets.*
 import ru.hollowhorizon.hollowengine.client.utils.lang
@@ -250,7 +249,7 @@ internal fun ValueEditor(
         val codec = TextureSource.serializer()
         val current = remember(value) { runCatching { ComponentJson.format.decodeFromJsonElement(codec, value) }.getOrNull() }
         FieldLabel(label, description)
-        InspectorTextureSource(path, label.orEmpty(), current, hints.asset.ifEmpty { VfxTextureExtensions }, presets = true) { next ->
+        InspectorTextureSource(path, label.orEmpty(), current, hints.asset.ifEmpty { EditorAssetRegistry.textureExtensions }, presets = true) { next ->
             onChange(ComponentJson.format.encodeToJsonElement(codec, next))
         }
         return

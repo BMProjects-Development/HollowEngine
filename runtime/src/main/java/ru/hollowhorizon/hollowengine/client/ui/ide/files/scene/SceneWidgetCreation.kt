@@ -45,7 +45,7 @@ internal fun insertWidget(
     return true
 }
 
-internal val uiImageExtensions get() = (EditorAssetRegistry.dotExtensionsOf("texture") + ".svg").distinct()
+internal val uiImageExtensions get() = (EditorAssetRegistry.textureExtensions + ".svg").distinct()
 
 private fun HollowIdeFileDrag.texture() = !isDirectory &&
     uiImageExtensions.any { path.endsWith(it, true) }
