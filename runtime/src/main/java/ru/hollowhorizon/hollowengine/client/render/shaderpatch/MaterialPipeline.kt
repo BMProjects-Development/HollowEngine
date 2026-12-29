@@ -21,7 +21,7 @@ internal class MaterialRecipe(
     override val id: String,
     val hosts: Map<ModelPass, String>,
     val instancing: ShaderPatch,
-    val replaces: Set<ShaderPatch>,
+    val replaces: Map<ModelPass, Set<ShaderPatch>>,
     val accepts: ((Set<String>) -> Boolean)?,
     override val supersedes: Set<String>,
     val patch: MaterialPatch,
@@ -112,7 +112,7 @@ internal class MaterialPipeline(
         path: String, graph: ShaderGraph, recipe: MaterialRecipe,
         compiled: MutableMap<Pair<ShaderGlslVersions, Boolean>, ShaderGraphCode>,
     ): ShaderPipelinePlan {
-        val shaders = PipelineShaders(aliases.keys)
+        val shaders = PipelineShaders(aliases, sources.keys)
         shaders.group {
             for ((pass, host) in recipe.hosts) {
                 val shadow = pass == ModelPass.SHADOW
@@ -126,7 +126,7 @@ internal class MaterialPipeline(
                     require(selected.diagnostics.isEmpty()) { selected.diagnostics.joinToString() }
                     recipe.patch(this, program, selected, pass)
                 }
-                this[pass.variant(path, false)] = this[host].patch(material)
+                this[pass.variant(path, false)] = this[host].patch(material).replacing(recipe.replaces.getValue(pass))
             }
         }
         shaders.group {
@@ -134,13 +134,7 @@ internal class MaterialPipeline(
                 this[pass.variant(path, true)] = this[pass.variant(path, false)].patch(recipe.instancing)
             }
         }
-        val inherited = if (recipe.replaces.isEmpty()) parents else buildMap {
-            for (host in recipe.hosts.values) {
-                val name = aliases.getValue(host)
-                parents[name]?.let { put(name, it.replacing(recipe.replaces)) }
-            }
-        }
-        return shaders.plan(backend, sources, aliases, inherited, selections, disabled)
+        return shaders.plan(backend, sources, aliases, parents, selections, disabled)
     }
 
     private companion object {

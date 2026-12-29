@@ -33,21 +33,21 @@ open class Config {
     private val isDirty = AtomicBoolean(false)
     private val saveLock = Any()
     private var lastSaveTime = 0L
+    private var lastWrittenContent: String? = null
 
     fun initialize() {
         javaClass.getAnnotation(ConfigName::class.java)?.let { annotation ->
             val name = annotation.name
-            configFile = CONFIG_DIR.resolve("${name.removeSuffix(".toml")}.toml")
-
-            ensureConfigDirectoryExists()
-            loadOrCreateConfig()
+            loadOrCreateConfig(CONFIG_DIR.resolve("${name.removeSuffix(".toml")}.toml"))
             registerFileWatcher()
         } ?: run {
             throw IllegalStateException("Config class ${javaClass.simpleName} must be annotated with @ConfigName")
         }
     }
 
-    private fun loadOrCreateConfig() {
+    internal fun loadOrCreateConfig(file: Path) {
+        configFile = file
+        ensureConfigDirectoryExists()
         try {
             if (Files.exists(configFile)) {
                 if (!load()) {
@@ -106,16 +106,15 @@ open class Config {
     @PublishedApi
     internal fun markDirty() {
         if (isDirty.compareAndSet(expectedValue = false, newValue = true)) {
-            scheduleDelayedSave()
+            saveExecutor.schedule(::flushPending, SAVE_DELAY_MS, TimeUnit.MILLISECONDS)
         }
     }
 
-    private fun scheduleDelayedSave() {
-        saveExecutor.schedule({
-            if (isDirty.compareAndSet(expectedValue = true, newValue = false)) {
-                save()
-            }
-        }, SAVE_DELAY_MS, TimeUnit.MILLISECONDS)
+    /** Also wait for an in-flight write when the client is stopping. */
+    internal fun flushPending() {
+        synchronized(saveLock) {
+            if (isDirty.compareAndSet(expectedValue = true, newValue = false)) save(force = true)
+        }
     }
 
     open fun save(force: Boolean = false) {
@@ -126,11 +125,12 @@ open class Config {
             }
 
             try {
-                val table = properties.serialize()
+                val content = toml.encodeToString(properties.serialize())
                 val tempFile = configFile.resolveSibling("${configFile.fileName}.tmp")
-                Files.write(tempFile, toml.encodeToString(table).toByteArray())
+                Files.writeString(tempFile, content)
                 Files.move(tempFile, configFile, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
 
+                lastWrittenContent = content
                 lastSaveTime = now
                 LOGGER.debug("Config saved: {}", configFile.fileName)
             } catch (e: Exception) {
@@ -140,10 +140,26 @@ open class Config {
         }
     }
 
-    open fun load(): Boolean {
-        return try {
-            val content = configFile.readText(Charsets.UTF_8)
-            val table = toml.decodeFromString<TomlTable>(content)
+    /** An event from our own atomic move can arrive after the next edit, before its scheduled save. */
+    internal fun reloadIfChanged() {
+        synchronized(saveLock) {
+            val saved = lastWrittenContent
+            if (saved != null && runCatching { configFile.readText() }.getOrNull() == saved) return
+            load()
+        }
+    }
+
+    private fun fileRemoved() {
+        synchronized(saveLock) {
+            lastWrittenContent = null
+            onConfigRemoved()
+        }
+    }
+
+    open fun load(): Boolean = synchronized(saveLock) {
+        lastWrittenContent = null
+        try {
+            val table = toml.decodeFromString<TomlTable>(configFile.readText())
             applyConfig(table)
             LOGGER.info("Config reloaded: {}", configFile.fileName)
             true
@@ -246,7 +262,7 @@ open class Config {
             var lastModified = try {
                 Files.getLastModifiedTime(configPath).toMillis()
             } catch (_: NoSuchFileException) {
-                entry.config.onConfigRemoved()
+                entry.config.fileRemoved()
                 return
             } catch (_: Exception) {
                 return
@@ -257,14 +273,14 @@ open class Config {
                 val currentModified = try {
                     Files.getLastModifiedTime(configPath).toMillis()
                 } catch (_: NoSuchFileException) {
-                    entry.config.onConfigRemoved()
+                    entry.config.fileRemoved()
                     return
                 } catch (_: Exception) {
                     return
                 }
 
                 if (currentModified == lastModified) {
-                    entry.config.load()
+                    entry.config.reloadIfChanged()
                     return
                 }
                 lastModified = currentModified

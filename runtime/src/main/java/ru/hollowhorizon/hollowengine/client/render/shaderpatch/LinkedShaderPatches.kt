@@ -87,7 +87,7 @@ internal object LinkedShaderPatches {
         }
     }
 
-    private fun compileStage(program: Int, type: Int, source: String) {
+    internal fun compileStage(program: Int, type: Int, source: String) {
         val shader = glCreateShader(type)
         check(shader != 0) { "Could not create shader stage $type" }
         try {

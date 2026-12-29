@@ -23,16 +23,28 @@ class ShaderRecipe internal constructor(
     val source: String,
     internal val patches: List<ShaderPatch> = emptyList(),
     internal val parent: String? = null,
+    internal val replaces: Set<ShaderPatch> = emptySet(),
 ) {
-    fun patch(vararg patches: ShaderPatch) = ShaderRecipe(source, this.patches + patches, parent)
+    fun patch(vararg patches: ShaderPatch) = ShaderRecipe(source, this.patches + patches, parent, replaces)
+
+    /** Retire inherited bindings when the variant replaces the host operations that used them. */
+    fun replacing(patches: Set<ShaderPatch>) = ShaderRecipe(source, this.patches, parent, replaces + patches)
 }
 
 /** The host keeps its original programs. A recipe can also extend an earlier named variant. */
 @ShaderPatchDsl
 class PipelineShaders internal constructor(
-    val sources: Set<String>,
+    private val aliases: Map<String, String>,
+    private val stages: Set<StageKey>,
     private val inherited: Map<String, ShaderRecipe> = emptyMap(),
 ) {
+    val sources: Set<String> get() = aliases.keys
+
+    fun hasStage(name: String, stage: ShaderStage): Boolean {
+        val host = aliases[get(name).source] ?: return false
+        return StageKey(host, stage) in stages
+    }
+
     private val variants = linkedMapOf<String, ShaderRecipe>()
     internal val materials = linkedMapOf<Pair<String, String>, MaterialRecipe>()
 
@@ -40,19 +52,21 @@ class PipelineShaders internal constructor(
     fun material(
         shading: String, hosts: Map<ModelPass, String>, instancing: ShaderPatch,
         replaces: Set<ShaderPatch> = emptySet(), id: String = shading,
-        accepts: ((Set<String>) -> Boolean)? = null, supersedes: Set<String> = emptySet(), patch: MaterialPatch,
+        accepts: ((Set<String>) -> Boolean)? = null, supersedes: Set<String> = emptySet(),
+        replaceForPass: Map<ModelPass, Set<ShaderPatch>> = emptyMap(), patch: MaterialPatch,
     ) {
         val key = shading to id
         require(shading.isNotBlank() && id.isNotBlank() && key !in materials) { "Duplicate or invalid material: $key" }
         require(ModelPass.OPAQUE in hosts && hosts.values.all { it in sources }) { "Missing host for $shading: $hosts" }
-        materials[key] = MaterialRecipe(shading, id, hosts.toMap(), instancing, replaces.toSet(), accepts, supersedes.toSet(), patch)
+        val replaced = hosts.keys.associateWith { replaces + replaceForPass[it].orEmpty() }
+        materials[key] = MaterialRecipe(shading, id, hosts.toMap(), instancing, replaced, accepts, supersedes.toSet(), patch)
     }
 
     internal val groups = mutableListOf<Map<String, ShaderRecipe>>()
     internal val rejected = linkedMapOf<String, String>()
 
     internal fun contribute(register: (PipelineShaders) -> Unit) {
-        val child = PipelineShaders(sources, inherited + variants)
+        val child = PipelineShaders(aliases, stages, inherited + variants)
         try {
             register(child)
             require(child.materials.keys.none { it in materials }) { "Duplicate material registration: ${child.materials.keys}" }
@@ -83,7 +97,7 @@ class PipelineShaders internal constructor(
 
     /** Publish the whole group only if every recipe matches and all programs link. */
     fun group(declare: PipelineShaders.() -> Unit) {
-        val group = PipelineShaders(sources, inherited + variants).apply(declare)
+        val group = PipelineShaders(aliases, stages, inherited + variants).apply(declare)
         require(group.materials.isEmpty()) { "Register materials outside a program group" }
         if (group.rejected.isNotEmpty()) {
             rejected.putAll(group.rejected)
@@ -138,20 +152,23 @@ internal fun PipelineShaders.plan(
     selections: Map<String, String>,
     disabled: Set<String>,
 ): ShaderPipelinePlan {
+    data class Batch(
+        val patches: List<ShaderPatch>, val host: ShaderPatchPlan?, val parent: String?, val replaces: Set<ShaderPatch>,
+    )
     val rejected = this.rejected.toMutableMap()
     val published = linkedMapOf<String, ShaderVariant>()
     val accepted = groups.mapNotNull { group ->
         try {
             val variants = linkedMapOf<String, ShaderVariant>()
             val batches = group.entries.groupBy { (_, recipe) ->
-                Triple(recipe.patches, parents[aliases[recipe.source]], recipe.parent)
+                Batch(recipe.patches, parents[aliases[recipe.source]], recipe.parent, recipe.replaces)
             }
             for ((batch, recipes) in batches) {
-                val (patches, host, parentName) = batch
+                val (patches, host, parentName, replaces) = batch
                 val base = parentName?.let {
                     requireNotNull(variants[it] ?: published[it]) { "Missing parent variant: $it" }
                 }
-                val parent = base?.plan ?: host
+                val parent = (base?.plan ?: host)?.replacing(replaces)
                 val programs = recipes.mapTo(linkedSetOf()) { (_, recipe) ->
                     val name = requireNotNull(aliases[recipe.source]) { "Unknown pipeline shader: ${recipe.source}" }
                     require(name in inputs.programs) { "Missing pipeline source: ${recipe.source}" }

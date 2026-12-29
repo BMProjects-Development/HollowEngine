@@ -1,14 +1,20 @@
 package ru.hollowhorizon.hollowengine.client.render.lighting.patches
 
 import ru.hollowhorizon.hollowengine.client.render.lighting.localLights
-import ru.hollowhorizon.hollowengine.client.render.shaderpatch.ShaderExtension
-import ru.hollowhorizon.hollowengine.client.render.shaderpatch.ShaderStage.FRAGMENT
 import ru.hollowhorizon.hollowengine.client.render.shaderpatch.ShaderBackend
+import ru.hollowhorizon.hollowengine.client.render.shaderpatch.ShaderExtension
+import ru.hollowhorizon.hollowengine.client.render.shaderpatch.ShaderPatchScope
+import ru.hollowhorizon.hollowengine.client.render.shaderpatch.ShaderStage.FRAGMENT
+import ru.hollowhorizon.hollowengine.client.render.shaderpatch.ShaderStage.GEOMETRY
+import ru.hollowhorizon.hollowengine.client.render.shaderpatch.ShaderStage.TESS_CONTROL
+import ru.hollowhorizon.hollowengine.client.render.shaderpatch.ShaderStage.TESS_EVALUATION
+import ru.hollowhorizon.hollowengine.client.render.shaderpatch.ShaderStage.VERTEX
 import ru.hollowhorizon.hollowengine.client.render.shaderpatch.ast.GlslExpression
 import ru.hollowhorizon.hollowengine.client.render.shaderpatch.ast.GlslFunction
 import ru.hollowhorizon.hollowengine.client.render.shaderpatch.ast.GlslStage
 import ru.hollowhorizon.hollowengine.client.render.shaderpatch.ast.unique
 import ru.hollowhorizon.hollowengine.client.render.shaderpatch.shaderPatch
+import ru.hollowhorizon.hollowengine.client.render.shaderpatch.shaderSource
 
 /** A validated insertion at the host's diffuse accumulator, before AO, fog and exposure. */
 class DirectLightingSite(
@@ -27,13 +33,41 @@ internal val localLighting = shaderPatch(
     requires = setOf(directLighting.id),
     provides = setOf(WORLD_LIGHTING),
 ) {
+    applyLocalLighting { _, site, receiver ->
+        site.contribute("he_LocalLighting($receiver, ${site.viewNormal})")
+    }
+}
+
+internal fun ShaderPatchScope.applyLocalLighting(contribute: (String, DirectLightingSite, String) -> Unit) {
     val lightInputs = localLights()
     val sites = extension(directLighting)
     require(sites.isNotEmpty()) { "No direct lighting sites" }
-    for (site in sites.values) {
+    for ((program, site) in sites) {
         site.stage.declareLocalLights(lightInputs)
-        site.contribute("he_LocalLighting(${site.viewPosition}, ${site.viewNormal})")
+        val receiver = receiverPosition(program, site.stage) ?: run {
+            site.stage.declare(shaderSource("lighting/pack_position.glsl"))
+            "he_PackViewPosition(${site.viewPosition})"
+        }
+        contribute(program, site, receiver)
     }
+}
+
+internal const val RECEIVER_POSITION = "he_ReceiverVS"
+
+/** Interpolate the deformed surface before projection and jitter. A reconstructed screen ray can miss its own plane. */
+private fun ShaderPatchScope.receiverPosition(program: String, fragment: GlslStage): String? {
+    if (!hasStage(program, VERTEX) || hasStage(program, GEOMETRY) ||
+        hasStage(program, TESS_CONTROL) || hasStage(program, TESS_EVALUATION)) return null
+    val vertex = stage(program, VERTEX)
+    val clip = vertex.function("main", emptyList()).assignmentValues("gl_Position").singleOrNull() ?: return null
+    val position = when {
+        clip.isProduct("gl_ProjectionMatrix", "gbufferModelView", "position") -> "gbufferModelView * position"
+        clip.isCall("ftransform", 0) -> "gl_ModelViewMatrix * gl_Vertex"
+        else -> return null
+    }
+    vertex.varyingTo(fragment, "vec3", RECEIVER_POSITION)
+    clip.before("$RECEIVER_POSITION = ($position).xyz;")
+    return RECEIVER_POSITION
 }
 
 private const val TERRAIN = "gbuffers_terrain"

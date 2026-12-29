@@ -114,14 +114,40 @@ class ModelMaterialProgramTest {
         ).materials)
         val unlit = checkNotNull(host.plan("test:unlit.material", ShaderNodeLibrary.defaultSurface()))
         assertEquals(2, unlit.groups.size)
-        for (group in unlit.groups) {
-            val plan = group.values.single().plan
+        for (variant in unlit.groups.flatMap { it.values }) {
+            val plan = variant.plan
             assertTrue(addon.id in plan.applied && vanillaLighting.id !in plan.applied)
             val inputs = plan.resourcesByProgram.getValue(GLTF_ENTITY).filterIsInstance<PatchInput>()
             assertTrue(inputs.any { it.name == "Offset" })
             assertFalse(inputs.any { it in LocalLightInputs.inputs })
         }
         assertTrue(vanillaLighting.id in parent.applied)
+    }
+
+    @Test
+    fun localShadowCoverageIncludesAnimatedOffsetsAndExcludesLighting() {
+        val raw = hostSources()
+        val parent = ShaderPatchPlanner(listOf(vanillaLighting)).plan(ShaderBackend.VANILLA, raw)
+        val host = checkNotNull(ShaderPatches.pipeline(
+            ShaderBackend.VANILLA, raw.overlay(parent.changes), parents = mapOf(GLTF_ENTITY to parent)
+        ).materials)
+        val graph = ShaderNodeLibrary.defaultPbr()
+            .withNode(ShaderGraphNode("time", "hollowengine:input/time"))
+            .withNode(ShaderGraphNode("wave", "hollowengine:math/sine"))
+            .withLink("time", "Time", "wave", "In")
+            .withLink("wave", "Out", "output", SurfaceOutputs.VERTEX_OFFSET)
+        val plan = checkNotNull(host.plan(DEFAULT_MODEL_MATERIAL, graph))
+        assertTrue(plan.rejected.isEmpty(), plan.rejected.toString())
+        val variants = plan.groups.flatMap { it.values }.associateBy { it.name }
+        for (instanced in listOf(false, true)) {
+            val depth = variants.getValue(ModelPass.SHADOW.variant(DEFAULT_MODEL_MATERIAL, instanced)).plan
+            val vertex = GlslStage.parse(depth.changes.getValue(StageKey(GLTF_ENTITY, ShaderStage.VERTEX)))
+            assertTrue(vertex.function("main").calls("he_MaterialOffset").isNotEmpty())
+            assertTrue(vertex.function("he_MaterialOffset").calls("sin").isNotEmpty())
+            assertTrue(depth.resources.filterIsInstance<PatchInput>().any { it.name == ShaderInput.TIME.glsl })
+            assertTrue(vanillaLighting.id !in depth.applied)
+            assertTrue(vanillaLighting.id in variants.getValue(ModelPass.OPAQUE.variant(DEFAULT_MODEL_MATERIAL, instanced)).plan.applied)
+        }
     }
 
     @Test
@@ -138,7 +164,14 @@ class ModelMaterialProgramTest {
         val plan = checkNotNull(host.plan(DEFAULT_MODEL_MATERIAL, graph))
         assertTrue(plan.rejected.isEmpty(), plan.rejected.toString())
         assertEquals(2, plan.groups.size)
-        val instanced = plan.groups.last().values.single().plan
+        val variants = plan.groups.last()
+        val depth = variants.getValue(ModelPass.SHADOW.variant(DEFAULT_MODEL_MATERIAL, true)).plan
+        assertTrue(GlslStage.parse(depth.changes.getValue(vertex)).function("main").calls(INSTANCE_MODEL_VIEW).isNotEmpty())
+        val coverage = GlslStage.parse(depth.changes.getValue(fragment)).function("main")
+        assertTrue(coverage.calls("he_EvaluateMaterial").isNotEmpty())
+        assertTrue(coverage.calls("he_Principled").isEmpty())
+        assertFalse(depth.resources.any { it in LocalLightInputs.inputs })
+        val instanced = variants.getValue(ModelPass.OPAQUE.variant(DEFAULT_MODEL_MATERIAL, true)).plan
         val vs = GlslStage.parse(instanced.changes.getValue(vertex))
         val fs = GlslStage.parse(instanced.changes.getValue(fragment))
         assertTrue(vs.function("main").calls(INSTANCE_MODEL_VIEW).isNotEmpty())
@@ -154,7 +187,8 @@ class ModelMaterialProgramTest {
             mapOf(TRANSFORMS_UNIFORM to "samplerBuffer", "he_Lights" to "samplerBuffer", "he_Clusters" to "usamplerBuffer"),
             buffers.associate { it.name to it.type },
         )
-        val radiance = fs.function("he_LocalBrdf").call("he_LightRadiance", 4)
+        val radiance = fs.function("he_LocalBrdf").call("he_LightRadiance", 6)
+        assertEquals(1, fs.function("he_LightRadiance").calls("he_ShadowVisibility").size)
         assertEquals("he_LightIndex", radiance.arguments.first().call("he_LightIndex", 2).name)
     }
 }

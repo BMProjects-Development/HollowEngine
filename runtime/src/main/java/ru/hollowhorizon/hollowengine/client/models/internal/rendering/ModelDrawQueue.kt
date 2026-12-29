@@ -74,7 +74,7 @@ internal inline fun <T, K> drawBackToFront(
 }
 
 /** Per-view queue. A preview uses the same ordering and flushes before its render target is released. */
-internal class ModelDrawQueue {
+internal class ModelDrawQueue(internal val localShadow: Boolean = false) {
     private sealed interface Layer {
         val depth: Float
         val material: PbrMaterial
@@ -102,6 +102,7 @@ internal class ModelDrawQueue {
     private val retained = mutableSetOf<KeptSlots>()
     private val node = Matrix4f()
     private val transform = Matrix4f()
+    val hasDraws get() = opaque.isNotEmpty() || standalone.isNotEmpty() || layers.isNotEmpty()
 
     fun readsDepth(): Boolean {
         var previous: String? = null
@@ -119,14 +120,14 @@ internal class ModelDrawQueue {
 
     fun submit(instance: StaticInstance, slots: KeptSlots) {
         if (retained.add(slots)) slots.readers++
-        if (instance.material.isTranslucent) {
+        if (!localShadow && instance.material.isTranslucent) {
             for (slot in instance.part.slots) if (instance.isDrawn(slot)) submitSlot(instance, slot)
         } else submitSlot(instance, null)
     }
 
     private fun submitSlot(instance: StaticInstance, selected: StaticSlot?) {
         val key = StaticBatchKey(instance.part, instance.material, selected)
-        if (!instance.material.isTranslucent) {
+        if (localShadow || !instance.material.isTranslucent) {
             opaque.getOrPut(key) { ArrayList() }.add(instance)
             return
         }
@@ -141,7 +142,9 @@ internal class ModelDrawQueue {
         layers += Instanced(depth, key, instance)
     }
 
-    internal fun submitInstances(surface: MeshSurface, stream: MeshInstanceStream, params: ModelRenderParams) {
+    internal fun submitInstances(
+        surface: MeshSurface, stream: MeshInstanceStream, params: ModelRenderParams, clip: Matrix4fc? = null,
+    ) {
         val material = surface.material.forDraw(params.opacity, params.wireframe)
         val current = RenderSystem.getModelViewMatrix()
         val view = Matrix4f(current).mul(stream.placement)
@@ -162,10 +165,25 @@ internal class ModelDrawQueue {
         val drawn = booleanArrayOf(true)
         val info = instancingEntityInfo
         val key = StaticBatchKey(part, material, slot, pose)
-        val group = if (material.isTranslucent) null else opaque.getOrPut(key) { ArrayList(stream.count) }
-        stream.readers++
-        streams += stream
+        val bounds = if (clip == null || surface.primitive.isDynamic || material.surface.graph in ShaderMaterials.displaced) null
+            else surface.primitive.localBounds
+        val projected = if (bounds == null) null else Matrix4f(clip).mul(view)
+        var group: MutableList<StaticInstance>? = null
+        val ordered = !localShadow && material.isTranslucent
+        var reading = false
         for (index in 0 until stream.count) {
+            if (bounds != null && projected != null) {
+                transform.set(projected).mul(node.set(stream.transforms, index * StaticInstance.MATRIX_FLOATS))
+                val a = bounds.min
+                val b = bounds.max
+                if (!transform.testAab(a.x, a.y, a.z, b.x, b.y, b.z)) continue
+            }
+            if (!reading) {
+                stream.readers++
+                streams += stream
+                if (!ordered) group = opaque.getOrPut(key) { if (clip == null) ArrayList(stream.count) else ArrayList() }
+                reading = true
+            }
             val instance = StaticInstance(part, material, view, normal, viewNormal, stream.transforms, drawn,
                 params.overlay, material.packedLight(stream.lights[index]), info, slot.local, stream, index)
             if (group == null) submitLayer(key, instance) else group.add(instance)
@@ -191,17 +209,21 @@ internal class ModelDrawQueue {
         }
         modelView.mul(model)
         modelNormal.mul(normalMatrixOf(model))
-        val normal = if (IrisHelper.isShadowRendering() || shouldOverrideShaders()) {
+        val normal = if (!localShadow && (IrisHelper.isShadowRendering() || shouldOverrideShaders())) {
             normalMatrixOf(currentView).mul(modelNormal)
         } else modelNormal
         val pose = if (surface.primitive.isDynamic) poses.getOrPut(surface) { MeshPose(surface) } else null
         val draw = ModelDraw(surface.primitive, material, modelView, normal, light, params.overlay, instancingEntityInfo, pose)
-        if (material.isTranslucent) layers += Single(draw) else standalone += draw
+        if (!localShadow && material.isTranslucent) layers += Single(draw) else standalone += draw
     }
 
     fun flush() {
-        if (opaque.isEmpty() && standalone.isEmpty() && layers.isEmpty()) return
+        if (!hasDraws) return
         try {
+            if (localShadow) {
+                drawOpaque()
+                return
+            }
             val view = WorldViews.current
             val emits = if (view.inLevel && view.batches === this && !shouldOverrideShaders() && !IrisHelper.isShadowRendering())
                 ShaderVariants.vanillaEmission else null
@@ -209,14 +231,19 @@ internal class ModelDrawQueue {
                 VfxGlow.collectModels(::drawBatches)
             } else drawBatches()
         } finally {
-            clear()
+            releaseDraws()
+            if (!localShadow) clearPoses()
         }
+    }
+
+    private fun drawOpaque() {
+        if (opaque.isNotEmpty()) drawInstances(opaque.toList(), false)
+        drawStandalone(standalone, translucent = false)
     }
 
     private fun drawBatches() {
         withModelRenderState {
-            if (opaque.isNotEmpty()) drawInstances(opaque.toList(), false)
-            drawStandalone(standalone, translucent = false)
+            drawOpaque()
             if (layers.isEmpty()) return@withModelRenderState
             val groups = arrayListOf<Pair<StaticBatchKey, List<StaticInstance>>>()
             fun drawStatic() {
@@ -242,7 +269,8 @@ internal class ModelDrawQueue {
             var end = start
             while (end < groups.size && deformations.include(groups[end].first.pose)) end++
             deformations.prepare()
-            instancingBackend.draw(groups.subList(start, end), translucent)
+            val backend = if (localShadow) LocalShadowBackend else instancingBackend
+            backend.draw(groups.subList(start, end), translucent)
             start = end
         }
     }
@@ -253,10 +281,12 @@ internal class ModelDrawQueue {
         var start = 0
         while (start < draws.size) {
             val first = draws[start].material
-            val shader = ShaderVariants.model(first)?.single?.shader
-                ?: if (translucent && shouldOverrideShaders() && !IrisHelper.isShadowRendering()) {
+            val shader = ShaderVariants.model(first, localShadow)?.single?.shader ?: when {
+                localShadow -> LocalShadowBackend.fallbackShader(translucent)
+                translucent && shouldOverrideShaders() && !IrisHelper.isShadowRendering() ->
                     GameRenderer.getRendertypeEntityTranslucentShader() ?: SHADER
-                } else SHADER
+                else -> SHADER
+            }
             var end = start
             while (end < draws.size) {
                 val draw = draws[end]
@@ -274,7 +304,7 @@ internal class ModelDrawQueue {
         }
     }
 
-    fun clear() {
+    private fun releaseDraws() {
         for (stream in streams) stream.readers--
         streams.clear()
         for (slots in retained) slots.readers--
@@ -282,8 +312,17 @@ internal class ModelDrawQueue {
         opaque.clear()
         standalone.clear()
         layers.clear()
+    }
+
+    /** One skin/morph snapshot survives all six faces and all lights of the same view. */
+    private fun clearPoses() {
         poses.clear()
         deformations.clear()
+    }
+
+    fun clear() {
+        releaseDraws()
+        clearPoses()
     }
 }
 

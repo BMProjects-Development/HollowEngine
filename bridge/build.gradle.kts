@@ -48,6 +48,7 @@ dependencies {
     })
 
     modImplementation("lib:iris-fabric:1.8.14-beta.1+mc1.21.1-devpatch")
+    modCompileOnly("lib:sodium-fabric:0.8.13+mc1.21.1")
     modImplementation("net.fabricmc:fabric-loader:$fabricLoaderVersion")
 
     compileOnly("org.spongepowered:mixin:0.8.7")

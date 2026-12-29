@@ -22,7 +22,8 @@
     "client.LevelRendererInvoker",
     "client.LevelWeatherAccessor",
     "client.LightTextureAccessor",
-    "client.ShaderInstanceAccessor"
+    "client.ShaderInstanceAccessor",
+    "client.ViewAreaInvoker"
   ],
   "injectors": {
     "defaultRequire": 1

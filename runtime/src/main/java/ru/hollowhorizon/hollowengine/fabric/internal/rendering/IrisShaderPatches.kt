@@ -18,6 +18,7 @@ import org.lwjgl.opengl.GL20.glGetUniformLocation
 import ru.hollowhorizon.hollowengine.LOGGER
 import ru.hollowhorizon.hollowengine.bridge.client.ShaderSamplers
 import ru.hollowhorizon.hollowengine.client.models.internal.rendering.MATERIAL_SAMPLERS
+import ru.hollowhorizon.hollowengine.client.render.lighting.shadow.terrain.IrisTerrainDepth
 import ru.hollowhorizon.hollowengine.client.render.shaderpatch.*
 import ru.hollowhorizon.hollowengine.fabric.internal.IrisHelper
 import ru.hollowhorizon.hollowengine.fabric.internal.accessors.IrisRenderingPipelineAccessor
@@ -63,6 +64,7 @@ internal object IrisShaderPatches : IrisShaderBridge {
         try {
             val set = (pipeline as IrisRenderingPipelineAccessor).programSet
             IrisPipelinePrograms.build(pipeline, set, plans[set])
+            IrisTerrainDepth.install(pipeline, set)
         } catch (failure: Exception) {
             LOGGER.warn("Could not build shader variants for {}", Iris.getCurrentPackName(), failure)
         }

@@ -117,6 +117,23 @@ open class GlslExpression internal constructor(
         return access.member.name == member && (access.operand as? ReferenceExpression)?.identifier?.name == variable
     }
 
+    fun isCall(name: String, arity: Int): Boolean {
+        val call = expression as? FunctionCallExpression ?: return false
+        return call.functionName?.name == name && call.parameters.size == arity
+    }
+
+    /** Match a product of simple references in order, allowing either grouping of matrix products. */
+    fun isProduct(vararg factors: String): Boolean {
+        var index = 0
+        fun matches(value: Expression): Boolean = when (value) {
+            is GroupingExpression -> matches(value.operand)
+            is MultiplicationExpression -> matches(value.left) && matches(value.right)
+            is ReferenceExpression -> factors.getOrNull(index++) == value.identifier.name
+            else -> false
+        }
+        return matches(expression) && index == factors.size
+    }
+
     fun isScaled(variable: String, factor: Double): Boolean {
         val product = expression as? MultiplicationExpression ?: return false
         val literal = product.right as? LiteralExpression ?: return false

@@ -10,6 +10,7 @@ import ru.hollowhorizon.hollowengine.client.models.internal.manager.HollowModelM
 import ru.hollowhorizon.hollowengine.client.models.internal.opaqueShaderState
 import ru.hollowhorizon.hollowengine.client.models.internal.translucentShaderState
 import ru.hollowhorizon.hollowengine.client.render.shaderpatch.*
+import ru.hollowhorizon.hollowengine.client.render.shaderpatch.pbr.LOCAL_SHADOW
 import ru.hollowhorizon.hollowengine.common.registry.ModShaders
 
 interface ModelInstancingBackend {
@@ -23,7 +24,15 @@ object VanillaInstancingBackend : ShaderInstancingBackend(InstancedShaderLayoutM
     override fun fallbackShader(translucent: Boolean) = ModShaders.GLTF_ENTITY
 }
 
-abstract class ShaderInstancingBackend(private val layout: InstancedShaderLayoutMode) : ModelInstancingBackend {
+internal object LocalShadowBackend : ShaderInstancingBackend(InstancedShaderLayoutMode.FIXED, localShadow = true) {
+    override fun instancedShader(translucent: Boolean): ShaderVariantProgram? = null
+    public override fun fallbackShader(translucent: Boolean) = checkNotNull(ShaderVariants[ShaderBackend.VANILLA, LOCAL_SHADOW]).shader
+}
+
+abstract class ShaderInstancingBackend(
+    private val layout: InstancedShaderLayoutMode,
+    private val localShadow: Boolean = false,
+) : ModelInstancingBackend {
     protected abstract fun instancedShader(translucent: Boolean): ShaderVariantProgram?
     protected abstract fun fallbackShader(translucent: Boolean): ShaderInstance
 
@@ -36,7 +45,7 @@ abstract class ShaderInstancingBackend(private val layout: InstancedShaderLayout
             var end = start + 1
             while (end < groups.size && groups[end].first.material.surface.graph == graph) end++
             val range = groups.subList(start, end)
-            val programs = ShaderVariants.model(first.material)
+            val programs = ShaderVariants.model(first.material, localShadow)
             val single = programs?.single
             val candidate = if (single == null) instancedShader(translucent) else programs.instanced
             if (candidate != null && range.all { (key, _) ->

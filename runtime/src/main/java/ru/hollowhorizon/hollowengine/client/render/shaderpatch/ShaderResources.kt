@@ -33,6 +33,9 @@ sealed class ShaderSampler(name: String, type: String, glType: Int) :
 class TextureSampler internal constructor(name: String) :
     ShaderSampler(name, "sampler2D", GL_SAMPLER_2D)
 
+class ShadowArraySampler internal constructor(name: String) :
+    ShaderSampler(name, "sampler2DArrayShadow", GL_SAMPLER_2D_ARRAY_SHADOW)
+
 enum class BufferSampleType(internal val glsl: String, internal val gl: Int) {
     FLOAT("samplerBuffer", GL_SAMPLER_BUFFER),
     INT("isamplerBuffer", GL_INT_SAMPLER_BUFFER),

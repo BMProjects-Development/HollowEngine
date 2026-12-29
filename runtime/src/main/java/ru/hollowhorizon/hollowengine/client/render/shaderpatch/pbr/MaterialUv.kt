@@ -43,10 +43,7 @@ internal class MaterialUv(code: ShaderGraphCode) {
             "UV0"
         }
         fun varying(type: String, name: String, value: String) {
-            val output = if (vertex.version < 130) "varying" else "out"
-            val input = if (fragment.version < 130) "varying" else "in"
-            vertex.declare("$output $type $name;")
-            fragment.declare("$input $type $name;")
+            vertex.varyingTo(fragment, type, name)
             main.prepend("$name = $value;")
         }
         varying("vec2", "he_SurfaceUV", raw)

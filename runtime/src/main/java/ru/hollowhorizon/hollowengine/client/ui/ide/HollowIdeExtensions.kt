@@ -102,6 +102,7 @@ enum class HollowIdeMenu {
     WINDOW,
     TOOLS,
     HELP,
+    SETTINGS,
 }
 
 /** A contributed entry of a toolbar menu. [label] may be literal text or a translation key. */

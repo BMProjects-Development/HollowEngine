@@ -435,6 +435,9 @@
 
 .insp-number-label.hinted:hover { foreground: $text; }
 
+.insp-shadow-switch { size: 28px fit; }
+.insp-shadow-switch[keyed="true"] { width: 52px; }
+
 .dropdown-button.insp-range {
     height: 20px;
     padding: 0px 4px;

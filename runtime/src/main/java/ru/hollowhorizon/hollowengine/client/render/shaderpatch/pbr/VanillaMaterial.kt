@@ -10,7 +10,19 @@ import ru.hollowhorizon.hollowengine.client.shadergraph.ShaderInput as GraphInpu
 import ru.hollowhorizon.hollowengine.client.shadergraph.ModelProperties
 import ru.hollowhorizon.hollowengine.common.models.MaterialBlend
 
-internal fun ShaderPatchScope.vanillaMaterial(id: String, code: ShaderGraphCode, lit: Boolean) {
+internal const val LOCAL_SHADOW = "hollowengine:shadow/entity"
+
+/** Minecraft's textured entity layers use the same vertex layout as the model host. */
+internal val entityDepth = shaderPatch(LOCAL_SHADOW, ShaderBackend.VANILLA) {
+    resource(MaterialBindings().apply { depthOnly = true })
+    program(GLTF_ENTITY, ShaderStage.FRAGMENT) {
+        require(hasDeclaration("sampler2D", "Sampler0") && hasDeclaration("vec2", "texCoord0") &&
+            hasDeclaration("vec4", "vertexColor"))
+        function("main").body("if (texture(Sampler0, texCoord0).a * vertexColor.a < 0.1) discard;")
+    }
+}
+
+internal fun ShaderPatchScope.vanillaMaterial(id: String, code: ShaderGraphCode, lit: Boolean, shadow: Boolean) {
     val fragment = stage(id, ShaderStage.FRAGMENT)
     if (!fragment.hasDeclaration("mat4", "ProjMat")) fragment.uniform("mat4", "ProjMat")
     val view = """
@@ -30,7 +42,8 @@ internal fun ShaderPatchScope.vanillaMaterial(id: String, code: ShaderGraphCode,
     if (SurfaceOutputs.VERTEX_OFFSET in code.linkedOutputs) stage(id, ShaderStage.VERTEX).declare(view)
     val reflections = if (lit) code.reflectionRequest() else null
     materialModule(id, code, "he_ViewDirection(sg_position)") {
-        emits = code.emissionRequest()
+        depthOnly = shadow
+        if (!shadow) emits = code.emissionRequest()
         if (lit) vanillaEnvironment()
         if (reflections != null) vanillaReflections(reflections)
     }
@@ -58,12 +71,22 @@ internal fun ShaderPatchScope.vanillaMaterial(id: String, code: ShaderGraphCode,
     program(id, ShaderStage.FRAGMENT) {
         val main = function("main")
         main.call("linear_fog")
+        declare("in vec4 he_MaterialTint; in vec3 he_ObjectPosition; in vec3 he_MaterialPosition;")
+        val normal = if (lit) "he_ViewNormal" else "normal.xyz"
+        val evaluate = """
+            vec3 sg_normal = normalize($normal);
+            HeSurface s = he_EvaluateMaterial(texCoord0, texture(Sampler0, texCoord0), he_MaterialTint,
+                                             he_MaterialPosition, sg_normal, he_ObjectPosition, Sampler0);
+        """.trimIndent()
+        if (shadow) {
+            main.body("$evaluate\nif (s.alpha <= 0.0 || s.alpha < s.cutoff) discard;")
+            return@program
+        }
         declare("""
             #extension GL_ARB_explicit_attrib_location : require
             layout(location = 1) out vec4 he_Emission;
         """.trimIndent())
         require(hasDeclaration("vec4", "overlayColor") && hasDeclaration("vec4", "lightMapColor"))
-        declare("in vec4 he_MaterialTint; in vec3 he_ObjectPosition; in vec3 he_MaterialPosition;")
         if (lit) {
             require(hasDeclaration("vec3", "he_ViewNormal") && functions("he_LightRadiance").size == 1)
             declare("in vec3 he_Sky0; in vec3 he_Sky1; in vec2 he_LightLevels;")
@@ -76,7 +99,6 @@ internal fun ShaderPatchScope.vanillaMaterial(id: String, code: ShaderGraphCode,
             if (reflections != null) declare(shaderSource("lighting/reflections.glsl"), GlslPlacement.BEFORE_MAIN)
             declare(shaderSource("lighting/principled.glsl"), GlslPlacement.BEFORE_MAIN)
         }
-        val normal = if (lit) "he_ViewNormal" else "normal.xyz"
         val screen = if (reflections == null) "HeReflection(vec4(0.0), vec4(0.0))" else "he_TraceReflection(s, he_n, he_MaterialPosition)"
         val lighting = if (lit) """
             vec3 he_n = he_MappedNormal(he_MaterialPosition, texCoord0, gl_FrontFacing ? sg_normal : -sg_normal, s.normal);
@@ -89,9 +111,7 @@ internal fun ShaderPatchScope.vanillaMaterial(id: String, code: ShaderGraphCode,
         """
         val overlay = if (lit) "overlayColor.rgb * lightMapColor.rgb" else "overlayColor.rgb"
         main.body("""
-            vec3 sg_normal = normalize($normal);
-            HeSurface s = he_EvaluateMaterial(texCoord0, texture(Sampler0, texCoord0), he_MaterialTint,
-                                             he_MaterialPosition, sg_normal, he_ObjectPosition, Sampler0);
+            $evaluate
             $lighting
             vec4 color = vec4(he_Srgb(rgb + s.emission), s.alpha) * ColorModulator;
             color.rgb = mix($overlay, color.rgb, overlayColor.a);

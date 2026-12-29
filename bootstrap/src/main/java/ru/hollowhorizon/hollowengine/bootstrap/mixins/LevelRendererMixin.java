@@ -31,6 +31,7 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.ModifyConstant;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import ru.hollowhorizon.hollowengine.bootstrap.impl.BootstrapRuntimeManager;
+import ru.hollowhorizon.hollowengine.bridge.client.TerrainSectionEvents;
 import ru.hollowhorizon.hollowengine.bridge.client.WorldPreviewTargets;
 
 import java.util.Set;
@@ -155,6 +156,13 @@ public class LevelRendererMixin {
     @Inject(method = "setSectionDirty(IIIZ)V", at = @At("HEAD"))
     private void hollowengine$dirtyPreviewSections(int x, int y, int z, boolean immediate, CallbackInfo ci) {
         BootstrapRuntimeManager.bridge().markWorldPreviewSectionDirty(x, y, z, immediate);
+        TerrainSectionEvents.changed(SectionPos.asLong(x, y, z));
+    }
+
+    @Inject(method = "renderLevel", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/renderer/LevelRenderer;renderSectionLayer(Lnet/minecraft/client/renderer/RenderType;DDDLorg/joml/Matrix4f;Lorg/joml/Matrix4f;)V", ordinal = 0))
+    private void hollowengine$beforeSolid(DeltaTracker delta, boolean outline, Camera camera, GameRenderer game,
+                                         LightTexture light, Matrix4f view, Matrix4f projection, CallbackInfo ci) {
+        BootstrapRuntimeManager.bridge().prepareLocalShadows(delta.getGameTimeDeltaPartialTick(true));
     }
 
     @ModifyConstant(method = "renderSky", constant = @Constant(floatValue = 30.0F))

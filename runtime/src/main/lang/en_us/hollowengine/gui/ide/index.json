@@ -26,10 +26,5 @@
   "light_clusters.density": "Lights per cluster",
   "light_clusters.coverage": "Lights reaching the surface",
   "light_clusters.cells": "Cluster boundaries",
-  "reflections": "Vanilla screen-space reflections",
-  "reflections.off": "Off",
-  "reflections.low": "Low",
-  "reflections.medium": "Medium",
-  "reflections.high": "High",
-  "gui_scale": "IDE Gui Scale"
+  "gui_scale": "IDE interface scale"
 }

@@ -68,6 +68,11 @@ class GlslStage private constructor(edits: GlslEdits) : GlslScope(edits, edits.u
     fun vertexInput(type: String, name: String, placement: GlslPlacement = GlslPlacement.BEFORE_FUNCTIONS) =
         binding(if (version >= 130) "in" else "attribute", type, name, placement)
 
+    fun varyingTo(fragment: GlslStage, type: String, name: String) {
+        binding(if (version >= 130) "out" else "varying", type, name, GlslPlacement.BEFORE_FUNCTIONS)
+        fragment.binding(if (fragment.version >= 130) "in" else "varying", type, name, GlslPlacement.BEFORE_FUNCTIONS)
+    }
+
     private fun binding(qualifier: String, type: String, name: String, placement: GlslPlacement, arraySize: Int? = null) {
         Identifier.validateContents(type)
         Identifier.validateContents(name)

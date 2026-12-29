@@ -95,8 +95,7 @@ private fun GlslStage.materialInputs(
     val needsNormal = ShaderInput.NORMAL in code.inputs
     val body = StringBuilder()
     fun varying(name: String, value: String): String {
-        declare(if (version < 130) "varying vec3 $name;" else "out vec3 $name;")
-        fragment.declare(if (fragment.version < 130) "varying vec3 $name;" else "in vec3 $name;")
+        varyingTo(fragment, "vec3", name)
         body.appendLine("$name = $value;")
         return name
     }

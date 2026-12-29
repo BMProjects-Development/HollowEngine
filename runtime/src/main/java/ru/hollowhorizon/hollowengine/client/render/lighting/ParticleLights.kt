@@ -36,7 +36,8 @@ internal fun SceneLightCollector.collectParticleLights(scene: Scene, space: Scen
             if (!path.visible(id)) continue
             sample.read(light)
             if (sample.intensity <= 0f || sample.range <= 0f) continue
-            path.forEach(base, view) { _, matrix, color, _ ->
+            val shadowed = shadowsEnabled && light.shadows.enabled
+            path.forEach(base, view) { index, matrix, color, _ ->
                 if (color.w() <= 0f) return@forEach
                 base.transformPosition(relative.set(matrix.m30(), matrix.m31(), matrix.m32()))
                 val axis = if (light is SpotLight) {
@@ -46,7 +47,8 @@ internal fun SceneLightCollector.collectParticleLights(scene: Scene, space: Scen
                     linear.set(color.x(), color.y(), color.z(), color.w()).toLinear(linear)
                     tint.set(linear.r, linear.g, linear.b, linear.a.coerceIn(0f, 1f))
                 }
-                addRelative(sample, relative, axis, filter)
+                val spawn = if (shadowed) emitter.particles.spawnId(index) else 0L
+                addRelative(sample, relative, axis, filter, path, spawn)
             }
         }
     }

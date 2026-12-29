@@ -24,6 +24,7 @@ internal class LightRangeEdit(private val config: ComponentConfig) {
         config[LightSource::intensity.name] as? Float ?: LightSource.DEFAULT_INTENSITY,
     )
     val manual = config[range] as? Float ?: calculated
+    val effective get() = if (automatic) calculated else manual
 
     fun select(auto: Boolean): ComponentConfig {
         if (auto == automatic) return config
@@ -44,7 +45,7 @@ internal object LightRangeField : InspectorComponentWidget {
         val automatic = (field.value as? JsonPrimitive)?.booleanOrNull ?: true
         Row(tags = listOf("insp-number-row")) {
             Text(field.label.orEmpty(), tags = listOf("insp-number-label"))
-            RangeMode(field.path, automatic, compact = false) { field.onChange(JsonPrimitive(it)) }
+            NumberMode(field.path, automatic, compact = false) { field.onChange(JsonPrimitive(it)) }
         }
     }
 
@@ -66,31 +67,40 @@ private fun InspectorComponentField.RangeRow() {
         if (history == null) onChange(next) else history.transaction { onChange(next) }
     }
 
-    Row(tags = listOf("insp-number-row")) {
-        Text(label, tags = listOf("insp-number-label", "hinted"), modifier = Modifier.tooltipOnHover(hint))
-        if (!edit.automatic) {
-            Box(modifier = Modifier.size(0.px, UiLength.Fit).grow(1f)) {
-                AnimatedField(animated, LightSource::range.name) {
-                    val descriptor = config.type.codec.descriptor
-                    val index = descriptor.getElementIndex(LightSource::range.name)
-                    val hints = fieldHints(config.type.id, descriptor, index)
-                    AutoNumberField(null, null, PrimitiveKind.FLOAT, hints, edit.manual.toDouble(), path) { next ->
-                        onChange(config.with(LightSource::range, next.toFloat()))
-                    }
-                }
-            }
-        }
-        RangeMode(path, edit.automatic, compact = !edit.automatic) { commit(edit.select(it)) }
+    LightNumberModeRow(path, label, hint, edit.automatic, { commit(edit.select(it)) }, trailing = {
         if (allowReset && edit.overridden) {
             InspectorIconButton(InspectorIcons.REMOVE, "hollowengine.gui.inspector.reset_value".lang, id = "$path-reset") {
                 commit(edit.reset())
+            }
+        }
+    }) {
+        AnimatedField(animated, LightSource::range.name) {
+            val descriptor = config.type.codec.descriptor
+            val index = descriptor.getElementIndex(LightSource::range.name)
+            val hints = fieldHints(config.type.id, descriptor, index)
+            AutoNumberField(null, null, PrimitiveKind.FLOAT, hints, edit.manual.toDouble(), path) { next ->
+                onChange(config.with(LightSource::range, next.toFloat()))
             }
         }
     }
 }
 
 @Composable
-private fun RangeMode(path: String, auto: Boolean, compact: Boolean, onSelect: (Boolean) -> Unit) {
+internal fun LightNumberModeRow(
+    path: String, label: String, hint: String?, automatic: Boolean, onSelect: (Boolean) -> Unit,
+    trailing: HollowUiContent? = null, manual: HollowUiContent,
+) {
+    Row(tags = listOf("insp-number-row")) {
+        Text(label, tags = listOf("insp-number-label", "hinted"),
+            modifier = if (hint == null) Modifier else Modifier.tooltipOnHover(hint))
+        if (!automatic) Box(modifier = Modifier.size(0.px, UiLength.Fit).grow(1f), content = manual)
+        NumberMode(path, automatic, compact = !automatic, onSelect)
+        trailing?.invoke()
+    }
+}
+
+@Composable
+private fun NumberMode(path: String, auto: Boolean, compact: Boolean, onSelect: (Boolean) -> Unit) {
     var expanded by remember(path) { mutableStateOf(false) }
     val automatic = "$RANGE_LANG.automatic".lang
     val manual = "$RANGE_LANG.manual".lang

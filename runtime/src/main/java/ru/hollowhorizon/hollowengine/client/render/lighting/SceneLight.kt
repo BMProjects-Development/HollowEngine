@@ -2,6 +2,7 @@ package ru.hollowhorizon.hollowengine.client.render.lighting
 
 import org.joml.Vector3f
 import org.joml.Vector3fc
+import ru.hollowhorizon.hollowengine.client.render.lighting.shadow.ShadowRequest
 
 /** Camera-relative blocks and linear RGB. A spot points away from its source. Valid for this view's frame. */
 class SceneLight internal constructor(
@@ -24,12 +25,14 @@ class SceneLight internal constructor(
     var outerCos = outerCos
         private set
     val isSpot: Boolean get() = outerCos >= 0f
+    internal var shadow: ShadowRequest? = null
 
     internal fun set(
         position: Vector3fc, direction: Vector3fc, color: Vector3fc,
         intensity: Float, range: Float, innerCos: Float, outerCos: Float,
     ) {
         point.set(position)
+        shadow = null
         axis.set(direction)
         rgb.set(color)
         this.intensity = intensity

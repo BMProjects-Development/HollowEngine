@@ -5,6 +5,7 @@ import androidx.compose.runtime.snapshots.Snapshot
 import kotlinx.coroutines.delay
 import net.minecraft.client.Minecraft
 import net.minecraft.client.gui.screens.ChatScreen
+import net.minecraft.client.gui.screens.Screen
 import net.minecraft.resources.ResourceLocation
 import org.lwjgl.glfw.GLFW
 import org.lwjgl.opengl.GL11
@@ -98,6 +99,13 @@ internal const val ConsoleIcon = "hollowengine:textures/gui/icons/console.svg"
 internal const val SearchIcon = "hollowengine:textures/gui/icons/search.svg"
 internal const val CutsceneIcon = "hollowengine:textures/gui/icons/film.svg"
 internal const val OptionsIcon = "hollowengine:textures/gui/icons/options.svg"
+
+private val reservedCorners = mutableSetOf<Class<out Screen>>()
+
+/** Client integrations with controls in the upper left can keep the collapsed launcher out of their way. */
+internal fun reserveIdeLauncherCorner(screen: Class<out Screen>) {
+    reservedCorners.add(screen)
+}
 
 @ClientOnly
 object HollowIdeOverlay {
@@ -341,7 +349,12 @@ object HollowIdeOverlay {
         fileTypes.register(type)
     }
 
-    fun isVisible(): Boolean = useHollowUiOverlay && isAvailable()
+    fun isVisible(): Boolean {
+        if (!useHollowUiOverlay || !isAvailable()) return false
+        if (!collapsed) return true
+        val screen = Minecraft.getInstance()?.screen ?: return true
+        return reservedCorners.none { it.isInstance(screen) }
+    }
 
     fun isExpanded(): Boolean = isVisible() && !collapsed
 
@@ -1333,13 +1346,16 @@ object HollowIdeOverlay {
                 model, dock, contributions.windowMenu(), ::applyDefaultLayout
             ) + contributions.menuItems(HollowIdeMenu.WINDOW),
         )
-        UiDropdown(
-            id = "ide-tools-menu",
-            label = "hollowengine.gui.ide.tools".lang,
-            expanded = openDropdown == "tools",
-            onExpandedChange = { openDropdown = if (it) "tools" else null },
-            items = hollowIdeToolMenuItems(model, dock, operator) + contributions.menuItems(HollowIdeMenu.TOOLS),
-        )
+        val tools = hollowIdeToolMenuItems(model, dock, operator) + contributions.menuItems(HollowIdeMenu.TOOLS)
+        if (tools.isNotEmpty()) {
+            UiDropdown(
+                id = "ide-tools-menu",
+                label = "hollowengine.gui.ide.tools".lang,
+                expanded = openDropdown == "tools",
+                onExpandedChange = { openDropdown = if (it) "tools" else null },
+                items = tools,
+            )
+        }
         if (operator) {
             UiDropdown(
                 id = "ide-world-menu",
@@ -1352,6 +1368,13 @@ object HollowIdeOverlay {
                 items = hollowIdeWorldMenuItems(),
             )
         }
+        UiDropdown(
+            id = "ide-settings-menu",
+            label = "hollowengine.gui.ide.settings".lang,
+            expanded = openDropdown == "settings",
+            onExpandedChange = { openDropdown = if (it) "settings" else null },
+            items = hollowIdeSettingsMenuItems() + contributions.menuItems(HollowIdeMenu.SETTINGS),
+        )
         UiDropdown(
             id = "ide-help-menu",
             label = "hollowengine.gui.ide.help".lang,
@@ -1390,7 +1413,7 @@ object HollowIdeOverlay {
                 attached = !dock.isFloating(GameViewportId),
             )
 
-            UiProfilerId -> HollowIdeUiProfilerPanel(surface.runtime.profiler)
+            UiProfilerId -> HollowIdeUiProfilerPanel(surface.runtime.profiler) { dock.close(UiProfilerId) }
             in contributions -> contributions.PanelContent(item.id)
             else -> model.files.values.firstOrNull { it.id == item.id }?.let { file ->
                 FileTabBody(file)

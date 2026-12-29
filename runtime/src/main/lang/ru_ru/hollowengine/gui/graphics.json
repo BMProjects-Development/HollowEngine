@@ -1,0 +1,14 @@
+{
+  "shadows": "Тени",
+  "shadows.hint": "Качество теней от источников света HollowEngine. Влияет в первую очередь на объём потребляемой видеопамяти.",
+  "shadows.off": "Выкл.",
+  "shadows.fast": "Быстро",
+  "shadows.normal": "Нормально",
+  "shadows.detailed": "Детально",
+  "reflections": "Экранные отражения",
+  "reflections.hint": "Отражения на моделях движка при выключенных шейдерпаках. Отражаются лишь видимые на экране части.",
+  "reflections.off": "Выкл.",
+  "reflections.low": "Низкое",
+  "reflections.medium": "Среднее",
+  "reflections.high": "Высокое"
+}

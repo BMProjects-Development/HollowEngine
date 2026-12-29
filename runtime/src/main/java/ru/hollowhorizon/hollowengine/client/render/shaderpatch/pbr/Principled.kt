@@ -53,7 +53,8 @@ internal object Principled {
         value(surfaceOutputKey(it.name), shaderLiteral(it.type, it.default))
     }
 
-    val brdf get() = shaderSource("lighting/bsdf.glsl")
+    val surfaceBrdf get() = shaderSource("lighting/bsdf.glsl")
+    val brdf get() = shaderSource("lighting/ggx.glsl") + "\n" + surfaceBrdf
 
     val studio get() = shaderSource("lighting/studio.glsl")
 

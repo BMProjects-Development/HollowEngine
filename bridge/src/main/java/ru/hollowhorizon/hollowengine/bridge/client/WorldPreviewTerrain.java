@@ -80,15 +80,31 @@ public final class WorldPreviewTerrain implements AutoCloseable {
                         int by = origin.getY();
                         int bz = origin.getZ();
                         if (!frustum.isVisible(new AABB(bx, by, bz, bx + 16, by + 16, bz + 16))) continue;
-                        section = dispatcher.new RenderSection(-1, bx, by, bz);
-                        ((PreviewRenderSection) section).hollowengine$setTerrain(this);
-                        column[index] = section;
+                        section = create(column, index, bx, by, bz);
                     }
                     ((PreviewRenderSection) section).hollowengine$collectGlobalEntities(globalBlockEntities);
                     if (frustum.isVisible(section.getBoundingBox())) visible.add(section);
                 }
             }
         }
+    }
+
+    private SectionRenderDispatcher.RenderSection create(SectionRenderDispatcher.RenderSection[] column, int index, int bx, int by, int bz) {
+        var section = dispatcher.new RenderSection(-1, bx, by, bz);
+        ((PreviewRenderSection) section).hollowengine$setTerrain(this);
+        column[index] = section;
+        return section;
+    }
+
+    /** Shadow casters can sit outside the camera frustum, but must stay within the loaded preview window. */
+    public SectionRenderDispatcher.RenderSection requestSection(int x, int y, int z) {
+        var column = columns.get(ChunkPos.asLong(x, z));
+        int index = level.getSectionIndexFromSectionY(y);
+        if (column == null || index < 0 || index >= column.length) return null;
+        if (column[index] != null) return column[index];
+        var chunk = level.getChunkSource().getChunk(x, z, ChunkStatus.FULL, false);
+        if (chunk == null || chunk.getSection(index).hasOnlyAir()) return null;
+        return create(column, index, SectionPos.sectionToBlockCoord(x), SectionPos.sectionToBlockCoord(y), SectionPos.sectionToBlockCoord(z));
     }
 
     public void setDirty(int x, int y, int z, boolean immediate) {

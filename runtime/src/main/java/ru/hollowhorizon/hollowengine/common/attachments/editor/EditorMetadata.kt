@@ -78,6 +78,7 @@ object EditorWidgets {
     const val MATERIAL = "hollowengine:material"
     const val DRIVER = "hollowengine:driver"
     const val LIGHT_RANGE = "hollowengine:light_range"
+    const val LIGHT_SHADOWS = "hollowengine:light_shadows"
     const val HUD_LAYERS = "hollowengine:hud_layers"
     const val SCENE_SOURCE = "hollowengine:scene_source"
 

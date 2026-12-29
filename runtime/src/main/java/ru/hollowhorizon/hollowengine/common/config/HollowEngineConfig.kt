@@ -5,7 +5,7 @@ import ru.hollowhorizon.hollowengine.client.editor.GizmoOrientation
 
 @ConfigName("hollowengine")
 object HollowEngineConfig : Config() {
-    val debugMode by property(true)
+    val debugMode by property(false)
 
     @PropertyComment("Enables editor button in top left corner")
     @PropertyName("edit_mode")
@@ -65,7 +65,11 @@ object HollowEngineConfig : Config() {
 
     @PropertyComment("Screen-space reflections on models without a shader pack (OFF, LOW, MEDIUM, HIGH)")
     @PropertyName("screen_space_reflections")
-    var screenSpaceReflections by property(ScreenReflectionQuality.MEDIUM)
+    var screenSpaceReflections by property(ScreenReflectionQuality.DEFAULT)
+
+    @PropertyComment("Shadows cast by local lights (OFF, FAST, NORMAL, DETAILED)")
+    @PropertyName("local_shadow_quality")
+    var localShadowQuality by property(LocalShadowQuality.DEFAULT)
 
     @PropertyComment(
         "Characters kept ready before a TrueType font is first drawn. Anything outside this still " +
@@ -87,5 +91,24 @@ enum class EditMode {
 }
 
 enum class ScreenReflectionQuality(val steps: Int, val roughnessLimit: Float) {
-    OFF(0, 0f), LOW(12, 0.45f), MEDIUM(24, 0.65f), HIGH(48, 0.75f)
+    OFF(0, 0f), LOW(12, 0.45f), MEDIUM(24, 0.65f), HIGH(48, 0.75f);
+
+    companion object {
+        val DEFAULT = MEDIUM
+    }
+}
+
+/** Per-view limits. The scheduler completes all faces of a light before checking the time budget. */
+enum class LocalShadowQuality(val maxResolution: Int, val atlasMiB: Int, budgetMs: Int) {
+    OFF(0, 0, 0),
+    FAST(256, 32, 1),
+    NORMAL(512, 96, 2),
+    DETAILED(1024, 192, 4);
+
+    val budgetNanos = budgetMs * 1_000_000L
+    val pixelBudget = 8 * maxResolution * maxResolution
+
+    companion object {
+        val DEFAULT = NORMAL
+    }
 }

@@ -12,7 +12,7 @@ import kotlin.test.*
 class SceneEnvironmentTest {
     @Test
     fun `a nested studio preview restores the world environment even with no local lights`() {
-        val camera = Matrix4f().rotateY(0.5f)
+        val camera = Matrix4f().translation(0.02f, -0.06f, 0f).rotateZ(0.01f).rotateY(0.5f)
         val projection = Matrix4f()
         val collector = SceneLightCollector(Vector3d(), camera, projection)
         val sky = SkyLight(Vec3(0.6, 0.7, 0.9), 0f, 1f, 0, 1f)
@@ -20,7 +20,7 @@ class SceneEnvironmentTest {
             WorldViews.withView(view) {
                 assertTrue(SceneLights.studio)
                 for (environment in listOf(sky, null)) {
-                    SceneLights.publish(camera, collector, environment)
+                    SceneLights.publish(collector, environment)
                     val world = SceneLights.revision
                     val buffers = assertNotNull(view.sceneLights).buffers
                     assertEquals(world, buffers.statistics.revision)

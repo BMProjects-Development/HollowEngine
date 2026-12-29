@@ -6,6 +6,7 @@ import ru.hollowhorizon.hollowengine.LOGGER
 import ru.hollowhorizon.hollowengine.bridge.client.ShaderBindingHolder
 import ru.hollowhorizon.hollowengine.client.models.internal.PbrMaterial
 import ru.hollowhorizon.hollowengine.client.models.internal.rendering.InstancedGeometry
+import ru.hollowhorizon.hollowengine.client.render.lighting.shadow.terrain.IrisTerrainDepth
 import ru.hollowhorizon.hollowengine.client.shadergraph.ShaderGraphsChangedEvent
 import ru.hollowhorizon.hollowengine.client.shadergraph.ShaderMaterials
 import ru.hollowhorizon.hollowengine.client.shadergraph.ShaderTarget
@@ -112,7 +113,8 @@ object ShaderVariants {
         }
     }
 
-    internal fun model(material: PbrMaterial): ModelPrograms? {
+    internal fun model(material: PbrMaterial, localShadow: Boolean = false): ModelPrograms? {
+        if (localShadow) return pipeline(ShaderBackend.VANILLA)?.installed?.get(material.surface.graph)?.passes?.get(ModelPass.SHADOW)
         val shadow = IrisHelper.isShadowRendering()
         val iris = shadow || shouldOverrideShaders()
         val backend = if (iris) ShaderBackend.IRIS else ShaderBackend.VANILLA
@@ -172,6 +174,7 @@ object ShaderVariants {
     }
 
     internal fun clear(owner: Any) {
+        if (IrisHelper.hasIris) IrisTerrainDepth.release(owner)
         val pipeline = pipelines.remove(owner) ?: return
         pipeline.dispose(pipeline.programs.values)
     }

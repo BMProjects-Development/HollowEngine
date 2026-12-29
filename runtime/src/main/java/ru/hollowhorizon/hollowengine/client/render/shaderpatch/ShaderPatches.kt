@@ -2,6 +2,8 @@ package ru.hollowhorizon.hollowengine.client.render.shaderpatch
 
 import ru.hollowhorizon.hollowengine.LOGGER
 import ru.hollowhorizon.hollowengine.client.render.lighting.patches.*
+import ru.hollowhorizon.hollowengine.client.render.lighting.shadow.terrain.TERRAIN_SHADOW
+import ru.hollowhorizon.hollowengine.client.render.lighting.shadow.terrain.terrainShadowPatch
 import ru.hollowhorizon.hollowengine.client.render.shaderpatch.pbr.*
 import ru.hollowhorizon.hollowengine.client.shadergraph.ShaderNodeLibrary.PRINCIPLED
 import ru.hollowhorizon.hollowengine.client.shadergraph.ShaderNodeLibrary.UNLIT
@@ -52,11 +54,14 @@ object ShaderPatches {
         when (event.backend) {
             ShaderBackend.VANILLA -> event.patch(vanillaLighting)
             ShaderBackend.SODIUM -> event.patch(sodiumLighting)
-            ShaderBackend.IRIS -> {
+            ShaderBackend.IRIS -> if (event.programs.singleOrNull() == TERRAIN_SHADOW) {
+                event.patch(terrainShadowPatch)
+            } else {
                 event.patch(packBloom)
                 event.patch(complementaryLighting)
                 event.patch(bslLighting)
                 event.patch(localLighting)
+                event.patch(packHighlights)
             }
         }
     }
@@ -64,14 +69,17 @@ object ShaderPatches {
     private fun onPipelineCreating(event: ShaderPipelineCreateEvent) {
         val shaders = event.shaders
         when (event.backend) {
-            ShaderBackend.VANILLA -> if (GLTF_ENTITY in shaders) {
+            ShaderBackend.VANILLA -> if (shaders.hasStage(GLTF_ENTITY, ShaderStage.VERTEX)) {
                 shaders[INSTANCED_OPAQUE] = shaders[GLTF_ENTITY].patch(vanillaInstancing)
-                val hosts = mapOf(ModelPass.OPAQUE to GLTF_ENTITY)
-                shaders.material(PRINCIPLED, hosts, vanillaInstancing) { program, code, _ ->
-                    vanillaMaterial(program, code, lit = true)
+                if (!shaders.hasStage(GLTF_ENTITY, ShaderStage.FRAGMENT)) return
+                val unlit = setOf(vanillaLighting)
+                shaders[LOCAL_SHADOW] = shaders[GLTF_ENTITY].patch(entityDepth).replacing(unlit)
+                val hosts = mapOf(ModelPass.OPAQUE to GLTF_ENTITY, ModelPass.SHADOW to GLTF_ENTITY)
+                shaders.material(PRINCIPLED, hosts, vanillaInstancing, replaceForPass = mapOf(ModelPass.SHADOW to unlit)) { program, code, pass ->
+                    vanillaMaterial(program, code, lit = pass == ModelPass.OPAQUE, shadow = pass == ModelPass.SHADOW)
                 }
-                shaders.material(UNLIT, hosts, vanillaInstancing, replaces = setOf(vanillaLighting)) { program, code, _ ->
-                    vanillaMaterial(program, code, lit = false)
+                shaders.material(UNLIT, hosts, vanillaInstancing, replaces = unlit) { program, code, pass ->
+                    vanillaMaterial(program, code, lit = false, shadow = pass == ModelPass.SHADOW)
                 }
             }
             ShaderBackend.IRIS -> if (ModelPass.OPAQUE.program in shaders && ModelPass.TRANSLUCENT.program in shaders) {
@@ -110,7 +118,7 @@ object ShaderPatches {
         selections: Map<String, String> = this.selections,
         disabled: Set<String> = this.disabled,
     ): ShaderPipelinePlan {
-        val event = ShaderPipelineCreateEvent(backend, packName, PipelineShaders(aliases.keys))
+        val event = ShaderPipelineCreateEvent(backend, packName, PipelineShaders(aliases, sources.keys))
         try {
             onPipelineCreating(event)
             ShaderPipelineCreateEvent.post(event)

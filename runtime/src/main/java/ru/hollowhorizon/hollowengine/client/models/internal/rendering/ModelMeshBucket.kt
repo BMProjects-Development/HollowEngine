@@ -27,6 +27,7 @@ data class ModelRenderParams(
 }
 
 val MODEL_RENDER_PARAMS_KEY = RenderViewKey<ModelRenderParams>("hollowengine:model_render_params")
+internal val MODEL_QUEUE = RenderViewKey<ModelDrawQueue>("hollowengine:model_queue")
 
 /**
  * Unified [RenderBucket] for all asset model meshes, skinned/morphed primitives, and geometry modifiers
@@ -63,7 +64,9 @@ class ModelMeshBucket : RenderBucket {
         val light: Int,
     )
 
-    private class InstanceDraw(val owner: SceneObject, val id: UUID, val mesh: Mesh, val stream: (Matrix4fc) -> MeshInstanceStream)
+    private class InstanceDraw(val owner: SceneObject, val id: UUID, val mesh: Mesh, val stream: (Matrix4fc) -> MeshInstanceStream) {
+        var shadowStream: MeshInstanceStream? = null
+    }
     private val instances = ArrayList<InstanceDraw>()
 
     internal fun submitInstances(owner: SceneObject, id: UUID, mesh: Mesh, stream: (Matrix4fc) -> MeshInstanceStream) {
@@ -108,9 +111,11 @@ class ModelMeshBucket : RenderBucket {
         if (pass != RenderPasses.OPAQUE || isEmpty) return
         val params = view[MODEL_RENDER_PARAMS_KEY] ?: ModelRenderParams.DEFAULT
 
+        val queue = view[MODEL_QUEUE] ?: if (params.allowInstancing && InstanceBatchManager.canBatch()) InstanceBatchManager.queue else localQueue
         for (action in preparations) action()
+        if (queue.localShadow) preparations.clear()
 
-        val cull = frame.worldGeometry && !view.isPreview && !view.isShadow
+        val cull = frame.worldGeometry && !view.isPreview && (!view.isShadow || queue.localShadow)
         if (cull) {
             frustum.set(view.projection, view.modelView)
             visibleMounts.clear()
@@ -141,7 +146,6 @@ class ModelMeshBucket : RenderBucket {
             if (surface.isVisible && (!view.isShadow || surface.material.castShadow)) resolved += StandaloneDraw(surface, draw.sceneToView, draw.light)
         }
 
-        val queue = if (params.allowInstancing && InstanceBatchManager.canBatch()) InstanceBatchManager.queue else localQueue
         for (draw in instances) {
             val mesh = draw.mesh
             if (draw.owner.component(draw.id) !== mesh) continue
@@ -150,9 +154,11 @@ class ModelMeshBucket : RenderBucket {
                 MeshSurface(primitive, draw.owner, primitive.material, ::emptyMap, draw.id)
             }
             if (surface == null || !surface.isInstanceVisible || view.isShadow && !surface.material.castShadow) continue
-            val stream = draw.stream(view.modelView)
-            surface.applyStretch(stream)
-            queue.submitInstances(surface, stream, params)
+            val stream = draw.shadowStream ?: draw.stream(view.modelView).also {
+                surface.applyStretch(it)
+                if (queue.localShadow) draw.shadowStream = it
+            }
+            queue.submitInstances(surface, stream, params, if (queue.localShadow) view.projection else null)
         }
         for (group in staticGroups.values) {
             submitStatic(

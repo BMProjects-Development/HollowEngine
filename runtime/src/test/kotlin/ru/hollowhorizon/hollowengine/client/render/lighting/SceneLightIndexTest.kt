@@ -3,6 +3,13 @@ package ru.hollowhorizon.hollowengine.client.render.lighting
 import org.joml.FrustumIntersection
 import org.joml.Matrix4f
 import org.joml.Vector3d
+import org.joml.Vector3f
+import ru.hollowhorizon.hollowengine.client.render.WorldView
+import ru.hollowhorizon.hollowengine.client.render.WorldViewContext
+import ru.hollowhorizon.hollowengine.client.render.WorldViews
+import ru.hollowhorizon.hollowengine.client.render.lighting.shadow.ShadowAtlas
+import ru.hollowhorizon.hollowengine.client.render.lighting.shadow.ShadowMap
+import ru.hollowhorizon.hollowengine.client.render.lighting.shadow.ShadowRecords
 import ru.hollowhorizon.hollowengine.client.scene.ClientSceneContext
 import ru.hollowhorizon.hollowengine.common.models.animationSchema
 import ru.hollowhorizon.hollowengine.common.models.writeAnimationValue
@@ -12,6 +19,7 @@ import ru.hollowhorizon.hollowengine.common.utils.math.MutableMat4f
 import ru.hollowhorizon.hollowengine.common.utils.math.QuatF
 import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
 import ru.hollowhorizon.hollowengine.common.utils.math.deg
+import java.nio.FloatBuffer
 import kotlin.test.*
 
 class SceneLightIndexTest {
@@ -31,6 +39,40 @@ class SceneLightIndexTest {
 
     private fun SceneLightIndex.candidates(frame: Long, scope: LocalSceneScope? = null) = buildList {
         collect(space, eye, frustum, scope, frame) { add(it.source) }
+    }
+
+    @Test
+    fun cameraBobbingCannotMoveAReceiverRelativeToItsShadowMap() {
+        val origin = Vector3d(3_000_000.0, 100.0, -3_000_000.0)
+        val projection = Matrix4f().perspective(1.2f, 1.5f, 0.05f, 768f)
+        val records = ShadowRecords()
+        val data = FloatBuffer.allocate(ShadowRecords.STRIDE * 4)
+        Scene(ClientSceneContext()).use { scene ->
+            scene.create("lamp").attach(PointLight(shadows = LightShadows(enabled = true)))
+            WorldView(WorldViewContext()).use { view ->
+                WorldViews.withView(view) {
+                    for (shift in listOf(-0.06f, 0f, 0.06f)) {
+                        val camera = Matrix4f().translation(0.02f, shift, 0f).rotateZ(shift).rotateX(0.4f)
+                        val eye = Vector3d(origin).add(0.0, 3.0, 8.0)
+                        val lights = SceneLightCollector(eye, camera, projection)
+                        lights.collect(scene, SceneWorldSpace(origin))
+                        SceneLights.publish(lights, sky = null)
+                        val frame = assertNotNull(view.sceneLights)
+                        val light = frame.lights.single()
+                        val request = assertNotNull(light.shadow)
+                        val atlas = ShadowAtlas()
+                        request.map = ShadowMap(request, light, 128).apply {
+                            faces.forEach { it.base = atlas.allocate(128) }
+                        }
+                        records.order(frame.lights, ShadowRecords.STRIDE)
+                        records.write(frame, data.clear())
+                        val floor = camera.transformPosition(Vector3f(0f, -4.55f, -8f))
+                        val ray = frame.viewToWorld.transform(floor.sub(data[0], data[1], data[2]))
+                        assertTrue(ray.equals(Vector3f(0f, -1.55f, 0f), 2e-6f), "Ray at offset $shift is $ray")
+                    }
+                }
+            }
+        }
     }
 
     @Test

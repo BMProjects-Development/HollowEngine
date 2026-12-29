@@ -33,6 +33,7 @@ import ru.hollowhorizon.hollowengine.client.render.lighting.SceneLightCollector
 import ru.hollowhorizon.hollowengine.client.render.lighting.SceneLights
 import ru.hollowhorizon.hollowengine.client.render.lighting.SkyLight
 import ru.hollowhorizon.hollowengine.client.render.lighting.hasLightSources
+import ru.hollowhorizon.hollowengine.client.render.lighting.shadow.LocalShadows
 import ru.hollowhorizon.hollowengine.client.scene.ClientModelPoseModel
 import ru.hollowhorizon.hollowengine.client.scene.ClientSceneContext
 import ru.hollowhorizon.hollowengine.client.scene.ensureModelsReady
@@ -40,6 +41,7 @@ import ru.hollowhorizon.hollowengine.client.ui.ide.preview.WorldCameraPreviewRen
 import ru.hollowhorizon.hollowengine.client.vfx.vfxEffects
 import ru.hollowhorizon.hollowengine.common.attachments.api.AttachmentRegistry
 import ru.hollowhorizon.hollowengine.common.attachments.api.sceneObjectOrNull
+import ru.hollowhorizon.hollowengine.common.config.HollowEngineConfig
 import ru.hollowhorizon.hollowengine.common.attachments.api.sceneOrNull
 import ru.hollowhorizon.hollowengine.common.colliders.hostRotation
 import ru.hollowhorizon.hollowengine.common.colliders.resolveNodeWorldTransform
@@ -105,7 +107,7 @@ object RenderManager {
      * Whether a shader pack draws the level from its light now. Models drawn then are not where the camera sees
      * them, so nothing should remember their placement for the frame.
      */
-    val isShadowPass: Boolean get() = IrisHelper.isShadowRendering()
+    val isShadowPass: Boolean get() = LocalShadows.rendering || IrisHelper.isShadowRendering()
 
     @SubscribeEvent(priority = -1)
     fun onTrackWorldPass(event: RenderLevelStageEvent) {
@@ -148,15 +150,16 @@ object RenderManager {
     fun onPrepareModelFrames(event: RenderLevelStageEvent) {
         if (event.stage != RenderStage.AFTER_SKY || isShadowPass) return
         WorldViews.current.inLevel = true
-        val view = Matrix4f().rotation(event.camera.rotation().conjugate(Quaternionf()))
-        prepareWorldCamera(event.partialTick, event.frustum, event.camera.position, view, event.projectionMatrix)
+        prepareWorldCamera(event.partialTick, event.frustum, event.camera.position, event.viewMatrix, event.projectionMatrix)
     }
 
     internal fun prepareWorldCamera(
         partialTick: Float, frustum: Frustum?, eye: Vec3, viewMatrix: Matrix4fc, projection: Matrix4fc,
     ) {
         val view = WorldViews.current
-        val sources = SceneLightCollector(Vector3d(eye.x, eye.y, eye.z), viewMatrix, projection, view.lightBuffers.pool)
+        val sources = SceneLightCollector(
+            Vector3d(eye.x, eye.y, eye.z), viewMatrix, projection, view.lightBuffers.pool, HollowEngineConfig.localShadowQuality,
+        )
         if (view.visibility.showsEntities) prepareModelFrames(partialTick, frustum, sources)
         val scenes = view.prepareScenes()
         view.cameraScenes = scenes
@@ -171,7 +174,7 @@ object RenderManager {
             }
         }
         val sky = if (view.visibility.world) Minecraft.getInstance().level?.let { SkyLight.capture(it, eye, partialTick) } else null
-        SceneLights.publish(viewMatrix, sources, sky)
+        SceneLights.publish(sources, sky)
     }
 
     /**
@@ -323,6 +326,13 @@ object RenderManager {
     fun extendCullingBounds(entity: Entity, vanillaBounds: AABB): AABB =
         modelCullingBounds[entity]?.let(vanillaBounds::minmax) ?: vanillaBounds
 
+    internal fun shadowBounds(entity: Entity): AABB? =
+        if (isFrustumCullingDisabled(entity)) null else modelCullingBounds[entity]?.inflate(POSE_MARGIN)
+
+    internal fun poseShadowScene(entity: Entity, scene: Scene, tick: Float) {
+        poseSceneMounts(entity, scene, tick, resolveNodeWorldTransform(entity, tick), frustum = null, culled = true)
+    }
+
     fun isFrustumCullingDisabled(entity: Entity): Boolean = entity in frustumCullingDisabledHosts
 
     fun hasExtendedCullingBounds(entity: Entity): Boolean {
@@ -333,6 +343,7 @@ object RenderManager {
 
     @SubscribeEvent
     fun onRenderEntityNodes(event: RenderEntityEvent.Pre) {
+        if (LocalShadows.rendering) return
         renderHostedNodes(event.entity, event.partialTicks, event.poseStack, event.buffer, event.packedLight)
     }
 

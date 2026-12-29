@@ -2,6 +2,9 @@ package ru.hollowhorizon.hollowengine.client.render
 
 import org.joml.Matrix4f
 import org.junit.jupiter.api.Test
+import ru.hollowhorizon.hollowengine.client.models.internal.rendering.MODEL_QUEUE
+import ru.hollowhorizon.hollowengine.client.models.internal.rendering.ModelDrawQueue
+import ru.hollowhorizon.hollowengine.client.models.internal.rendering.ModelMeshBucket
 import ru.hollowhorizon.hollowengine.common.utils.rl
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -11,6 +14,24 @@ import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 class RenderFrameAndPassesTest {
+    @Test
+    fun localShadowFacesPrepareProceduralGeometryOncePerFrame() {
+        val frame = RenderFrame(worldGeometry = true)
+        val bucket = ModelMeshBucket()
+        val queue = ModelDrawQueue(localShadow = true)
+        val view = RenderView(Matrix4f(), Matrix4f(), isShadow = true).with(MODEL_QUEUE, queue)
+        var preparations = 0
+        var visits = 0
+        repeat(2) {
+            bucket.addPreparation { preparations++ }
+            bucket.submitLazyStandalone(Matrix4f(), 0) { visits++; null }
+            repeat(6) { bucket.flush(RenderPasses.OPAQUE, frame, view) }
+            bucket.clear()
+        }
+        assertEquals(2, preparations)
+        assertEquals(12, visits)
+    }
+
     @Test
     fun sceneRequestsFollowPendingBucketsAndNewlySubmittedPasses() {
         val frame = RenderFrame()

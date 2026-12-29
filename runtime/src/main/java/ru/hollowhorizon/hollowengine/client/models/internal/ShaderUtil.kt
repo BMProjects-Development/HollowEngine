@@ -19,7 +19,9 @@ fun drawWithShader(
     state: RenderType = translucentShaderState(),
     body: () -> Unit,
 ) {
-    state.setupRenderState()
+    val material = ShaderVariants.writer(shader)
+    val depthOnly = material?.depthOnly == true
+    if (!depthOnly) state.setupRenderState()
     try {
         RenderSystem.setShader { shader }
         shader.setDefaultUniforms(
@@ -29,14 +31,13 @@ fun drawWithShader(
             Minecraft.getInstance().window
         )
         shader.apply()
-        val material = ShaderVariants.writer(shader)
-        VfxGlow.selectModelOutput(material?.emits != null)
+        if (!depthOnly) VfxGlow.selectModelOutput(material?.emits != null)
         if (material == null) body() else material.scoped(body)
     } finally {
         RenderSystem.depthMask(true)
         RenderSystem.enableDepthTest()
         shader.clear()
-        state.clearRenderState()
+        if (!depthOnly) state.clearRenderState()
     }
 }
 

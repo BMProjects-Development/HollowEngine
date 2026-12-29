@@ -1,6 +1,10 @@
 package ru.hollowhorizon.hollowengine.client.render.lighting
 
 import org.joml.*
+import net.minecraft.world.phys.Vec3
+import ru.hollowhorizon.hollowengine.client.render.lighting.shadow.ShadowKey
+import ru.hollowhorizon.hollowengine.client.render.lighting.shadow.ShadowRequest
+import ru.hollowhorizon.hollowengine.common.config.LocalShadowQuality
 import ru.hollowhorizon.hollowengine.common.events.LogicalSide
 import ru.hollowhorizon.hollowengine.common.scene.*
 
@@ -10,7 +14,9 @@ internal class SceneLightCollector(
     internal val view: Matrix4fc,
     internal val projection: Matrix4fc,
     private val pool: MutableList<SceneLight> = ArrayList(),
+    internal val shadowQuality: LocalShadowQuality = LocalShadowQuality.DEFAULT,
 ) {
+    internal val shadowsEnabled get() = shadowQuality != LocalShadowQuality.OFF
     private val frustum = FrustumIntersection(Matrix4f(projection).mul(view))
     private val scenes = HashSet<Scene>()
     private val world = Vector3d()
@@ -46,7 +52,10 @@ internal class SceneLightCollector(
     }
 
     /** Copies scratch vectors immediately. Tint is linear RGBA, direction points along the cone. */
-    internal fun addRelative(sample: LightSample, point: Vector3fc, worldDirection: Vector3fc?, tint: Vector4fc?) {
+    internal fun addRelative(
+        sample: LightSample, point: Vector3fc, worldDirection: Vector3fc?, tint: Vector4fc?,
+        particlePath: Any? = null, spawn: Long = 0L,
+    ) {
         val intensity = sample.intensity * (tint?.w() ?: 1f)
         if (!intensity.isFinite() || intensity <= 0f) return
         val range = sample.range
@@ -66,6 +75,14 @@ internal class SceneLightCollector(
         } else axis.zero()
         if (count < pool.size) pool[count].set(point, axis, rgb, intensity, range, inner, outer)
         else pool.add(SceneLight(point, axis, rgb, intensity, range, inner, outer))
+        val settings = sample.source.shadows
+        val distance = if (shadowsEnabled) settings.effectiveRange(range) else 0f
+        if (distance > 0f && settings.color.a > 0f && frustum.testSphere(point, distance)) {
+            val origin = if (particlePath == null) Vec3(world.x, world.y, world.z)
+                else Vec3(eye.x() + point.x(), eye.y() + point.y(), eye.z() + point.z())
+            val key = ShadowKey(sample.source, particlePath, spawn)
+            pool[count].shadow = ShadowRequest(key, settings, origin, distance)
+        }
         count++
     }
 

@@ -4,18 +4,19 @@ import ru.hollowhorizon.hollowengine.client.editor.EditorMode
 import ru.hollowhorizon.hollowengine.client.editor.GizmoEditMode
 import ru.hollowhorizon.hollowengine.client.editor.TransformGizmoEditor
 import ru.hollowhorizon.hollowengine.client.keymap.HollowKeys
+import ru.hollowhorizon.hollowengine.client.render.lighting.ClusterDebug
+import ru.hollowhorizon.hollowengine.client.render.lighting.SceneLights
 import ru.hollowhorizon.hollowengine.client.ui.docking.DockLang
 import ru.hollowhorizon.hollowengine.client.ui.docking.DockingState
 import ru.hollowhorizon.hollowengine.client.ui.docking.isOnScreen
 import ru.hollowhorizon.hollowengine.client.ui.docking.toggleOnScreen
 import ru.hollowhorizon.hollowengine.client.ui.widgets.UiDropdownItem
-import ru.hollowhorizon.hollowengine.client.ui.widgets.UiMenuParts
 import ru.hollowhorizon.hollowengine.client.ui.widgets.UiDropdownSlider
-import ru.hollowhorizon.hollowengine.client.render.lighting.ClusterDebug
-import ru.hollowhorizon.hollowengine.client.render.lighting.SceneLights
+import ru.hollowhorizon.hollowengine.client.ui.widgets.UiMenuParts
 import ru.hollowhorizon.hollowengine.client.utils.lang
 import ru.hollowhorizon.hollowengine.common.addons.ClientResources
 import ru.hollowhorizon.hollowengine.common.config.HollowEngineConfig
+import ru.hollowhorizon.hollowengine.common.config.LocalShadowQuality
 import ru.hollowhorizon.hollowengine.common.config.ScreenReflectionQuality
 import ru.hollowhorizon.hollowengine.common.files.DirectoryManager
 import ru.hollowhorizon.hollowengine.common.network.ReloadServerResourcesPacket
@@ -142,48 +143,53 @@ internal fun hollowIdeToolMenuItems(
         TransformGizmoEditor.toggleMode(mode)
     }
 
-    val editor = if (!operator) emptyList() else listOf(
-        UiDropdownItem(
+    return buildList {
+        if (operator) add(UiDropdownItem(
             label = "hollowengine.gui.ide.editor_mode".lang,
             mark = UiMenuParts.check(EditorMode.isEnabled),
             closeOnClick = false,
         ) {
             EditorMode.toggle()
-        },
-    )
-
-    val gizmo = if (!operator || isProduction) emptyList() else listOf(
-        gizmoMode("hollowengine.gui.ide.gizmo.translate", GizmoEditMode.TRANSLATE),
-        gizmoMode("hollowengine.gui.ide.gizmo.rotate", GizmoEditMode.ROTATE),
-        gizmoMode("hollowengine.gui.ide.gizmo.scale", GizmoEditMode.SCALE),
-    )
-    return editor + gizmo + listOf(
-        UiDropdownItem(
-            label = "hollowengine.gui.ide.reflections".lang,
-            children = ScreenReflectionQuality.entries.map { quality ->
-                UiDropdownItem(
-                    label = "hollowengine.gui.ide.reflections.${quality.name.lowercase()}".lang,
-                    mark = UiMenuParts.radio(HollowEngineConfig.screenSpaceReflections == quality),
-                ) { HollowEngineConfig.screenSpaceReflections = quality }
-            },
-            separatorBefore = true,
-        ),
-        UiDropdownItem(
-            label = "hollowengine.gui.ide.light_clusters".lang,
-            children = ClusterDebug.entries.map { mode ->
-                UiDropdownItem(
-                    label = "hollowengine.gui.ide.light_clusters.${mode.name.lowercase()}".lang,
-                    mark = UiMenuParts.radio(SceneLights.debug == mode),
-                ) { SceneLights.debug = mode }
-            },
-        ),
-        UiDropdownItem(
+        })
+        if (operator && !isProduction) {
+            add(gizmoMode("hollowengine.gui.ide.gizmo.translate", GizmoEditMode.TRANSLATE))
+            add(gizmoMode("hollowengine.gui.ide.gizmo.rotate", GizmoEditMode.ROTATE))
+            add(gizmoMode("hollowengine.gui.ide.gizmo.scale", GizmoEditMode.SCALE))
+        }
+        if (!HollowEngineConfig.debugMode) return@buildList
+        add(optionMenu("hollowengine.gui.ide.light_clusters", ClusterDebug.entries, SceneLights.debug) {
+            SceneLights.debug = it
+        }.copy(separatorBefore = true))
+        add(UiDropdownItem(
             label = HollowIdeToolWindows.UiProfiler.title,
             mark = UiMenuParts.check(dock.contains(UiProfilerId)),
             closeOnClick = false,
-            separatorBefore = true,
         ) {
             if (!dock.close(UiProfilerId)) dock.openToolWindow(HollowIdeToolWindows.UiProfiler, model)
+        })
+    }
+}
+
+private fun <E : Enum<E>> optionMenu(key: String, options: List<E>, selected: E, change: (E) -> Unit): UiDropdownItem {
+    fun label(value: E) = "$key.${value.name.lowercase()}".lang
+    return UiDropdownItem(
+        label = key.lang,
+        tail = UiMenuParts.shortcut(label(selected)),
+        children = options.map { option ->
+            UiDropdownItem(label(option), mark = UiMenuParts.radio(option == selected)) {
+                if (option != selected) change(option)
+            }
+        },
+    )
+}
+
+internal fun hollowIdeSettingsMenuItems(): List<UiDropdownItem> {
+    return listOf(
+        optionMenu("hollowengine.gui.graphics.shadows", LocalShadowQuality.entries, HollowEngineConfig.localShadowQuality) {
+            HollowEngineConfig.localShadowQuality = it
+        },
+        optionMenu("hollowengine.gui.graphics.reflections", ScreenReflectionQuality.entries, HollowEngineConfig.screenSpaceReflections) {
+            HollowEngineConfig.screenSpaceReflections = it
         },
         UiDropdownItem.slider(
             "hollowengine.gui.ide.gui_scale".lang,

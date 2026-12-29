@@ -14,6 +14,7 @@ import net.minecraft.world.level.Level
 import ru.hollowhorizon.hollowengine.client.decals.DecalDepth
 import ru.hollowhorizon.hollowengine.client.models.internal.rendering.ModelDrawQueue
 import ru.hollowhorizon.hollowengine.client.render.lighting.ClusteredLightBuffers
+import ru.hollowhorizon.hollowengine.client.render.lighting.shadow.LocalShadows
 import ru.hollowhorizon.hollowengine.client.render.lighting.SceneLightFrame
 import ru.hollowhorizon.hollowengine.client.scene.ensureModelsReady
 import ru.hollowhorizon.hollowengine.client.shadergraph.WorldPostInputs
@@ -278,6 +279,7 @@ object WorldViews {
         if (unloaded != null && level != null && unloaded !== level) return
         primary.context.close()
         primary.close()
+        LocalShadows.release()
         WorldPostInputs.clear()
         VfxGlow.clear()
         primary = WorldView(WorldViewContext())

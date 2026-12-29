@@ -72,6 +72,7 @@ import ru.hollowhorizon.hollowengine.api.RegistryProvider;
 import ru.hollowhorizon.hollowengine.api.extensions.FakePlayerFactory;
 import ru.hollowhorizon.hollowengine.api.extensions.ItemStackHelper;
 import ru.hollowhorizon.hollowengine.bridge.client.LinkedShaderProgram;
+import ru.hollowhorizon.hollowengine.bridge.client.SodiumGraphicsBridge;
 import ru.hollowhorizon.hollowengine.fabric.internal.accessors.IrisShaderBridge;
 
 import java.nio.file.Path;
@@ -352,6 +353,8 @@ public interface RuntimeBridge extends AutoCloseable {
 
     @Nullable LinkedShaderProgram patchVanillaShader(ShaderInstance shader);
 
+    SodiumGraphicsBridge sodiumGraphics();
+
     @Nullable LinkedShaderProgram patchSodiumShader(String name, int program, Map<String, Integer> attributes,
                                                       Map<String, Integer> outputs, int reservedUnits);
 
@@ -415,7 +418,7 @@ public interface RuntimeBridge extends AutoCloseable {
 
     boolean isGameViewportWindowPass();
 
-    void onRenderLevelStage(LevelRenderer renderer, PoseStack poseStack, Matrix4f projectionMatrix, int ticks, float partialTick, Camera camera, @Nullable Frustum frustum, RenderLevelStage stage);
+    void onRenderLevelStage(LevelRenderer renderer, Matrix4f viewMatrix, Matrix4f projectionMatrix, int ticks, float partialTick, Camera camera, @Nullable Frustum frustum, RenderLevelStage stage);
 
     void onCommonInitialize();
 
@@ -445,6 +448,7 @@ public interface RuntimeBridge extends AutoCloseable {
     default boolean isRenderingWorldPreview() { return false; }
 
     default void markWorldPreviewSectionDirty(int x, int y, int z, boolean immediate) {}
+    default void prepareLocalShadows(float partialTick) {}
 
     default @Nullable Camera getWorldPreviewCamera() { return null; }
 

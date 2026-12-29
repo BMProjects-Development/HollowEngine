@@ -27,12 +27,19 @@ internal fun PbrMaterial.bind(shader: ShaderInstance, colorLocation: Int) {
     }
 
     RenderSystem.activeTexture(COLOR_MAP_INDEX)
-    ShaderVariants.writer(shader)?.write(this)
+    val writer = ShaderVariants.writer(shader)
+    writer?.write(this)
     RenderSystem.bindTexture(texture.textureId())
 
+    if (doubleSided) RenderSystem.disableCull() else RenderSystem.enableCull()
+    if (writer?.depthOnly == true) {
+        RenderSystem.enableDepthTest()
+        RenderSystem.depthMask(true)
+        RenderSystem.disableBlend()
+        return
+    }
     if (depthTest) RenderSystem.enableDepthTest() else RenderSystem.disableDepthTest()
     RenderSystem.depthMask(depthWrite)
-    if (doubleSided) RenderSystem.disableCull() else RenderSystem.enableCull()
 
     when (blend) {
         MaterialBlend.OPAQUE -> RenderSystem.disableBlend()

@@ -10,6 +10,7 @@ import ru.hollowhorizon.hollowengine.client.render.lighting.SceneLightCollector
 import ru.hollowhorizon.hollowengine.client.render.lighting.hasLightSources
 import ru.hollowhorizon.hollowengine.client.scene.ClientSceneContext
 import ru.hollowhorizon.hollowengine.client.ui.scene.ClientUiSceneView
+import ru.hollowhorizon.hollowengine.common.config.LocalShadowQuality
 import ru.hollowhorizon.hollowengine.common.models.Mesh
 import ru.hollowhorizon.hollowengine.common.scene.*
 import ru.hollowhorizon.hollowengine.common.ui.scene.UiSceneView
@@ -50,6 +51,64 @@ class ParticleLightsTest {
         emission = VfxEmission(rate = VfxValue.ZERO, burst = count, maxParticles = count, loop = false),
         spawn = VfxSpawn(speed = VfxValue.ZERO),
     )
+
+    @Test
+    fun disablingShadowsKeepsBothSceneAndParticleLightsAndDropsPooledRequests() {
+        Scene(ClientSceneContext()).use { scene ->
+            val settings = LightShadows(enabled = true)
+            scene.create("lamp").attach(PointLight(shadows = settings))
+            val owner = scene.create("emitter")
+            owner.attach(burst(2))
+            owner.create("light").attach(PointLight(shadows = settings))
+            assertNotNull(scene.vfxEffects).update(0.05f)
+            val pool = mutableListOf<SceneLight>()
+            for (quality in listOf(LocalShadowQuality.NORMAL, LocalShadowQuality.OFF, LocalShadowQuality.FAST)) {
+                val collector = SceneLightCollector(Vector3d(), Matrix4f(), Matrix4f(), pool, quality)
+                collector.collect(scene, SceneWorldSpace.IDENTITY)
+                val lights = collector.finish()
+                assertEquals(3, lights.size)
+                assertTrue(lights.all { (it.shadow != null) == (quality != LocalShadowQuality.OFF) })
+            }
+        }
+    }
+
+    @Test
+    fun overlappingEmissionLoopsDoNotShareShadowMaps() {
+        Scene(ClientSceneContext()).use { scene ->
+            val owner = scene.create("emitter")
+            owner.attach(VfxEmitterSpec(
+                emission = VfxEmission(rate = VfxValue.ZERO, burst = 1, duration = 0.1f, loop = true),
+                spawn = VfxSpawn(speed = VfxValue.ZERO, lifetime = VfxValue.Const(1f)),
+                maxStep = 0.05f,
+            ))
+            owner.create("light").attach(PointLight(shadows = LightShadows(enabled = true)))
+            val effects = assertNotNull(scene.vfxEffects)
+            effects.update(0.05f)
+            val first = assertNotNull(scene.lights().single().shadow).key
+            repeat(2) { effects.update(0.05f) }
+            val particles = effects.emitters.single().particles
+            val keys = scene.lights().map { assertNotNull(it.shadow).key }
+            assertEquals(2, keys.size)
+            assertEquals(particles.index[0], particles.index[1])
+            assertEquals(first, keys.first())
+            assertNotEquals(first, keys.last())
+        }
+    }
+
+    @Test
+    fun lateSpawnTrackingFollowsCompactionAndNeverReusesAnOldKeyOnRestart() {
+        val particles = VfxParticles(2)
+        repeat(2) { particles.allocate() }
+        val first = particles.spawnId(0)
+        val second = particles.spawnId(1)
+        assertNotEquals(first, second)
+        particles.kill(0)
+        assertEquals(second, particles.spawnId(0))
+        val third = particles.spawnId(particles.allocate())
+        particles.clear()
+        val fourth = particles.spawnId(particles.allocate())
+        assertEquals(4, setOf(first, second, third, fourth).size)
+    }
 
     @Test
     fun onlyLiveParticlesEmitAndTemplateEditsImmediatelyChangeTheLights() {

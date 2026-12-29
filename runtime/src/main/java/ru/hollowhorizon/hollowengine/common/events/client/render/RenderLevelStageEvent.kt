@@ -5,17 +5,20 @@ import net.minecraft.client.Camera
 import net.minecraft.client.renderer.LevelRenderer
 import net.minecraft.client.renderer.culling.Frustum
 import org.joml.Matrix4f
+import org.joml.Matrix4fc
 import ru.hollowhorizon.hollowengine.common.events.ClientEvent
 import ru.hollowhorizon.hollowengine.common.events.factory.EventHandler
 
 open class RenderLevelStageEvent(
     val renderer: LevelRenderer,
-    val poseStack: PoseStack,
+    val viewMatrix: Matrix4fc,
     val projectionMatrix: Matrix4f,
     val renderTick: Int, val partialTick: Float,
     val camera: Camera, val frustum: Frustum?,
     val stage: RenderStage,
 ) : ClientEvent {
+    val poseStack = PoseStack()
+
     companion object : EventHandler<RenderLevelStageEvent>()
 }
 

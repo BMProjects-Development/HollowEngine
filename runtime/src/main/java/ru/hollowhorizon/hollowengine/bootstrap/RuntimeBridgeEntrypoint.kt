@@ -91,8 +91,12 @@ import ru.hollowhorizon.hollowengine.client.models.internal.rendering.InstanceBa
 import ru.hollowhorizon.hollowengine.client.models.internal.rendering.ProceduralWorldMeshes
 import ru.hollowhorizon.hollowengine.client.render.CameraFovEvent
 import ru.hollowhorizon.hollowengine.client.render.RenderManager
+import ru.hollowhorizon.hollowengine.client.render.SodiumGraphicsOptions
 import ru.hollowhorizon.hollowengine.client.render.WorldViews
+import ru.hollowhorizon.hollowengine.client.render.lighting.shadow.LocalShadows
+import ru.hollowhorizon.hollowengine.client.render.lighting.shadow.terrain.SodiumTerrainSupport
 import ru.hollowhorizon.hollowengine.bridge.client.LinkedShaderProgram
+import ru.hollowhorizon.hollowengine.bridge.client.SodiumGraphicsBridge
 import ru.hollowhorizon.hollowengine.client.render.shaderpatch.HostSamplers
 import ru.hollowhorizon.hollowengine.client.render.shaderpatch.LinkedShaderPatches
 import ru.hollowhorizon.hollowengine.client.render.shaderpatch.ShaderBackend
@@ -126,6 +130,7 @@ import ru.hollowhorizon.hollowengine.common.attachments.components.PlayerArms
 import ru.hollowhorizon.hollowengine.common.attachments.components.PlayerSkinComponent
 import ru.hollowhorizon.hollowengine.common.colliders.*
 import ru.hollowhorizon.hollowengine.common.compat.util.recipeManagerProtected
+import ru.hollowhorizon.hollowengine.common.config.HollowEngineConfig
 import ru.hollowhorizon.hollowengine.common.coroutines.RuntimeDispatcherState
 import ru.hollowhorizon.hollowengine.common.coroutines.ServerRuntimeState
 import ru.hollowhorizon.hollowengine.common.entities.EntityBodies
@@ -203,6 +208,8 @@ class RuntimeBridgeEntrypoint : RuntimeBridge {
     override fun shouldApplyMixin(targetClassName: String, mixinClassName: String): Boolean {
         return if (mixinClassName.contains(".client.iris.")) {
             isClassPresent("net.irisshaders.iris.Iris")
+        } else if (mixinClassName.contains(".client.sodium.terrain.")) {
+            SodiumTerrainSupport.available
         } else if (mixinClassName.contains(".client.sodium.")) {
             isClassPresent("net.caffeinemc.mods.sodium.client.render.chunk.RenderSectionManager")
         } else if (mixinClassName.endsWith(".client.LevelRendererStagesMixin")) {
@@ -596,6 +603,8 @@ class RuntimeBridgeEntrypoint : RuntimeBridge {
     override fun markWorldPreviewSectionDirty(x: Int, y: Int, z: Int, immediate: Boolean) =
         WorldCameraPreviewRenderer.markSectionDirty(x, y, z, immediate)
 
+    override fun prepareLocalShadows(partialTick: Float) = LocalShadows.prepare(partialTick)
+
     override fun getWorldPreviewCamera(): Camera? =
         if (RenderSystem.isOnRenderThread()) WorldCameraPreviewRenderer.activeCamera else null
 
@@ -726,6 +735,7 @@ class RuntimeBridgeEntrypoint : RuntimeBridge {
 
     override fun onClientStopping(client: Minecraft) {
         HollowIdeOverlay.flushDocumentAutosaves()
+        HollowEngineConfig.flushPending()
         SceneTextures.clear()
         WorldCameraPreviewRenderer.release(client)
         VfxScenes.release()
@@ -1055,6 +1065,8 @@ class RuntimeBridgeEntrypoint : RuntimeBridge {
 
     override fun patchVanillaShader(shader: ShaderInstance): LinkedShaderProgram? = VanillaPipelinePrograms.patch(shader)
 
+    override fun sodiumGraphics(): SodiumGraphicsBridge = SodiumGraphicsOptions
+
     override fun patchSodiumShader(
         name: String, program: Int, attributes: Map<String, Int>, outputs: Map<String, Int>, reservedUnits: Int,
     ): LinkedShaderProgram? {
@@ -1065,13 +1077,17 @@ class RuntimeBridgeEntrypoint : RuntimeBridge {
 
     override fun onVanillaShadersLoaded(
         renderer: GameRenderer, resources: ResourceProvider, shaders: Map<String, ShaderInstance>,
-    ) = VanillaPipelinePrograms.create(renderer, resources, shaders)
+    ) {
+        LocalShadows.release()
+        VanillaPipelinePrograms.create(renderer, resources, shaders)
+    }
 
     override fun releaseShaderVariants(owner: Any) = ShaderVariants.clear(owner)
 
     override fun irisShaders(): IrisShaderBridge = IrisShaderPatches
 
     override fun onIrisPipelineDestroyed() {
+        LocalShadows.release()
         WorldCameraPreviewRenderer.invalidateShaderPipelines()
     }
 
@@ -1275,7 +1291,7 @@ class RuntimeBridgeEntrypoint : RuntimeBridge {
 
     override fun onRenderLevelStage(
         renderer: LevelRenderer,
-        poseStack: PoseStack,
+        viewMatrix: Matrix4f,
         projectionMatrix: Matrix4f,
         ticks: Int,
         partialTick: Float,
@@ -1285,7 +1301,7 @@ class RuntimeBridgeEntrypoint : RuntimeBridge {
     ) {
         RenderLevelStageEvent.post {
             RenderLevelStageEvent(
-                renderer, poseStack, projectionMatrix, ticks, partialTick, camera, frustum, stage.toRenderStage()
+                renderer, viewMatrix, projectionMatrix, ticks, partialTick, camera, frustum, stage.toRenderStage()
             )
         }
     }

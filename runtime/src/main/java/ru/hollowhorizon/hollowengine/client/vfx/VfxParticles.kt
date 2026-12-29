@@ -24,8 +24,20 @@ class VfxParticles(val capacity: Int) {
     /** A number fixed at spawn, for variation that does not flicker from step to step. */
     val random = FloatArray(capacity)
 
-    /** Spawn order within the emitter. */
+    /** Expression index, starting over for every emission loop. */
     val index = FloatArray(capacity)
+
+    private var spawnIds: LongArray? = null
+    private var lastSpawnId = 0L
+
+    /** Stable across slot compaction and unique across loops and restarts of this simulation buffer. */
+    internal fun spawnId(slot: Int): Long {
+        val ids = spawnIds ?: LongArray(capacity).also { allocated ->
+            for (i in 0 until count) allocated[i] = ++lastSpawnId
+            spawnIds = allocated
+        }
+        return ids[slot]
+    }
 
     /** The [random] of the particle a sub-emitter spawned this one from; 0 for any other. */
     val parentRandom = FloatArray(capacity)
@@ -63,6 +75,7 @@ class VfxParticles(val capacity: Int) {
     /** Claims a slot, or returns -1 when the emitter is full. */
     fun allocate(): Int {
         if (count >= capacity) return -1
+        spawnIds?.set(count, ++lastSpawnId)
         return count++
     }
 
@@ -88,6 +101,7 @@ class VfxParticles(val capacity: Int) {
         lifetime[to] = lifetime[from]
         random[to] = random[from]
         index[to] = index[from]
+        spawnIds?.let { it[to] = it[from] }
         parentRandom[to] = parentRandom[from]
         frame[to] = frame[from]
         light[to] = light[from]

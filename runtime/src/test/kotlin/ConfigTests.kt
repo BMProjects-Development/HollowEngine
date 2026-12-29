@@ -4,13 +4,45 @@ import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.builtins.MapSerializer
 import kotlinx.serialization.serializer
 import net.peanuuutz.tomlkt.TomlTable
+import org.junit.jupiter.api.io.TempDir
 import ru.hollowhorizon.hollowengine.common.config.properties.ConfigProperty
 import ru.hollowhorizon.hollowengine.common.config.properties.Properties
 import ru.hollowhorizon.hollowengine.common.utils.ObservableList
 import ru.hollowhorizon.hollowengine.common.utils.ObservableMap
 import ru.hollowhorizon.hollowengine.common.utils.ObservableSet
 import ru.hollowhorizon.hollowengine.common.utils.toml.toml
+import java.nio.file.Path
+import kotlin.io.path.writeText
 import kotlin.test.*
+
+class ConfigPersistenceTests {
+    private class Graphics : Config() {
+        var shadows by property(LocalShadowQuality.DEFAULT)
+        var reflections by property(ScreenReflectionQuality.DEFAULT)
+    }
+
+    @Test
+    fun delayedFileEventsCannotRevertEditsBeforeShutdown(@TempDir root: Path) {
+        val file = root.resolve("graphics.toml")
+        val config = Graphics()
+        config.loadOrCreateConfig(file)
+        config.shadows = LocalShadowQuality.FAST
+        config.flushPending()
+        config.reflections = ScreenReflectionQuality.HIGH
+        config.reloadIfChanged()
+        config.flushPending()
+
+        val reopened = Graphics()
+        reopened.loadOrCreateConfig(file)
+        assertEquals(LocalShadowQuality.FAST, reopened.shadows)
+        assertEquals(ScreenReflectionQuality.HIGH, reopened.reflections)
+
+        file.writeText("shadows = \"OFF\"\nreflections = \"LOW\"\n")
+        config.reloadIfChanged()
+        assertEquals(LocalShadowQuality.OFF, config.shadows)
+        assertEquals(ScreenReflectionQuality.LOW, config.reflections)
+    }
+}
 
 class ConfigPropertyTests {
 
@@ -72,6 +104,18 @@ class ConfigPropertyTests {
         prop2.name = "testKey"
         prop2.deserialize(element)
         assertEquals("hello", prop2.getValue(host, TestHost::noAnnotation))
+    }
+
+    @Test
+    fun `a later save includes in-place list changes`() {
+        val list = ObservableList(mutableListOf("first"), {}, serializer<String>())
+        val property = ConfigProperty(list, {})
+        val first = assertNotNull(property.serialize())
+        list.add("second")
+        val second = assertNotNull(property.serialize())
+        val serializer = ListSerializer(serializer<String>())
+        assertEquals(listOf("first"), toml.decodeFromTomlElement(serializer, first))
+        assertEquals(listOf("first", "second"), toml.decodeFromTomlElement(serializer, second))
     }
 
     @Test

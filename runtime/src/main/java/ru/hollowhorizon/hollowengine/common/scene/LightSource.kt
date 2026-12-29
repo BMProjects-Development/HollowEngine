@@ -6,6 +6,7 @@ import ru.hollowhorizon.hollowengine.api.Syncable
 import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorCategory
 import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorDescription
 import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorIcon
+import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorName
 import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorNotAnimated
 import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorRange
 import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorWidget
@@ -25,6 +26,8 @@ sealed class LightSource(
     @EditorNotAnimated
     @EditorWidget(EditorWidgets.LIGHT_RANGE)
     var autoRange: Boolean = range == null
+
+    abstract var shadows: LightShadows
 
     val effectiveRange: Float
         get() {
@@ -57,6 +60,8 @@ class PointLight(
     color: Color = Color.WHITE,
     intensity: Float = LightSource.DEFAULT_INTENSITY,
     range: Float? = null,
+    @EditorName(LIGHT_SHADOWS_LANG) @EditorWidget(EditorWidgets.LIGHT_SHADOWS)
+    override var shadows: LightShadows = LightShadows(),
 ) : LightSource(color, intensity, range)
 
 /** Half-angles in degrees from the node's local -Z axis. Equal angles give a hard edge. */
@@ -72,4 +77,6 @@ class SpotLight(
     range: Float? = null,
     @EditorRange(min = 0.0, max = 90.0, slider = true) var innerAngle: Float = 20f,
     @EditorRange(min = 0.0, max = 90.0, slider = true) var outerAngle: Float = 30f,
+    @EditorName(LIGHT_SHADOWS_LANG) @EditorWidget(EditorWidgets.LIGHT_SHADOWS)
+    override var shadows: LightShadows = LightShadows(),
 ) : LightSource(color, intensity, range)

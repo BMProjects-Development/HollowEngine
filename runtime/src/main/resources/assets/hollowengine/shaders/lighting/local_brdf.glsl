@@ -1,4 +1,5 @@
 vec3 he_LocalBrdf(HeSurface s, vec3 n, vec3 v, vec3 pos) {
+    vec3 receiver = he_ShadowReceiver(pos, n);
     float n2 = dot(n, n), v2 = dot(v, v);
     if (he_LightCount == 0 || !(n2 > 0.0 && v2 > 0.0)) return vec3(0.0);
     ivec2 span = he_LightRange(pos);
@@ -16,7 +17,7 @@ vec3 he_LocalBrdf(HeSurface s, vec3 n, vec3 v, vec3 pos) {
     for (int i = 0; i < count; ++i) {
         vec3 l;
         float falloff;
-        vec3 radiance = he_LightRadiance(he_LightIndex(span, i), pos, l, falloff);
+        vec3 radiance = he_LightRadiance(he_LightIndex(span, i), pos, n, receiver, l, falloff);
         if (dot(radiance, radiance) <= 0.0) continue;
         light += he_Brdf(s, n, v, l, 0.25 * falloff) * radiance * 3.14159265;
     }

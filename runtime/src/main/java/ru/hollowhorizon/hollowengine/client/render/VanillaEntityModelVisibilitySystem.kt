@@ -19,7 +19,7 @@ object VanillaEntityModelVisibilitySystem {
     fun onRenderPlayer(event: RenderPlayerEvent) {
         if (event.player.shouldHideVanillaModel()) event.isCanceled = true
     }
-
-    private fun Entity.shouldHideVanillaModel(): Boolean =
-        componentOrNull<HideVanillaEntityModelComponent>() != null
 }
+
+internal fun Entity.shouldHideVanillaModel(): Boolean =
+    componentOrNull<HideVanillaEntityModelComponent>() != null

@@ -1,5 +1,9 @@
 package ru.hollowhorizon.hollowengine.client.render.shaderpatch.pbr
 
+import ru.hollowhorizon.hollowengine.client.render.lighting.patches.RECEIVER_POSITION
+import ru.hollowhorizon.hollowengine.client.render.lighting.patches.bslLighting
+import ru.hollowhorizon.hollowengine.client.render.lighting.patches.complementaryLighting
+import ru.hollowhorizon.hollowengine.client.render.lighting.patches.localLighting
 import ru.hollowhorizon.hollowengine.client.render.shaderpatch.*
 import ru.hollowhorizon.hollowengine.client.render.shaderpatch.ast.GlslStage
 import kotlin.test.Test
@@ -14,34 +18,33 @@ class IrisModelLightingTest {
         unlit: Boolean = false,
         local: Boolean = true,
         extra: String = "",
+        vertex: String? = null,
+        checkVertex: (GlslStage) -> Unit = {},
     ): ShaderPatchPlan {
         val name = if (complementary) "DoLighting" else "GetLighting"
-        val inputs = if (!local) "" else """
-            uniform int he_LightCount;
-            vec3 he_LightRadiance(int i, vec3 position, out vec3 direction, out float falloff) {
-                falloff = 1.0;
-                direction = normalize(-position);
-                return vec3(1.0);
-            }
-            vec3 he_LocalLighting(vec3 viewPos, vec3 normal) { return vec3(dot(viewPos, normal)); }
-        """
+        val normal = if (complementary) "normalM" else "normal"
+        val diffuse = if (complementary) "sceneLighting * vanillaAO + blockLighting"
+            else "max(sceneLighting + blockLighting + emissiveLighting, vec3(0.0))"
         val shader = """
             #version ${if (complementary) "330 compatibility" else "120"}
             ${Principled.surface}
-            $inputs
             vec3 shadowedSun(vec3 n) { return max(vec3(0.0), n); }
-            void $name(inout vec4 color, vec3 viewPos, vec3 normal) {
-                vec3 light = shadowedSun(normal);
-                ${if (local) "light += he_LocalLighting(viewPos, normal);" else ""}
+            void $name(inout vec4 color, vec3 viewPos, vec3 $normal) {
+                vec3 sceneLighting = shadowedSun($normal);
+                vec3 blockLighting = vec3(0.1);
+                vec3 emissiveLighting = vec3(0.0);
+                float vanillaAO = 1.0;
+                vec3 finalDiffuse = $diffuse;
+                vec3 light = finalDiffuse;
                 $extra
                 color.rgb *= light;
             }
             void main() {
                 vec4 color = vec4(1.0);
-                vec3 normalM = vec3(0.0, 0.0, 1.0), newNormal = normalM;
+                vec3 $normal = vec3(0.0, 0.0, 1.0), newNormal = $normal;
                 vec3 viewPos = vec3(0.0, 0.0, -1.0);
                 HeSurface he_Surface;
-                $name(color, viewPos, normalM);
+                $name(color, viewPos, $normal);
                 gl_FragData[0] = color;
             }
         """.trimIndent()
@@ -52,7 +55,64 @@ class IrisModelLightingTest {
                 else light.after("color.rgb += ${modelRadiance(light, "newNormal", unlit)};")
             }
         }
-        return ShaderPatchPlanner(listOf(material)).plan(ShaderBackend.IRIS, ShaderSources(mapOf(key to shader)))
+        val host = if (local) litHost(shader, vertex, checkVertex) else shader
+        return ShaderPatchPlanner(listOf(material)).plan(ShaderBackend.IRIS, ShaderSources(mapOf(key to host)))
+    }
+
+    private fun litHost(shader: String, vertex: String?, checkVertex: (GlslStage) -> Unit): String {
+        val sources = listOf("gbuffers_terrain", "gbuffers_block", "gbuffers_entities")
+            .associateTo(linkedMapOf()) { StageKey(it, ShaderStage.FRAGMENT) to shader }
+        val vertexKey = StageKey("gbuffers_entities", ShaderStage.VERTEX)
+        if (vertex != null) sources[vertexKey] = vertex
+        val planner = ShaderPatchPlanner(listOf(bslLighting, complementaryLighting, localLighting))
+        val plan = planner.plan(ShaderBackend.IRIS, ShaderSources(sources))
+        assertEquals(sources.keys - vertexKey, plan.changes.keys - vertexKey, plan.rejected.toString())
+        if (vertex != null) checkVertex(GlslStage.parse(plan.changes[vertexKey] ?: vertex))
+        return plan.changes.getValue(StageKey("gbuffers_entities", ShaderStage.FRAGMENT))
+    }
+
+    @Test
+    fun localShadowsFollowTheSurfaceAfterDeformationAndBeforeJitter() {
+        val deformed = """
+            #version 330 compatibility
+            uniform mat4 gbufferModelView;
+            void deform(inout vec4 p) { p.y += p.x; }
+            void main() {
+                vec4 position = gl_Vertex;
+                deform(position);
+                gl_Position = gl_ProjectionMatrix * gbufferModelView * position;
+                gl_Position.xy += vec2(0.001) * gl_Position.w;
+            }
+        """.trimIndent()
+        val fixed = "#version 120\nvoid main() { gl_Position = ftransform(); }"
+        for (vertex in listOf(deformed, fixed)) {
+            val plan = patch(complementary = vertex == deformed, vertex = vertex) { stage ->
+                assertTrue(stage.hasDeclaration("vec3", RECEIVER_POSITION))
+                val value = stage.function("main").assignmentValues(RECEIVER_POSITION).single()
+                if (vertex == fixed) {
+                    assertEquals(1, value.products("gl_ModelViewMatrix", "gl_Vertex").size)
+                } else {
+                    assertEquals(1, value.products("gbufferModelView", "position").size)
+                    val source = stage.print()
+                    val shift = source.indexOf("deform(position)")
+                    val projection = source.indexOf("gl_Position")
+                    assertTrue(shift >= 0 && source.lastIndexOf(RECEIVER_POSITION) in shift until projection)
+                }
+            }
+            val stage = GlslStage.parse(plan.changes.getValue(key))
+            val receiver = stage.function("main").call("he_LocalBrdf", 4).arguments[3]
+            assertEquals(RECEIVER_POSITION, receiver.referenceName)
+            assertTrue(stage.hasDeclaration("vec3", RECEIVER_POSITION))
+        }
+    }
+
+    @Test
+    fun customProjectionKeepsThePackViewRay() {
+        val vertex = "#version 120\nvoid main() { gl_Position = ftransform() + vec4(0.1); }"
+        val plan = patch(false, vertex = vertex) { assertTrue(it.function("main").references(RECEIVER_POSITION).isEmpty()) }
+        val stage = GlslStage.parse(plan.changes.getValue(key))
+        val receiver = stage.function("main").call("he_LocalBrdf", 4).arguments[3]
+        assertEquals("viewPos", receiver.call("he_PackViewPosition", 1).arguments.single().referenceName)
     }
 
     @Test
@@ -69,7 +129,7 @@ class IrisModelLightingTest {
             assertEquals("he_Surface", args[0].referenceName)
             assertEquals(if (complementary) "normalM" else "newNormal", args[1].referenceName)
             assertEquals("-viewPos", args[2].source)
-            assertEquals("viewPos", args[3].referenceName)
+            assertEquals("viewPos", args[3].call("he_PackViewPosition", 1).arguments.single().referenceName)
             assertEquals(1, stage.function("he_LocalBrdf").calls("he_LightRadiance").size)
             assertEquals(1, stage.function("he_LocalBrdf").calls("he_Brdf").size)
             assertEquals(if (complementary) 1 else 0, main.calls("sqrt").size)

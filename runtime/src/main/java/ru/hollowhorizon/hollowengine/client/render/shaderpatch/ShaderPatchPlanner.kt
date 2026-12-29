@@ -102,9 +102,8 @@ class ShaderPatchPlanner(patches: Collection<ShaderPatch>) {
             val batch = transaction.nextBatch(pending, selections)
             pending.removeAll(batch)
             val candidates = batch.mapNotNull { transaction.prepare(it) }
-            val chosen = candidates.preferred(selections, Candidate::patch) { patch, alternate ->
+            val chosen = candidates.preferred(selections, Candidate::patch) { _, alternate ->
                 replaceable += alternate.id
-                transaction.failures[patch.id] = "Superseded by ${alternate.id}"
             }
             var changed = false
             for (candidate in chosen) {
