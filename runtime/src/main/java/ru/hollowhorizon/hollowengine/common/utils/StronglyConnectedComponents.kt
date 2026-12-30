@@ -1,6 +1,5 @@
 package ru.hollowhorizon.hollowengine.common.utils
 
-import java.util.Collections
 import java.util.IdentityHashMap
 import kotlin.collections.ArrayDeque
 
@@ -9,45 +8,59 @@ internal fun <T : Any> stronglyConnectedComponents(
     nodes: List<T>,
     adjacency: Map<T, Set<T>>,
 ): List<List<T>> {
-    var nextIndex = 0
-    val indexByNode = IdentityHashMap<T, Int>(nodes.size)
-    val lowLinkByNode = IdentityHashMap<T, Int>(nodes.size)
-    val onStack = Collections.newSetFromMap(IdentityHashMap<T, Boolean>())
-    val stack = ArrayDeque<T>()
+    class Visit(val node: T, val index: Int, val edges: Iterator<T>) {
+        var lowLink = index
+        var onStack = true
+    }
+
+    val visits = IdentityHashMap<T, Visit>(nodes.size)
+    val stack = ArrayDeque<Visit>()
+    val traversal = ArrayDeque<Visit>()
     val result = ArrayList<List<T>>(nodes.size)
 
-    fun strongConnect(v: T) {
-        val vIndex = nextIndex++
-        indexByNode[v] = vIndex
-        lowLinkByNode[v] = vIndex
-        stack.addLast(v)
-        onStack += v
-
-        for (w in adjacency[v].orEmpty()) {
-            val wIndex = indexByNode[w]
-            if (wIndex == null) {
-                strongConnect(w)
-                val lowW = lowLinkByNode.getValue(w)
-                if (lowW < lowLinkByNode.getValue(v)) lowLinkByNode[v] = lowW
-            } else if (w in onStack && wIndex < lowLinkByNode.getValue(v)) {
-                lowLinkByNode[v] = wIndex
-            }
-        }
-
-        if (lowLinkByNode.getValue(v) == vIndex) {
-            val component = ArrayList<T>()
-            while (true) {
-                val w = stack.removeLast()
-                onStack.remove(w)
-                component += w
-                if (w === v) break
-            }
-            result += component
-        }
+    fun enter(node: T) {
+        val visit = Visit(node, visits.size, adjacency[node].orEmpty().iterator())
+        visits[node] = visit
+        stack.addLast(visit)
+        traversal.addLast(visit)
     }
 
     for (node in nodes) {
-        if (node !in indexByNode) strongConnect(node)
+        if (node in visits) continue
+        enter(node)
+
+        while (traversal.isNotEmpty()) {
+            val current = traversal.last()
+            if (current.edges.hasNext()) {
+                val next = current.edges.next()
+                val visited = visits[next]
+                if (visited == null) enter(next)
+                else if (visited.onStack) current.lowLink = minOf(current.lowLink, visited.index)
+                continue
+            }
+
+            traversal.removeLast()
+            if (current.lowLink == current.index) {
+                if (stack.last() === current) {
+                    stack.removeLast()
+                    current.onStack = false
+                    result += listOf(current.node)
+                } else {
+                    val component = ArrayList<T>()
+                    while (true) {
+                        val member = stack.removeLast()
+                        member.onStack = false
+                        component += member.node
+                        if (member === current) break
+                    }
+                    result += component
+                }
+            }
+
+            traversal.lastOrNull()?.let { parent ->
+                parent.lowLink = minOf(parent.lowLink, current.lowLink)
+            }
+        }
     }
     return result
 }
