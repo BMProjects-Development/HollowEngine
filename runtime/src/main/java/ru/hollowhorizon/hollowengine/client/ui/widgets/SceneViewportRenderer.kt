@@ -185,33 +185,34 @@ internal class SceneViewportRenderer {
                         entry.behavior.collect(vfxFrame, entry.placement)
                     }
 
-                    if (guides && viewport.showBoundingBox) {
-                        sceneRoot.calculateBounds(space)?.let { (minCorner, maxCorner) ->
-                            OpenGLUtils.renderBoundingBox(
-                                PoseStack(),
-                                minCorner,
-                                maxCorner,
-                                Color.WHITE.withAlpha(0.75f),
-                            )
+                    if (guides) renderFrame.submit(RenderPasses.OVERLAY) {
+                        if (viewport.showBoundingBox) {
+                            sceneRoot.calculateBounds(space)?.let { (minCorner, maxCorner) ->
+                                OpenGLUtils.renderBoundingBox(
+                                    PoseStack(),
+                                    minCorner,
+                                    maxCorner,
+                                    Color.WHITE.withAlpha(0.75f),
+                                )
+                            }
                         }
+                        if (local == null) drawDebugOverlays(viewport, sceneRoot, buffers)
                     }
-                    if (guides && local == null) drawDebugOverlays(viewport, sceneRoot, buffers)
                 }
 
                 if (viewport.hasPreviewFloor && local == null && worldProjection == null &&
                     vfxFrame.decals.isNotEmpty()
                 ) drawFloorDepth()
-                if (!vfxFrame.isEmpty) VfxFrameRenderer.renderSurfaces(vfxFrame, vfxView, offscreen)
-
-                val remainingPasses =
-                    renderFrame.activePasses(isPreview = true) { it.order > RenderPasses.OPAQUE.order }
-                if (remainingPasses.isNotEmpty()) {
-                    val sceneTime = TickHandler.gameTime / TICKS_PER_SECOND
-                    renderFrame.execute(
-                        RenderView(view, projection, sceneTime, isPreview = true, target = offscreen)
-                            .with(VIEW_BUFFERS, buffers).with(VFX_VIEW_KEY, vfxView),
-                    ) { it.order > RenderPasses.OPAQUE.order }
+                val previewFrame = checkNotNull(WorldViews.current.sceneLights)
+                val volumes = previewFrame.buffers.volumes
+                volumes.render(previewFrame, vfxFrame, offscreen, vfxView.time)
+                if (volumes.texture != 0) {
+                    renderFrame.submit(RenderPasses.VOLUME) { volumes.composite(offscreen) }
                 }
+                val sceneTime = TickHandler.gameTime / TICKS_PER_SECOND
+                val render = RenderView(view, projection, sceneTime, isPreview = true, target = offscreen)
+                    .with(VIEW_BUFFERS, buffers).with(VFX_VIEW_KEY, vfxView)
+                VfxFrameRenderer.renderPreview(renderFrame, vfxFrame, render)
                 VfxPostProcessor.apply(vfxFrame.posts, offscreen, vfxView)
             } finally {
                 lights.close()

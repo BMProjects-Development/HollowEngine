@@ -8,7 +8,7 @@ import ru.hollowhorizon.hollowengine.client.shadergraph.*
 internal object EffectSurface {
     fun parameters(graph: ShaderGraph, code: ShaderGraphCode): List<ShaderGraphProperty> {
         val supplied = setOf(ModelProperties.ALBEDO, ModelProperties.ENVIRONMENT_MAP)
-        return graph.modelParameters(code, null).filter { it.name !in supplied || graph.property(it.name) != null }
+        return graph.modelParameters(code, null, surfaceOnly = true).filter { it.name !in supplied || graph.property(it.name) != null }
     }
 
     fun module(lit: Boolean) = buildString {

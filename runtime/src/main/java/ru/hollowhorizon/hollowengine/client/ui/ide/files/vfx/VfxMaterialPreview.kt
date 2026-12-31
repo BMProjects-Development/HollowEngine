@@ -5,6 +5,7 @@ import ru.hollowhorizon.hollowengine.common.models.*
 import androidx.compose.runtime.*
 import kotlinx.coroutines.isActive
 import ru.hollowhorizon.hollowengine.client.scene.ClientSceneContext
+import ru.hollowhorizon.hollowengine.client.shadergraph.ShaderMaterials
 import ru.hollowhorizon.hollowengine.client.ui.Box
 import ru.hollowhorizon.hollowengine.client.ui.Modifier
 import ru.hollowhorizon.hollowengine.client.ui.drawBehind
@@ -27,15 +28,18 @@ internal fun VfxMaterialPreview(state: VfxInspectorState, surface: ComponentConf
     }
 
     val material = surface[VfxRibbonSpec::material]
-    LaunchedEffect(material) {
+    val shape = if (ShaderMaterials.read(material.graph)?.hasVolume == true) BuiltInMeshIds.SPHERE else BuiltInMeshIds.PLANE
+    LaunchedEffect(material, shape) {
         val target = previewRoot.children.single()
-        checkNotNull(target.componentOfType<Mesh>()).material = MaterialRef.Inline(material)
+        val mesh = checkNotNull(target.componentOfType<Mesh>())
+        if (mesh.meshId != shape) mesh.source = MeshSource.Procedural(shape.toString())
+        mesh.material = MaterialRef.Inline(material)
     }
 
-    LaunchedEffect(preview) {
+    LaunchedEffect(preview, previewRoot) {
+        preview.sync(previewRoot, PreviewAsset)
         while (isActive) {
             withFrameNanos { frameNanos ->
-                if (!previewRoot.scene.isClosed) preview.sync(previewRoot, PreviewAsset)
                 val dt = preview.deltaSinceLastFrame(frameNanos)
                 if (dt > 0f) {
                     preview.advanceBy(dt)
@@ -48,7 +52,7 @@ internal fun VfxMaterialPreview(state: VfxInspectorState, surface: ComponentConf
     Box(
         id = "vfx-material-preview",
         tags = listOf("vfx-material-preview"),
-        modifier = Modifier.drawBehind(key = listOf(preview.revision, preview.viewport.viewRevision, material)) {
+        modifier = Modifier.drawBehind(key = listOf(preview.revision, preview.viewport.viewRevision, material, shape)) {
             preview.draw(this)
         },
     )

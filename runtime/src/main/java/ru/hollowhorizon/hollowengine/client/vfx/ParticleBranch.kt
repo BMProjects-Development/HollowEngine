@@ -115,6 +115,7 @@ internal class ParticleBranch(
         val stream = storage?.acquire(count, base) ?: MeshInstanceStream(count, base)
         storage = stream
         val source = path.source
+        stream.emitter = source
         path.forEach(base, view) { index, matrix, color, uv ->
             matrix.get(stream.transforms, index * StaticInstance.MATRIX_FLOATS)
             stream.lights[index] = source?.particles?.light?.get(index) ?: light

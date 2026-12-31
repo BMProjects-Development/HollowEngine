@@ -33,6 +33,9 @@ data class PbrMaterial(
     internal val maps: Map<String, ModelTexture> = surface.auxiliaryMaps(normalTexture, specularTexture),
     /** Texture pixels are client-only. An inferred blend mode must stay out of replicated overrides. */
     internal val blendFromTexture: Boolean = false,
+    internal val hasSurface: Boolean = true,
+    internal val hasVolume: Boolean = false,
+    internal val hasVertexOffset: Boolean = false,
 ) {
     val isTranslucent: Boolean get() = blend != MaterialBlend.OPAQUE
 

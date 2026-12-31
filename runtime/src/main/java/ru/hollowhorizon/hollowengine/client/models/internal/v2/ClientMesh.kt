@@ -31,7 +31,14 @@ import ru.hollowhorizon.hollowengine.client.models.internal.Model as AssetModel
  */
 internal class ClientMesh : Mesh(), Renderable {
     private var localBinding: MeshMaterialBinding? = null
-    internal fun materialBinding() = localBinding ?: MeshMaterialBinding().also { localBinding = it }
+    private var layerBindings: Array<MeshMaterialBinding>? = null
+
+    internal fun materialBinding(pass: Int): MeshMaterialBinding {
+        if (pass == 0) return localBinding ?: MeshMaterialBinding().also { localBinding = it }
+        val bindings = layerBindings?.takeIf { it.size == layers.size }
+            ?: Array(layers.size) { MeshMaterialBinding() }.also { layerBindings = it }
+        return bindings[pass - 1]
+    }
 
     /** Inactive templates can change source without receiving onChanged. */
     private class Binding(
@@ -58,11 +65,13 @@ internal class ClientMesh : Mesh(), Renderable {
 
     override fun onEnable() {
         localBinding = null
+        layerBindings = null
         notifyMountAppearance()
     }
 
     override fun onChanged(paths: Set<SchemaPath>) {
         localBinding = null
+        layerBindings = null
         if (paths.any { it.rootField?.name == "source" }) binding = null
         notifyMountAppearance()
     }

@@ -6,7 +6,10 @@ import org.joml.Vector3f
 import ru.hollowhorizon.hollowengine.client.decals.DecalGround
 import ru.hollowhorizon.hollowengine.client.decals.DecalRenderer
 import ru.hollowhorizon.hollowengine.client.render.RenderFrame
+import ru.hollowhorizon.hollowengine.client.render.RenderPass
 import ru.hollowhorizon.hollowengine.client.render.RenderPasses
+import ru.hollowhorizon.hollowengine.client.render.RenderView
+import ru.hollowhorizon.hollowengine.client.render.SceneTextureCopy
 import ru.hollowhorizon.hollowengine.client.vfx.VFX_VIEW_KEY
 
 /**
@@ -24,6 +27,11 @@ object VfxFrameRenderer {
                 view[VFX_VIEW_KEY]?.let { VfxSkyRenderer.render(list.skies, it) }
             }
         }
+        submitSurfaces(frame, list, target)
+        if (includePost && target != null) submitPosts(frame, list, target)
+    }
+
+    private fun submitSurfaces(frame: RenderFrame, list: VfxDrawList, target: RenderTarget?) {
         if (list.decals.isNotEmpty()) {
             frame.submit(RenderPasses.DECAL) { view ->
                 view[VFX_VIEW_KEY]?.let { DecalRenderer.render(list.decals, it) }
@@ -41,7 +49,6 @@ object VfxFrameRenderer {
                 drawGlow(list, vfxView, target)
             }
         }
-        if (includePost && target != null) submitPosts(frame, list, target)
     }
 
     internal fun submitPosts(frame: RenderFrame, list: VfxDrawList, target: RenderTarget) {
@@ -57,12 +64,19 @@ object VfxFrameRenderer {
      * Draw the sky, decals, ribbons and the shared glow buffer.
      */
     fun renderSurfaces(list: VfxDrawList, view: VfxView, target: RenderTarget) {
-        VfxSceneTextures.prepare(target, list.requiredSceneMask())
+        val render = RenderView(view.modelView, view.projection, view.time, isPreview = true, target = target)
+        renderPreview(RenderFrame(isPreview = true), list, render.with(VFX_VIEW_KEY, view))
+    }
 
-        VfxSkyRenderer.render(list.skies, view)
-        DecalRenderer.render(list.decals, view)
-        drawGeometry(list, view)
-        if (list.glows || VfxGlow.pending(target)) drawGlow(list, view, target)
+    /** Preview sky is a far-plane quad over the completed opaque pass. Other draws use world pass ordering. */
+    internal fun renderPreview(frame: RenderFrame, list: VfxDrawList, view: RenderView) {
+        val target = checkNotNull(view.target)
+        submitSurfaces(frame, list, target)
+        val remaining: (RenderPass) -> Boolean = { it.order > RenderPasses.OPAQUE.order }
+        val mask = if (frame.requiresSceneCopy(filter = remaining)) SceneTextureCopy.BOTH else list.requiredSceneMask()
+        VfxSceneTextures.prepare(target, mask)
+        VfxSkyRenderer.render(list.skies, checkNotNull(view[VFX_VIEW_KEY]))
+        frame.execute(view, remaining)
     }
 
     internal fun drawGeometry(list: VfxDrawList, view: VfxView) {

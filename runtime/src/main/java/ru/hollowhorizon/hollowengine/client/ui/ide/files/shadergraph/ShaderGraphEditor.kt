@@ -40,11 +40,14 @@ internal fun ShaderGraphEditor(file: HollowIdeOpenFile) {
         if (document.isModified) file.save()
     }
 
-    val graph = document.graph
+    val localPreview = state.localVolumePreview.takeIf { document.readOnly }
+    val graph = if (localPreview == null) document.graph else remember(document, document.revision, localPreview) {
+        document.graph.withPreviewSettings(document.graph.preview.copy(volume = localPreview))
+    }
     val hints = state.context?.hints.orEmpty()
     val catalog = if (graph.functionPaths.isEmpty()) null else ShaderMaterials.version
-    val code = remember(document, document.previewRevision, ShaderNodeTypes.revision, catalog, hints) {
-        ShaderGraphCompiler.compile(graph, hints = hints)
+    val code = remember(document, document.previewRevision, ShaderNodeTypes.revision, catalog, hints, localPreview) {
+        ShaderGraphCompiler.inspect(graph, hints)
     }
     val diagnostics = code.diagnostics + listOfNotNull(previewError)
     val problems = diagnostics.filter { it.node != null }.groupBy { it.node!! }

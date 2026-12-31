@@ -24,6 +24,14 @@ object TickHandler {
         get() = (Minecraft.getInstance()?.timer?.realtimeDeltaTicks ?: 0f) / 20f
     val gameTime get() = currentFrame + partialTick
 
+    private val renderEpoch = System.nanoTime()
+    internal var frameNanos = renderEpoch
+        private set
+
+    /** Monotonic session time for material passes, including paused frames. */
+    internal var renderSeconds = 0f
+        private set
+
     var renderFrame: Long = 0L
         private set
 
@@ -38,6 +46,8 @@ object TickHandler {
     @SubscribeEvent
     @ClientOnly
     fun onRenderFrame(event: RenderTickEvent.Pre) {
+        frameNanos = System.nanoTime()
+        renderSeconds = ((frameNanos - renderEpoch) * 1e-9).toFloat()
         renderFrame++
     }
 

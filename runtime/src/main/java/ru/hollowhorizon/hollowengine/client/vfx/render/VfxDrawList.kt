@@ -35,7 +35,7 @@ class VfxView(
  * Ribbons of one trail or beam node: strips of points, already in the space of the view.
  *
  * Each point is [STRIDE] floats: position, half width, color, the texture coordinate along the
- * ribbon, and the packed light.
+ * ribbon, packed light, age fraction, and normalized distance along the strip.
  */
 class VfxRibbonDraw(
     val material: MaterialSpec,
@@ -49,7 +49,7 @@ class VfxRibbonDraw(
     val repeat: Boolean,
 ) {
     companion object {
-        const val STRIDE = 10
+        const val STRIDE = 12
     }
 }
 

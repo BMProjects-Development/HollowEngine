@@ -17,6 +17,7 @@ import ru.hollowhorizon.hollowengine.client.utils.lang
 import ru.hollowhorizon.hollowengine.common.addons.ClientResources
 import ru.hollowhorizon.hollowengine.common.config.HollowEngineConfig
 import ru.hollowhorizon.hollowengine.common.config.LocalShadowQuality
+import ru.hollowhorizon.hollowengine.common.config.VolumeQuality
 import ru.hollowhorizon.hollowengine.common.config.ScreenReflectionQuality
 import ru.hollowhorizon.hollowengine.common.files.DirectoryManager
 import ru.hollowhorizon.hollowengine.common.network.ReloadServerResourcesPacket
@@ -187,6 +188,9 @@ internal fun hollowIdeSettingsMenuItems(): List<UiDropdownItem> {
     return listOf(
         optionMenu("hollowengine.gui.graphics.shadows", LocalShadowQuality.entries, HollowEngineConfig.localShadowQuality) {
             HollowEngineConfig.localShadowQuality = it
+        },
+        optionMenu("hollowengine.gui.graphics.volumes", VolumeQuality.entries, HollowEngineConfig.volumeQuality) {
+            HollowEngineConfig.volumeQuality = it
         },
         optionMenu("hollowengine.gui.graphics.reflections", ScreenReflectionQuality.entries, HollowEngineConfig.screenSpaceReflections) {
             HollowEngineConfig.screenSpaceReflections = it

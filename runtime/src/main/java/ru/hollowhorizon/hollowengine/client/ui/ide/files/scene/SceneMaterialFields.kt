@@ -44,13 +44,16 @@ internal fun Shader.withParameter(property: ShaderGraphProperty): Shader {
 
 @Composable
 internal fun MaterialPicker(id: UUID, name: String, backdrop: Boolean = false, change: (String) -> Unit) =
-    GraphPicker(id.toString(), name, ShaderTarget.POST, backdrop, change)
+    GraphPicker(id.toString(), name, ShaderTarget.POST, backdrop, change = change)
 
 @Composable
-internal fun GraphPicker(id: String, name: String, target: ShaderTarget, backdrop: Boolean = false, change: (String) -> Unit) {
+internal fun GraphPicker(
+    id: String, name: String, target: ShaderTarget, backdrop: Boolean = false,
+    compatible: (ShaderGraph) -> Boolean = { true }, change: (String) -> Unit,
+) {
     val graphs = ShaderMaterials.graphs
     fun accepts(path: String, graph: ShaderGraph?) =
-        graph?.target == target && (target != ShaderTarget.POST || ShaderMaterials.supportsUi(path)) &&
+        graph?.target == target && compatible(graph) && (target != ShaderTarget.POST || ShaderMaterials.supportsUi(path)) &&
             (!backdrop || UiFilterPresets.supportsBackdrop(path))
     key(ShaderMaterials.version, target, backdrop) {
         AssetPathField(name, surfaceText("graph"), id = "material-$id", canOpen = true, placeholder = surfaceText("graph"),

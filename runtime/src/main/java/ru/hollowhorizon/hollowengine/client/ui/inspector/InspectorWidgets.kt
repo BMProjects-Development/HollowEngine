@@ -68,6 +68,7 @@ object InspectorWidgets {
         register(EditorWidgets.DRIVER, DriverField)
         register(EditorWidgets.LIGHT_RANGE, LightRangeField)
         register(EditorWidgets.LIGHT_SHADOWS, LightShadowsField)
+        register(EditorWidgets.LIGHT_MEDIUM, LightMediumField)
         register(EditorWidgets.HUD_LAYERS, HudLayersField)
         register(EditorWidgets.SCENE_SOURCE, object : InspectorWidget {
             @Composable

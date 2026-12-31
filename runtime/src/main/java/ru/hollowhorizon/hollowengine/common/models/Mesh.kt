@@ -124,8 +124,13 @@ open class Mesh(
     var source: MeshSource = MeshSource.Procedural(),
     @EditorName("hollowengine.gui.scene_mesh.material")
     var material: MaterialRef = MaterialRef.Default,
+    @EditorName("hollowengine.gui.scene_mesh.layers")
+    var layers: List<MaterialRef> = emptyList(),
 ) : Component(), Bounded, ClipTimed, TextureConsumer {
-    override fun textureInputs() = material.textureInputs()
+    override fun textureInputs() = if (layers.isEmpty()) material.textureInputs() else buildList {
+        addAll(material.textureInputs())
+        for (layer in layers) addAll(layer.textureInputs())
+    }
 
     /** When set, supplies the material's base color texture. */
     var surface: UiSurface? by componentRef()
@@ -135,7 +140,8 @@ open class Mesh(
         segments: Int = 24,
         caps: Boolean = true,
         material: MaterialRef = MaterialRef.Default,
-    ) : this(MeshSource.Procedural(meshId.toString(), segments, caps), material)
+        layers: List<MaterialRef> = emptyList(),
+    ) : this(MeshSource.Procedural(meshId.toString(), segments, caps), material, layers)
 
     val proceduralSource: MeshSource.Procedural? get() = source as? MeshSource.Procedural
     val meshId: ResourceLocation get() = proceduralSource?.id ?: BuiltInMeshIds.CUBE

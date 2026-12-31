@@ -16,6 +16,7 @@ import ru.hollowhorizon.hollowengine.client.utils.lang
 import ru.hollowhorizon.hollowengine.common.animation.*
 import ru.hollowhorizon.hollowengine.common.models.ComponentFields
 import ru.hollowhorizon.hollowengine.common.models.MaterialSpec
+import ru.hollowhorizon.hollowengine.common.models.MaterialRef
 import ru.hollowhorizon.hollowengine.common.decals.Decal
 import ru.hollowhorizon.hollowengine.common.models.Mesh
 import ru.hollowhorizon.hollowengine.common.scene.*
@@ -130,16 +131,29 @@ private fun Any.driverLabels(): Map<String, String> {
         is VfxRibbonSpec -> material
         is ComponentConfig if isType<VfxRibbonSpec>() -> this[VfxRibbonSpec::material.name] as? MaterialSpec
         else -> materialSpecOrNull()
-    } ?: return emptyMap()
-    val prefix = if (hasComponentType<Mesh>() || hasComponentType<Decal>()) "material.material" else "material"
-    val values = material.editorValues()
+    }
+    val layers = meshLayers()
+    if (material == null && layers.isEmpty()) return emptyMap()
+    val prefix = when {
+        hasComponentType<Mesh>() || hasComponentType<Decal>() -> "material.material"
+        hasComponentType<LightSource>() -> "volume.material.material"
+        else -> "material"
+    }
     return buildMap {
-        for (parameter in ShaderMaterials.modelParameters(material.graph, null)) {
-            val path = values.parameterPath(prefix, parameter)
-            put(path, parameter.title)
-            values.vectors[parameter.name]?.indices?.forEach { index ->
-                put("$path.$index", parameter.title + " " + ("XYZW".getOrNull(index) ?: index))
+        fun include(spec: MaterialSpec, path: String, label: String = "") {
+            val values = spec.editorValues()
+            for (parameter in ShaderMaterials.modelParameters(spec.graph, null)) {
+                val key = values.parameterPath(path, parameter)
+                put(key, label + parameter.title)
+                values.vectors[parameter.name]?.indices?.forEach { index ->
+                    put("$key.$index", label + parameter.title + " " + ("XYZW".getOrNull(index) ?: index))
+                }
             }
+        }
+        if (material != null) include(material, prefix)
+        for ((index, layer) in layers.withIndex()) {
+            if (layer !is MaterialRef.Inline) continue
+            include(layer.material, "layers.$index.material", "hollowengine.gui.scene_mesh.layer".lang(index + 1) + " / ")
         }
     }
 }

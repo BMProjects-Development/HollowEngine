@@ -116,11 +116,12 @@ object BuiltInMeshes {
         val rings = (segments / 2).coerceAtLeast(2)
         for (ring in 0..rings) {
             val phi = PI.toFloat() * ring / rings
+            val radius = if (ring == 0 || ring == rings) 0f else sin(phi)
+            val ny = cos(phi)
             for (slice in 0..segments) {
-                val theta = TAU * slice / segments
-                val nx = sin(phi) * cos(theta)
-                val ny = cos(phi)
-                val nz = sin(phi) * sin(theta)
+                val theta = longitude(slice, segments)
+                val nx = radius * cos(theta)
+                val nz = radius * sin(theta)
                 val u = slice.toFloat() / segments
                 builder.vertex(nx * 0.5f, ny * 0.5f, nz * 0.5f, nx, ny, nz, u, ring.toFloat() / rings)
             }
@@ -130,8 +131,8 @@ object BuiltInMeshes {
             for (slice in 0 until segments) {
                 val a = ring * row + slice
                 val b = a + row
-                builder.triangle(a, a + 1, b)
-                builder.triangle(a + 1, b + 1, b)
+                if (ring > 0) builder.triangle(a, a + 1, b)
+                if (ring < rings - 1) builder.triangle(a + 1, b + 1, b)
             }
         }
         return builder.build()
@@ -143,7 +144,7 @@ object BuiltInMeshes {
             val y = if (row == 0) -0.5f else 0.5f
             val v = if (row == 0) 1f else 0f
             for (slice in 0..segments) {
-                val theta = TAU * slice / segments
+                val theta = longitude(slice, segments)
                 val nx = cos(theta)
                 val nz = sin(theta)
                 builder.vertex(nx * 0.5f, y, nz * 0.5f, nx, 0f, nz, slice.toFloat() / segments, v)
@@ -167,7 +168,7 @@ object BuiltInMeshes {
         val center = builder.vertex(0f, y, 0f, 0f, ny, 0f, 0.5f, 0.5f)
         val start = builder.count
         for (slice in 0..segments) {
-            val theta = TAU * slice / segments
+            val theta = longitude(slice, segments)
             val cx = cos(theta)
             val cz = sin(theta)
             builder.vertex(cx * 0.5f, y, cz * 0.5f, 0f, ny, 0f, 0.5f + cx * 0.5f, 0.5f + cz * 0.5f)
@@ -178,6 +179,8 @@ object BuiltInMeshes {
             if (ny > 0f) builder.triangle(center, b, a) else builder.triangle(center, a, b)
         }
     }
+
+    private fun longitude(slice: Int, segments: Int) = if (slice == segments) 0f else TAU * slice / segments
 
     private const val TAU = (PI * 2.0).toFloat()
 }

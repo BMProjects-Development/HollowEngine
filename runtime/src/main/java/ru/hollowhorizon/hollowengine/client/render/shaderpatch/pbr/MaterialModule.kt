@@ -10,6 +10,7 @@ import org.lwjgl.opengl.GL33.*
 import ru.hollowhorizon.hollowengine.client.models.internal.PbrMaterial
 import ru.hollowhorizon.hollowengine.client.models.internal.hasNormalMap
 import ru.hollowhorizon.hollowengine.client.render.shaderpatch.*
+import ru.hollowhorizon.hollowengine.client.render.shaderpatch.ast.GlslPlacement
 import ru.hollowhorizon.hollowengine.client.shadergraph.ModelProperties
 import ru.hollowhorizon.hollowengine.client.shadergraph.ShaderGlslVersions
 import ru.hollowhorizon.hollowengine.client.shadergraph.ShaderGraphCode
@@ -19,6 +20,7 @@ import ru.hollowhorizon.hollowengine.client.shadergraph.SurfaceOutputs
 /** The host supplies coordinates in view space and an unlit texel and tint. The result uses linear RGB. */
 internal fun ShaderPatchScope.materialModule(
     program: String, code: ShaderGraphCode, viewDirection: String = "normalize(-sg_position)",
+    placement: GlslPlacement = GlslPlacement.BEFORE_FUNCTIONS,
     extra: MaterialBindings.() -> Unit = {},
 ) {
     val bindings = MaterialBindings()
@@ -35,17 +37,17 @@ internal fun ShaderPatchScope.materialModule(
     else if (uv.enabled) vertex.declare(*frameInputs.toTypedArray())
     uv.install(vertex, fragment, backend)
     fragment.declare(*slots.filterNot { it in frameInputs }.toTypedArray())
-    fragment.declare(fragmentBody)
-    if (offset) {
-        vertex.declare(buildString {
-            code.vertexLibraries.forEach { appendLine(it.code) }
-            appendLine("vec3 he_MaterialOffset(vec2 sg_uv, vec4 sg_color, vec3 sg_position, vec3 sg_normal, vec3 sg_object_position, sampler2D Sampler0) {")
-            val textureUv = if (uv.enabled) "sg_frame_uv(sg_uv)" else "sg_uv"
-            appendLine("vec2 sg_texture_uv = $textureUv; vec3 sg_view_direction = $viewDirection;")
-            appendLine(code.vertex.text)
-            appendLine("return ${code.outputs.getValue(SurfaceOutputs.VERTEX_OFFSET)}; }")
-        })
-    }
+    fragment.declare(fragmentBody, placement)
+    if (offset) vertex.declare(code.vertexOffsetModule(uv.enabled, viewDirection), placement)
+}
+
+internal fun ShaderGraphCode.vertexOffsetModule(framed: Boolean, viewDirection: String) = buildString {
+    vertexLibraries.forEach { appendLine(it.code) }
+    appendLine("vec3 he_MaterialOffset(vec2 sg_uv, vec4 sg_color, vec3 sg_position, vec3 sg_normal, vec3 sg_object_position, sampler2D Sampler0) {")
+    val textureUv = if (framed) "sg_frame_uv(sg_uv)" else "sg_uv"
+    appendLine("vec2 sg_texture_uv = $textureUv; vec3 sg_view_direction = $viewDirection;")
+    appendLine(vertex.text)
+    appendLine("return ${outputs.getValue(SurfaceOutputs.VERTEX_OFFSET)}; }")
 }
 
 internal fun ShaderGraphCode.materialFragment(

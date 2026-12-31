@@ -4,6 +4,7 @@ import ru.hollowhorizon.hollowengine.common.scene.*
 import ru.hollowhorizon.hollowengine.common.models.MaterialBlend
 import ru.hollowhorizon.hollowengine.common.models.Mesh
 import androidx.compose.runtime.Composable
+import ru.hollowhorizon.hollowengine.client.shadergraph.ShaderMaterials
 import ru.hollowhorizon.hollowengine.client.ui.*
 import ru.hollowhorizon.hollowengine.client.ui.inspector.*
 import ru.hollowhorizon.hollowengine.client.ui.widgets.NumberField
@@ -163,11 +164,11 @@ private fun RibbonUvRows(mode: VfxRibbonUv, tileLength: Float, onMode: (VfxRibbo
 @Composable
 private fun MaterialFields(document: VfxNodeEditing, state: VfxInspectorState, surface: ComponentConfig) {
     val options = surface[VfxRibbonSpec::options]
+    val material = surface[VfxRibbonSpec::material]
     fun update(next: VfxSurfaceOptions) = document.replace(surface.with(VfxRibbonSpec::options, next))
 
     Folding(state, "material", vfxText("section_material"), VfxIcons.MATERIAL) {
         VfxMaterialPreview(state, surface)
-        val material = surface[VfxRibbonSpec::material]
         MaterialSpecEditor("vfx-material-${document.fieldKey}", material,
             particleMaterial(Mesh.WHITE_TEXTURE, material.state.blend ?: MaterialBlend.BLEND),
             prefix = "material", target = MaterialEditorTarget.RIBBON, shaderHint = vfxText("shader_ribbon_hint")) {
@@ -178,8 +179,10 @@ private fun MaterialFields(document: VfxNodeEditing, state: VfxInspectorState, s
         VfxColorRow(vfxText("length_color"), surface[VfxRibbonSpec::lengthColor], "lengthColor", vfxText("length_color_hint")) {
             document.replace(surface.with(VfxRibbonSpec::lengthColor, it))
         }
-        VfxNumberRow(vfxText("softness"), options.softness, vfxText("softness_hint"), min = 0f, max = 16f, property = "options.softness") {
-            update(options.copy(softness = it))
+        if (ShaderMaterials.read(material.graph)?.hasSurface != false) {
+            VfxNumberRow(vfxText("softness"), options.softness, vfxText("softness_hint"), min = 0f, max = 16f, property = "options.softness") {
+                update(options.copy(softness = it))
+            }
         }
         UvRows(options.uv) { update(options.copy(uv = it)) }
     }

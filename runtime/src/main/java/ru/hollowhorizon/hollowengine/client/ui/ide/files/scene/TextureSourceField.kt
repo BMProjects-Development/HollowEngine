@@ -1,13 +1,16 @@
 package ru.hollowhorizon.hollowengine.client.ui.ide.files.scene
 
 import androidx.compose.runtime.*
+import ru.hollowhorizon.hollowengine.client.shadergraph.ShaderMaterials
 import ru.hollowhorizon.hollowengine.client.ui.*
 import ru.hollowhorizon.hollowengine.client.ui.ide.componentIcon
 import ru.hollowhorizon.hollowengine.client.ui.ide.componentLabel
+import ru.hollowhorizon.hollowengine.client.ui.ide.files.shadergraph.graphText
 import ru.hollowhorizon.hollowengine.client.ui.inspector.*
 import ru.hollowhorizon.hollowengine.client.ui.layout.UiRect
 import ru.hollowhorizon.hollowengine.client.ui.widgets.*
 import ru.hollowhorizon.hollowengine.client.utils.lang
+import ru.hollowhorizon.hollowengine.common.models.MaterialInstance
 import ru.hollowhorizon.hollowengine.common.scene.*
 import ru.hollowhorizon.hollowengine.common.textures.TextureSource
 import ru.hollowhorizon.hollowengine.common.textures.declaredTextureOutputs
@@ -16,10 +19,18 @@ import java.util.UUID
 
 internal val LocalTextureConsumer = compositionLocalOf<UUID?> { null }
 
+/** A volume instance remains a valid material reference but has no images to bake. */
+private fun Any.samplerOutputs(): Set<String> {
+    val outputs = declaredTextureOutputs()
+    if (outputs.isEmpty() || !hasComponentType<MaterialInstance>()) return outputs
+    val graph = materialSpecOrNull()?.let { ShaderMaterials.read(it.graph) }
+    return if (graph?.hasVolume == true && !graph.hasSurface) emptySet() else outputs
+}
+
 internal fun SceneObject.samplerSources(root: SceneObject, consumer: UUID? = null): List<TextureSource.Output> = buildList {
     fun visit(candidate: SceneObject) {
         for ((id, component) in candidate.components) {
-            val outputs = component.declaredTextureOutputs()
+            val outputs = component.samplerOutputs()
             if (outputs.isEmpty()) continue
             val target = ComponentAddress(addressOf(candidate), id)
             if (SurfaceImages.problem(this@samplerSources, TextureSource.Output(target, outputs.first()), consumer) != null) continue
@@ -160,7 +171,10 @@ private fun TextureSourcePicker(
         Column(modifier = Modifier.size(100.percent)) {
             UiDropdown("source-$id", output?.title(component) ?: legacy?.label().orEmpty(), open, { open = it }, items,
                 icon = component?.let { componentIcon(it) }, tags = listOf("texture-source"), search = search)
-            if (component != null) ComponentAvailabilityHint(component)
+            if (component != null) {
+                if (component.samplerOutputs().isEmpty()) Hint(graphText("requires_surface"))
+                else ComponentAvailabilityHint(component)
+            }
         }
         return
     }

@@ -36,7 +36,7 @@ internal class VfxRibbonBuilder {
         stripStart = count
     }
 
-    fun point(x: Float, y: Float, z: Float, halfWidth: Float, color: MutableColor, along: Float, light: Int) {
+    fun point(x: Float, y: Float, z: Float, halfWidth: Float, color: MutableColor, along: Float, light: Int, progress: Float) {
         val stride = VfxRibbonDraw.STRIDE
         if (points.size < (count + 1) * stride) points = points.copyOf(points.size * 2)
         val at = count * stride
@@ -50,6 +50,7 @@ internal class VfxRibbonBuilder {
         points[at + 7] = color.a
         points[at + 8] = along
         points[at + 9] = Float.fromBits(light)
+        points[at + 10] = progress
         count++
     }
 
@@ -60,8 +61,10 @@ internal class VfxRibbonBuilder {
             count = stripStart
             return
         }
+        val total = points[(count - 1) * VfxRibbonDraw.STRIDE + 8]
         for (index in stripStart until count) {
             val at = index * VfxRibbonDraw.STRIDE + 8
+            points[at + 3] = if (total > 0f) points[at] / total else 0f
             points[at] = points[at] * scale + shift
         }
         if (strips.size < (stripCount + 1) * 2) strips = strips.copyOf(strips.size * 2)
@@ -377,7 +380,7 @@ class VfxTrailRenderer(
             matrix.m00() * x + matrix.m10() * y + matrix.m20() * z + matrix.m30(),
             matrix.m01() * x + matrix.m11() * y + matrix.m21() * z + matrix.m31(),
             matrix.m02() * x + matrix.m12() * y + matrix.m22() * z + matrix.m32(),
-            halfWidth, color, along, light,
+            halfWidth, color, along, light, pointContext.progress,
         )
     }
 
@@ -475,6 +478,7 @@ class VfxBeamRenderer(
                 color,
                 t,
                 light,
+                t,
             )
         }
 

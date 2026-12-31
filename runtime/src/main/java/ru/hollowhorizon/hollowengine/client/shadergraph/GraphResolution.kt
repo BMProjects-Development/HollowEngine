@@ -44,6 +44,7 @@ internal class GraphResolution(
     val diagnostics: MutableList<ShaderDiagnostic> = arrayListOf(),
     private val nestedSamplers: NestedSamplers = NestedSamplers(source),
     callerTint: Boolean = false,
+    private val pruneCalls: Boolean = false,
 ) {
     private val graph = source.withMaterialOutput()
     private val displayTint = if (graph.target == ShaderTarget.FUNCTION) callerTint
@@ -74,7 +75,7 @@ internal class GraphResolution(
                 val keys = mutableSetOf<String>()
                 for (socket in sockets) {
                     if (socket.name.isBlank() || !keys.add(socket.name)) report(ShaderProblem.DUPLICATE_FIELD, node, socket.name)
-                    if (socket.type == ShaderType.BSDF) report(ShaderProblem.INVALID_SIGNATURE, node, socket.name)
+                    if (socket.type.isShading) report(ShaderProblem.INVALID_SIGNATURE, node, socket.name)
                 }
             }
         }
@@ -139,10 +140,12 @@ internal class GraphResolution(
     fun results(): Map<String, GraphValue> {
         val node = master ?: return emptyMap()
         if (node.type == MATERIAL_OUTPUT) {
-            val surface = input(node, "Surface") ?: return emptyMap()
+            val surface = input(node, "Surface")?.takeIf { it.shading != null }
             return buildMap {
-                for ((name, value) in surface.fields) put(surfaceOutputKey(name), value)
-                input(node, SurfaceOutputs.VERTEX_OFFSET)?.let { put(SurfaceOutputs.VERTEX_OFFSET, it) }
+                for ((name, value) in surface?.fields.orEmpty()) put(surfaceOutputKey(name), value)
+                // Displacement also defines the boundary of a mesh with only volume shading.
+                val offset = SurfaceOutputs.VERTEX_OFFSET
+                if (surface != null || authored(node, offset)) input(node, offset)?.let { put(offset, it) }
             }
         }
         return kind(node).inputs(node).mapNotNull { pin -> input(node, pin.name)?.let { pin.name to it } }.toMap()
@@ -160,14 +163,14 @@ internal class GraphResolution(
     private fun fallback(node: ShaderGraphNode, name: String, type: ShaderType, default: List<Float>): GraphValue =
         when (type) {
             ShaderType.TEXTURE -> GraphValue.engine(ShaderInput.MAIN_TEXTURE, caller ?: node.id)
-            ShaderType.BUNDLE, ShaderType.BSDF -> GraphValue(type)
+            ShaderType.BUNDLE, ShaderType.BSDF, ShaderType.VOLUME -> GraphValue(type)
             else -> GraphValue.literal(type, default) { stage ->
                 if (caller == null) stage.preview?.read(node.id, name, type) else null
             }
         }
 
     private fun functionDefault(field: ShaderSocket, fields: List<ShaderSocket>, open: Boolean = true): GraphValue {
-        if (field.type == ShaderType.BSDF) return GraphValue(ShaderType.BSDF)
+        if (field.type.isShading) return GraphValue(field.type)
         if (field.type == ShaderType.BUNDLE) {
             val values = fields.associate { it.name to functionDefault(it, it.fields, open) }
             return GraphValue.bundle(values, open = open, labels = fields.labels())
@@ -204,6 +207,7 @@ internal class GraphResolution(
             pin.name to value
         }
         val result = if (kind.shading != null) shade(node, args) else when (node.type) {
+            ShaderNodeLibrary.PRINCIPLED_VOLUME -> shade(node, args - VolumeOutputs.THICKNESS, volume = true)
             COMBINE_BUNDLE -> mapOf("Bundle" to GraphValue.bundle(args, labels = node.fields.labels()))
             JOIN_BUNDLE -> join(node, args.values)
             SEPARATE_BUNDLE -> separate(node, args.getValue("Bundle"))
@@ -223,8 +227,8 @@ internal class GraphResolution(
             else -> expressions(node, kind, dynamic, args)
         }
         for ((key, value) in result) outputs[node.id to key] = value
-        if (node.type == MATERIAL_OUTPUT && input(node, "Surface")?.shading == null) {
-            report(ShaderProblem.MISSING_FIELD, node, "BSDF")
+        if (node.type == MATERIAL_OUTPUT && input(node, "Surface")?.shading == null && input(node, "Volume")?.shading == null) {
+            report(ShaderProblem.MISSING_SHADING, node)
         }
     }
 
@@ -255,12 +259,13 @@ internal class GraphResolution(
         return mapOf("Bundle" to GraphValue.bundle(fields, values.any { it.open }, inherited, labels))
     }
 
-    private fun shade(node: ShaderGraphNode, args: Map<String, GraphValue>): Map<String, GraphValue> {
-        val source = args.getValue("Surface")
+    private fun shade(node: ShaderGraphNode, args: Map<String, GraphValue>, volume: Boolean = false): Map<String, GraphValue> {
+        val bundle = if (volume) "Volume" else "Surface"
+        val source = args.getValue(bundle)
         val fields = linkedMapOf<String, GraphValue>()
         val implicit = linkedSetOf<String>()
         for ((key, default) in args) {
-            if (key == "Surface") continue
+            if (key == bundle) continue
             val existing = source.fields[key]
             val overridden = authored(node, key)
             if (!overridden && (existing == null || key in source.implicitFields)) implicit.add(key)
@@ -279,7 +284,9 @@ internal class GraphResolution(
                 }
             } else field
         }
-        return mapOf("BSDF" to GraphValue(ShaderType.BSDF, fields, shading = node.type, implicitFields = implicit))
+        val type = if (volume) ShaderType.VOLUME else ShaderType.BSDF
+        val output = if (volume) "Volume" else "BSDF"
+        return mapOf(output to GraphValue(type, fields, shading = node.type, implicitFields = implicit))
     }
 
     private fun call(node: ShaderGraphNode, args: Map<String, GraphValue>): Map<String, GraphValue> {
@@ -295,7 +302,9 @@ internal class GraphResolution(
         }
         val signature = ShaderNodeLibrary.call(id, child)
         fun checkSockets(stored: List<ShaderSocket>, actual: List<ShaderSocket>) {
-            if (stored.associate { it.name to it.type } != actual.associate { it.name to it.type }) {
+            // Added material parameters inherit their defaults until the caller syncs its sockets.
+            val types = actual.associate { it.name to it.type }
+            if (stored.any { types[it.name] != it.type } || child.target == ShaderTarget.FUNCTION && stored.size != actual.size) {
                 report(ShaderProblem.INVALID_SIGNATURE, node, id)
             }
         }
@@ -314,19 +323,27 @@ internal class GraphResolution(
                 else -> functionDefault(field, emptyList())
             }
         }
-        val frame = GraphResolution(child, lookup, emptyMap(), values, path + id, "${prefix}${index.getValue(node.id)}_",
-            caller ?: node.id, target, diagnostics, nestedSamplers, displayTint)
+        val selected = if (pruneCalls && child.hasVolume && child.hasSurface) {
+            val volume = (node.id to "Volume") in consumers
+            val surface = node.results.any { it.name != "Volume" && (node.id to it.name) in consumers }
+            if (surface != volume) child.materialPass(volume) else child
+        } else child
+        val frame = GraphResolution(selected, lookup, emptyMap(), values, path + id, "${prefix}${index.getValue(node.id)}_",
+            caller ?: node.id, target, diagnostics, nestedSamplers, displayTint, pruneCalls)
         val sink = frame.master ?: return emptyMap()
         if (child.target == ShaderTarget.FUNCTION) return frame.results()
-        val shading = frame.input(sink, "Surface")
-        val exported = shading?.fields ?: frame.results().mapKeys { surfaceFieldKey(it.key) }
-        val source = frame.graph.shadingNode?.let { frame.input(it, "Surface") }
-        val inherited = source?.implicitFields.orEmpty() - exported.keys
+        fun bundle(name: String, shader: ShaderGraphNode?): GraphValue? {
+            val shading = frame.input(sink, name)?.takeIf { it.shading != null } ?: return null
+            val source = shader?.let { frame.input(it, name) }
+            val inherited = source?.implicitFields.orEmpty() - shading.fields.keys
+            return GraphValue.bundle(
+                source?.fields.orEmpty() + shading.fields, open = source?.open == true,
+                implicitFields = inherited + shading.implicitFields, labels = source?.labels.orEmpty(),
+            )
+        }
         return buildMap {
-            put("Surface", GraphValue.bundle(
-                source?.fields.orEmpty() + exported, open = source?.open == true,
-                implicitFields = inherited + shading?.implicitFields.orEmpty(), labels = source?.labels.orEmpty(),
-            ))
+            bundle("Surface", frame.graph.shadingNode)?.let { put("Surface", it) }
+            bundle("Volume", frame.graph.volumeNode)?.let { put("Volume", it) }
             for (field in sink.fields) frame.input(sink, field.name)?.let { put(field.name, it) }
         }
     }
@@ -356,8 +373,8 @@ internal class GraphResolution(
                 if (kind.id == PROPERTY) stage.properties += node.options["property"].orEmpty()
                 for (input in kind.reads) stage.require(input, owner)
                 for (input in output.reads) stage.require(input, owner)
-                val emission = ShaderEmitContext(scope, node, dynamic, type, stage.vertex, stage.glslVersion,
-                    { args.getValue(it).code(stage) }, { result.getValue(it).code(stage) }, kind,
+                val emission = ShaderEmitContext(scope, node, dynamic, type, stage.vertex, stage.glslVersion, stage.volume,
+                    { args.getValue(it).code(stage) }, { result.getValue(it).code(stage) }, kind, stage.libraries::add,
                 ) { stage.read(it, owner, displayTint) }
                 stage.declare(owner, id, type, output.expression(emission))
             }
@@ -370,7 +387,7 @@ internal class GraphResolution(
         val result = linkedSetOf<String>()
         for (node in order) {
             val kind = kind(node)
-            if (kind.master != null || kind.reads.any { it in spatial } || kind.inputs(node).any {
+            if (kind.master != null || kind.id == ShaderNodeLibrary.VOLUME_INFO || kind.reads.any { it in spatial } || kind.inputs(node).any {
                     it.fallback in spatial && !linked(node, it.name) || links[node.id to it.name]?.from in result
                 }) result.add(node.id)
         }

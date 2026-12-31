@@ -53,6 +53,7 @@ internal class GraphStage(
     val preview: PreviewValues? = null,
     val linearColor: Boolean = false,
     val glslVersion: Int = ShaderGlslVersions.DEFAULT,
+    val volume: Boolean = false,
 ) {
     private val code = hashMapOf<GraphValue, String>()
     private val active = hashSetOf<GraphValue>()

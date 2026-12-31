@@ -144,6 +144,15 @@ private fun shaderGraphActions(): List<HollowIdeProjectAction> {
             children = listOf(
                 template("pbr", ShaderTarget.SURFACE, ShaderNodeLibrary::defaultPbr),
                 template("unlit", ShaderTarget.SURFACE, ShaderNodeLibrary::defaultSurface),
+                HollowIdeProjectAction(
+                    id = "volume",
+                    label = "hollowengine.gui.ide.project.menu.volume",
+                    icon = icon,
+                    section = HollowIdeProjectActionSection.CREATE,
+                    children = ShaderNodeLibrary.volumeTemplates.map { name ->
+                        template(name, ShaderTarget.SURFACE) { ShaderNodeLibrary.defaultVolume(name) }
+                    },
+                ),
             ),
         ),
         template("post", ShaderTarget.POST, ShaderNodeLibrary::defaultPost),

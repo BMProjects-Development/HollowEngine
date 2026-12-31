@@ -211,6 +211,29 @@ enum class ShaderLibrary(val code: String, vararg val requires: ShaderLibrary) {
         HASH3,
     ),
 
+    FILTERED_NOISE3(
+        """
+        float sg_filtered_noise3(vec3 p, vec3 footprint, float octaves, float roughness) {
+            const mat3 turn = mat3(0.0, 0.8, 0.6, -0.8, 0.36, -0.48, -0.6, -0.48, 0.64);
+            float width = length(footprint) * 0.57735027;
+            float amplitude = 1.0;
+            float weight = 0.0;
+            float sum = 0.0;
+            for (int octave = 0; octave < 8; ++octave) {
+                if (float(octave) >= octaves || width >= 1.0 || amplitude <= 0.0) break;
+                float fade = (1.0 - smoothstep(0.3, 1.0, width)) * min(1.0, octaves - float(octave));
+                sum += amplitude * fade * (sg_value_noise3(p) - 0.5);
+                weight += amplitude * fade;
+                p = turn * p * 2.03 + vec3(9.7, 17.1, 23.8);
+                width *= 2.03;
+                amplitude *= clamp(roughness, 0.0, 1.0);
+            }
+            return 0.5 + sum / max(weight, 1.0);
+        }
+        """,
+        VALUE_NOISE3,
+    ),
+
     GRADIENT_NOISE3(
         """
         float sg_gradient_corner3(vec3 cell, vec3 local, vec3 corner) {
@@ -301,6 +324,18 @@ enum class ShaderLibrary(val code: String, vararg val requires: ShaderLibrary) {
         vec2 sg_polar(vec2 uv, vec2 center) {
             vec2 p = uv - center;
             return vec2(length(p) * 2.0, atan(p.y, p.x) / 6.28318530718 + 0.5);
+        }
+        """
+    ),
+
+    /** Explicit mip selection for textures sampled inside a divergent volume ray march. */
+    VOLUME_SAMPLE(
+        """
+        vec4 sg_volume_sample(sampler2D tex, vec2 uv, vec3 stepSize) {
+            vec2 size = vec2(textureSize(tex, 0));
+            vec3 stepWidth = abs(stepSize);
+            float span = max(stepWidth.x, max(stepWidth.y, stepWidth.z)) * max(size.x, size.y);
+            return textureLod(tex, uv, max(0.0, log2(max(span, 1.0))));
         }
         """
     ),

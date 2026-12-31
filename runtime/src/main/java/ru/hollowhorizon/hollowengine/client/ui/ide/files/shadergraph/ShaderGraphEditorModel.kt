@@ -93,7 +93,8 @@ internal class ShaderGraphEditorModel(
     override fun pinTooltip(pin: GraphPin): String? {
         if (pin.name == ExtendPin) return graphText("socket.drag")
         val type = typeOf(pin) ?: return null
-        val title = "${pin.name}: ${type.title()}"
+        val label = graph.node(pin.node)?.pinLabel(pin.name, pin.output) ?: pin.name
+        val title = "$label: ${type.title()}"
         if (type != ShaderType.BUNDLE) return title
         val fields = if (pin.output) code.types.bundle(pin.node, pin.name)
         else graph.linkInto(pin.node, pin.name)?.let { code.types.bundle(it.from, it.output) }.orEmpty()

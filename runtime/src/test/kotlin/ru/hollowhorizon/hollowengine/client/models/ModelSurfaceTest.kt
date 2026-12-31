@@ -18,9 +18,12 @@ import ru.hollowhorizon.hollowengine.client.models.internal.rendering.StaticInst
 import ru.hollowhorizon.hollowengine.client.models.internal.rendering.drawBackToFront
 import ru.hollowhorizon.hollowengine.client.models.internal.rendering.modelDepth
 import ru.hollowhorizon.hollowengine.client.models.internal.rendering.ModelFrustum
-import ru.hollowhorizon.hollowengine.client.models.internal.rendering.hasDisplacedMeshes
+import ru.hollowhorizon.hollowengine.client.models.internal.rendering.MeshExtent
+import ru.hollowhorizon.hollowengine.client.models.internal.rendering.hasPassFor
+import ru.hollowhorizon.hollowengine.client.models.internal.rendering.meshExtent
 import ru.hollowhorizon.hollowengine.client.models.internal.v2.MeshSurface
 import ru.hollowhorizon.hollowengine.client.models.internal.v2.ClientMesh
+import ru.hollowhorizon.hollowengine.client.render.RenderView
 import ru.hollowhorizon.hollowengine.client.render.shaderpatch.modelSamplers
 import ru.hollowhorizon.hollowengine.client.models.internal.v2.resolve
 import ru.hollowhorizon.hollowengine.client.scene.ClientSceneContext
@@ -195,10 +198,10 @@ class ModelSurfaceTest {
     @Test
     fun `vertex displacement bypasses both primitive and host culling until graph reload`() {
         val graph = "test:materials/offset.material"
-        val output = ShaderGraphNode("out", ShaderNodeLibrary.MATERIAL_OUTPUT)
+        val still = ShaderNodeLibrary.defaultSurface()
+        val output = assertNotNull(still.materialOutput)
         val displacement = ShaderGraphLink("source", "Offset", output.id, SurfaceOutputs.VERTEX_OFFSET)
-        val still = ShaderGraph(nodes = listOf(output))
-        val moved = still.copy(links = listOf(displacement))
+        val moved = still.copy(links = still.links + displacement)
         assertTrue(still.copy(nodes = listOf(output.copy(values = mapOf(
             SurfaceOutputs.VERTEX_OFFSET to listOf(-4f, 0f, 0f),
         )))).hasVertexOffset())
@@ -216,12 +219,15 @@ class ModelSurfaceTest {
                     val surface = MeshSurface(primitive, node, base, ::emptyMap, id)
                     val matrix = Matrix4f().translation(4f, 0f, 0f)
                     val frustum = ModelFrustum().apply { set(Matrix4f(), Matrix4f()) }
+                    val views = listOf(false, true).map { RenderView(Matrix4f(), Matrix4f(), isShadow = it) }
+                    val visible = frustum.boundsVisible(surface, matrix)
+                    assertFalse(visible)
                     ShaderMaterials.changed(graph, moved)
-                    assertTrue(scene.hasDisplacedMeshes())
-                    assertTrue(frustum.visible(surface, matrix))
+                    assertEquals(MeshExtent.DISPLACED, scene.meshExtent(includeVolumes = false))
+                    for (view in views) assertTrue(surface.hasPassFor(view, visible))
                     ShaderMaterials.changed(graph, still)
-                    assertFalse(scene.hasDisplacedMeshes())
-                    assertFalse(frustum.visible(surface, matrix))
+                    assertEquals(MeshExtent.BOUNDED, scene.meshExtent(includeVolumes = true))
+                    for (view in views) assertFalse(surface.hasPassFor(view, visible))
                 }
             }
         } finally {

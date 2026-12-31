@@ -60,12 +60,12 @@ internal fun ReadOnlyNode(
 
 @Composable
 internal fun ReadOnlyGraph(graph: ShaderGraph) {
-    if (graph.target == ShaderTarget.SURFACE) ReadOnlyRenderSettings(graph.state)
+    if (graph.hasSurface) ReadOnlyRenderSettings(graph.state)
     if (graph.properties.isNotEmpty()) Section(graphText("properties")) {
         for (property in graph.properties) {
             val value = if (property.type == ShaderType.TEXTURE) property.texture
             else displayValue(property.default, property.type.width)
-            Readonly(property.label.ifBlank { property.name }, value.ifEmpty { property.type.title() })
+            Readonly(property.displayName(), value.ifEmpty { property.type.title() })
         }
     }
 }

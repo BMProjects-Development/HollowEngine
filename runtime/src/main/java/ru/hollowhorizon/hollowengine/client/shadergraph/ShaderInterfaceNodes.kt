@@ -48,6 +48,7 @@ internal object ShaderInterfaceNodes {
                 MATERIAL_OUTPUT -> {
                     master(ShaderTarget.SURFACE, SurfaceOutputs.VERTEX_OFFSET)
                     input("Surface", type = ShaderPinType.BSDF)
+                    if (!node.hasVolumeExport) input("Volume", type = ShaderPinType.VOLUME)
                     input(SurfaceOutputs.VERTEX_OFFSET, 0f, 0f, 0f, type = ShaderPinType.VEC3)
                     node.fields.forEach { field(it) }
                 }
@@ -82,8 +83,11 @@ internal object ShaderInterfaceNodes {
             }
             ShaderTarget.SURFACE -> {
                 args = graph.properties.map { ShaderSocket(it.name, it.type, it.default, label = it.label) }
-                results = listOf(ShaderSocket("Surface", ShaderType.BUNDLE)) +
-                    graph.nodes.singleOrNull { it.type == MATERIAL_OUTPUT }?.fields.orEmpty()
+                results = buildList {
+                    if (graph.hasSurface || !graph.hasVolume) add(ShaderSocket("Surface", ShaderType.BUNDLE))
+                    if (graph.hasVolume) add(ShaderSocket("Volume", ShaderType.BUNDLE))
+                    addAll(graph.materialOutput?.fields.orEmpty())
+                }
             }
             ShaderTarget.POST -> error("A post-processing graph cannot be called as a material")
         }

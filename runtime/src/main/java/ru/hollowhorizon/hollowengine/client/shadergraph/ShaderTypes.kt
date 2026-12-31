@@ -17,10 +17,11 @@ enum class ShaderType(val glsl: String, val width: Int) {
     FLOAT("float", 1), VEC2("vec2", 2), VEC3("vec3", 3), VEC4("vec4", 4),
 
     /** A texture to sample; it only ever connects to another texture pin. */
-    TEXTURE("sampler2D", 0), COLOR("vec4", 4), BUNDLE("bundle", 0), BSDF("bsdf", 0);
+    TEXTURE("sampler2D", 0), COLOR("vec4", 4), BUNDLE("bundle", 0), BSDF("bsdf", 0), VOLUME("volume", 0);
 
     val isVector: Boolean get() = width > 0
     val isValue: Boolean get() = isVector || this == TEXTURE
+    val isShading: Boolean get() = this == BSDF || this == VOLUME
 
     companion object {
         val propertyTypes = entries.filter { it.isValue }
@@ -41,9 +42,8 @@ enum class ShaderType(val glsl: String, val width: Int) {
  */
 enum class ShaderPinType(val fixed: ShaderType?) {
     FLOAT(ShaderType.FLOAT), VEC2(ShaderType.VEC2), VEC3(ShaderType.VEC3), VEC4(ShaderType.VEC4), TEXTURE(ShaderType.TEXTURE),
-    COLOR(ShaderType.COLOR), BUNDLE(ShaderType.BUNDLE), BSDF(ShaderType.BSDF), DYNAMIC(
-        null
-    ),
+    COLOR(ShaderType.COLOR), BUNDLE(ShaderType.BUNDLE), BSDF(ShaderType.BSDF), VOLUME(ShaderType.VOLUME),
+    DYNAMIC(null),
     ANY(null),
     PASS(null);
 
@@ -137,6 +137,15 @@ enum class ShaderInput(
     /** From the point toward the eye, unit length. */
     VIEW_DIRECTION("sg_view_direction", ShaderType.VEC3, expressionName = "view"),
 
+    GENERATED("sg_generated", ShaderType.VEC3, fragmentOnly = true),
+    /** Sample footprint in the same normalized local space as GENERATED. */
+    GENERATED_STEP("sg_generated_step", ShaderType.VEC3, fragmentOnly = true),
+    WORLD_POSITION("sg_world_position", ShaderType.VEC3, fragmentOnly = true),
+    BOUNDARY_DISTANCE("sg_boundary", ShaderType.FLOAT, fragmentOnly = true),
+    SURFACE_DISTANCE("sg_surfaceDistance", ShaderType.FLOAT, fragmentOnly = true),
+    AGE("sg_age", ShaderType.FLOAT, fragmentOnly = true),
+    ALONG("sg_along", ShaderType.FLOAT, fragmentOnly = true),
+
     /** Where on the screen the fragment is, 0 to 1. */
     SCREEN_UV("sg_screen_uv", ShaderType.VEC2, fragmentOnly = true),
 
@@ -181,6 +190,7 @@ enum class ShaderInput(
     PIXEL_SCALE("(SourceSize / LogicalSize)", ShaderType.VEC2);
 
     companion object {
+        val volumeOnly = setOf(GENERATED, GENERATED_STEP, WORLD_POSITION, BOUNDARY_DISTANCE, SURFACE_DISTANCE, AGE, ALONG)
         val postInputs = setOf(SOURCE, SOURCE_RGB, SOURCE_ALPHA, LOGICAL_SIZE, RESOLUTION, TEXEL_SIZE, PIXEL_SCALE)
         fun forExpression(name: String): ShaderInput? = entries.firstOrNull { it.expressionName == name }
     }

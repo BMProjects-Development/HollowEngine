@@ -15,6 +15,8 @@ enum class ShaderProblem {
     INVALID_EXPRESSION,
     GLSL_ERROR,
     MISSING_FIELD,
+    MISSING_SHADING,
+    INVALID_THICKNESS,
     DUPLICATE_FIELD,
     MISSING_FUNCTION,
     FUNCTION_CYCLE,
@@ -82,6 +84,7 @@ class ShaderPreviewCode(
     val selection: String,
     val shading: SurfaceShading?,
     val diagnostics: List<ShaderDiagnostic>,
+    val volume: String? = null,
 )
 
 /** Socket types include nested bundle shapes at the specific call site. */
@@ -109,25 +112,58 @@ object ShaderGraphCompiler {
         glsl: ShaderGlslVersions = ShaderGlslVersions(),
         lookup: (String) -> ShaderGraph? = { ShaderMaterials.read(it) },
     ): ShaderGraphCode {
-        val resolved = GraphResolution(graph, lookup, hints)
+        val resolved = GraphResolution(graph.materialPass(volume = false), lookup, hints, pruneCalls = true)
+        return emit(resolved, available, requested, linearColor, glsl)
+    }
+
+    fun compileVolume(
+        graph: ShaderGraph,
+        lookup: (String) -> ShaderGraph? = { ShaderMaterials.read(it) },
+    ): ShaderGraphCode {
+        require(graph.target == ShaderTarget.SURFACE) { "Expected a material graph" }
+        val resolved = GraphResolution(graph.materialPass(volume = true), lookup, emptyMap(), pruneCalls = true)
+        return volumeCode(graph, resolved)
+    }
+
+    private fun volumeCode(graph: ShaderGraph, resolved: GraphResolution): ShaderGraphCode {
+        if (!graph.hasVolume) resolved.diagnostics += ShaderDiagnostic(ShaderProblem.MISSING_FIELD, resolved.master?.id, "Volume")
+        if (graph.volumeMode == VolumeMode.SHELL && graph.shellThickness() == null) {
+            resolved.diagnostics += ShaderDiagnostic(ShaderProblem.INVALID_THICKNESS, graph.volumeNode?.id)
+        }
+        return emit(resolved, volumeInputs, null, true, ShaderGlslVersions(fragment = 330), volume = true)
+    }
+
+    /** Keep types for disconnected nodes in the editor and report stage-specific errors on both outputs. */
+    internal fun inspect(graph: ShaderGraph, hints: Map<String, List<ShaderSocket>>): ShaderGraphCode {
+        val resolved = GraphResolution(graph, ShaderMaterials::read, hints)
+        if (graph.hasVolume) volumeCode(graph, resolved)
+        return emit(resolved, graph.target.inputs, null, false, ShaderGlslVersions())
+    }
+
+    private fun emit(
+        resolved: GraphResolution, available: Set<ShaderInput>, requested: Set<String>?,
+        linearColor: Boolean, glsl: ShaderGlslVersions, volume: Boolean = false,
+    ): ShaderGraphCode {
         val master = resolved.master
-        val shader = master?.takeIf { it.type == ShaderNodeLibrary.MATERIAL_OUTPUT }?.let { resolved.input(it, "Surface") }
+        val shader = master?.takeIf { it.type == ShaderNodeLibrary.MATERIAL_OUTPUT }
+            ?.let { resolved.input(it, if (volume) "Volume" else "Surface") }
         val explicitFields = shader?.explicitFields.orEmpty()
         val errors = resolved.diagnostics
         val vertex = GraphStage(true, errors, linearColor = linearColor, glslVersion = glsl.vertex)
-        val fragment = GraphStage(false, errors, linearColor = linearColor, glslVersion = glsl.fragment)
+        val fragment = GraphStage(false, errors, linearColor = linearColor, glslVersion = glsl.fragment, volume = volume)
         val links = linkedSetOf<String>()
         val vertexPins = master?.let { resolved.kind(it).master?.vertexInputs }.orEmpty()
         val scalars = linkedMapOf<String, ShaderScalar>()
         val directInputs = linkedMapOf<String, ShaderInput>()
         val outputs = buildMap {
-            for ((key, value) in resolved.results()) {
+            val fields = if (volume) shader?.fields.orEmpty() else resolved.results()
+            for ((key, value) in fields) {
                 if (requested != null && key !in requested) continue
                 val authored = if (shader != null && key !in vertexPins) {
-                    surfaceFieldKey(key) in explicitFields
+                    (if (volume) key else surfaceFieldKey(key)) in explicitFields
                 } else master != null && resolved.authored(master, key)
                 if (authored) links.add(key)
-                if (value.type == ShaderType.BUNDLE || value.type == ShaderType.BSDF) continue
+                if (!value.type.isValue) continue
                 val stage = if (key in vertexPins) vertex else fragment
                 value.scalar?.let { scalars[key] = it }
                 value.source?.let { directInputs[key] = it }
@@ -193,13 +229,33 @@ object ShaderGraphCompiler {
             show(node, preview)
             if (kind.previewStyle == ShaderPreviewStyle.DISPLACEMENT) offset(node, value)
         }
-        val shading = resolved.master?.let { resolved.input(it, "Surface")?.shading }?.let { ShaderNodeTypes.of(it)?.shading }
+        val shading = resolved.master?.takeUnless { graph.previewVolume }
+            ?.let { resolved.input(it, "Surface")?.shading }?.let { ShaderNodeTypes.of(it)?.shading }
+        var volume: String? = null
         val output = resolved.master
         if (output != null && resolved.kind(output).showsPreview(output)) {
             val result = resolved.results()
             fun code(key: String, fallback: String) = result[key]?.code(fragment) ?: fallback
             when (graph.target) {
                 ShaderTarget.SURFACE -> {
+                    if (graph.previewVolume) {
+                        val stage = GraphStage(false, resolved.diagnostics, values, linearColor = true, volume = true)
+                        val fields = resolved.input(output, "Volume")?.fields.orEmpty().mapValues { it.value.code(stage) }
+                        val invalid = stage.inputs - volumeInputs
+                        invalid.forEach { resolved.diagnostics += ShaderDiagnostic(ShaderProblem.UNAVAILABLE_INPUT, detail = it.name) }
+                        if (fields.isNotEmpty() && invalid.isEmpty()) {
+                            volume = volumeBody(ShaderStageCode(stage.statements), fields, stage.inputs, preview = true)
+                            fragment.properties += stage.properties
+                            fragment.libraries += stage.libraries
+                            fragment.inputs += stage.inputs
+                            val shell = graph.volumeMode == VolumeMode.SHELL
+                            val thickness = if (shell) graph.volumeNode?.let {
+                                resolved.input(it, VolumeOutputs.THICKNESS)?.code(fragment)
+                            } else null
+                            val sphere = graph.preview.mesh == ShaderPreviewMesh.SPHERE
+                            show(output, "sg_preview_volume(${thickness ?: "0.0"}, $shell, $sphere, ${graph.volumeSelfShadow}, sg_view_direction)")
+                        }
+                    }
                     val explicitFields = resolved.input(output, "Surface")?.explicitFields.orEmpty()
                     fun surfaceValue(key: String, fallback: String) =
                         if (key == SurfaceOutputs.ALPHA_CLIP && "AlphaCutoff" !in explicitFields) {
@@ -225,7 +281,7 @@ object ShaderGraphCompiler {
             ShaderStageCode(vertex.statements), offsets.joinToString("\n"), displaced, resolved.properties(vertex, fragment),
             ShaderStageCode(fragment.statements), fragment.owners, fragment.inputs + vertex.inputs, indices,
             resolved.spatial(), values.slots, "fragColor = vec4(0.0);\n" + branches.joinToString("\n"),
-            shading, resolved.diagnostics.distinct(),
+            shading, resolved.diagnostics.distinct(), volume,
         )
     }
 }

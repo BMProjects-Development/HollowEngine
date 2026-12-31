@@ -25,14 +25,26 @@ import ru.hollowhorizon.hollowengine.common.models.*
 import ru.hollowhorizon.hollowengine.common.scene.*
 import java.util.UUID
 
-internal fun Any.materialSpecOrNull(): MaterialSpec? = when (this) {
-    is MaterialInstance -> material
-    is Mesh -> (material as? MaterialRef.Inline)?.material
-    is Decal -> (material as? MaterialRef.Inline)?.material
-    is ComponentConfig if isType<MaterialInstance>() -> this[MaterialInstance::material.name] as? MaterialSpec
-    is ComponentConfig if isType<Mesh>() -> (this[Mesh::material.name] as? MaterialRef.Inline)?.material
-    is ComponentConfig if isType<Decal>() -> (this[Decal::material.name] as? MaterialRef.Inline)?.material
+internal fun Any.meshLayers(): List<*> = when (this) {
+    is Mesh -> layers
+    is ComponentConfig if isType<Mesh>() -> this[Mesh::layers.name] as? List<*>
     else -> null
+}.orEmpty()
+
+internal fun Any.materialSpecOrNull(layer: Int? = null): MaterialSpec? {
+    if (layer != null) return (meshLayers().getOrNull(layer) as? MaterialRef.Inline)?.material
+    return when (this) {
+        is MaterialInstance -> material
+        is Mesh -> (material as? MaterialRef.Inline)?.material
+        is Decal -> (material as? MaterialRef.Inline)?.material
+        is LightSource -> (volume.material as? MaterialRef.Inline)?.material
+        is ComponentConfig if isType<MaterialInstance>() -> this[MaterialInstance::material.name] as? MaterialSpec
+        is ComponentConfig if isType<Mesh>() -> (this[Mesh::material.name] as? MaterialRef.Inline)?.material
+        is ComponentConfig if isType<Decal>() -> (this[Decal::material.name] as? MaterialRef.Inline)?.material
+        is ComponentConfig if isType<LightSource>() ->
+            ((this[LightSource::volume.name] as? LightMedium)?.material as? MaterialRef.Inline)?.material
+        else -> null
+    }
 }
 
 private fun ShaderGraphProperty.matches(query: String) = query.isBlank() ||
@@ -49,7 +61,7 @@ internal fun MaterialSpec.hasImportedValue(key: String, source: MaterialSpec?): 
 
 /** The entity editor owns a document mirror. It can read imported values even without a live mount. */
 @Composable
-internal fun materialDefaults(node: SceneObject?, id: UUID?): MaterialSpec? {
+internal fun materialDefaults(node: SceneObject?, id: UUID?, layer: Int? = null): MaterialSpec? {
     if (node == null || id == null) return null
     val current = node.component(id)
     val source = when (current) {
@@ -71,8 +83,8 @@ internal fun materialDefaults(node: SceneObject?, id: UUID?): MaterialSpec? {
         definition?.mesh?.primitives?.getOrNull(source.primitive)?.material
     }
     val imported = node.defaultComponents?.get(id)
-    return remember(material, imported) {
-        material?.specification() ?: imported?.create()?.data?.materialSpecOrNull()
+    return remember(material, imported, layer) {
+        material?.specification() ?: imported?.create()?.data?.materialSpecOrNull(layer)
     }
 }
 
@@ -103,7 +115,15 @@ internal object InspectorMaterialField : InspectorWidget {
 
 private fun materialText(key: String) = "hollowengine.gui.material_ref.$key".lang
 
-internal enum class MaterialEditorTarget { MESH, RIBBON, DECAL }
+internal enum class MaterialEditorTarget {
+    MESH, RIBBON, DECAL, VOLUME;
+
+    fun accepts(graph: ShaderGraph) = when (this) {
+        VOLUME -> graph.hasVolume
+        DECAL -> graph.hasSurface
+        MESH, RIBBON -> graph.hasVolume || graph.hasSurface
+    }
+}
 
 @Composable
 internal fun MaterialSpecEditor(
@@ -125,11 +145,31 @@ internal fun MaterialSpecEditor(
             }
         } else {
             Label(materialText("graph"))
-            GraphPicker(id, value.graph, ShaderTarget.SURFACE) { edit(value.copy(graph = it)) }
+            GraphPicker(id, value.graph, ShaderTarget.SURFACE, compatible = target::accepts) { edit(value.copy(graph = it)) }
         }
         if (graph?.target != ShaderTarget.SURFACE) {
             Hint(surfaceText(if (graph == null) "missing_graph" else "wrong_graph"))
+        } else if (!core && !target.accepts(graph)) {
+            Hint(graphText(when (target) {
+                MaterialEditorTarget.VOLUME -> "requires_volume"
+                MaterialEditorTarget.DECAL -> "requires_surface"
+                else -> "problem.missing_shading"
+            }))
         } else {
+            val visible = remember(ShaderMaterials.version, value.graph, target) {
+                when {
+                    target == MaterialEditorTarget.VOLUME -> ShaderMaterials.inspectVolume(value.graph)?.let(graph::volumeParameterNames)
+                    target == MaterialEditorTarget.DECAL && graph.hasVolume ->
+                        graph.modelParameters(ShaderMaterials.inspect(value.graph), null, surfaceOnly = true)
+                            .mapTo(hashSetOf()) { it.name }
+                    else -> null
+                }
+            }
+            if (graph.hasVolume && target != MaterialEditorTarget.DECAL) {
+                val mode = graphText("option.volume_mode.${graph.volumeMode.key}")
+                val output = if (graph.hasSurface && target != MaterialEditorTarget.VOLUME) "combined" else "volume"
+                Hint("hollowengine.gui.shadergraph.material.$output".lang(mode))
+            }
             val definition = if (core) graph else remember(ShaderMaterials.version, value.graph, defaults, target) {
                 val parameters = ShaderMaterials.modelParameters(value.graph, defaults)
                 graph.copy(properties = if (target != MaterialEditorTarget.MESH) parameters.filterNot {
@@ -147,7 +187,9 @@ internal fun MaterialSpecEditor(
                 arguments = next.arguments, colors = next.colors, vectors = next.vectors, textures = next.editorTextures(),
             ))
             StaleMaterialTracks(effect, prefix, tracks, invalid, value)
-            val groups = definition.properties.filter { it.name !in invalid && it.matches(filter) }.groupBy { it.group }
+            val groups = definition.properties.filter {
+                (visible == null || it.name in visible) && it.name !in invalid && it.matches(filter)
+            }.groupBy { it.group }
             for ((index, group) in groups.entries.withIndex()) key(group.key) {
                 val name = group.key.ifBlank { "hollowengine.gui.material_ref.parameters" }
                 val section = "material-group-$id-$name"
@@ -177,6 +219,7 @@ internal fun MaterialSpecEditor(
             val unused = invalid.filter { it.contains(filter, true) }
             if (unused.isNotEmpty()) UnusedParameters(id, effect, unused, filter.isNotEmpty(), ::change)
         }
+        if (target == MaterialEditorTarget.VOLUME || (!core && graph?.hasSurface == false)) return@Column
         val cutoff = graph?.state?.alphaCutoff ?: defaults?.state?.alphaCutoff
         val statePath = if (prefix.isEmpty()) MaterialSpec::state.name else "$prefix.${MaterialSpec::state.name}"
         val settings = "material-state-$id"

@@ -5,13 +5,16 @@ import net.minecraft.client.DeltaTracker;
 import net.minecraft.client.renderer.GameRenderer;
 import net.minecraft.client.renderer.LevelRenderer;
 import net.minecraft.client.renderer.LightTexture;
+import net.minecraft.client.renderer.PostChain;
 import net.minecraft.client.renderer.culling.Frustum;
 import org.jetbrains.annotations.Nullable;
 import org.joml.Matrix4f;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
+import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.Slice;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import ru.hollowhorizon.hollowengine.bootstrap.impl.BootstrapRuntimeManager;
 import ru.hollowhorizon.hollowengine.bootstrap.runtime.RuntimeBridge;
@@ -24,6 +27,10 @@ public class LevelRendererStagesMixin {
 
     @Shadow
     private int ticks;
+
+    @Shadow
+    @Nullable
+    private PostChain transparencyChain;
 
     @Inject(method = "renderLevel", at = @At("RETURN"))
     private void onRenderLevelLast(DeltaTracker deltaTracker, boolean renderBlockOutline, Camera camera, GameRenderer gameRenderer, LightTexture lightTexture, Matrix4f frustumMatrix, Matrix4f projectionMatrix, CallbackInfo ci) {
@@ -53,6 +60,18 @@ public class LevelRendererStagesMixin {
 
     @Inject(method = "renderLevel", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/renderer/LevelRenderer;renderSnowAndRain(Lnet/minecraft/client/renderer/LightTexture;FDDD)V", shift = At.Shift.AFTER))
     private void afterRenderWeather(DeltaTracker deltaTracker, boolean renderBlockOutline, Camera camera, GameRenderer gameRenderer, LightTexture lightTexture, Matrix4f frustumMatrix, Matrix4f projectionMatrix, CallbackInfo ci) {
+        if (transparencyChain == null) hollowengine$afterWeather(deltaTracker, camera, frustumMatrix, projectionMatrix);
+    }
+
+    @Inject(method = "renderLevel",
+            slice = @Slice(from = @At(value = "INVOKE", target = "Lnet/minecraft/client/renderer/LevelRenderer;renderSnowAndRain(Lnet/minecraft/client/renderer/LightTexture;FDDD)V", ordinal = 0)),
+            at = @At(value = "INVOKE", target = "Lnet/minecraft/client/renderer/PostChain;process(F)V", ordinal = 0))
+    private void beforeWeatherComposite(DeltaTracker deltaTracker, boolean renderBlockOutline, Camera camera, GameRenderer gameRenderer, LightTexture lightTexture, Matrix4f frustumMatrix, Matrix4f projectionMatrix, CallbackInfo ci) {
+        if (transparencyChain != null) hollowengine$afterWeather(deltaTracker, camera, frustumMatrix, projectionMatrix);
+    }
+
+    @Unique
+    private void hollowengine$afterWeather(DeltaTracker deltaTracker, Camera camera, Matrix4f frustumMatrix, Matrix4f projectionMatrix) {
         BootstrapRuntimeManager.bridge().onRenderLevelStage((LevelRenderer) (Object) this, frustumMatrix, projectionMatrix, ticks, deltaTracker.getGameTimeDeltaPartialTick(false), camera, cullingFrustum, RuntimeBridge.RenderLevelStage.AFTER_WEATHER);
     }
 

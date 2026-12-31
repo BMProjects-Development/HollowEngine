@@ -1,5 +1,6 @@
 package ru.hollowhorizon.hollowengine.client.models.internal.rendering
 
+import com.mojang.blaze3d.platform.GlStateManager
 import com.mojang.blaze3d.systems.RenderSystem
 import net.minecraft.client.renderer.ShaderInstance
 import org.lwjgl.opengl.GL33
@@ -14,6 +15,31 @@ import ru.hollowhorizon.hollowengine.common.models.MaterialBlend
 private const val NORMAL_SAMPLER = "normals"
 private const val SPECULAR_SAMPLER = "specular"
 internal val MATERIAL_SAMPLERS = listOf(NORMAL_SAMPLER, SPECULAR_SAMPLER)
+
+/** Repeated geometry must pass at equal depth. Save the enclosing state only once per layered view. */
+internal inline fun withLayerState(layered: Boolean, draw: () -> Unit) {
+    if (!layered) return draw()
+    val depth = GL33.glIsEnabled(GL33.GL_DEPTH_TEST)
+    val write = GL33.glGetBoolean(GL33.GL_DEPTH_WRITEMASK)
+    val comparison = GL33.glGetInteger(GL33.GL_DEPTH_FUNC)
+    val cull = GL33.glIsEnabled(GL33.GL_CULL_FACE)
+    val blend = GL33.glIsEnabled(GL33.GL_BLEND)
+    val srcRgb = GL33.glGetInteger(GL33.GL_BLEND_SRC_RGB)
+    val dstRgb = GL33.glGetInteger(GL33.GL_BLEND_DST_RGB)
+    val srcAlpha = GL33.glGetInteger(GL33.GL_BLEND_SRC_ALPHA)
+    val dstAlpha = GL33.glGetInteger(GL33.GL_BLEND_DST_ALPHA)
+    try {
+        RenderSystem.depthFunc(GL33.GL_LEQUAL)
+        draw()
+    } finally {
+        RenderSystem.depthMask(write)
+        RenderSystem.depthFunc(comparison)
+        if (depth) RenderSystem.enableDepthTest() else RenderSystem.disableDepthTest()
+        if (cull) RenderSystem.enableCull() else RenderSystem.disableCull()
+        GlStateManager._blendFuncSeparate(srcRgb, dstRgb, srcAlpha, dstAlpha)
+        if (blend) RenderSystem.enableBlend() else RenderSystem.disableBlend()
+    }
+}
 
 internal fun PbrMaterial.bind(shader: ShaderInstance, colorLocation: Int) {
     if (colorLocation != -1) {

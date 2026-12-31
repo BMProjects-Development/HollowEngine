@@ -33,6 +33,8 @@ sealed class ShaderSampler(name: String, type: String, glType: Int) :
 class TextureSampler internal constructor(name: String) :
     ShaderSampler(name, "sampler2D", GL_SAMPLER_2D)
 
+internal class VolumeSampler(name: String) : ShaderSampler(name, "sampler3D", GL_SAMPLER_3D)
+
 class ShadowArraySampler internal constructor(name: String) :
     ShaderSampler(name, "sampler2DArrayShadow", GL_SAMPLER_2D_ARRAY_SHADOW)
 

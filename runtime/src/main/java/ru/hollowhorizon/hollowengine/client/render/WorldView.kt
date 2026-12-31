@@ -18,6 +18,7 @@ import ru.hollowhorizon.hollowengine.client.render.lighting.SceneLightFrame
 import ru.hollowhorizon.hollowengine.client.scene.ensureModelsReady
 import ru.hollowhorizon.hollowengine.client.shadergraph.WorldPostInputs
 import ru.hollowhorizon.hollowengine.client.vfx.render.VfxGlow
+import ru.hollowhorizon.hollowengine.client.render.volumetric.VolumePrograms
 import ru.hollowhorizon.hollowengine.client.vfx.render.WorldEffects
 import ru.hollowhorizon.hollowengine.common.entities.NpcEntity
 import ru.hollowhorizon.hollowengine.common.events.LogicalSide
@@ -278,6 +279,7 @@ object WorldViews {
         LocalShadows.release()
         WorldPostInputs.clear()
         VfxGlow.clear()
+        VolumePrograms.clear()
         primary = WorldView(WorldViewContext())
         level = null
     }

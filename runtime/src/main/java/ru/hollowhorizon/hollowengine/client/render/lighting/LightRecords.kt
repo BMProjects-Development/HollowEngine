@@ -39,6 +39,7 @@ internal class LightRecords {
         var projectionOffset = 0
         for (i in data.indices) {
             val source = data[i]
+            source.record = i
             val pos = view.transformPosition(source.position, vector)
             destination.put(pos.x).put(pos.y).put(pos.z).put(source.range)
             var inner = source.innerCos
@@ -70,6 +71,7 @@ internal class LightRecords {
                 continue
             }
             val ratio = lens.frameAspect(region.width, region.height)
+            light.frameAspect = ratio
             writeAxes(view, light, lens.slopeY, ratio, region.hdr, destination)
             region.write(destination)
             if (window != null) destination.put(window.x()).put(window.y()).put(window.z()).put(window.w())

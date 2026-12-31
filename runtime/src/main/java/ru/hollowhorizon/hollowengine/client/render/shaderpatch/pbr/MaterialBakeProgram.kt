@@ -21,7 +21,7 @@ internal class MaterialBakeShader(graph: ShaderGraph) {
     private val resources: List<ShaderResource>
 
     init {
-        require(graph.target == ShaderTarget.SURFACE) { "Expected a surface graph" }
+        require(graph.hasSurface) { "Material baking requires a surface output" }
         val outputs = setOf(SurfaceOutputs.COLOR, SurfaceOutputs.ALPHA, SurfaceOutputs.ALPHA_CLIP,
             SurfaceOutputs.EMISSION, ModelProperties.ROUGHNESS, ModelProperties.METALLIC, "Normal")
         val inputs = ShaderTarget.SURFACE.inputs - setOf(ShaderInput.SCENE_COLOR, ShaderInput.SCENE_DEPTH,

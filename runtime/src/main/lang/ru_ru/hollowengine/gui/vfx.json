@@ -180,7 +180,7 @@
 
   "shader": "Core-шейдер",
   "surface_shader": "Материал или шейдер",
-  "shader_ribbon_hint": "Материал из редактора графов, namespace:materials/имя.material, его свойства появятся ниже; или core-шейдер, namespace:path для shaders/core/path.json.",
+  "shader_ribbon_hint": "Выберите .material с поверхностью, объёмом или обоими выходами. Узел «Данные объёма» даёт возраст точки и её положение вдоль ленты. Можно также указать шейдер из shaders/core.",
   "shader_sky_hint": "namespace:path для shaders/core/path.json, рисуется на дальней плоскости: виден только на небе, всё, что ближе, остаётся поверх. Вершинный шейдер hollowengine:vfx/sky/sky передаёт фрагменту skyDirection - луч взгляда. Движок задаёт SkyCenter (направление на этот узел), NodeOffset (узел относительно камеры, в блоках) и EffectTime (секунды).",
   "shader_post_hint": "namespace:path для shaders/core/path.json, рисуется на весь экран. Атрибуты: Position, UV0. Сэмплеры: SceneColor, SceneDepth. ScreenSize - размер кадра, NodeOffset - узел относительно камеры, в блоках. Также можно выбрать граф .post.",
   "shader_missing": "Такого шейдера нет: json ищется в assets/namespace/shaders/core/path.json.",

@@ -22,6 +22,8 @@ object ShaderNodeLibrary {
     const val FUNCTION_CALL = "hollowengine:function/call"
     const val MATERIAL_OUTPUT = "hollowengine:output/material"
     const val PRINCIPLED = "hollowengine:shading/principled"
+    const val PRINCIPLED_VOLUME = "hollowengine:shading/principled_volume"
+    const val VOLUME_INFO = "hollowengine:input/volume_info"
     const val UNLIT = "hollowengine:shading/unlit"
     const val BASE_SURFACE = "hollowengine:input/base_surface"
     internal const val SURFACE_OUTPUT = "hollowengine:output/surface"
@@ -34,7 +36,7 @@ object ShaderNodeLibrary {
 
     val all: List<ShaderNodeType> by lazy {
         inputs() + uv() + texture() + labPbr + postNodes + output() + ShaderMathNodes.all + ShaderNormalNodes.all + ShaderRayNodes.all + reroute() +
-            ShaderInterfaceNodes.all + listOf(Principled.node, unlitNode, baseSurfaceNode)
+            ShaderInterfaceNodes.all + listOf(Principled.node, unlitNode, baseSurfaceNode, principledVolume, volumeInfo)
     }
 
     /** What a new graph of [target] starts as. */
@@ -46,10 +48,19 @@ object ShaderNodeLibrary {
 
     fun call(path: String, graph: ShaderGraph) = ShaderInterfaceNodes.call(path, graph)
 
-    fun defaultPbr(): ShaderGraph {
-        val path = ResourceLocation.parse(DEFAULT_MODEL_MATERIAL)
+    fun defaultPbr(): ShaderGraph = materialTemplate(DEFAULT_MODEL_MATERIAL)
+
+    val volumeTemplates = listOf("fog", "ground_fog", "cloud", "smoke", "light_beam", "aura")
+
+    fun defaultVolume(name: String = volumeTemplates.first()): ShaderGraph {
+        require(name in volumeTemplates) { "Unknown volume template $name" }
+        return materialTemplate("hollowengine:materials/$name.material")
+    }
+
+    private fun materialTemplate(location: String): ShaderGraph {
+        val path = ResourceLocation.parse(location)
         val source = EngineAssets.readBytesOrThrow(path, LogicalSide.CLIENT).decodeToString()
-        return ShaderGraphFormat.read(source, DEFAULT_MODEL_MATERIAL)
+        return ShaderGraphFormat.read(source, location)
     }
 
     /** What a new post effect starts as: the frame passed through untouched. */

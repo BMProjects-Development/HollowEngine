@@ -10,6 +10,7 @@ uniform sampler2D PreviewScene;
 // White where the screenshot is near, black where it is far.
 uniform sampler2D PreviewDepth;
 uniform int PreviewNode;
+uniform mat4 PreviewModel;
 uniform float PreviewTime;
 uniform float sg_baseCutoff;
 // 1 on the flat quad, where the view looks straight at the surface.
@@ -130,6 +131,13 @@ void main() {
     float sg_time = PreviewTime;
     vec3 sg_position = relativePosition;
     vec3 sg_object_position = objectPosition;
+    vec3 sg_generated = objectPosition * 0.5 + 0.5;
+    vec3 sg_generated_step = fwidth(sg_generated);
+    vec3 sg_world_position = mat3(PreviewModel) * objectPosition;
+    float sg_boundary = max(0.0, 1.0 - length(objectPosition.xy));
+    float sg_surfaceDistance = sg_boundary;
+    float sg_age = fract(PreviewTime);
+    float sg_along = texCoord.x;
     vec3 sg_normal = normalize(worldNormal);
     vec3 sg_view_direction = PreviewFlat > 0.5 ? vec3(0.0, 0.0, 1.0) : normalize(-relativePosition);
     vec2 sg_screen_uv = gl_FragCoord.xy / PreviewSize;

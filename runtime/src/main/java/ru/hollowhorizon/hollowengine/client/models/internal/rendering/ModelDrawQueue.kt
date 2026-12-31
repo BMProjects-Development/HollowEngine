@@ -9,6 +9,7 @@ import org.joml.Matrix4fc
 import org.lwjgl.opengl.GL33
 import ru.hollowhorizon.hollowengine.client.models.internal.*
 import ru.hollowhorizon.hollowengine.client.models.internal.v2.MeshSurface
+import ru.hollowhorizon.hollowengine.client.render.RenderView
 import ru.hollowhorizon.hollowengine.client.render.shaderpatch.ShaderVariants
 import ru.hollowhorizon.hollowengine.client.render.WorldViews
 import ru.hollowhorizon.hollowengine.client.shadergraph.ShaderMaterials
@@ -40,6 +41,10 @@ class MeshPose internal constructor(surface: MeshSurface) {
             data[i++] = m.m30; data[i++] = m.m31; data[i++] = m.m32; data[i++] = m.m33
         }
         data
+    }
+
+    internal val deformationBounds by lazy(LazyThreadSafetyMode.NONE) {
+        primitive.deformationBounds?.evaluate(weights, joints)
     }
 }
 
@@ -93,8 +98,27 @@ internal class ModelDrawQueue(internal val localShadow: Boolean = false) {
         override val key: StaticBatchKey? get() = null
     }
 
-    private val opaque = linkedMapOf<StaticBatchKey, MutableList<StaticInstance>>()
-    private val standalone = arrayListOf<ModelDraw>()
+    private class OpaqueRun(val ordered: Boolean = false, val key: StaticBatchKey? = null) {
+        val groups = linkedMapOf<StaticBatchKey, MutableList<StaticInstance>>()
+        val standalone = arrayListOf<ModelDraw>()
+    }
+
+    private val opaque = arrayListOf(arrayListOf(OpaqueRun()))
+    private var layered = false
+
+    /** A surface without depth testing or writes must stay between the draws that surround it. */
+    private fun opaqueRun(pass: Int, material: PbrMaterial, key: StaticBatchKey? = null): OpaqueRun {
+        while (opaque.size <= pass) opaque.add(arrayListOf())
+        val runs = opaque[pass]
+        val ordered = !localShadow && (!material.depthTest || !material.depthWrite)
+        val last = runs.lastOrNull()
+        if (last != null && last.ordered == ordered && (!ordered || last.key == key)) return last
+        return OpaqueRun(ordered, key).also { runs.add(it) }
+    }
+
+    private inline fun opaqueGroup(key: StaticBatchKey, create: () -> MutableList<StaticInstance>) =
+        opaqueRun(key.pass, key.material, key).groups.getOrPut(key, create)
+
     private val layers = arrayListOf<Layer>()
     private val poses = IdentityHashMap<MeshSurface, MeshPose>()
     private val deformations = DeformationBatch()
@@ -102,7 +126,7 @@ internal class ModelDrawQueue(internal val localShadow: Boolean = false) {
     private val retained = mutableSetOf<KeptSlots>()
     private val node = Matrix4f()
     private val transform = Matrix4f()
-    val hasDraws get() = opaque.isNotEmpty() || standalone.isNotEmpty() || layers.isNotEmpty()
+    val hasDraws get() = opaque.any { runs -> runs.any { it.groups.isNotEmpty() || it.standalone.isNotEmpty() } } || layers.isNotEmpty()
 
     fun readsDepth(): Boolean {
         var previous: String? = null
@@ -115,8 +139,12 @@ internal class ModelDrawQueue(internal val localShadow: Boolean = false) {
         return anyOpaqueMaterial(::reads) || layers.any { reads(it.material) }
     }
 
-    fun anyOpaqueMaterial(accept: (PbrMaterial) -> Boolean): Boolean =
-        opaque.keys.any { accept(it.material) } || standalone.any { accept(it.material) }
+    fun anyOpaqueMaterial(accept: (PbrMaterial) -> Boolean): Boolean {
+        for (runs in opaque) for (run in runs) {
+            if (run.groups.keys.any { accept(it.material) } || run.standalone.any { accept(it.material) }) return true
+        }
+        return layered && layers.any { !it.material.isTranslucent && accept(it.material) }
+    }
 
     fun submit(instance: StaticInstance, slots: KeptSlots) {
         if (retained.add(slots)) slots.readers++
@@ -125,13 +153,14 @@ internal class ModelDrawQueue(internal val localShadow: Boolean = false) {
         } else submitSlot(instance, null)
     }
 
-    private fun submitSlot(instance: StaticInstance, selected: StaticSlot?) {
-        val key = StaticBatchKey(instance.part, instance.material, selected)
-        if (localShadow || !instance.material.isTranslucent) {
-            opaque.getOrPut(key) { ArrayList() }.add(instance)
-            return
-        }
-        submitLayer(key, instance)
+    private fun submitSlot(
+        instance: StaticInstance, selected: StaticSlot?, pass: Int = 0,
+        ordered: Boolean = !localShadow && instance.material.isTranslucent,
+    ) {
+        if (pass > 0) layered = true
+        val key = StaticBatchKey(instance.part, instance.material, selected, pass = pass)
+        if (ordered) submitLayer(key, instance)
+        else opaqueGroup(key) { ArrayList() }.add(instance)
     }
 
     private fun submitLayer(key: StaticBatchKey, instance: StaticInstance) {
@@ -142,34 +171,44 @@ internal class ModelDrawQueue(internal val localShadow: Boolean = false) {
         layers += Instanced(depth, key, instance)
     }
 
-    internal fun submitInstances(
-        surface: MeshSurface, stream: MeshInstanceStream, params: ModelRenderParams, clip: Matrix4fc? = null,
-    ) {
-        val material = surface.material.forDraw(params.opacity, params.wireframe)
-        val current = RenderSystem.getModelViewMatrix()
-        val view = Matrix4f(current).mul(stream.placement)
-        val normal = normalMatrixOf(stream.placement)
-        val viewNormal = normalMatrixOf(current)
-        val source = surface.sharedSlot
-        val part: StaticPart
-        val slot: StaticSlot
-        if (source != null) {
-            val geometry = checkNotNull(source.model.staticGeometry)
-            slot = checkNotNull(geometry.slotOf(source.nodeIndex, surface.primitive))
-            part = geometry.parts[slot.partIndex]
-        } else {
-            part = surface.primitive.standaloneRenderer().instancePart
-            slot = part.slots.single()
+    private inline fun MeshSurface.withInstanceSlot(submit: (StaticPart, StaticSlot) -> Unit) {
+        val source = sharedSlot
+        if (source == null) {
+            val part = primitive.instancePart
+            submit(part, part.slots.single())
+            return
         }
+        val geometry = checkNotNull(source.model.staticGeometry)
+        val slot = checkNotNull(geometry.slotOf(source.nodeIndex, primitive))
+        submit(geometry.parts[slot.partIndex], slot)
+    }
+
+    internal fun submitInstances(
+        surface: MeshSurface, stream: MeshInstanceStream, params: ModelRenderParams, renderView: RenderView, cull: Boolean,
+        currentView: Matrix4fc = RenderSystem.getModelViewMatrix(), info: InstancingEntityInfo = instancingEntityInfo,
+    ) = surface.withInstanceSlot { part, slot ->
+        val view = Matrix4f(currentView).mul(stream.placement)
+        val normal = normalMatrixOf(stream.placement)
+        val viewNormal = normalMatrixOf(currentView)
         val pose = if (surface.primitive.isDynamic) poses.getOrPut(surface) { MeshPose(surface) } else null
         val drawn = booleanArrayOf(true)
-        val info = instancingEntityInfo
-        val key = StaticBatchKey(part, material, slot, pose)
-        val bounds = if (clip == null || surface.primitive.isDynamic || material.surface.graph in ShaderMaterials.displaced) null
-            else surface.primitive.localBounds
+        val clip = if (cull) renderView.projection else null
+        surface.submitPasses(renderView, params, stream.placement, pose, part, slot, stream) { pass, material, ordered ->
+            val key = StaticBatchKey(part, material, slot, pose, pass)
+            submitStream(key, stream, params, clip, ordered, view, normal, viewNormal, drawn, info)
+        }
+    }
+
+    private fun submitStream(
+        key: StaticBatchKey, stream: MeshInstanceStream, params: ModelRenderParams, clip: Matrix4fc?, ordered: Boolean,
+        view: Matrix4f, normal: Matrix3f, viewNormal: Matrix3f, drawn: BooleanArray, info: InstancingEntityInfo,
+    ) {
+        val slot = checkNotNull(key.slot)
+        val material = key.material
+        val primitive = slot.primitive
+        val bounds = if (clip == null || primitive.isDynamic || material.hasVertexOffset) null else primitive.localBounds
         val projected = if (bounds == null) null else Matrix4f(clip).mul(view)
         var group: MutableList<StaticInstance>? = null
-        val ordered = !localShadow && material.isTranslucent
         var reading = false
         for (index in 0 until stream.count) {
             if (bounds != null && projected != null) {
@@ -179,32 +218,39 @@ internal class ModelDrawQueue(internal val localShadow: Boolean = false) {
                 if (!transform.testAab(a.x, a.y, a.z, b.x, b.y, b.z)) continue
             }
             if (!reading) {
+                if (key.pass > 0) layered = true
                 stream.readers++
                 streams += stream
-                if (!ordered) group = opaque.getOrPut(key) { if (clip == null) ArrayList(stream.count) else ArrayList() }
+                if (!ordered) group = opaqueGroup(key) { if (clip == null) ArrayList(stream.count) else ArrayList() }
                 reading = true
             }
-            val instance = StaticInstance(part, material, view, normal, viewNormal, stream.transforms, drawn,
+            val instance = StaticInstance(key.part, material, view, normal, viewNormal, stream.transforms, drawn,
                 params.overlay, material.packedLight(stream.lights[index]), info, slot.local, stream, index)
             if (group == null) submitLayer(key, instance) else group.add(instance)
         }
     }
 
-    fun submit(surface: MeshSurface, sceneToView: Matrix4fc, light: Int, params: ModelRenderParams) {
-        val material = surface.material.forDraw(params.opacity, params.wireframe)
-        val currentView = RenderSystem.getModelViewMatrix()
+    fun submit(
+        surface: MeshSurface, sceneToView: Matrix4fc, light: Int, params: ModelRenderParams, view: RenderView,
+        boundsVisible: Boolean, currentView: Matrix4fc = RenderSystem.getModelViewMatrix(), info: InstancingEntityInfo = instancingEntityInfo,
+    ) {
+        if ((view.isShadow || !boundsVisible) && !surface.hasPassFor(view, boundsVisible)) return
         val model = surface.matrix.copyTo(node)
         val modelView = Matrix4f(currentView).mul(sceneToView)
         val modelNormal = normalMatrixOf(sceneToView)
-        surface.sharedSlot?.let { source ->
-            val geometry = checkNotNull(source.model.staticGeometry)
-            val slot = checkNotNull(geometry.slotOf(source.nodeIndex, surface.primitive))
+        if (!surface.primitive.isDynamic && (surface.sharedSlot != null || surface.geometry != null)) {
             val matrix = FloatArray(StaticInstance.MATRIX_FLOATS)
             model.get(matrix)
-            submitSlot(StaticInstance(
-                geometry.parts[slot.partIndex], material, modelView, modelNormal, normalMatrixOf(currentView),
-                matrix, booleanArrayOf(true), params.overlay, material.packedLight(light), instancingEntityInfo, slot.local,
-            ), slot)
+            val viewNormal = normalMatrixOf(currentView)
+            val drawn = booleanArrayOf(true)
+            surface.withInstanceSlot { part, slot ->
+                surface.submitPasses(view, params, sceneToView, null, part, slot, boundsVisible = boundsVisible) { pass, material, ordered ->
+                    submitSlot(StaticInstance(
+                        part, material, modelView, modelNormal, viewNormal,
+                        matrix, drawn, params.overlay, material.packedLight(light), info, slot.local,
+                    ), slot, pass, ordered)
+                }
+            }
             return
         }
         modelView.mul(model)
@@ -213,54 +259,67 @@ internal class ModelDrawQueue(internal val localShadow: Boolean = false) {
             normalMatrixOf(currentView).mul(modelNormal)
         } else modelNormal
         val pose = if (surface.primitive.isDynamic) poses.getOrPut(surface) { MeshPose(surface) } else null
-        val draw = ModelDraw(surface.primitive, material, modelView, normal, light, params.overlay, instancingEntityInfo, pose)
-        if (!localShadow && material.isTranslucent) layers += Single(draw) else standalone += draw
+        surface.submitPasses(view, params, sceneToView, pose, boundsVisible = boundsVisible) { pass, material, ordered ->
+            if (pass > 0) layered = true
+            val draw = ModelDraw(surface.primitive, material, modelView, normal, light, params.overlay, info, pose)
+            if (ordered) layers += Single(draw) else opaqueRun(pass, material).standalone += draw
+        }
     }
 
     fun flush() {
-        if (!hasDraws) return
+        if (!hasDraws) {
+            if (!localShadow) clearPoses()
+            return
+        }
         try {
             if (localShadow) {
-                drawOpaque()
+                forEachBatch(::drawInstances, ::drawStandalone)
                 return
             }
             val view = WorldViews.current
             val emits = if (view.inLevel && view.batches === this && !shouldOverrideShaders() && !IrisHelper.isShadowRendering())
                 ShaderVariants.vanillaEmission else null
-            if (emits != null && (anyOpaqueMaterial(emits) || layers.any { emits(it.material) })) {
-                VfxGlow.collectModels(::drawBatches)
-            } else drawBatches()
+            withLayerState(layered) {
+                if (emits != null && (anyOpaqueMaterial(emits) || layers.any { emits(it.material) })) {
+                    VfxGlow.collectModels(::drawBatches)
+                } else drawBatches()
+            }
         } finally {
             releaseDraws()
             if (!localShadow) clearPoses()
         }
     }
 
-    private fun drawOpaque() {
-        if (opaque.isNotEmpty()) drawInstances(opaque.toList(), false)
-        drawStandalone(standalone, translucent = false)
+    private fun drawBatches() = withModelRenderState {
+        forEachBatch(::drawInstances, ::drawStandalone)
     }
 
-    private fun drawBatches() {
-        withModelRenderState {
-            drawOpaque()
-            if (layers.isEmpty()) return@withModelRenderState
-            val groups = arrayListOf<Pair<StaticBatchKey, List<StaticInstance>>>()
-            fun drawStatic() {
-                if (groups.isEmpty()) return
-                drawInstances(groups, true)
-                groups.clear()
-            }
-            drawBackToFront(layers, Layer::depth, Layer::key) { key, run ->
-                if (key == null) {
-                    drawStatic()
-                    drawStandalone(run.map { (it as Single).draw }, translucent = true)
-                } else {
-                    groups += key to run.map { (it as Instanced).instance }
-                }
-            }
-            drawStatic()
+    /** Visit runs in submission order for the backend. The instance lists are borrowed until the callback returns. */
+    internal fun forEachBatch(
+        drawInstances: (List<Pair<StaticBatchKey, List<StaticInstance>>>, Boolean) -> Unit,
+        drawStandalone: (List<ModelDraw>) -> Unit,
+    ) {
+        for (runs in opaque) for (run in runs) {
+            if (run.groups.isNotEmpty()) drawInstances(run.groups.toList(), false)
+            if (run.standalone.isNotEmpty()) drawStandalone(run.standalone)
         }
+        if (layers.isEmpty()) return
+        val groups = arrayListOf<Pair<StaticBatchKey, List<StaticInstance>>>()
+        fun drawStatic() {
+            if (groups.isEmpty()) return
+            drawInstances(groups, groups.first().first.material.isTranslucent)
+            groups.clear()
+        }
+        drawBackToFront(layers, Layer::depth, Layer::key) { key, run ->
+            if (key == null) {
+                drawStatic()
+                drawStandalone(run.map { (it as Single).draw })
+            } else {
+                if (groups.isNotEmpty() && groups.last().first.material.isTranslucent != key.material.isTranslucent) drawStatic()
+                groups += key to run.map { (it as Instanced).instance }
+            }
+        }
+        drawStatic()
     }
 
     private fun drawInstances(groups: List<Pair<StaticBatchKey, List<StaticInstance>>>, translucent: Boolean) {
@@ -275,12 +334,13 @@ internal class ModelDrawQueue(internal val localShadow: Boolean = false) {
         }
     }
 
-    private fun drawStandalone(draws: List<ModelDraw>, translucent: Boolean) {
+    private fun drawStandalone(draws: List<ModelDraw>) {
         if (draws.isEmpty()) return
-        val state = if (translucent) translucentShaderState() else opaqueShaderState()
         var start = 0
         while (start < draws.size) {
             val first = draws[start].material
+            val translucent = !localShadow && first.isTranslucent
+            val state = if (translucent) translucentShaderState() else opaqueShaderState()
             val shader = ShaderVariants.model(first, localShadow)?.single?.shader ?: when {
                 localShadow -> LocalShadowBackend.fallbackShader(translucent)
                 translucent && shouldOverrideShaders() && !IrisHelper.isShadowRendering() ->
@@ -290,7 +350,8 @@ internal class ModelDrawQueue(internal val localShadow: Boolean = false) {
             var end = start
             while (end < draws.size) {
                 val draw = draws[end]
-                if (draw.material.surface.graph != first.surface.graph || !deformations.include(draw.pose)) break
+                if (draw.material.surface.graph != first.surface.graph ||
+                    !localShadow && draw.material.isTranslucent != translucent || !deformations.include(draw.pose)) break
                 end++
             }
             deformations.prepare()
@@ -309,8 +370,12 @@ internal class ModelDrawQueue(internal val localShadow: Boolean = false) {
         streams.clear()
         for (slots in retained) slots.readers--
         retained.clear()
-        opaque.clear()
-        standalone.clear()
+        val runs = opaque.first()
+        runs.first().groups.clear()
+        runs.first().standalone.clear()
+        if (runs.size > 1) runs.subList(1, runs.size).clear()
+        if (opaque.size > 1) opaque.subList(1, opaque.size).clear()
+        layered = false
         layers.clear()
     }
 

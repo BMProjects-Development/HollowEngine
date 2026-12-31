@@ -16,7 +16,7 @@ internal fun DecalFields(document: VfxNodeEditing, state: VfxInspectorState, nod
         val owner = document.owner
         val ref = node[Decal::material]
         fun select(value: MaterialRef) = document.replace(node.with(Decal::material, value))
-        MaterialReferencePicker(id, owner, owner?.enclosingSourceRoot(), ref, ::select)
+        MaterialReferencePicker(id, owner, owner?.enclosingSourceRoot(), ref, MaterialEditorTarget.DECAL, ::select)
         if (ref is MaterialRef.Inline) {
             MaterialSpecEditor(id, ref.material, defaults = null, prefix = "material.material", target = MaterialEditorTarget.DECAL) {
                 select(MaterialRef.Inline(it))

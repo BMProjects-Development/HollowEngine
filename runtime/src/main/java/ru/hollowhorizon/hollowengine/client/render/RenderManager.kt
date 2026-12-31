@@ -29,7 +29,8 @@ import ru.hollowhorizon.hollowengine.client.models.internal.manager.HollowModelM
 import ru.hollowhorizon.hollowengine.client.models.internal.rendering.InstanceBatchManager
 import ru.hollowhorizon.hollowengine.client.models.internal.rendering.MODEL_RENDER_PARAMS_KEY
 import ru.hollowhorizon.hollowengine.client.models.internal.rendering.ModelRenderParams
-import ru.hollowhorizon.hollowengine.client.models.internal.rendering.hasDisplacedMeshes
+import ru.hollowhorizon.hollowengine.client.models.internal.rendering.MeshExtent
+import ru.hollowhorizon.hollowengine.client.models.internal.rendering.meshExtent
 import ru.hollowhorizon.hollowengine.client.render.lighting.SceneLightCollector
 import ru.hollowhorizon.hollowengine.client.render.lighting.SceneLights
 import ru.hollowhorizon.hollowengine.client.render.lighting.SkyLight
@@ -43,6 +44,7 @@ import ru.hollowhorizon.hollowengine.client.vfx.vfxEffects
 import ru.hollowhorizon.hollowengine.common.attachments.api.AttachmentRegistry
 import ru.hollowhorizon.hollowengine.common.attachments.api.sceneObjectOrNull
 import ru.hollowhorizon.hollowengine.common.config.HollowEngineConfig
+import ru.hollowhorizon.hollowengine.common.config.VolumeQuality
 import ru.hollowhorizon.hollowengine.common.attachments.api.sceneOrNull
 import ru.hollowhorizon.hollowengine.common.colliders.hostRotation
 import ru.hollowhorizon.hollowengine.common.colliders.resolveNodeWorldTransform
@@ -71,6 +73,7 @@ import ru.hollowhorizon.hollowengine.fabric.internal.IrisHelper
 import java.util.*
 
 private val Scene.hasSurfaceEffects get() = hasLightSources || hasDecalSources
+private val Scene.cameraMeshExtent get() = meshExtent(includeVolumes = HollowEngineConfig.volumeQuality != VolumeQuality.OFF)
 
 @ClientOnly
 object RenderManager {
@@ -88,12 +91,10 @@ object RenderManager {
     /** Shifts when each entity's model is posed, so the models of a crowd do not all pose in the same frame. */
     private const val POSE_PHASE_NANOS = 7_368_787L
 
-    private var frameNanos = 0L
-    private var frameNanosOf = Long.MIN_VALUE
-
     private val modelCullingBounds = IdentityHashMap<Entity, AABB>()
     private val modelOrigin = MutableVec3f()
     private val frustumCullingDisabledHosts = Collections.newSetFromMap(IdentityHashMap<Entity, Boolean>())
+    private val volumeHosts = Collections.newSetFromMap(IdentityHashMap<Entity, Boolean>())
 
     fun onInitialize() {
         HollowModelManager.initialize()
@@ -188,6 +189,7 @@ object RenderManager {
     private fun prepareModelFrames(partialTick: Float, frustum: Frustum?, sources: SceneLightCollector?) {
         modelCullingBounds.clear()
         frustumCullingDisabledHosts.clear()
+        volumeHosts.clear()
         val level = Minecraft.getInstance().level ?: return
         val prepared = ArrayList<PreparedEntityScene>()
         val byScene = IdentityHashMap<Scene, PreparedEntityScene>()
@@ -197,7 +199,10 @@ object RenderManager {
             val context = root.scene.context as? ClientSceneContext
             if (context != null && context.hostEntity == null) context.hostEntity = entity
             val worldTransform = resolveNodeWorldTransform(entity, partialTick)
-            val unbounded = root.scene.vfxEffects?.hasDraws == true || root.scene.hasDisplacedMeshes()
+            val extent = root.scene.cameraMeshExtent
+            val unbounded = root.scene.vfxEffects?.hasDraws == true || extent == MeshExtent.DISPLACED
+            val volume = extent == MeshExtent.VOLUME
+            if (volume) volumeHosts.add(entity)
             val hasConstraints = SceneConstraintSolver.hasActiveConstraints(root.scene)
             val hasUi = root.scene.activeBindings(UiSurface::class).isNotEmpty() ||
                 root.scene.activeBindings(UiMarker::class).isNotEmpty()
@@ -206,7 +211,7 @@ object RenderManager {
                 root = root,
                 worldTransform = worldTransform,
                 unbounded = unbounded,
-                culled = !unbounded && !hasConstraints && !hasUi && !root.scene.hasSurfaceEffects,
+                culled = !unbounded && !volume && !hasConstraints && !hasUi && !root.scene.hasSurfaceEffects,
             )
             prepared += entry
             byScene[root.scene] = entry
@@ -306,18 +311,10 @@ object RenderManager {
             distanceSqr < SLOW_DISTANCE * SLOW_DISTANCE -> SLOW_POSE_NANOS
             else -> FAR_POSE_NANOS
         }
-        val period = (currentFrameNanos() + host.id * POSE_PHASE_NANOS) / interval
+        val period = (TickHandler.frameNanos + host.id * POSE_PHASE_NANOS) / interval
         if (period == driver.posePeriod) return false
         driver.posePeriod = period
         return true
-    }
-
-    private fun currentFrameNanos(): Long {
-        if (frameNanosOf != TickHandler.renderFrame) {
-            frameNanosOf = TickHandler.renderFrame
-            frameNanos = System.nanoTime()
-        }
-        return frameNanos
     }
 
     private fun animationContext(host: Entity, partialTick: Float, worldTransform: TrsTransformF) =
@@ -330,13 +327,13 @@ object RenderManager {
         modelCullingBounds[entity]?.let(vanillaBounds::minmax) ?: vanillaBounds
 
     internal fun shadowBounds(entity: Entity): AABB? =
-        if (isFrustumCullingDisabled(entity)) null else modelCullingBounds[entity]?.inflate(POSE_MARGIN)
+        if (entity in frustumCullingDisabledHosts) null else modelCullingBounds[entity]?.inflate(POSE_MARGIN)
 
     internal fun poseShadowScene(entity: Entity, scene: Scene, tick: Float) {
         poseSceneMounts(entity, scene, tick, resolveNodeWorldTransform(entity, tick), frustum = null, culled = true)
     }
 
-    fun isFrustumCullingDisabled(entity: Entity): Boolean = entity in frustumCullingDisabledHosts
+    fun isFrustumCullingDisabled(entity: Entity): Boolean = entity in frustumCullingDisabledHosts || entity in volumeHosts
 
     fun hasExtendedCullingBounds(entity: Entity): Boolean {
         val extended = modelCullingBounds[entity] ?: return false
@@ -366,7 +363,8 @@ object RenderManager {
         val context = scene.context as? ClientSceneContext
         if (context != null && context.hostEntity == null) context.hostEntity = entity
 
-        val thinned = isWorldPass && scene.vfxEffects?.hasDraws != true && !scene.hasSurfaceEffects && !scene.hasDisplacedMeshes()
+        val thinned = isWorldPass && scene.vfxEffects?.hasDraws != true && !scene.hasSurfaceEffects &&
+                scene.cameraMeshExtent == MeshExtent.BOUNDED
         poseSceneMounts(entity, scene, partialTick, worldTransform, frustum = null, culled = thinned)
 
         val drawnScene = scene.takeIf { it.hasDraws }

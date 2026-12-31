@@ -9,6 +9,7 @@ import ru.hollowhorizon.hollowengine.client.render.lighting.shadow.ShadowRequest
 import ru.hollowhorizon.hollowengine.common.config.LocalShadowQuality
 import ru.hollowhorizon.hollowengine.common.events.LogicalSide
 import ru.hollowhorizon.hollowengine.common.scene.*
+import kotlin.math.abs
 
 /** Collect after posing, before geometry culling. An off-screen bone can still light visible surfaces. */
 internal class SceneLightCollector(
@@ -56,9 +57,11 @@ internal class SceneLightCollector(
                 (world.x - eye.x()).toFloat(), (world.y - eye.y()).toFloat(), (world.z - eye.z()).toFloat(),
             )
             val direction = if (sample.source is SpotLight) rotation.transform(sample.rotation.transform(axis.set(0f, 0f, -1f))) else null
+            if (direction != null && (sample.source.volume.enabled || sample.projection != null)) {
+                rotation.transform(sample.rotation.transform(up.set(0f, 1f, 0f)))
+            }
             val lens = sample.projection?.let {
                 if (sample.intensity <= 0f) return@forEachVisibleLight
-                rotation.transform(sample.rotation.transform(up.set(0f, 1f, 0f)))
                 ProjectorLens.resolve(checkNotNull(sample.source.sceneObject), it) ?: return@forEachVisibleLight
             }
             addRelative(sample, point, direction, null, lens, up)
@@ -89,14 +92,20 @@ internal class SceneLightCollector(
             if (worldDirection == null) return
             axis.set(worldDirection).normalize()
             if (!axis.isFinite) return
-            if (projector != null) {
+            if (projector != null || sample.source.volume.enabled) {
                 axis.cross(worldUp, right).normalize()
-                if (!right.isFinite) return
+                if (!right.isFinite) {
+                    if (projector != null) return
+                    if (abs(axis.y) < 0.99f) right.set(-axis.z, 0f, axis.x)
+                    else right.set(0f, axis.z, -axis.y)
+                    right.normalize()
+                }
             }
         } else axis.zero()
         if (count < pool.size) pool[count].set(point, axis, rgb, intensity, range, inner, outer)
         else pool.add(SceneLight(point, axis, rgb, intensity, range, inner, outer))
         if (projector != null) pool[count].project(projector, right, window)
+        if (sample.source.volume.enabled) pool[count].medium(sample.source, if (outer >= 0f) right else null)
         val settings = sample.source.shadows
         val distance = if (shadowsEnabled) settings.effectiveRange(range) else 0f
         if (distance > 0f && settings.color.a > 0f && frustum.testSphere(point, distance)) {

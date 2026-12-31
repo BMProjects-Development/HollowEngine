@@ -22,7 +22,7 @@ internal fun addNodeItems(
             (graph.target != ShaderTarget.FUNCTION || graph.nodes.any { it.type == kind.id })) continue
         if (graph.target == ShaderTarget.FUNCTION && kind.id == ShaderNodeLibrary.PROPERTY) continue
         if (graph.target != ShaderTarget.SURFACE && kind.category == ShaderNodeCategory.SHADING) continue
-        if (graph.target == ShaderTarget.POST && kind.id == ShaderNodeLibrary.BASE_SURFACE) continue
+        if (graph.target == ShaderTarget.POST && (kind.id == ShaderNodeLibrary.BASE_SURFACE || kind.id == ShaderNodeLibrary.VOLUME_INFO)) continue
         if (!graph.target.inputs.containsAll(kind.reads) || !accepts(kind.prototype)) continue
         val group = items.getOrPut(kind.category) { mutableListOf() }
         val last = previous.put(kind.category, kind.group)
@@ -63,6 +63,7 @@ internal fun ShaderType.title(): String = when (this) {
     ShaderType.TEXTURE -> graphText("texture")
     ShaderType.BUNDLE -> "Bundle"
     ShaderType.BSDF -> "BSDF"
+    ShaderType.VOLUME -> graphText("pin.volume")
     else -> glsl
 }
 
@@ -73,14 +74,14 @@ internal fun ShaderGraphNode.pinLabel(key: String, output: Boolean): String {
         extendSide == (if (output) SocketSide.OUTPUT else SocketSide.INPUT) -> fields
         else -> emptyList()
     }
-    sockets.firstOrNull { it.name == key }?.let { return it.label.ifBlank { key } }
+    sockets.firstOrNull { it.name == key }?.let { return it.label.ifBlank { key }.lang }
     val path = "hollowengine.gui.shadergraph.pin.${key.lowercase().replace(' ', '_')}"
     return path.lang.takeUnless { it == path } ?: key
 }
 
 internal fun ShaderGraphNode.canPreview(kind: ShaderNodeType): Boolean =
     if (kind.master?.target == ShaderTarget.FUNCTION) fields.any { it.type.isVector }
-    else kind.master != null || kind.outputs.any { it.type.fixed != ShaderType.BUNDLE && it.type.fixed != ShaderType.BSDF }
+    else kind.master != null || kind.outputs.any { it.type.fixed?.isValue != false }
 
 /** The values of a choice, each marked when it is the current one. */
 internal fun choiceItems(option: ShaderOptionSpec, current: String, onPick: (String) -> Unit): List<UiDropdownItem> =

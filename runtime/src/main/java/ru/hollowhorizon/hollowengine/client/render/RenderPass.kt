@@ -31,7 +31,8 @@ object RenderPasses {
     val DECAL: RenderPass = registerBuiltin("hollowengine:decal", 3000)
     val SURFACE: RenderPass = registerBuiltin("hollowengine:surface", 4000)
     val TRANSLUCENT: RenderPass = registerBuiltin("hollowengine:translucent", 5000)
-    val GLOW: RenderPass = registerBuiltin("hollowengine:glow", 6000, allowInPreview = false)
+    val VOLUME: RenderPass = registerBuiltin("hollowengine:volume", 5500)
+    val GLOW: RenderPass = registerBuiltin("hollowengine:glow", 6000)
     val OVERLAY: RenderPass = registerBuiltin("hollowengine:overlay", 7000)
     val POST: RenderPass = registerBuiltin("hollowengine:post", 8000, requiresSceneCopy = true, allowInPreview = false)
 

@@ -92,7 +92,7 @@ internal fun ShaderGraph.extractFunction(selection: Set<String>, types: ShaderGr
         val fields = linkedMapOf<Pair<String, String>, ShaderSocket>()
         for (link in pins) {
             val type = types.output(link.from, link.output) ?: return null
-            if (type == ShaderType.BSDF) return null
+            if (type.isShading) return null
             val origin = node(link.from) ?: return null
             val name = when {
                 origin.type == ShaderNodeLibrary.PROPERTY -> origin.options["property"] ?: link.output

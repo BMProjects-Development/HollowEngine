@@ -12,7 +12,6 @@ import ru.hollowhorizon.hollowengine.common.models.MaterialRef
 import ru.hollowhorizon.hollowengine.common.models.Mesh
 import ru.hollowhorizon.hollowengine.common.scene.Scene
 import ru.hollowhorizon.hollowengine.common.utils.math.Bounds3f
-import ru.hollowhorizon.hollowengine.common.utils.math.Mat4f
 
 /** Test the primitive's local box using exactly the transforms that the vertex shader will receive. */
 internal class ModelFrustum {
@@ -24,36 +23,57 @@ internal class ModelFrustum {
         clip.set(projection).mul(modelView)
     }
 
-    fun visible(surface: MeshSurface, sceneToView: Matrix4fc): Boolean {
+    /** Test only the undeformed bounds. Each pass handles vertex offsets and volumes separately. */
+    fun boundsVisible(surface: MeshSurface, sceneToView: Matrix4fc): Boolean {
         if (surface.primitive.isDynamic) return true
-        val displaced = ShaderMaterials.displaced
-        if (displaced.isNotEmpty() && surface.material.surface.graph in displaced) return true
         val bounds = surface.primitive.localBounds ?: return true
-        return visible(bounds, surface.matrix, sceneToView)
+        return visible(bounds, surface.matrix.copyTo(node), sceneToView)
     }
 
-    fun visible(bounds: Bounds3f, transform: Mat4f, sceneToView: Matrix4fc): Boolean {
-        combined.set(clip).mul(sceneToView).mul(transform.copyTo(node))
+    /** A merged draw can be skipped only when every participating slot misses this view. */
+    fun anyVisible(part: StaticPart, slots: KeptSlots, sceneToView: Matrix4fc): Boolean {
+        if (slots.material.hasVertexOffset) return true
+        for (slot in part.slots) {
+            if (!slots.drawn[slot.local]) continue
+            val bounds = slot.primitive.localBounds ?: return true
+            node.set(slots.matrices, slot.local * StaticInstance.MATRIX_FLOATS)
+            if (visible(bounds, node, sceneToView)) return true
+        }
+        return false
+    }
+
+    private fun visible(bounds: Bounds3f, transform: Matrix4fc, sceneToView: Matrix4fc): Boolean {
+        combined.set(clip).mul(sceneToView).mul(transform)
         val lo = bounds.min
         val hi = bounds.max
         return combined.testAab(lo.x, lo.y, lo.z, hi.x, hi.y, hi.z)
     }
 }
 
-/** An authored vertex offset has no declared spatial bound, including on meshes attached to an entity. */
-internal fun Scene.hasDisplacedMeshes(): Boolean {
+/** Only vertex displacement can move a shadow caster outside the scene bounds. */
+internal enum class MeshExtent { BOUNDED, VOLUME, DISPLACED }
+
+internal fun Scene.meshExtent(includeVolumes: Boolean): MeshExtent {
     val displaced = ShaderMaterials.displaced
-    if (displaced.isEmpty()) return false
+    val volumetric = if (includeVolumes) ShaderMaterials.volumetric else emptySet()
+    if (displaced.isEmpty() && volumetric.isEmpty()) return MeshExtent.BOUNDED
+    var extent = MeshExtent.BOUNDED
     for ((owner, id) in activeBindings(Mesh::class)) {
         val mesh = owner.component(id) as? Mesh ?: continue
-        val path = when (val ref = mesh.material) {
-            MaterialRef.Default -> DEFAULT_MODEL_MATERIAL
-            is MaterialRef.Resource -> ref.id
-            is MaterialRef.Inline -> ref.material.graph
-            is MaterialRef.Instance -> ref.target.resolve<MaterialInstance>(owner)
-                ?.takeIf { it.owner.componentEnabled(it.componentId) }?.material?.graph ?: DEFAULT_MODEL_MATERIAL
+        for (pass in 0..mesh.layers.size) {
+            val ref = if (pass == 0) mesh.material else mesh.layers[pass - 1]
+            val path = when (ref) {
+                MaterialRef.Default -> DEFAULT_MODEL_MATERIAL
+                is MaterialRef.Resource -> ref.id
+                is MaterialRef.Inline -> ref.material.graph
+                is MaterialRef.Instance -> ref.target.resolve<MaterialInstance>(owner)
+                    ?.takeIf { it.owner.componentEnabled(it.componentId) }?.material?.graph
+                    ?: if (pass == 0) DEFAULT_MODEL_MATERIAL else continue
+            }
+            val graph = canonical(path)
+            if (graph in displaced) return MeshExtent.DISPLACED
+            if (graph in volumetric) extent = MeshExtent.VOLUME
         }
-        if (canonical(path) in displaced) return true
     }
-    return false
+    return extent
 }

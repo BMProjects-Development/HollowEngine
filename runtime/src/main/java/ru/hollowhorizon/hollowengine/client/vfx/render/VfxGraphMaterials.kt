@@ -21,13 +21,14 @@ object VfxGraphMaterials {
 
     internal fun accepts(location: String, target: ShaderTarget): Boolean {
         if (target == ShaderTarget.FUNCTION || !ShaderMaterials.isGraph(location, target)) return false
-        val code = ShaderMaterials.inspect(location) ?: return false
-        return if (target == ShaderTarget.POST) code.diagnostics.isEmpty() else accepts(code)
+        val code = ShaderMaterials.inspect(location)
+        if (target == ShaderTarget.POST) return code?.diagnostics?.isEmpty() == true
+        return code != null && accepts(code) || ShaderMaterials.inspectVolume(location)?.diagnostics?.isEmpty() == true
     }
 
     /** What an effect gives values to: a uniform per number or vector property, a sampler per texture. */
     fun declaration(graph: ShaderGraph, code: ShaderGraphCode? = null): VfxShaderDeclaration {
-        val properties = if (code == null) graph.properties else EffectSurface.parameters(graph, code)
+        val properties = if (code == null || !graph.hasSurface) graph.properties else EffectSurface.parameters(graph, code)
         val textures = properties.filter { it.type == ShaderType.TEXTURE }
         val uniforms = properties.filter { it.type.isVector }.map { property ->
             VfxShaderUniform(property.name, "float", property.type.width, property.defaults().toFloatArray())
@@ -35,7 +36,7 @@ object VfxGraphMaterials {
         return VfxShaderDeclaration(
             uniforms = uniforms,
             samplers = textures.map { it.name },
-            drawsGlow = graph.target == ShaderTarget.SURFACE,
+            drawsGlow = graph.hasSurface || graph.target == ShaderTarget.SURFACE && graph.nodes.isEmpty(),
             glslNames = properties.associate { it.name to propertyUniform(it.name) },
             samplerDefaults = textures.filter { it.texture.isNotBlank() }.associate { it.name to it.texture },
             target = graph.target,

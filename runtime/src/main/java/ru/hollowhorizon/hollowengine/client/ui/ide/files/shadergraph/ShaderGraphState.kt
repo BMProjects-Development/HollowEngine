@@ -11,6 +11,7 @@ import ru.hollowhorizon.hollowengine.client.ui.graph.GraphEditorState
 internal class ShaderGraphEditorState {
     val editor = GraphEditorState()
     var localFolds by mutableStateOf(emptySet<String>())
+    var localVolumePreview by mutableStateOf<Boolean?>(null)
     var types by mutableStateOf<ShaderGraphTypes?>(null)
     var context by mutableStateOf<ShaderCallContext?>(null)
 

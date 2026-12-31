@@ -71,6 +71,10 @@ object HollowEngineConfig : Config() {
     @PropertyName("local_shadow_quality")
     var localShadowQuality by property(LocalShadowQuality.DEFAULT)
 
+    @PropertyComment("Resolution of local fog, auras and light shafts (OFF, FAST, NORMAL, DETAILED)")
+    @PropertyName("volume_quality")
+    var volumeQuality by property(VolumeQuality.DEFAULT)
+
     @PropertyComment(
         "Characters kept ready before a TrueType font is first drawn. Anything outside this still " +
                 "renders, it just appears a frame or two after it is first met, so widen it only for " +
@@ -88,6 +92,18 @@ object HollowEngineConfig : Config() {
 
 enum class EditMode {
     DISABLED, ENABLED, CHAT_ONLY
+}
+
+/** Requested screen pixels per column, depth samples and longest mesh distance field axis. */
+enum class VolumeQuality(val tileSize: Int, val slices: Int, val fieldSize: Int) {
+    OFF(0, 0, 0),
+    FAST(12, 48, 24),
+    NORMAL(8, 64, 40),
+    DETAILED(6, 96, 64);
+
+    companion object {
+        val DEFAULT = NORMAL
+    }
 }
 
 enum class ScreenReflectionQuality(val steps: Int, val roughnessLimit: Float) {

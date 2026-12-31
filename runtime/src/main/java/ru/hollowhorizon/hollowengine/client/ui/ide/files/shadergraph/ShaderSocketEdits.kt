@@ -40,7 +40,7 @@ internal fun List<ShaderSocket>.freeKey(base: String, reserved: Set<String> = em
 }
 
 internal val ShaderGraphNode.reservedKeys: Set<String>
-    get() = if (type == MATERIAL_OUTPUT) setOf("Surface", SurfaceOutputs.VERTEX_OFFSET) else emptySet()
+    get() = if (type == MATERIAL_OUTPUT) materialOutputKeys else emptySet()
 
 internal fun ShaderGraphNode.socketList(): List<ShaderSocket> =
     if (type == JOIN_BUNDLE && fields.isEmpty()) {
@@ -91,7 +91,7 @@ internal fun ShaderGraph.replaceSockets(
 internal fun ShaderGraph.replaceSocket(node: ShaderGraphNode, index: Int, socket: ShaderSocket): ShaderGraph {
     val fields = node.socketList().toMutableList()
     val old = fields.getOrNull(index) ?: return this
-    if (socket.name.isBlank() || socket.name in node.reservedKeys ||
+    if (socket.name.isBlank() || socket.name != old.name && socket.name in node.reservedKeys ||
         fields.indices.any { it != index && fields[it].name == socket.name }) return this
     fields[index] = socket
     return replaceSockets(node.copy(fields = fields), old.name to socket.name)

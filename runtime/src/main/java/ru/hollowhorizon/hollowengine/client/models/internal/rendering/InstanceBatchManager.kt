@@ -8,6 +8,7 @@ import org.joml.Matrix4fc
 import ru.hollowhorizon.hollowengine.client.models.internal.PbrMaterial
 import ru.hollowhorizon.hollowengine.client.models.internal.packedLight
 import ru.hollowhorizon.hollowengine.client.models.internal.v2.MeshSurface
+import ru.hollowhorizon.hollowengine.client.render.RenderView
 import ru.hollowhorizon.hollowengine.client.render.WorldViews
 import ru.hollowhorizon.hollowengine.client.shadergraph.ShaderMaterials
 import ru.hollowhorizon.hollowengine.client.utils.InstancingEntityInfo
@@ -16,7 +17,13 @@ import ru.hollowhorizon.hollowengine.client.utils.instancingEntityInfo
 import ru.hollowhorizon.hollowengine.common.utils.math.Mat4f
 
 /** What one instanced call draws: a part of a model's geometry in one material. */
-data class StaticBatchKey(val part: StaticPart, val material: PbrMaterial, val slot: StaticSlot? = null, internal val pose: MeshPose? = null) {
+data class StaticBatchKey(
+    val part: StaticPart,
+    val material: PbrMaterial,
+    val slot: StaticSlot? = null,
+    internal val pose: MeshPose? = null,
+    internal val pass: Int = 0,
+) {
     val slotCount: Int get() = if (slot == null) part.slots.size else 1
 }
 
@@ -122,6 +129,7 @@ object InstanceBatchManager {
 
 class StaticSubmissions(geometry: StaticGeometry) {
     internal val byPart = Array(geometry.parts.size) { PartSubmissions(geometry.parts[it].slots.size) }
+    internal val individualSlots = ArrayList<Int>()
     internal var poseVersion = Int.MIN_VALUE
     internal var appearanceVersion = Int.MIN_VALUE
     internal var catalog: Any? = null
@@ -190,11 +198,10 @@ internal fun submitStatic(
     appearanceVersion: Int,
     sceneToView: Matrix4fc,
     light: Int,
-    overlay: Int,
-    opacity: Float,
-    wireframe: Boolean,
+    params: ModelRenderParams,
     queue: ModelDrawQueue,
-    shadow: Boolean,
+    view: RenderView,
+    frustum: ModelFrustum?,
 ) {
     val renderModelView = RenderSystem.getModelViewMatrix()
     val modelView = Matrix4f(renderModelView).mul(sceneToView)
@@ -202,11 +209,12 @@ internal fun submitStatic(
     val viewNormal = normalMatrixOf(renderModelView)
     val entityInfo = instancingEntityInfo
     fun hand(part: StaticPart, slots: KeptSlots) {
-        if (shadow && !slots.material.castShadow) return
-        val material = slots.material.forDraw(opacity, wireframe)
+        if (view.isShadow && !slots.material.castShadow) return
+        if (frustum != null && !frustum.anyVisible(part, slots, sceneToView)) return
+        val material = slots.material.forDraw(params.opacity, params.wireframe)
         val instance = StaticInstance(
             part, material, modelView, modelNormal, viewNormal, slots.matrices, slots.drawn,
-            overlay, material.packedLight(light), entityInfo,
+            params.overlay, material.packedLight(light), entityInfo,
         )
         queue.submit(instance, slots)
     }
@@ -214,16 +222,28 @@ internal fun submitStatic(
     val catalog = ShaderMaterials.programVersion
     val moved = kept.poseVersion != poseVersion
     val refresh = moved || kept.externalMaterials || kept.catalog !== catalog || kept.appearanceVersion != appearanceVersion
-    if (refresh) kept.externalMaterials = false
+    if (refresh) {
+        kept.externalMaterials = false
+        kept.individualSlots.clear()
+    }
     geometry.parts.forEachIndexed { index, part ->
         val batches = kept.byPart[index]
         if (refresh) batches.update(moved, materialAt = { local ->
             val mesh = meshes[part.slots[local].index]
             if (mesh == null || !mesh.isVisible) return@update null
             if (mesh.externalMaterial) kept.externalMaterials = true
-            mesh.material
+            val base = mesh.material
+            if (mesh.layerCount != 0 || base.hasVolume) {
+                kept.individualSlots.add(part.slots[local].index)
+                return@update null
+            }
+            base.takeIf { it.hasSurface }
         }, matrixAt = { local -> checkNotNull(meshes[part.slots[local].index]).matrix })
         for (i in batches.groups.indices) hand(part, batches.groups[i])
+    }
+    for (slot in kept.individualSlots) {
+        val mesh = meshes[slot] ?: continue
+        queue.submit(mesh, sceneToView, light, params, view, frustum?.boundsVisible(mesh, sceneToView) != false)
     }
     kept.catalog = catalog
     kept.poseVersion = poseVersion

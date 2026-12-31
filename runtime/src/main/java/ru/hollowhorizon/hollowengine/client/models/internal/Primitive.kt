@@ -2,7 +2,11 @@ package ru.hollowhorizon.hollowengine.client.models.internal
 
 import ru.hollowhorizon.hollowengine.client.models.internal.rendering.PipelineRenderer
 import ru.hollowhorizon.hollowengine.client.models.internal.rendering.StaticGeometry
+import ru.hollowhorizon.hollowengine.client.models.internal.rendering.StaticPart
+import ru.hollowhorizon.hollowengine.client.models.internal.rendering.StaticSlot
 import ru.hollowhorizon.hollowengine.client.models.internal.utils.GeometryUtils
+import ru.hollowhorizon.hollowengine.client.render.volumetric.geometry.DeformationBounds
+import ru.hollowhorizon.hollowengine.client.render.volumetric.geometry.isClosedMesh
 import ru.hollowhorizon.hollowengine.common.utils.math.*
 
 class Primitive(
@@ -27,6 +31,11 @@ class Primitive(
         TexturedMeshSurface(positions!!, texCoords!!, joints, jointWeights, additionalSkinWeights)
     } else null
     internal val supportsExtrusion: Boolean get() = texturedSurface != null && positionsCount > 0
+    internal val isClosed by lazy(LazyThreadSafetyMode.NONE) {
+        val points = positions ?: texturedSurface?.positions
+        points != null && isClosedMesh(points, indices)
+    }
+    internal val deformationBounds by lazy(LazyThreadSafetyMode.NONE) { DeformationBounds.of(this) }
 
     /**
      * Whether the vertices move on their own, by skinning or morph targets. Such a primitive is drawn by itself;
@@ -37,6 +46,13 @@ class Primitive(
     val localBounds: Bounds3f? = computeBounds()
 
     private var renderer: PipelineRenderer? = null
+
+    /** A stable batch key shared by meshes and particle streams, even before a draw needs GPU buffers. */
+    internal val instancePart by lazy(LazyThreadSafetyMode.NONE) {
+        val count = indices?.size ?: positionsCount / 3
+        val slot = StaticSlot(0, this, 0, 0, 0, count, 0)
+        StaticPart(::standaloneRenderer, material, listOf(slot), 0, count)
+    }
 
     /** Fills in what the loader left out and drawing needs: normals, centers of the UV rectangles and tangents. */
     fun prepareGeometry() {
@@ -72,6 +88,10 @@ class Primitive(
 
     /** Drops the vertex data once the GPU has its own copy. */
     fun releaseCpu() {
+        if (texturedSurface == null) {
+            isClosed
+            if (hasSkinning) deformationBounds
+        }
         positions = null
         normals = null
         texCoords = null

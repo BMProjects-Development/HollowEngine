@@ -20,6 +20,7 @@ import ru.hollowhorizon.hollowengine.common.events.ClientOnly
 import ru.hollowhorizon.hollowengine.common.events.SubscribeEvent
 import ru.hollowhorizon.hollowengine.common.events.client.render.RenderLevelStageEvent
 import ru.hollowhorizon.hollowengine.common.events.client.render.RenderStage
+import ru.hollowhorizon.hollowengine.fabric.internal.rendering.IrisShaderPatches
 
 /**
  * Ticks and draws the effects and deferred passes of the world.
@@ -175,9 +176,20 @@ internal class WorldEffects(private val worldView: WorldView) : AutoCloseable {
             }
         }
         val main = Minecraft.getInstance().mainRenderTarget
+        val lightFrame = worldView.sceneLights
+        val time = RenderSystem.getShaderGameTime() * SECONDS_PER_DAY
+        if (lightFrame != null) {
+            val volumes = lightFrame.buffers.volumes
+            val packComposite = worldView.visibility.world && shouldOverrideShaders() && IrisShaderPatches.hasVolumeComposite()
+            volumes.render(lightFrame, frame, main, time, packComposite)
+            if (volumes.texture != 0 && !packComposite) {
+                activePasses.submit(RenderPasses.VOLUME) {
+                    volumes.composite(main)
+                }
+            }
+        }
         if (frame.isEmpty && activePasses.isEmpty && !VfxGlow.pending(main)) return
 
-        val time = RenderSystem.getShaderGameTime() * SECONDS_PER_DAY
         val modelView = Matrix4f(frame.modelView)
         val projection = Matrix4f(RenderSystem.getProjectionMatrix())
         val vfxView = VfxView.ofCamera(modelView, projection, time, DecalGround.world(camera))

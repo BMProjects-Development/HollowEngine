@@ -180,7 +180,7 @@
 
   "shader": "Core shader",
   "surface_shader": "Material or shader",
-  "shader_ribbon_hint": "A material from the graph editor, namespace:materials/name.material, whose properties show up below; or a core shader, namespace:path of shaders/core/path.json.",
+  "shader_ribbon_hint": "Choose a .material with a surface, a volume, or both. Volume Info provides the age and position along the ribbon. You can also use a core shader from shaders/core.",
   "shader_sky_hint": "namespace:path of shaders/core/path.json, drawn on the far plane: only the sky shows it, everything in front stays over it. Vertex shader hollowengine:vfx/sky/sky hands the fragment skyDirection, the view ray. The engine sets SkyCenter (direction to this node), NodeOffset (this node relative to the camera, in blocks) and EffectTime (seconds).",
   "shader_post_hint": "namespace:path of shaders/core/path.json, drawn over the whole screen. Attributes: Position, UV0. Samplers: SceneColor, SceneDepth. ScreenSize is the size of the frame, NodeOffset this node relative to the camera, in blocks. You can also select a .post graph.",
   "shader_missing": "No such shader: the json is looked for in assets/namespace/shaders/core/path.json.",

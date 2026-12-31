@@ -104,12 +104,6 @@ class PipelineRenderer(private val primitive: Primitive) : InstancedGeometry() {
         GL33.glEnableVertexAttribArray(location)
     }
 
-    internal val instancePart = run {
-        val count = primitive.indices?.size ?: primitive.positionsCount / 3
-        val slot = StaticSlot(0, primitive, 0, 0, 0, count, 0)
-        StaticPart(this, primitive.material, listOf(slot), 0, count)
-    }
-
     override val indexed get() = indexBuffer != null
     internal override fun fixedVao() = vao
 

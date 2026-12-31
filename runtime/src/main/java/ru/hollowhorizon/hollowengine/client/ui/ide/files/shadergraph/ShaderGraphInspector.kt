@@ -64,6 +64,7 @@ internal fun shaderGraphInspectorTarget(
                 }
                 if (document.readOnly) ReadOnlyNode(document, node, kind, state.types)
                 else NodeFields(document, node, kind, state.types)
+                if (kind.id == ShaderNodeLibrary.MATERIAL_OUTPUT) PreviewOutput(document, state)
             }
         }
     }
@@ -76,6 +77,7 @@ internal fun shaderGraphInspectorTarget(
                 InspectorButton(graphText("call.clear"), id = "gn-caller-clear") { state.context = null }
             }
         }
+        PreviewOutput(document, state)
         if (document.readOnly) ReadOnlyGraph(document.graph) else GraphFields(document)
         Section(graphText("problems")) {
             if (state.diagnostics.isEmpty()) Hint(graphText("no_problems"))
@@ -128,6 +130,9 @@ private fun NodeFields(
         if (index >= 0) Section(graphText("properties")) {
             PropertyFields(document, index, document.graph.properties[index])
         }
+    }
+    if (node.type == ShaderNodeLibrary.PRINCIPLED_VOLUME && node.volumeMode == VolumeMode.SHELL) {
+        Hint(graphText("volume.shell_hint"))
     }
     val overrides = kind.category == ShaderNodeCategory.SHADING || node.type == ShaderNodeLibrary.FUNCTION_CALL
     val (linked, free) = kind.inputs(node).partition { document.graph.linkInto(node.id, it.name) != null }
@@ -211,9 +216,22 @@ private fun ValueRow(
 }
 
 @Composable
+private fun PreviewOutput(document: HollowIdeShaderGraphDocument, state: ShaderGraphEditorState) {
+    val graph = document.graph
+    if (!graph.hasVolume || !graph.hasSurface) return
+    val current = state.localVolumePreview ?: graph.preview.volume
+    Section(graphText("preview_output")) {
+        Pills(listOf(false, true), current, { graphText(if (it) "pin.volume" else "pin.surface") }) { volume ->
+            if (document.readOnly) state.localVolumePreview = volume
+            else document.edit { it.withPreviewSettings(it.preview.copy(volume = volume)) }
+        }
+    }
+}
+
+@Composable
 private fun GraphFields(document: HollowIdeShaderGraphDocument) {
     val preview = document.graph.preview
-    if (document.target == ShaderTarget.SURFACE) ShaderRenderSettings("gn-render", document.graph.state) { next ->
+    if (document.graph.hasSurface) ShaderRenderSettings("gn-render", document.graph.state) { next ->
         document.edit { it.copy(state = next) }
     }
     Section(graphText("preview")) {

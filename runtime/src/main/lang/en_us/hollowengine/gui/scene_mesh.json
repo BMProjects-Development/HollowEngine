@@ -7,5 +7,11 @@
   "shape.cylinder": "Cylinder",
   "segments": "Segments",
   "caps": "Closed ends",
-  "material": "Material"
+  "material": "Material",
+  "layers": "Additional materials",
+  "layers_help": "Layers draw in order after the main material. Animation tracks and drivers stay with their numbered slots when materials move.",
+  "layer": "Layer %s",
+  "add_layer": "Add layer",
+  "choose_meshes": "Select meshes for this material",
+  "apply_layer": "Add layer to selected meshes (%s)"
 }

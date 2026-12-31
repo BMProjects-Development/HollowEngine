@@ -3,16 +3,16 @@ package ru.hollowhorizon.hollowengine.client.models.internal.rendering
 import net.minecraft.client.renderer.texture.OverlayTexture
 import org.joml.Matrix4f
 import org.joml.Matrix4fc
-import ru.hollowhorizon.hollowengine.client.models.internal.v2.MeshSurface
 import ru.hollowhorizon.hollowengine.client.models.internal.v2.ClientMesh
-import ru.hollowhorizon.hollowengine.common.models.Mesh
-import ru.hollowhorizon.hollowengine.common.scene.SceneObject
-import java.util.UUID
+import ru.hollowhorizon.hollowengine.client.models.internal.v2.MeshSurface
 import ru.hollowhorizon.hollowengine.client.render.*
 import ru.hollowhorizon.hollowengine.client.scene.ClientModelMount
+import ru.hollowhorizon.hollowengine.common.models.Mesh
 import ru.hollowhorizon.hollowengine.common.models.poseIndex
+import ru.hollowhorizon.hollowengine.common.scene.SceneObject
 import java.util.Collections
 import java.util.IdentityHashMap
+import java.util.UUID
 
 /** Per-view draw parameters for model meshes executed inside [RenderPasses.OPAQUE]. */
 data class ModelRenderParams(
@@ -97,7 +97,7 @@ class ModelMeshBucket : RenderBucket {
         mountedDraws += MountedDraw(mount, surface, Matrix4f(sceneToView), light)
     }
 
-    /** Submits a standalone [MeshSurface] drawn via [PipelineRenderer]. */
+    /** Submits an individual surface. Shared geometry can still be instanced in the view queue. */
     fun submitStandalone(surface: MeshSurface, sceneToView: Matrix4fc, light: Int) {
         standaloneDraws += StandaloneDraw(surface, Matrix4f(sceneToView), light)
     }
@@ -120,9 +120,9 @@ class ModelMeshBucket : RenderBucket {
             frustum.set(view.projection, view.modelView)
             visibleMounts.clear()
             for (draw in mountedDraws) {
-                if (draw.mount !in visibleMounts && draw.surface.isVisible && frustum.visible(draw.surface, draw.sceneToView)) {
-                    visibleMounts.add(draw.mount)
-                }
+                if (draw.mount in visibleMounts || !draw.surface.isVisible) continue
+                val visible = frustum.boundsVisible(draw.surface, draw.sceneToView)
+                if (visible && !view.isShadow || draw.surface.hasPassFor(view, visible)) visibleMounts.add(draw.mount)
             }
         }
 
@@ -143,7 +143,7 @@ class ModelMeshBucket : RenderBucket {
                     continue
                 }
             }
-            if (surface.isVisible && (!view.isShadow || surface.material.castShadow)) resolved += StandaloneDraw(surface, draw.sceneToView, draw.light)
+            if (surface.isVisible) resolved += StandaloneDraw(surface, draw.sceneToView, draw.light)
         }
 
         for (draw in instances) {
@@ -153,12 +153,12 @@ class ModelMeshBucket : RenderBucket {
                 val primitive = ProceduralWorldMeshes.primitive(geometry)
                 MeshSurface(primitive, draw.owner, primitive.material, ::emptyMap, draw.id)
             }
-            if (surface == null || !surface.isInstanceVisible || view.isShadow && !surface.material.castShadow) continue
+            if (surface == null || !surface.isInstanceVisible || !surface.hasPassFor(view)) continue
             val stream = draw.shadowStream ?: draw.stream(view.modelView).also {
                 surface.applyStretch(it)
                 if (queue.localShadow) draw.shadowStream = it
             }
-            queue.submitInstances(surface, stream, params, if (queue.localShadow) view.projection else null)
+            queue.submitInstances(surface, stream, params, view, cull)
         }
         for (group in staticGroups.values) {
             submitStatic(
@@ -169,24 +169,22 @@ class ModelMeshBucket : RenderBucket {
                 appearanceVersion = group.mount.appearanceVersion,
                 sceneToView = group.sceneToView,
                 light = group.light,
-                overlay = params.overlay,
-                opacity = params.opacity,
-                wireframe = params.wireframe,
+                params = params,
                 queue = queue,
-                shadow = view.isShadow,
+                view = view,
+                frustum = if (cull) frustum else null,
             )
         }
 
-        for (draw in standaloneDraws) {
-            if (draw.surface.isVisible && (!view.isShadow || draw.surface.material.castShadow) && (!cull || frustum.visible(draw.surface, draw.sceneToView))) resolved += draw
-        }
+        for (draw in standaloneDraws) if (draw.surface.isVisible) resolved += draw
         for (lazy in lazyDraws) {
             val surface = lazy.resolve() ?: continue
-            if (surface.isVisible && (!view.isShadow || surface.material.castShadow) && (!cull || frustum.visible(surface, lazy.sceneToView))) {
-                resolved += StandaloneDraw(surface, lazy.sceneToView, lazy.light)
-            }
+            if (surface.isVisible) resolved += StandaloneDraw(surface, lazy.sceneToView, lazy.light)
         }
-        for (draw in resolved) queue.submit(draw.surface, draw.sceneToView, draw.light, params)
+        for (draw in resolved) {
+            val boundsVisible = !cull || frustum.boundsVisible(draw.surface, draw.sceneToView)
+            queue.submit(draw.surface, draw.sceneToView, draw.light, params, view, boundsVisible)
+        }
         if (queue === localQueue) queue.flush()
     }
 

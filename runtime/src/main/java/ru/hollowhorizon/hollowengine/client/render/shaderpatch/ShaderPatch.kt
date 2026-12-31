@@ -27,7 +27,13 @@ class ShaderPatch internal constructor(
     val after: Set<String>,
     val before: Set<String>,
     internal val apply: ShaderPatchScope.() -> Unit,
-) : ShaderProvider
+    internal val isOptional: Boolean = false,
+) : ShaderProvider {
+    /** Skip when prerequisites are absent and allow a fresh link without this patch. */
+    internal fun optional() = ShaderPatch(
+        id, backend, provides, requires, supersedes, conflicts, after, before, apply, isOptional = true,
+    )
+}
 
 fun shaderPatch(
     id: String,

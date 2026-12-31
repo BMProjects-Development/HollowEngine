@@ -15,6 +15,26 @@ import kotlin.test.assertTrue
 
 class RenderFrameAndPassesTest {
     @Test
+    fun `preview and world composite volumes after translucent draws and before glow and overlays`() {
+        for (preview in listOf(false, true)) {
+            val log = mutableListOf<String>()
+            val frame = RenderFrame(isPreview = preview)
+            val view = RenderView(Matrix4f(), Matrix4f(), isPreview = preview)
+            frame.submit(RenderPasses.OPAQUE) { log += "models" }
+            frame.execute(view) { it == RenderPasses.OPAQUE }
+            frame.submit(RenderPasses.OVERLAY) { log += "overlay" }
+            frame.submit(RenderPasses.VOLUME) { log += "volume" }
+            frame.submit(RenderPasses.GLOW) { log += "glow" }
+            frame.submit(RenderPasses.SURFACE) {
+                log += "ribbons"
+                frame.submit(RenderPasses.TRANSLUCENT) { log += "translucent" }
+            }
+            frame.execute(view) { it.order > RenderPasses.OPAQUE.order }
+            assertEquals(listOf("models", "ribbons", "translucent", "volume", "glow", "overlay"), log)
+        }
+    }
+
+    @Test
     fun localShadowFacesPrepareProceduralGeometryOncePerFrame() {
         val frame = RenderFrame(worldGeometry = true)
         val bucket = ModelMeshBucket()

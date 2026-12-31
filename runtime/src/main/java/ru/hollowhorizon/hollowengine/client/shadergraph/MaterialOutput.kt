@@ -5,6 +5,11 @@ import ru.hollowhorizon.hollowengine.client.shadergraph.ShaderNodeLibrary.SURFAC
 import ru.hollowhorizon.hollowengine.client.shadergraph.ShaderNodeLibrary.UNLIT
 import ru.hollowhorizon.hollowengine.client.shadergraph.SurfaceOutputs.VERTEX_OFFSET
 
+internal val materialOutputKeys = setOf("Surface", "Volume", VERTEX_OFFSET)
+
+/** Before volume shading, a material could publish a custom field called Volume. Preserve its links. */
+internal val ShaderGraphNode.hasVolumeExport: Boolean get() = fields.any { it.name == "Volume" }
+
 /** Surface v1 wrote display colors directly. Keep the vertex offset on the final output. */
 internal fun ShaderGraph.withMaterialOutput(): ShaderGraph {
     if (target != ShaderTarget.SURFACE) return this

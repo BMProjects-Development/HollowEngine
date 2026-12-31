@@ -6,6 +6,7 @@ import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
+import ru.hollowhorizon.hollowengine.bridge.client.ShaderBindingHolder;
 import ru.hollowhorizon.hollowengine.bridge.client.ShaderSamplers;
 
 @Mixin(value = ProgramSamplers.class, remap = false)
@@ -32,5 +33,10 @@ public abstract class ProgramSamplersMixin implements ShaderSamplers.Holder {
     @Inject(method = "update", at = @At("RETURN"))
     private void hollowengine$applyBindings(CallbackInfo ci) {
         if (hollowengine$bindings != null) hollowengine$bindings.run();
+    }
+
+    @Inject(method = "removeListeners", at = @At("HEAD"))
+    private void hollowengine$releaseBindings(CallbackInfo ci) {
+        if (hollowengine$bindings instanceof ShaderBindingHolder.Scoped scoped) scoped.release();
     }
 }

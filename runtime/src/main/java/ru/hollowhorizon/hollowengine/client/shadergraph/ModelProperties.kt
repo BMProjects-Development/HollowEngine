@@ -57,21 +57,40 @@ internal fun ShaderGraph.missingModelTexture(
 }
 
 internal fun ShaderMaterials.modelParameters(path: String, defaults: MaterialSpec?): List<ShaderGraphProperty> =
-    read(path)?.takeIf { it.target == ShaderTarget.SURFACE }?.modelParameters(inspect(path), defaults).orEmpty()
+    read(path)?.takeIf { it.target == ShaderTarget.SURFACE }?.modelParameters(inspect(path), defaults, inspectVolume(path)).orEmpty()
+
+/** Include draw-time bounds and condition drivers even when no shader uniform reads them directly. */
+private fun ShaderGraph.parameterNames(code: ShaderGraphCode, other: Collection<String>): Set<String> = buildSet {
+    fun include(name: String) {
+        if (add(name)) property(name)?.conditions?.forEach { include(it.property) }
+    }
+    code.properties.forEach { include(it.name) }
+    other.forEach(::include)
+}
+
+internal fun ShaderGraph.volumeParameterNames(code: ShaderGraphCode): Set<String> = parameterNames(code, buildList {
+    (volumeThickness as? ShaderScalar.Property)?.let { add(it.property.name) }
+    if (ShaderInput.MAIN_TEXTURE in code.inputs) add(ModelProperties.ALBEDO)
+    add(ModelProperties.TINT)
+})
 
 /** Published properties own their keys. Imported channels only follow inputs read by a live branch. */
-internal fun ShaderGraph.modelParameters(code: ShaderGraphCode?, defaults: MaterialSpec?): List<ShaderGraphProperty> {
+internal fun ShaderGraph.modelParameters(
+    code: ShaderGraphCode?, defaults: MaterialSpec?, volume: ShaderGraphCode? = null, surfaceOnly: Boolean = false,
+): List<ShaderGraphProperty> {
     if (code == null) return properties
     val parameters = linkedMapOf<String, ShaderGraphProperty>()
+    val imported = if (surfaceOnly && hasVolume) mutableSetOf<String>() else null
     for (property in properties) {
         parameters[property.name] = if (property.type == ShaderType.TEXTURE && property.texture.isBlank())
             property.inherited(defaults) else property
     }
     fun include(property: ShaderGraphProperty) {
+        imported?.add(property.name)
         parameters.getOrPut(property.name) { property.inherited(defaults) }
     }
-    if (ShaderInput.MAIN_TEXTURE in code.inputs) include(ModelProperties.albedo)
-    if (ShaderInput.COLOR in code.inputs) include(ModelProperties.tint)
+    if (ShaderInput.MAIN_TEXTURE in code.inputs || ShaderInput.MAIN_TEXTURE in volume?.inputs.orEmpty()) include(ModelProperties.albedo)
+    if (ShaderInput.COLOR in code.inputs || volume != null) include(ModelProperties.tint)
     val active = code.shading?.let { ShaderNodeTypes.of(it)?.shading }
     val channels = linkedMapOf<ShaderInput, SurfaceField>()
     fun collect(shading: SurfaceShading) {
@@ -85,6 +104,7 @@ internal fun ShaderGraph.modelParameters(code: ShaderGraphCode?, defaults: Mater
     val fields = channels.values.flatMap { it.parameters }
     fields.asReversed().distinctBy { it.name }.asReversed().forEach(::include)
     active?.parameters?.forEach(::include)
+    if (imported != null) parameters.keys.retainAll(parameterNames(code, imported))
     return parameters.values.toList()
 }
 

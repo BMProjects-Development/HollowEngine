@@ -140,7 +140,7 @@ internal object MaterialBaker {
     private fun program(path: String): MaterialBakeProgram? {
         if (path in programs) return programs[path]
         val result = try {
-            ShaderMaterials.read(path)?.let { MaterialBakeShader(it).link() }
+            ShaderMaterials.read(path)?.takeIf { it.hasSurface }?.let { MaterialBakeShader(it).link() }
         } catch (failure: Exception) {
             ShaderMaterials.warn(path, failure.message ?: "Failed to compile material bake program")
             null

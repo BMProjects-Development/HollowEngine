@@ -157,7 +157,7 @@ internal object ShaderNodeLayout {
 
 internal fun ShaderGraph.inheritedPins(node: ShaderGraphNode, kind: ShaderNodeType, types: ShaderGraphTypes?): Set<String> {
     if (kind.category != ShaderNodeCategory.SHADING || types == null) return emptySet()
-    val source = linkInto(node.id, "Surface") ?: return emptySet()
+    val source = linkInto(node.id, if (kind.id == ShaderNodeLibrary.PRINCIPLED_VOLUME) "Volume" else "Surface") ?: return emptySet()
     return types.bundle(source.from, source.output).mapTo(hashSetOf()) { it.name }
 }
 
@@ -171,6 +171,7 @@ internal fun ShaderType.color(): Color = when (this) {
     ShaderType.COLOR -> rgb(0xF5A2A8)
     ShaderType.BUNDLE -> rgb(0x64C3C2)
     ShaderType.BSDF -> rgb(0x80D487)
+    ShaderType.VOLUME -> rgb(0x9EAEFF)
 }
 
 private fun rgb(value: Int) = Color.fromArgb(OPAQUE or value)

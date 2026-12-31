@@ -5,6 +5,7 @@ import org.joml.Matrix4f
 /** Reused by the template after every queue reading this view has flushed. */
 class MeshInstanceStream internal constructor(count: Int, val placement: Matrix4f) {
     internal var readers = 0
+    internal var emitter: Any? = null
     var count = count
         private set
     private val capacity = Integer.highestOneBit((count - 1).coerceAtLeast(1)) * 2

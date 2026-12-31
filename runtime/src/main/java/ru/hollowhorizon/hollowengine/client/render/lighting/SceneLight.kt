@@ -5,6 +5,7 @@ import org.joml.Vector3fc
 import org.joml.Vector4f
 import org.joml.Vector4fc
 import ru.hollowhorizon.hollowengine.client.render.lighting.shadow.ShadowRequest
+import ru.hollowhorizon.hollowengine.common.scene.LightSource
 
 /** Camera-relative blocks and linear RGB. A spot points away from its source. Valid for this view's frame. */
 class SceneLight internal constructor(
@@ -28,11 +29,22 @@ class SceneLight internal constructor(
         private set
     val isSpot: Boolean get() = outerCos >= 0f
     internal var shadow: ShadowRequest? = null
+    internal var volumeSource: LightSource? = null
+    internal var record = -1
+    internal var frameAspect = 1f
     internal var projector: ProjectorLens? = null
         private set
     private var right: Vector3f? = null
     private var window: Vector4f? = null
     internal val projectorRight: Vector3fc get() = checkNotNull(right)
+
+    internal fun medium(source: LightSource, worldRight: Vector3fc?) {
+        volumeSource = source
+        if (worldRight != null && projector == null) {
+            val axis = right ?: Vector3f().also { right = it }
+            axis.set(worldRight)
+        }
+    }
     internal var projectorWindow: Vector4fc? = null
         private set
 
@@ -47,6 +59,9 @@ class SceneLight internal constructor(
     }
 
     internal fun clearFrame() {
+        record = -1
+        frameAspect = 1f
+        volumeSource = null
         shadow = null
         projector = null
         projectorWindow = null

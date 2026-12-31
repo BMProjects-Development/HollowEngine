@@ -28,13 +28,19 @@ class StaticSlot(
 )
 
 /** The slots a model gives one material: one range of indices, drawn by one call for every instance. */
-class StaticPart(
-    val geometry: InstancedGeometry,
+class StaticPart internal constructor(
+    private val resolveGeometry: () -> InstancedGeometry,
     val material: PbrMaterial,
     val slots: List<StaticSlot>,
     val firstIndex: Int,
     val indexCount: Int,
-)
+) {
+    constructor(
+        geometry: InstancedGeometry, material: PbrMaterial, slots: List<StaticSlot>, firstIndex: Int, indexCount: Int,
+    ) : this({ geometry }, material, slots, firstIndex, indexCount)
+
+    val geometry get() = resolveGeometry()
+}
 
 /**
  * The unskinned primitives of a model merged into one buffer, so that all instances of the model draw them at once.

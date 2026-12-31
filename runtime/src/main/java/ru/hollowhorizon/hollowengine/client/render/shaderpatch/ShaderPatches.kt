@@ -58,6 +58,10 @@ object ShaderPatches {
                 event.patch(terrainShadowPatch)
             } else {
                 event.patch(packBloom)
+                event.patch(bslVolume)
+                event.patch(complementaryVolume)
+                event.patch(bslVolumeHistory)
+                event.patch(complementaryVolumeHistory)
                 event.patch(complementaryLighting)
                 event.patch(bslLighting)
                 event.patch(localLighting)

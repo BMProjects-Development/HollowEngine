@@ -1,6 +1,7 @@
 package ru.hollowhorizon.hollowengine.client.render.shaderpatch.pbr
 
 import ru.hollowhorizon.hollowengine.client.render.shaderpatch.ast.GlslPlacement
+import ru.hollowhorizon.hollowengine.client.render.shaderpatch.ast.GlslStage
 import ru.hollowhorizon.hollowengine.client.render.shaderpatch.ast.unique
 import ru.hollowhorizon.hollowengine.client.render.shaderpatch.*
 import ru.hollowhorizon.hollowengine.client.shadergraph.ShaderGraphCode
@@ -22,26 +23,32 @@ internal val entityDepth = shaderPatch(LOCAL_SHADOW, ShaderBackend.VANILLA) {
     }
 }
 
-internal fun ShaderPatchScope.vanillaMaterial(id: String, code: ShaderGraphCode, lit: Boolean, shadow: Boolean) {
-    val fragment = stage(id, ShaderStage.FRAGMENT)
-    if (!fragment.hasDeclaration("mat4", "ProjMat")) fragment.uniform("mat4", "ProjMat")
-    val view = """
+/** Minecraft expands light and fog helpers before the host's projection uniform. */
+private fun GlslStage.declareViewDirection() {
+    if (!hasDeclaration("mat4", "ProjMat")) uniform("mat4", "ProjMat")
+    declare("""
         vec3 he_ViewDirection(vec3 pos) {
             vec3 w = vec3(ProjMat[0][3], ProjMat[1][3], ProjMat[2][3]);
             if (dot(w, w) == 0.0 || dot(pos, pos) < 1e-10) return vec3(0.0, 0.0, 1.0);
             return normalize(-pos);
         }
-    """.trimIndent()
-    fragment.declare(view)
+    """.trimIndent(), GlslPlacement.BEFORE_MAIN)
+}
+
+internal fun ShaderPatchScope.vanillaMaterial(id: String, code: ShaderGraphCode, lit: Boolean, shadow: Boolean) {
+    val fragment = stage(id, ShaderStage.FRAGMENT)
+    val needsNormal = GraphInput.NORMAL in code.inputs
+    val materialNormal = if (needsNormal) "he_MaterialNormal" else "vec3(0.0, 0.0, 1.0)"
+    fragment.declareViewDirection()
     fragment.declare("""
         vec3 he_Srgb(vec3 rgb) {
             rgb = max(rgb, vec3(0.0));
             return mix(12.92 * rgb, 1.055 * pow(rgb, vec3(1.0 / 2.4)) - 0.055, step(vec3(0.0031308), rgb));
         }
     """.trimIndent())
-    if (SurfaceOutputs.VERTEX_OFFSET in code.linkedOutputs) stage(id, ShaderStage.VERTEX).declare(view)
+    if (SurfaceOutputs.VERTEX_OFFSET in code.linkedOutputs) stage(id, ShaderStage.VERTEX).declareViewDirection()
     val reflections = if (lit) code.reflectionRequest() else null
-    materialModule(id, code, "he_ViewDirection(sg_position)") {
+    materialModule(id, code, "he_ViewDirection(sg_position)", GlslPlacement.BEFORE_MAIN) {
         depthOnly = shadow
         if (!shadow) emits = code.emissionRequest()
         if (lit) vanillaEnvironment()
@@ -52,9 +59,21 @@ internal fun ShaderPatchScope.vanillaMaterial(id: String, code: ShaderGraphCode,
         declare("out vec4 he_MaterialTint; out vec3 he_ObjectPosition; out vec3 he_MaterialPosition;")
         val main = function("main")
         val viewPosition = main.localInitializers("viewPosition").unique("model view position")
+        if (needsNormal) {
+            varyingTo(fragment, "vec3", "he_MaterialNormal")
+            declare("""
+                vec3 he_MaterialViewNormal(mat4 objectToView, vec3 n) {
+                    mat3 m = mat3(objectToView);
+                    float det = determinant(m);
+                    if (abs(det) >= 1e-8 && !isinf(det)) n = transpose(inverse(m)) * n;
+                    return normalize(n);
+                }
+            """.trimIndent(), GlslPlacement.BEFORE_MAIN)
+            main.prepend("he_MaterialNormal = he_MaterialViewNormal(ModelViewMat, Normal);")
+        }
         if (SurfaceOutputs.VERTEX_OFFSET in code.linkedOutputs) {
             uniform("sampler2D", "Sampler0")
-            viewPosition.after("viewPosition += he_MaterialOffset(UV0, Color, viewPosition, normalize(NormalMat * Normal), Position, Sampler0);")
+            viewPosition.after("viewPosition += he_MaterialOffset(UV0, Color, viewPosition, $materialNormal, Position, Sampler0);")
         }
         if (lit) {
             require(hasDeclaration("ivec2", "UV2"))
@@ -72,11 +91,9 @@ internal fun ShaderPatchScope.vanillaMaterial(id: String, code: ShaderGraphCode,
         val main = function("main")
         main.assignmentValues("fragColor").unique("model fragment output").call("linear_fog")
         declare("in vec4 he_MaterialTint; in vec3 he_ObjectPosition; in vec3 he_MaterialPosition;")
-        val normal = if (lit) "he_ViewNormal" else "normal.xyz"
         val evaluate = """
-            vec3 sg_normal = normalize($normal);
             HeSurface s = he_EvaluateMaterial(texCoord0, texture(Sampler0, texCoord0), he_MaterialTint,
-                                             he_MaterialPosition, sg_normal, he_ObjectPosition, Sampler0);
+                                             he_MaterialPosition, normalize($materialNormal), he_ObjectPosition, Sampler0);
         """.trimIndent()
         if (shadow) {
             main.body("$evaluate\nif (s.alpha <= 0.0 || s.alpha < s.cutoff) discard;")
@@ -101,7 +118,7 @@ internal fun ShaderPatchScope.vanillaMaterial(id: String, code: ShaderGraphCode,
         }
         val screen = if (reflections == null) "HeReflection(vec4(0.0), vec4(0.0))" else "he_TraceReflection(s, he_n, he_MaterialPosition)"
         val lighting = if (lit) """
-            vec3 he_n = he_MappedNormal(he_MaterialPosition, texCoord0, gl_FrontFacing ? sg_normal : -sg_normal, s.normal);
+            vec3 he_n = he_MappedNormal(he_MaterialPosition, texCoord0, gl_FrontFacing ? he_ViewNormal : -he_ViewNormal, s.normal);
             if (s.alpha < s.cutoff) discard;
             HeDecals he_Layers = he_Decals(he_MaterialPosition);
             s.baseColor = he_DecalLitBase(he_Layers, s.baseColor);

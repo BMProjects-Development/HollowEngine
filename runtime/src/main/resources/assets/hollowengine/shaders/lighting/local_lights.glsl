@@ -70,10 +70,11 @@ struct HeLightReceiver {
     vec3 normalWS;
     vec3 dx;
     vec3 dy;
+    vec3 dz;
 };
 
 HeLightReceiver he_ShadowReceiver(vec3 positionVS, vec3 normalVS) {
-    HeLightReceiver receiver = HeLightReceiver(vec3(0.0), dFdx(positionVS), dFdy(positionVS));
+    HeLightReceiver receiver = HeLightReceiver(vec3(0.0), dFdx(positionVS), dFdy(positionVS), vec3(0.0));
     if (he_GlobalLights.z == 0 || he_LightCount == 0) return receiver;
     vec3 plane = cross(receiver.dx, receiver.dy);
     float area2 = dot(plane, plane);
@@ -85,7 +86,18 @@ vec4 he_ShadowTap(vec2 delta, vec2 texel, vec2 depthSlope) {
     return vec4(delta * texel, 0.0, dot(depthSlope, delta));
 }
 
-vec3 he_ShadowVisibility(int i, vec3 positionVS, vec3 receiver) {
+float he_VolumeShadowTap(vec4 center, float t, float slopeW, vec3 gradient,
+                         vec2 spread, vec2 room, vec2 texel) {
+    float ratio = 1.0 + t * slopeW;
+    vec3 offset = gradient * (t / max(ratio, 1e-6));
+    float depth = center.w + offset.z;
+    depth = ratio > 0.0 && depth < 1.0 ? max(depth, 0.0) : 0.0;
+    vec2 shift = clamp(offset.xy + spread, -room, room) * texel;
+    return texture(he_ShadowAtlas, vec4(center.xy + shift, center.z, depth));
+}
+
+vec3 he_ShadowVisibility(int i, vec3 positionVS, HeLightReceiver sampleArea) {
+    vec3 receiver = sampleArea.normalWS;
     int record = he_LightCount * 3 + i * 27;
     vec4 originRange = texelFetch(he_Lights, record);
     vec3 ray = positionVS - originRange.xyz;
@@ -112,20 +124,44 @@ vec3 he_ShadowVisibility(int i, vec3 positionVS, vec3 receiver) {
     float invDistance = sign(planeDistance) / max(abs(planeDistance), footprint);
     vec2 slope = vec2(dot(rowX, receiver), dot(rowY, receiver)) * (0.5 * info.x * info.z);
     vec2 depthSlope = slope * (0.5 * tile.w * info.z * invDistance);
+    float radius = min(filterData.w / max(footprint, 1e-6), 2.45);
     vec2 pixel = clamp(uv * info.x, vec2(3.0), vec2(info.x - 3.0));
     depth += dot(depthSlope, pixel - uv * info.x);
     depth -= abs(depthSlope.x) + abs(depthSlope.y) + 3.0e-7;
     vec2 texel = 1.0 / vec2(textureSize(he_ShadowAtlas, 0).xy);
     vec4 center = vec4((tile.xy + pixel) * texel, tile.z, depth);
     float visibility = texture(he_ShadowAtlas, center);
-    float radius = min(filterData.w / max(footprint, 1e-6), 2.45);
-    if (radius > 0.25) {
-        vec4 tapX = he_ShadowTap(radius * vec2(0.92, 0.38), texel, depthSlope);
-        vec4 tapY = he_ShadowTap(radius * vec2(-0.38, 0.92), texel, depthSlope);
-        visibility += texture(he_ShadowAtlas, center + tapX);
-        visibility += texture(he_ShadowAtlas, center - tapX);
-        visibility += texture(he_ShadowAtlas, center + tapY);
-        visibility += texture(he_ShadowAtlas, center - tapY);
+    bool volume = receiver == vec3(0.0);
+    if (volume || radius > 0.25) {
+        if (volume) {
+            vec2 room = min(pixel, info.x - pixel) - 0.55;
+            float width = max(length(sampleArea.dx), length(sampleArea.dy));
+            radius = min(max(radius, 0.45 * width / max(footprint, 1e-6)), min(6.0, min(room.x, room.y)));
+            vec3 delta = he_ShadowViewToWorld * sampleArea.dz;
+            float dw = dot(forward, delta);
+            vec2 dp = (vec2(dot(rowX, delta), dot(rowY, delta)) - (uv * 2.0 - 1.0) * dw) * (0.5 * info.x / w);
+            float dz = -0.5 * tile.w * dw / (w * w);
+            vec2 along = dp * inversesqrt(max(dot(dp, dp), 1e-10));
+            if (dot(dp, dp) < 1e-10) along = vec2(1.0, 0.0);
+            vec2 across = vec2(-along.y, along.x);
+            vec2 axial = along * max(0.0, radius - 0.5 * length(dp));
+            vec2 lateral = across * (radius * inversesqrt(1.0 + dot(dp, dp) / max(4.0 * radius * radius, 1e-8)));
+            vec2 a = 0.8 * axial + 0.45 * lateral;
+            vec2 b = 0.4 * axial - 0.9 * lateral;
+            vec3 gradient = vec3(dp, dz);
+            float slopeW = dw / w;
+            visibility += he_VolumeShadowTap(center,  0.4, slopeW, gradient,  a, room, texel);
+            visibility += he_VolumeShadowTap(center, -0.4, slopeW, gradient, -a, room, texel);
+            visibility += he_VolumeShadowTap(center,  0.2, slopeW, gradient,  b, room, texel);
+            visibility += he_VolumeShadowTap(center, -0.2, slopeW, gradient, -b, room, texel);
+        } else {
+            vec4 tapX = he_ShadowTap(radius * vec2(0.92, 0.38), texel, depthSlope);
+            vec4 tapY = he_ShadowTap(radius * vec2(-0.38, 0.92), texel, depthSlope);
+            visibility += texture(he_ShadowAtlas, center + tapX);
+            visibility += texture(he_ShadowAtlas, center - tapX);
+            visibility += texture(he_ShadowAtlas, center + tapY);
+            visibility += texture(he_ShadowAtlas, center - tapY);
+        }
         visibility *= 0.2;
     }
     float fade = smoothstep(0.9 * originRange.w, originRange.w, dist);
@@ -163,7 +199,7 @@ vec3 he_LightRadiance(int i, vec3 positionVS, vec3 normalVS, HeLightReceiver rec
     toLight = vec3(0.0);
     falloff = 0.0;
     if (distanceSquared >= radiusSquared || distanceSquared == 0.0) return vec3(0.0);
-    if (he_ClusterGrid.w == 0 && dot(offsetVS, normalVS) <= 0.0) return vec3(0.0);
+    if (he_ClusterGrid.w == 0 && normalVS != vec3(0.0) && dot(offsetVS, normalVS) <= 0.0) return vec3(0.0);
     toLight = offsetVS * inversesqrt(distanceSquared);
     vec4 axisInner = texelFetch(he_Lights, i * 3 + 1);
     vec4 colorOuter = texelFetch(he_Lights, i * 3 + 2);
@@ -182,7 +218,7 @@ vec3 he_LightRadiance(int i, vec3 positionVS, vec3 normalVS, HeLightReceiver rec
     }
     vec3 radiance = colorOuter.rgb * weight;
     if (weight > 0.0 && i < he_GlobalLights.z && he_ClusterGrid.w == 0) {
-        radiance *= he_ShadowVisibility(i, positionVS, receiver.normalWS);
+        radiance *= he_ShadowVisibility(i, positionVS, receiver);
     }
     return radiance;
 }

@@ -17,14 +17,18 @@ import ru.hollowhorizon.hollowengine.common.utils.Color
 
 private val WHITE_MATERIAL = PbrMaterial(texture = checkNotNull(ModelTexture.parse(Mesh.WHITE_TEXTURE)))
 
-internal fun Mesh.resolveMaterial(base: PbrMaterial = WHITE_MATERIAL): PbrMaterial {
-    val ref = material
+internal fun Mesh.resolveMaterial(base: PbrMaterial = WHITE_MATERIAL): PbrMaterial =
+    checkNotNull(resolvePass(base, material, 0))
+
+internal fun Mesh.instanceEntry(ref: MaterialRef) = (ref as? MaterialRef.Instance)?.target?.let { target ->
+    ownerOrNull?.resolveOwner(target.node)?.componentSet?.entry(target.id)?.takeIf { it.enabled }
+}
+
+internal fun Mesh.resolvePass(base: PbrMaterial, ref: MaterialRef, pass: Int): PbrMaterial? {
     val owner = ownerOrNull
-    val entry = if (ref is MaterialRef.Instance && owner != null) {
-        val target = ref.target
-        owner.resolveOwner(target.node)?.componentSet?.entry(target.id)?.takeIf { it.enabled }
-    } else null
+    val entry = instanceEntry(ref)
     val instance = entry?.data as? MaterialInstance
+    if (pass != 0 && ref is MaterialRef.Instance && instance == null) return null
     if (instance != null) {
         val mount = instance.sceneObject?.let { ClientModelMount.ofRoot(it) }
         val imported = mount?.model?.importedMaterials?.get(instance.componentId)
@@ -34,7 +38,7 @@ internal fun Mesh.resolveMaterial(base: PbrMaterial = WHITE_MATERIAL): PbrMateri
         }
     }
 
-    val binding = (this as? ClientMesh)?.materialBinding() ?: MeshMaterialBinding()
+    val binding = (this as? ClientMesh)?.materialBinding(pass) ?: MeshMaterialBinding()
     val clock = if (instance != null) entry.clipClock else owner?.componentSet?.entry(componentId)?.clipClock
     return binding.resolve(base, instance, ref, clock, instance?.sceneObject ?: sceneObject)
 }
@@ -100,9 +104,15 @@ internal fun MaterialSpec.resolve(
         depthWrite = state.depthWrite ?: defaults?.depthWrite ?: (blend == MaterialBlend.OPAQUE),
         alphaCutoff = state.alphaCutoff ?: defaults?.alphaCutoff ?: base.alphaCutoff,
         castShadow = state.castShadow ?: defaults?.castShadow ?: base.castShadow,
+        hasSurface = definition?.hasSurface ?: true,
+        hasVolume = definition?.hasVolume ?: false,
+        hasVertexOffset = definition?.hasVertexOffset() ?: false,
         surface = surface,
         textureOwner = owner?.takeIf { surface.textures.values.any { it is TextureSource.Output } },
-        clipClock = clock?.takeIf { ShaderMaterials.inspect(location)?.inputs?.contains(ShaderInput.TIME) == true },
+        clipClock = clock?.takeIf {
+            ShaderMaterials.inspect(location)?.inputs?.contains(ShaderInput.TIME) == true ||
+                definition?.hasVolume == true && ShaderMaterials.inspectVolume(location)?.inputs?.contains(ShaderInput.TIME) == true
+        },
     )
 }
 
@@ -149,7 +159,7 @@ private fun MaterialSpec.resolveParameters(location: String, imported: PbrMateri
                     else -> values[key] = property.defaults()
                 }
             }
-            ShaderType.BUNDLE, ShaderType.BSDF -> Unit
+            ShaderType.BUNDLE, ShaderType.BSDF, ShaderType.VOLUME -> Unit
         }
     }
     return copy(

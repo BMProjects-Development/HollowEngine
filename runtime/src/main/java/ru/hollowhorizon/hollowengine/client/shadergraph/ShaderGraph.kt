@@ -11,8 +11,9 @@ import ru.hollowhorizon.hollowengine.common.models.Mesh
 /** What a graph shades, which decides its output node and the engine [inputs] it can read. */
 @Serializable
 enum class ShaderTarget(val extension: String, val inputs: Set<ShaderInput>) {
-    /** The surface of a particle, a mesh or a ribbon of an effect. */
-    SURFACE(".material", ShaderInput.entries.toSet() - ShaderInput.postInputs - ShaderInput.NODE_POSITION - ShaderInput.SCREEN_PROJECTION),
+    /** A material. Surface and volume passes have separate input sets. */
+    SURFACE(".material", ShaderInput.entries.toSet() - ShaderInput.postInputs - ShaderInput.volumeOnly -
+        ShaderInput.NODE_POSITION - ShaderInput.SCREEN_PROJECTION),
 
     POST(".post",
         setOf(
@@ -75,6 +76,7 @@ data class ShaderGraphPreview(
     val texture: String = DEFAULT_TEXTURE,
     val scene: String = "",
     val sceneDepth: String = DEFAULT_SCENE_DEPTH,
+    val volume: Boolean = false,
 ) {
     companion object {
         const val DEFAULT_TEXTURE = Mesh.WHITE_TEXTURE
@@ -157,18 +159,37 @@ data class ShaderGraph(
         }
     }
 
-    internal val shadingNode: ShaderGraphNode? by lazy {
-        val sink = nodes.firstOrNull { it.type == ShaderNodeLibrary.MATERIAL_OUTPUT } ?: return@lazy null
+    internal val materialOutput by lazy { nodes.firstOrNull { it.type == ShaderNodeLibrary.MATERIAL_OUTPUT } }
+
+    internal fun sourceOf(destination: ShaderGraphNode, input: String): ShaderGraphLink? {
         val seen = hashSetOf<String>()
-        var link = linkInto(sink.id, "Surface")
+        var link = linkInto(destination.id, input)
         while (link != null && seen.add(link.from)) {
             val source = node(link.from) ?: break
-            if (link.output == "BSDF") return@lazy source
-            if (source.type != ShaderNodeLibrary.REROUTE) break
+            if (source.type != ShaderNodeLibrary.REROUTE) return link
             link = linkInto(source.id, ShaderNodeLibrary.REROUTE_INPUT)
         }
-        null
+        return null
     }
+
+    internal val shadingNode: ShaderGraphNode? by lazy {
+        materialOutput?.let { sourceOf(it, "Surface") }?.takeIf { it.output == "BSDF" }?.let { node(it.from) }
+    }
+
+    internal val volumeNode: ShaderGraphNode? by lazy {
+        materialOutput?.takeUnless { it.hasVolumeExport }?.let { sourceOf(it, "Volume") }
+            ?.takeIf { it.output == "Volume" }?.let { node(it.from) }
+            ?.takeIf { it.type == ShaderNodeLibrary.PRINCIPLED_VOLUME }
+    }
+
+    val hasSurface: Boolean by lazy {
+        target == ShaderTarget.SURFACE && (shadingNode != null || nodes.any { it.type == ShaderNodeLibrary.SURFACE_OUTPUT })
+    }
+    val hasVolume: Boolean get() = target == ShaderTarget.SURFACE && volumeNode != null
+    internal val previewVolume: Boolean get() = hasVolume && (!hasSurface || preview.volume)
+    val volumeMode: VolumeMode get() = volumeNode?.volumeMode ?: VolumeMode.INTERIOR
+    val volumeSelfShadow: Boolean get() = volumeNode?.options?.get("self_shadow") == "true"
+    val volumeThickness: ShaderScalar by lazy { shellThickness() ?: ShaderScalar.Literal(0f) }
 
     val isPrincipled: Boolean get() = shadingNode?.type == ShaderNodeLibrary.PRINCIPLED
 

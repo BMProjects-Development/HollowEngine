@@ -63,20 +63,21 @@ class ShaderPatchPlanner(patches: Collection<ShaderPatch>) {
         val replaceable = linkedSetOf<String>()
         val first = prepare(backend, sources, selections, disabled, null, emptySet(), replaceable)
         yield(first)
-        if (replaceable.isEmpty()) return@sequence
+        if (replaceable.isEmpty() && first.accepted.none { it.isOptional }) return@sequence
 
-        val required = first.accepted.flatMapTo(hashSetOf()) { patch ->
+        val required = first.accepted.filterNot { it.isOptional }.flatMapTo(hashSetOf()) { patch ->
             if (patch.id in replaceable && patch.provides.size > 1) patch.provides - patch.id else patch.provides
         }
         val queue = ArrayDeque<Set<String>>()
         val seen = hashSetOf<Set<String>>()
         val attempted = hashSetOf(first.applied)
         fun enqueue(plan: ShaderPatchPlan, excluded: Set<String>) {
-            for (id in replaceable) {
-                if (id !in plan.applied) continue
+            fun exclude(id: String) {
                 val next = excluded + id
                 if (seen.add(next)) queue.add(next)
             }
+            for (patch in plan.accepted) if (patch.isOptional) exclude(patch.id)
+            for (id in replaceable) if (id in plan.applied) exclude(id)
         }
         enqueue(first, emptySet())
         while (queue.isNotEmpty()) {
@@ -142,7 +143,9 @@ class ShaderPatchPlanner(patches: Collection<ShaderPatch>) {
                 val missing = patch.requires.filter { feature ->
                     feature !in provided && pending.none { feature in it.provides && !patch.conflictsWith(it) }
                 }
-                if (missing.isNotEmpty()) failures[patch.id] = "Unresolved dependencies: ${missing.joinToString()}"
+                if (missing.isNotEmpty() && !patch.isOptional) {
+                    failures[patch.id] = "Unresolved dependencies: ${missing.joinToString()}"
+                }
                 missing.isNotEmpty()
             }
             if (unreachable.isNotEmpty()) {

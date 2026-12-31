@@ -34,10 +34,17 @@ internal class ShaderGraphCatalog(
             ?: lazy { runCatching { ShaderGraphCompiler.compile(graph, lookup = ::read) } }
     }
 
-    val displaced = graphs.filterValues { it.hasVertexOffset() }.keys
+    private val volumes: Map<String, Lazy<Result<ShaderGraphCode>>> = graphs.filterValues { it.hasVolume }.mapValues { (path, graph) ->
+        previous?.volumes?.get(path)?.takeIf { path !in invalidated && it.isInitialized() }
+            ?: lazy { runCatching { ShaderGraphCompiler.compileVolume(graph, lookup = ::read) } }
+    }
+
+    val displaced = graphs.filterValues { it.hasSurface && it.hasVertexOffset() }.keys
+    val volumetric get() = volumes.keys
 
     fun read(path: String) = graphs[canonical(path)]
     fun analysis(path: String) = analyses[canonical(path)]?.value
+    fun volume(path: String) = volumes[canonical(path)]?.value
 
     private val callers = buildMap<String, MutableSet<String>> {
         for ((path, graph) in graphs) {
@@ -77,6 +84,7 @@ object ShaderMaterials {
     internal val programVersion: Any get() = catalog.programVersion
     val graphs get() = catalog.graphs
     internal val displaced get() = catalog.displaced
+    internal val volumetric get() = catalog.volumetric
     private val cache = mutableMapOf<String, Compiled?>()
     private val reported = mutableSetOf<Pair<String, String>>()
     private var builds = 0L
@@ -169,6 +177,7 @@ object ShaderMaterials {
     fun read(location: String): ShaderGraph? = catalog.read(location)
 
     internal fun inspect(location: String): ShaderGraphCode? = catalog.analysis(location)?.getOrNull()
+    internal fun inspectVolume(location: String): ShaderGraphCode? = catalog.volume(location)?.getOrNull()
 
     internal fun supportsUi(location: String): Boolean =
         isGraph(location, ShaderTarget.POST) && inspect(location)?.let {
@@ -209,6 +218,7 @@ object ShaderMaterials {
             warn(location, "Expected $target, got ${entry.graph.target}")
             return null
         }
+        if (target == ShaderTarget.SURFACE && !entry.graph.hasSurface) return null
         if (entry.code.diagnostics.isNotEmpty()) return null
         if (template !in entry.programs) entry.programs[template] = runCatching { build(entry.graph, entry.code) }
             .onFailure { warn(location, it.message ?: "Program creation failed") }.getOrNull()

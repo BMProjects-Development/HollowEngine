@@ -31,11 +31,19 @@ internal object SurfaceImages {
             is ComponentConfig -> when {
                 value.isType<MaterialInstance>() -> (value[MaterialInstance::material.name] as? MaterialSpec)
                     ?.textures?.values?.filterIsInstanceTo(this)
-                value.isType<Mesh>() -> (value[Mesh::material.name] as? MaterialRef)
-                    ?.textureInputs()?.filterIsInstanceTo(this)
+                value.isType<Mesh>() -> {
+                    (value[Mesh::material.name] as? MaterialRef)?.textureInputs()?.filterIsInstanceTo(this)
+                    for (layer in (value[Mesh::layers.name] as? List<*>).orEmpty()) {
+                        (layer as? MaterialRef)?.textureInputs()?.filterIsInstanceTo(this)
+                    }
+                }
                 value.isType<Decal>() -> (value[Decal::material.name] as? MaterialRef)
                     ?.textureInputs()?.filterIsInstanceTo(this)
-                value.isType<SpotLight>() -> (value[SpotLight::projection]?.texture as? TextureSource.Output)?.let(::add)
+                value.isType<LightSource>() -> {
+                    val medium = value[LightSource::volume.name] as? LightMedium
+                    medium?.material?.textureInputs()?.filterIsInstanceTo(this)
+                    if (value.isType<SpotLight>()) (value[SpotLight::projection]?.texture as? TextureSource.Output)?.let(::add)
+                }
                 value.isType<UiImage>() -> value[UiImage::provider]?.let(::add)
                 value.isType<UiFilter>() -> {
                     (value["effect"] as? UiFilterEffect.Shader)?.let { addAll(it.providers.values) }

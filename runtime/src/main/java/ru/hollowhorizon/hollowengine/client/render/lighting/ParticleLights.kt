@@ -48,6 +48,7 @@ internal fun SceneLightCollector.collectParticleLights(scene: Scene, space: Scen
                     base.transformDirection(direction.set(-matrix.m20(), -matrix.m21(), -matrix.m22()))
                 } else null
                 val window = if (projection == null || uv.isFullUvWindow) null else uv
+                if (light.volume.enabled && axis != null) base.transformDirection(up.set(matrix.m10(), matrix.m11(), matrix.m12()))
                 if (projection != null) {
                     if (window != null && (!window.isFinite || window.z() == 0f || window.w() == 0f)) return@forEach
                     if (lens == null) lens = ProjectorLens.resolve(path.owner, projection, window)

@@ -146,18 +146,25 @@ class ShaderEmitContext internal constructor(
     val outputType: ShaderType,
     val vertex: Boolean,
     val glslVersion: Int,
+    val volume: Boolean,
     private val inputCode: (String) -> String,
     private val outputVariables: (String) -> String,
     private val kind: ShaderNodeType,
+    private val useLibrary: (ShaderLibrary) -> Unit,
     private val engine: (ShaderInput) -> String,
 ) {
     /** A host input with any conversion required by the active shader context. */
     fun read(input: ShaderInput): String = engine(input)
 
-    /** Vertex shaders have no implicit UV derivatives. */
+    /** Vertex shaders and volume ray marches have no valid implicit UV derivatives. */
     fun sample2D(texture: String, uv: String): String {
         val sample = ShaderGlslVersions.textureFunction(glslVersion)
-        return if (vertex) "${sample}Lod($texture, $uv, 0.0)" else "$sample($texture, $uv)"
+        if (vertex) return "${sample}Lod($texture, $uv, 0.0)"
+        if (volume) {
+            useLibrary(ShaderLibrary.VOLUME_SAMPLE)
+            return "sg_volume_sample($texture, $uv, ${ShaderInput.GENERATED_STEP.glsl})"
+        }
+        return "$sample($texture, $uv)"
     }
 
     /** The GLSL of this input. */

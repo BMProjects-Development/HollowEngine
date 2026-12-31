@@ -73,7 +73,7 @@ internal class ShadowMeshes(level: ClientLevel, private val eye: Vector3dc, part
         val particles = scene.vfxEffects?.emitters?.any { it.meshBranches.isNotEmpty() && it.particles.count > 0 } == true
         if (!particles && scene.activeBindings(Mesh::class).isEmpty()) return
         val bounds = when {
-            particles || scene.hasDisplacedMeshes() -> null
+            particles || scene.meshExtent(includeVolumes = false) == MeshExtent.DISPLACED -> null
             host != null -> RenderManager.shadowBounds(host)
             else -> {
                 val transform = TrsTransformF().setCompositionOf(Vec3f.ZERO, space.rotation, space.scale)

@@ -263,6 +263,7 @@ $category-output: #CF5E54;
 .gn-pin.gn-type-color { border-color: #F5A2A8; }
 .gn-pin.gn-type-bundle { border-color: #64C3C2; border-radius: 2px; }
 .gn-pin.gn-type-bsdf { border-color: #80D487; border-radius: 2px; }
+.gn-pin.gn-type-volume { border-color: #9EAEFF; border-radius: 2px; }
 .gn-pin.gn-extend-pin {
     border: 1.5px #9AE5E1;
     background: #27504F;
@@ -278,6 +279,7 @@ $category-output: #CF5E54;
 .gn-pin.connected.gn-type-color { background: #F5A2A8; }
 .gn-pin.connected.gn-type-bundle { background: #64C3C2; }
 .gn-pin.connected.gn-type-bsdf { background: #80D487; }
+.gn-pin.connected.gn-type-volume { background: #9EAEFF; }
 
 .gn-pin.gn-type-texture {
     border-radius: 2px;
@@ -338,6 +340,7 @@ $category-output: #CF5E54;
 .graph-node.gn-reroute.gn-type-color { background: #F5A2A8; }
 .graph-node.gn-reroute.gn-type-bundle { background: #64C3C2; border-radius: 2px; }
 .graph-node.gn-reroute.gn-type-bsdf { background: #80D487; border-radius: 2px; }
+.graph-node.gn-reroute.gn-type-volume { background: #9EAEFF; border-radius: 2px; }
 
 .graph-node.gn-group-card .gn-node-title {
     foreground: $white;

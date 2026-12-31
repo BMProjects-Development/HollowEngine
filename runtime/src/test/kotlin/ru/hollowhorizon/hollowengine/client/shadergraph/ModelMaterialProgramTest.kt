@@ -1,5 +1,6 @@
 package ru.hollowhorizon.hollowengine.client.shadergraph
 
+import com.mojang.blaze3d.preprocessor.GlslPreprocessor
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -14,6 +15,8 @@ import ru.hollowhorizon.hollowengine.common.utils.Color
 import ru.hollowhorizon.hollowengine.client.render.shaderpatch.*
 import ru.hollowhorizon.hollowengine.client.render.shaderpatch.ShaderInput as PatchInput
 import ru.hollowhorizon.hollowengine.client.render.shaderpatch.ast.GlslStage
+import ru.hollowhorizon.hollowengine.client.render.shaderpatch.ast.ShaderPreprocessor
+import ru.hollowhorizon.hollowengine.client.render.shaderpatch.ast.blockStatements
 import ru.hollowhorizon.hollowengine.common.models.DEFAULT_MODEL_MATERIAL
 
 class ModelMaterialProgramTest {
@@ -90,11 +93,93 @@ class ModelMaterialProgramTest {
 
     private fun hostSources(): ShaderSources {
         val base = GLTF_ENTITY.substringAfter(':')
-        fun stage(ext: String) = resource("shaders/core/$base.$ext").lineSequence()
-            .filterNot { it.startsWith("#moj_import") }.joinToString("\n")
+        val imports = object : GlslPreprocessor() {
+            override fun applyImport(relative: Boolean, path: String): String {
+                if (relative) return resource("shaders/core/$path")
+                return checkNotNull(javaClass.getResourceAsStream("/assets/minecraft/shaders/include/$path"))
+                    .bufferedReader().use { it.readText() }
+            }
+        }
+        fun stage(ext: String) = ShaderPreprocessor.expand(imports.process(resource("shaders/core/$base.$ext")).joinToString(""))
         val vertex = StageKey(GLTF_ENTITY, ShaderStage.VERTEX)
         val fragment = StageKey(GLTF_ENTITY, ShaderStage.FRAGMENT)
         return ShaderSources(mapOf(vertex to stage("vsh"), fragment to stage("fsh")))
+    }
+
+    @Test
+    fun `projection and material helpers precede their callers after Minecraft expands shader imports`() {
+        val raw = hostSources()
+        val parent = ShaderPatchPlanner(listOf(vanillaLighting)).plan(ShaderBackend.VANILLA, raw)
+        val host = checkNotNull(ShaderPatches.pipeline(
+            ShaderBackend.VANILLA, raw.overlay(parent.changes), parents = mapOf(GLTF_ENTITY to parent)
+        ).materials)
+        val graph = ShaderNodeLibrary.defaultPbr()
+            .withNode(ShaderGraphNode("volume", ShaderNodeLibrary.PRINCIPLED_VOLUME))
+            .withNode(ShaderGraphNode("wave", ShaderNodeLibrary.EXPRESSION, options = mapOf(
+                "expression" to "0.1 * sin(time * 2)", "type" to "float",
+            )))
+            .withNode(ShaderGraphNode("move", "hollowengine:normal/offset"))
+            .withLink("wave", "Out", "move", "Amount")
+            .withLink("move", "Offset", "output", SurfaceOutputs.VERTEX_OFFSET)
+            .withLink("volume", "Volume", "output", "Volume")
+        val path = "test:materials/pulse.material"
+        val plan = checkNotNull(host.plan(path, graph))
+        assertTrue(plan.rejected.isEmpty(), plan.rejected.toString())
+        val variants = plan.groups.flatMap { it.values }.associateBy { it.name }
+        for (instanced in listOf(false, true)) for (pass in listOf(ModelPass.OPAQUE, ModelPass.SHADOW)) {
+            val variant = variants.getValue(pass.variant(path, instanced))
+            for (stage in listOf(ShaderStage.VERTEX, ShaderStage.FRAGMENT)) {
+                val source = variant.plan.changes.getValue(StageKey(GLTF_ENTITY, stage))
+                val projection = source.indexOf("uniform mat4 ProjMat")
+                val direction = source.indexOf("vec3 he_ViewDirection")
+                val evaluator = source.indexOf(if (stage == ShaderStage.VERTEX) "vec3 he_MaterialOffset" else "HeSurface he_EvaluateMaterial")
+                val main = source.indexOf("void main")
+                assertTrue(projection in 0 until direction && direction < evaluator && evaluator < main, "${variant.name} $stage")
+                if (stage == ShaderStage.VERTEX) {
+                    assertTrue(source.indexOf("vec4 minecraft_mix_light") in 0 until projection)
+                    assertTrue(source.indexOf("uniform float sg_time") in 0 until evaluator)
+                }
+            }
+        }
+    }
+
+    @Test
+    fun `normal offsets and alpha coverage use the same camera transform as the vertex`() {
+        val raw = hostSources()
+        val parent = ShaderPatchPlanner(listOf(vanillaLighting)).plan(ShaderBackend.VANILLA, raw)
+        val host = checkNotNull(ShaderPatches.pipeline(
+            ShaderBackend.VANILLA, raw.overlay(parent.changes), parents = mapOf(GLTF_ENTITY to parent)
+        ).materials)
+        for (surface in listOf(ShaderNodeLibrary.defaultPbr(), ShaderNodeLibrary.defaultSurface())) {
+            val shader = checkNotNull(surface.shadingNode).id
+            val graph = surface
+                .withNode(ShaderGraphNode("move", "hollowengine:normal/offset"))
+                .withNode(ShaderGraphNode("mask", "hollowengine:normal/lambert"))
+                .withLink("move", "Offset", "output", SurfaceOutputs.VERTEX_OFFSET)
+                .withLink("mask", "Light", shader, SurfaceOutputs.ALPHA)
+            val path = "test:materials/$shader.material"
+            val plan = checkNotNull(host.plan(path, graph))
+            assertTrue(plan.rejected.isEmpty(), plan.rejected.toString())
+            val variants = plan.groups.flatMap { it.values }.associateBy { it.name }
+            for (instanced in listOf(false, true)) for (pass in listOf(ModelPass.OPAQUE, ModelPass.SHADOW)) {
+                val changes = variants.getValue(pass.variant(path, instanced)).plan.changes
+                val vertex = GlslStage.parse(changes.getValue(StageKey(GLTF_ENTITY, ShaderStage.VERTEX)))
+                val main = vertex.function("main")
+                val matrix = if (instanced) "he_ObjectToView" else "ModelViewMat"
+                assertTrue(main.localInitializers("viewPosition").single().references(matrix).isNotEmpty())
+                val normal = main.call("he_MaterialViewNormal", 2)
+                assertEquals(listOf(matrix, "Normal"), normal.arguments.map { it.referenceName })
+                val transform = vertex.function("he_MaterialViewNormal")
+                assertTrue(transform.call("transpose", 1).arguments.single().isCall("inverse", 1))
+                val offset = main.call("he_MaterialOffset", 6)
+                val prior = offset.blockStatements.takeWhile { !it.contains(offset) }
+                assertTrue(prior.any { it.contains(normal) })
+                assertEquals("he_MaterialNormal", offset.arguments[3].referenceName)
+                val fragment = GlslStage.parse(changes.getValue(StageKey(GLTF_ENTITY, ShaderStage.FRAGMENT)))
+                val evaluate = fragment.function("main").call("he_EvaluateMaterial", 7)
+                assertEquals(1, evaluate.arguments[4].references("he_MaterialNormal").size)
+            }
+        }
     }
 
     @Test

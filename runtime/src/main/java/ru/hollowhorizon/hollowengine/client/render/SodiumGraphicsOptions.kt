@@ -17,6 +17,7 @@ import ru.hollowhorizon.hollowengine.client.ui.ide.reserveIdeLauncherCorner
 import ru.hollowhorizon.hollowengine.client.ui.render.UiSvgRasterizer
 import ru.hollowhorizon.hollowengine.common.config.HollowEngineConfig
 import ru.hollowhorizon.hollowengine.common.config.LocalShadowQuality
+import ru.hollowhorizon.hollowengine.common.config.VolumeQuality
 import ru.hollowhorizon.hollowengine.common.config.ScreenReflectionQuality
 import ru.hollowhorizon.hollowengine.common.utils.rl
 import kotlin.reflect.KMutableProperty0
@@ -29,6 +30,7 @@ internal object SodiumGraphicsOptions : SodiumGraphicsBridge {
         reserveIdeLauncherCorner(VideoSettingsScreen::class.java)
         val page = builder.createOptionPage().setName(Component.translatable(PAGE))
         page.addOption(builder.quality("shadows", LocalShadowQuality.DEFAULT, HollowEngineConfig::localShadowQuality))
+        page.addOption(builder.quality("volumes", VolumeQuality.DEFAULT, HollowEngineConfig::volumeQuality))
         page.addOption(builder.quality("reflections", ScreenReflectionQuality.DEFAULT, HollowEngineConfig::screenSpaceReflections))
         val logo = LogoIcon.rl
         Minecraft.getInstance().textureManager.register(logo, LogoTexture(logo))

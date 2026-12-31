@@ -5,6 +5,7 @@ import kotlinx.serialization.Serializable
 import ru.hollowhorizon.hollowengine.api.Registerable
 import ru.hollowhorizon.hollowengine.api.SchemaType
 import ru.hollowhorizon.hollowengine.api.Syncable
+import ru.hollowhorizon.hollowengine.common.animation.ClipTimed
 import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorCategory
 import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorDefault
 import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorDescription
@@ -14,6 +15,9 @@ import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorNotAnimated
 import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorRange
 import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorWidget
 import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorWidgets
+import ru.hollowhorizon.hollowengine.common.models.MaterialRef
+import ru.hollowhorizon.hollowengine.common.models.MaterialSpec
+import ru.hollowhorizon.hollowengine.common.models.textureInputs
 import ru.hollowhorizon.hollowengine.common.textures.TextureConsumer
 import ru.hollowhorizon.hollowengine.common.textures.TextureSource
 import ru.hollowhorizon.hollowengine.common.utils.Color
@@ -27,12 +31,15 @@ sealed class LightSource(
     var color: Color,
     @EditorRange(min = 0.0) var intensity: Float,
     @EditorRange(min = 0.0) var range: Float?,
-) : Component() {
+) : Component(), TextureConsumer, ClipTimed {
     @EditorNotAnimated
     @EditorWidget(EditorWidgets.LIGHT_RANGE)
     var autoRange: Boolean = range == null
 
     abstract var shadows: LightShadows
+    abstract var volume: LightMedium
+
+    override fun textureInputs() = volume.material.textureInputs()
 
     val effectiveRange: Float
         get() {
@@ -56,6 +63,18 @@ sealed class LightSource(
     }
 }
 
+internal const val MEDIUM_LANG = "hollowengine.gui.light_volume"
+const val DEFAULT_BEAM_MATERIAL = "hollowengine:materials/light_beam.material"
+
+/** A beam scatters only its owner's light. A shared medium also attenuates the scene. */
+@Serializable
+@SchemaType
+data class LightMedium(
+    @EditorName("$MEDIUM_LANG.enabled") val enabled: Boolean = false,
+    @EditorName("$MEDIUM_LANG.shared") val shared: Boolean = false,
+    @EditorName("$MEDIUM_LANG.material") val material: MaterialRef = MaterialRef.Inline(MaterialSpec(DEFAULT_BEAM_MATERIAL)),
+)
+
 @Registerable
 @Syncable
 @SerialName("hollowengine:point_light")
@@ -67,6 +86,8 @@ class PointLight(
     range: Float? = null,
     @EditorName(LIGHT_SHADOWS_LANG) @EditorWidget(EditorWidgets.LIGHT_SHADOWS)
     override var shadows: LightShadows = LightShadows(),
+    @EditorName(MEDIUM_LANG) @EditorWidget(EditorWidgets.LIGHT_MEDIUM)
+    override var volume: LightMedium = LightMedium(),
 ) : LightSource(color, intensity, range)
 
 private const val PROJECTION_LANG = "hollowengine.component.hollowengine.spot_light.projection"
@@ -111,6 +132,8 @@ class SpotLight(
     @EditorName(PROJECTION_LANG)
     @EditorDescription("$PROJECTION_LANG.hint")
     var projection: LightProjection? = null,
-) : LightSource(color, intensity, range), TextureConsumer {
-    override fun textureInputs() = listOfNotNull(projection?.texture)
+    @EditorName(MEDIUM_LANG) @EditorWidget(EditorWidgets.LIGHT_MEDIUM)
+    override var volume: LightMedium = LightMedium(),
+) : LightSource(color, intensity, range) {
+    override fun textureInputs() = super.textureInputs() + listOfNotNull(projection?.texture)
 }

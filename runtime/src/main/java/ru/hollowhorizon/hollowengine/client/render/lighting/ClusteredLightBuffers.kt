@@ -11,6 +11,7 @@ import ru.hollowhorizon.hollowengine.client.render.cluster.ClusterGrid
 import ru.hollowhorizon.hollowengine.client.render.decals.DecalRecords
 import ru.hollowhorizon.hollowengine.client.render.decals.ProjectionAtlas
 import ru.hollowhorizon.hollowengine.client.render.lighting.shadow.ShadowSet
+import ru.hollowhorizon.hollowengine.client.render.volumetric.VolumeRenderer
 
 enum class ClusterDebug(internal val mode: Int) { OFF(0), DENSITY(1), COVERAGE(2), CELLS(3) }
 
@@ -28,6 +29,7 @@ data class ClusterStatistics(
 /** One view owns the two backing textures. Programs own only their assigned texture units. */
 internal class ClusteredLightBuffers : AutoCloseable {
     val shadows = ShadowSet()
+    val volumes = VolumeRenderer()
     val atlas = ProjectionAtlas()
     private val arrays = ArrayTextureBindings()
     val decals = DecalRecords()
@@ -55,6 +57,7 @@ internal class ClusteredLightBuffers : AutoCloseable {
     fun nested(): ClusteredLightBuffers = child ?: ClusteredLightBuffers().also { child = it }
 
     fun begin(frame: SceneLightFrame) {
+        volumes.begin()
         frameLights = frame.lights
         statistics = ClusterStatistics(frame.revision, frame.lights.size, collectNanos = frame.collectionNanos, atlasBytes = atlas.bytes)
     }
@@ -88,28 +91,32 @@ internal class ClusteredLightBuffers : AutoCloseable {
         }
     }
 
+    fun prepare(frame: SceneLightFrame?, limit: Int) {
+        val current = frame?.revision ?: 0L
+        if (revision != current) {
+            val visible = frame?.lights?.size ?: 0
+            val ordered = records.order(frame?.lights.orEmpty(), limit)
+            count = ordered.size
+            if (visible > count && !overflow) {
+                HollowEngine.LOGGER.warn("Light buffer hardware limit reached. Displaying {} of {} lights", count, visible)
+            }
+            overflow = visible > count
+            atlas.begin()
+            decals.clear()
+            if (frame != null && (count > 0 || frame.decals.isNotEmpty())) {
+                storage.touch()
+                upload(frame, limit, ordered)
+            } else {
+                records.clear()
+                if (!lights.ready) initializeEmpty()
+            }
+            revision = current
+        }
+    }
+
     fun bind(frame: SceneLightFrame?, lightUnit: Int, clusterUnit: Int, shadowUnit: Int, atlasUnit: Int, limit: Int) {
         try {
-            val current = frame?.revision ?: 0L
-            if (revision != current) {
-                val visible = frame?.lights?.size ?: 0
-                val ordered = records.order(frame?.lights.orEmpty(), limit)
-                count = ordered.size
-                if (visible > count && !overflow) {
-                    HollowEngine.LOGGER.warn("Light buffer hardware limit reached. Displaying {} of {} lights", count, visible)
-                }
-                overflow = visible > count
-                atlas.begin()
-                decals.clear()
-                if (frame != null && (count > 0 || frame.decals.isNotEmpty())) {
-                    storage.touch()
-                    upload(frame, limit, ordered)
-                } else {
-                    records.clear()
-                    if (!lights.ready) initializeEmpty()
-                }
-                revision = current
-            }
+            prepare(frame, limit)
             activate(lightUnit)
             lights.bind()
             activate(clusterUnit)
@@ -171,6 +178,7 @@ internal class ClusteredLightBuffers : AutoCloseable {
     override fun close() {
         storage.forget()
         restore()
+        volumes.close()
         atlas.close()
         shadows.close()
         child?.close()

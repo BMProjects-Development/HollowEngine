@@ -1,13 +1,13 @@
 package ru.hollowhorizon.hollowengine.client.render.shaderpatch
 
 import com.mojang.blaze3d.platform.GlStateManager
-import net.minecraft.Util
 import org.joml.Vector2f
 import org.joml.Vector3f
 import org.joml.Vector4f
 import org.lwjgl.opengl.GL
 import org.lwjgl.opengl.GL33.*
 import org.lwjgl.system.MemoryStack
+import ru.hollowhorizon.hollowengine.client.handlers.TickHandler
 import ru.hollowhorizon.hollowengine.client.models.internal.ModelTexture
 import ru.hollowhorizon.hollowengine.client.models.internal.PbrMaterial
 import ru.hollowhorizon.hollowengine.client.shadergraph.ModelProperties
@@ -101,7 +101,7 @@ internal class MaterialBindings(private val bindTexture: ((Int, Int) -> Unit)? =
 
     fun properties(code: ShaderGraphCode) {
         if (GraphInput.TIME in code.inputs) uniform<Float>(GraphInput.TIME.glsl) { location, m ->
-            glUniform1f(location, m.clipTime ?: (Util.getMillis() % 86_400_000L) / 1000f)
+            glUniform1f(location, m.clipTime ?: TickHandler.renderSeconds)
         }
         for (property in code.properties) {
             val name = propertyUniform(property.name)

@@ -61,6 +61,7 @@ object ShaderGraphTemplates {
     fun surface(
         code: ShaderGraphCode, template: ShaderGraphTemplate, properties: List<ShaderGraphProperty> = code.properties,
     ): ShaderGraphSources {
+        require(code.shading != null && code.shading != ShaderNodeLibrary.PRINCIPLED_VOLUME) { "Expected a material surface" }
         val vertexSource = requireNotNull(template.vertexSource) { "${template.name} has no vertex stage" }
         val vertex = buildString {
             appendLine(code.vertex.text)
@@ -100,6 +101,7 @@ object ShaderGraphTemplates {
         "//#preview" to code.statements.text + "\n" + code.selection,
         extraUniforms = previewValues(code),
         module = code.shading?.module?.invoke().orEmpty(),
+        afterLibraries = code.volume?.let { it + "\n" + shaderSource(ROOT + "preview_volume.glsl") }.orEmpty(),
     )
 
     /** The vertex stage of the preview program of a graph: the offsets of the previews that move the mesh. */
@@ -135,6 +137,7 @@ object ShaderGraphTemplates {
         body: Pair<String, String>,
         extraUniforms: String = "",
         module: String = "",
+        afterLibraries: String = "",
     ): String = source
         .replace(
             "//#uniforms",
@@ -142,6 +145,6 @@ object ShaderGraphTemplates {
                 .filter { it.isNotEmpty() }
                 .joinToString("\n"),
         )
-        .replace("//#functions", module + "\n" + libraries.joinToString("\n") { it.code.trimIndent() })
+        .replace("//#functions", module + "\n" + libraries.joinToString("\n") { it.code.trimIndent() } + "\n" + afterLibraries)
         .replace(body.first, body.second.prependIndent("    "))
 }

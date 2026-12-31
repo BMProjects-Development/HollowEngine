@@ -75,7 +75,7 @@ internal class ShaderGraphPreviews(private val report: (ShaderDiagnostic?) -> Un
         val graph = frame.graph
         val preview = graph.preview
         val screen = graph.target == ShaderTarget.POST
-        val timed = ShaderInput.TIME in compiled.inputs
+        val timed = ShaderInput.TIME in compiled.inputs || ShaderInput.AGE in compiled.inputs
         if (changed) {
             (targets.keys - frame.visible).forEach { targets.remove(it)?.destroyBuffers() }
             val turning = !screen && preview.rotate && preview.mesh != ShaderPreviewMesh.QUAD &&

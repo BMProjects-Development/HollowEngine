@@ -9,6 +9,7 @@ import ru.hollowhorizon.hollowengine.client.models.internal.Primitive
 import ru.hollowhorizon.hollowengine.client.models.internal.SkinPose
 import ru.hollowhorizon.hollowengine.client.models.internal.rendering.MeshInstanceStream
 import ru.hollowhorizon.hollowengine.client.models.internal.rendering.StaticInstance
+import ru.hollowhorizon.hollowengine.common.models.MaterialInstance
 import ru.hollowhorizon.hollowengine.common.models.MaterialRef
 import ru.hollowhorizon.hollowengine.common.models.Mesh
 import ru.hollowhorizon.hollowengine.common.models.MeshSource
@@ -44,8 +45,28 @@ class MeshSurface(
     private var cachedImage: ResourceLocation? = null
 
     private val mesh: Mesh? get() = meshId?.let { owner.component(it) as? Mesh }
+    internal val geometry get() = mesh?.geometry
+    internal val layerCount: Int get() = materialSource?.layerCount ?: mesh?.layers?.size ?: 0
     internal val externalMaterial: Boolean get() =
         (mesh?.material as? MaterialRef.Instance)?.target?.node?.isExternal == true
+
+    internal fun materialAt(pass: Int): PbrMaterial? {
+        if (pass == 0) return material
+        if (materialSource != null) return materialSource.materialAt(pass)
+        val source = mesh ?: return null
+        val layer = source.layers.getOrNull(pass - 1) ?: return null
+        return source.resolvePass(defaultMaterial, layer, pass)
+    }
+
+    private data class LocalPass(val surface: MeshSurface, val pass: Int)
+
+    /** Only explicit instance references combine different primitives into one volume. */
+    internal fun volumeGroup(pass: Int): Any {
+        if (materialSource != null) return materialSource.volumeGroup(pass)
+        val source = mesh ?: return LocalPass(this, pass)
+        val ref = if (pass == 0) source.material else source.layers[pass - 1]
+        return source.instanceEntry(ref)?.data as? MaterialInstance ?: LocalPass(this, pass)
+    }
 
     val material: PbrMaterial
         get() {
