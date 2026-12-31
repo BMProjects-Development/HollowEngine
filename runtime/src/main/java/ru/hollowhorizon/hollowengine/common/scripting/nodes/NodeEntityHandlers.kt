@@ -17,19 +17,15 @@ import ru.hollowhorizon.hollowengine.common.events.entity.player.PlayerInteractE
  */
 context(entity: LivingEntity, script: NodeScript)
 fun onInteract(block: suspend (PlayerInteractEvent.EntityInteract) -> Unit) {
-    PlayerInteractEvent.EntityInteract.subscribe(script) { event ->
-        if (event.target === entity && event.hand == InteractionHand.MAIN_HAND && !event.player.level().isClientSide) {
-            script.launch { block(event) }
-        }
-    }
+    script.events.create(PlayerInteractEvent.EntityInteract, filter = {
+        it.target === entity && it.hand == InteractionHand.MAIN_HAND && !it.player.level().isClientSide
+    }) { block(it) }
 }
 
 /** Fires when the bound entity takes damage. */
 context(entity: LivingEntity, script: NodeScript)
 fun onHurt(block: suspend (EntityEvent.Hurt) -> Unit) {
-    EntityEvent.Hurt.subscribe(script) { event ->
-        if (event.entity === entity) script.launch { block(event) }
-    }
+    script.events.create(EntityEvent.Hurt, filter = { it.entity === entity }) { block(it) }
 }
 
 /**
@@ -38,10 +34,10 @@ fun onHurt(block: suspend (EntityEvent.Hurt) -> Unit) {
  */
 context(entity: LivingEntity, script: NodeScript)
 fun onColliderHit(vararg colliders: String, block: suspend (EntityEvent.Hurt, ColliderHit) -> Unit) {
-    EntityEvent.Hurt.subscribe(script) { event ->
+    script.events.subscribe(EntityEvent.Hurt) { event ->
         val hit = event.source.colliderHit ?: return@subscribe
         if (event.entity === entity && (colliders.isEmpty() || hit.collider in colliders)) {
-            script.launch { block(event, hit) }
+            launch { block(event, hit) }
         }
     }
 }
@@ -52,12 +48,12 @@ fun onColliderHit(vararg colliders: String, block: suspend (EntityEvent.Hurt, Co
  */
 context(entity: LivingEntity, script: NodeScript)
 fun onColliderInteract(vararg colliders: String, block: suspend (PlayerInteractEvent.EntityInteract, ColliderHit) -> Unit) {
-    PlayerInteractEvent.EntityInteract.subscribe(script) { event ->
+    script.events.subscribe(PlayerInteractEvent.EntityInteract) { event ->
         val hit = event.collider ?: return@subscribe
         if (event.target === entity && event.hand == InteractionHand.MAIN_HAND && !event.player.level().isClientSide &&
             (colliders.isEmpty() || hit.collider in colliders)
         ) {
-            script.launch { block(event, hit) }
+            launch { block(event, hit) }
         }
     }
 }
@@ -88,17 +84,13 @@ private fun onColliderTouch(
     vararg phases: ColliderTouchPhase,
     block: suspend (ColliderTouchEvent) -> Unit,
 ) {
-    ColliderTouchEvent.subscribe(script) { event ->
-        if (event.entity === entity && event.phase in phases && (colliders.isEmpty() || event.collider in colliders)) {
-            script.launch { block(event) }
-        }
-    }
+    script.events.create(ColliderTouchEvent, filter = {
+        it.entity === entity && it.phase in phases && (colliders.isEmpty() || it.collider in colliders)
+    }) { block(it) }
 }
 
 /** Fires when the bound entity dies. */
 context(entity: LivingEntity, script: NodeScript)
 fun onDie(block: suspend (LivingEntityDeathEvent) -> Unit) {
-    LivingEntityDeathEvent.subscribe(script) { event ->
-        if (event.entity === entity) script.launch { block(event) }
-    }
+    script.events.create(LivingEntityDeathEvent, filter = { it.entity === entity }) { block(it) }
 }

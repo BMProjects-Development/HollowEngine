@@ -11,7 +11,6 @@ val engineScriptFiles = fileTree(engineScriptsDirectory) { include("**/*.kts") }
 if (!engineScriptFiles.isEmpty) evaluationDependsOn(":addons:compiler")
 
 val kotlinVersion = rootProject.property("kotlinVersion") as String
-val modVersion = property("modVersion") as String
 val sourceSets = extensions.getByType<SourceSetContainer>()
 
 /**
@@ -20,6 +19,8 @@ val sourceSets = extensions.getByType<SourceSetContainer>()
  */
 fun registerEngineScriptCompilation(): TaskProvider<JavaExec> {
     val outputDirectory = layout.buildDirectory.dir("hollowengine/scripts/named")
+    val scripts = engineScriptsDirectory
+    val fingerprint = property("modVersion") as String
     val compilerProject = rootProject.project(":addons:compiler")
     val toolClasspath = configurations.maybeCreate("hollowengineScriptCompiler").apply {
         isCanBeResolved = true
@@ -50,13 +51,14 @@ fun registerEngineScriptCompilation(): TaskProvider<JavaExec> {
         )
         workingDir = layout.buildDirectory.dir("hollowengine/precompiler").get().asFile
         inputs.files(engineScriptFiles).withPathSensitivity(PathSensitivity.RELATIVE)
+        inputs.property("fingerprint", fingerprint)
         outputs.dir(outputDirectory)
         argumentProviders.add(CommandLineArgumentProvider {
             listOf(
-                "--scripts", engineScriptsDirectory.absolutePath,
+                "--scripts", scripts.absolutePath,
                 "--output", outputDirectory.get().asFile.absolutePath,
                 "--namespace", "hollowengine",
-                "--fingerprint", modVersion,
+                "--fingerprint", fingerprint,
                 "--identity", "neoforge/official/production",
                 "--remap", "false",
                 "--mappings", "",
@@ -70,11 +72,13 @@ fun registerEngineScriptCompilation(): TaskProvider<JavaExec> {
 
 val generateEngineScriptIndex = tasks.register("generateEngineScriptIndex") {
     val outputDirectory = layout.buildDirectory.dir("hollowengine/script-index")
-    inputs.files(engineScriptFiles).withPathSensitivity(PathSensitivity.RELATIVE)
+    val scripts = engineScriptsDirectory.toPath()
+    val sources = engineScriptFiles
+    inputs.files(sources).withPathSensitivity(PathSensitivity.RELATIVE)
     outputs.dir(outputDirectory)
     doLast {
-        val index = engineScriptFiles.files
-            .map { engineScriptsDirectory.toPath().relativize(it.toPath()).toString().replace('\\', '/') }
+        val index = sources.files
+            .map { scripts.relativize(it.toPath()).toString().replace('\\', '/') }
             .sorted()
         val target = outputDirectory.get().asFile.resolve("META-INF/hollowengine/scripts.index")
         target.parentFile.mkdirs()

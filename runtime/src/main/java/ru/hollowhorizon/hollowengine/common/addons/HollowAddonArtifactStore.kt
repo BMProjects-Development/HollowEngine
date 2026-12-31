@@ -133,10 +133,11 @@ internal class HollowAddonArtifactStore(
             "Embedded addon '${descriptor.id}' belongs to '${descriptor.hostModId}', not '$modId'"
         }
         val entrypoint = requireNotNull(descriptor.entrypoint) { "Embedded addon '${descriptor.id}' has no entrypoint" }
-        JarFile(sourceFile, false).use { jar ->
+        val hasAssets = JarFile(sourceFile, false).use { jar ->
             require(jar.getJarEntry(entrypoint.replace('.', '/') + ".class") != null) {
                 "Entrypoint $entrypoint is absent from the installed mod jar ${sourceFile.name}"
             }
+            jar.entries().asSequence().any { !it.isDirectory && it.name.startsWith(HollowAddonLayout.ASSETS_PREFIX) }
         }
         val file = sourceFile.canonicalFile
         return HollowAddonCandidate(
@@ -153,7 +154,7 @@ internal class HollowAddonArtifactStore(
             requiresBootstrapLibraries = false,
             hasStartupScripts = false,
             hasMixinScripts = false,
-            hasAssets = false,
+            hasAssets = hasAssets,
             hasData = false,
             embeddedModId = modId,
         )

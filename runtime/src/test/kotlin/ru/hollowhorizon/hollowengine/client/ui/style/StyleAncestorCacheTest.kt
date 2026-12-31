@@ -2,6 +2,7 @@ package ru.hollowhorizon.hollowengine.client.ui.style
 
 import org.junit.jupiter.api.Test
 import ru.hollowhorizon.hollowengine.client.ui.*
+import ru.hollowhorizon.hollowengine.common.utils.Color
 import kotlin.test.assertEquals
 
 class StyleAncestorCacheTest {
@@ -46,6 +47,6 @@ class StyleAncestorCacheTest {
         button.tags += "loud"
         resolver.resolve(button, animate = false)
 
-        assertEquals(UiColor.White, icon.resolvedSnapshot.tint)
+        assertEquals(Color.WHITE, icon.resolvedSnapshot.tint)
     }
 }

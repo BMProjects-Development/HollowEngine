@@ -170,10 +170,15 @@ object StoryActions {
     @Suppress("UNCHECKED_CAST")
     internal suspend fun resume(entry: JournalEntry): Any? {
         val replay = replay(entry) ?: throw StoryException("Story '${entry.run}' cannot finish '${entry.action}'")
-        val perform = (replay.scope as? ActionScope<Any?>)?.perform
+        val scope = replay.scope as? ActionScope<Any?>
+            ?: throw StoryException("Story '${entry.run}' cannot finish '${entry.action}': it performs nothing")
+        val perform = scope.perform
             ?: throw StoryException("Story '${entry.run}' cannot finish '${entry.action}': it performs nothing")
         val value = try {
-            withContext(ActiveAction(entry.seq)) { perform() }
+            when (val recovery = scope.reconcile?.invoke()) {
+                is ActionRecovery.Completed<*> -> recovery.result
+                ActionRecovery.Repeat, null -> withContext(ActiveAction(entry.seq)) { perform() }
+            }
         } catch (cancelled: CancellationException) {
             throw unloaded(replay.call)?.takeIf { currentCoroutineContext().isActive } ?: cancelled
         }

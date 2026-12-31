@@ -2,7 +2,18 @@ package ru.hollowhorizon.hollowengine.common.models
 
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import net.minecraft.nbt.NbtIo
+import ru.hollowhorizon.hollowengine.api.schema.SchemaCopyable
+import ru.hollowhorizon.hollowengine.api.SchemaType
+import ru.hollowhorizon.hollowengine.common.attachments.editor.*
+import ru.hollowhorizon.hollowengine.common.utils.nbt.NBTFormat
+import ru.hollowhorizon.hollowengine.common.utils.nbt.save
+import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
+import java.io.DataInputStream
 import java.util.*
+
+private const val LAYER_LANG = "hollowengine.component.hollowengine.animator.layer"
 
 /**
  * Everything a model animates with: a stack of layers, blended in priority order.
@@ -26,7 +37,7 @@ fun graphKey(layerId: String, stateId: String): String = "$layerId/$stateId"
  * One entry of an [Animator]'s stack.
  */
 @Serializable
-abstract class AnimatorLayerSpec {
+abstract class AnimatorLayerSpec : SchemaCopyable {
     abstract val id: String
     abstract val weight: AnimationExpression
     abstract val priority: Int
@@ -56,22 +67,45 @@ abstract class AnimatorLayerSpec {
 
 @Serializable
 @SerialName("hollowengine:animator/clip")
+@EditorName("$LAYER_LANG.clip")
+@SchemaType
 data class ClipAnimationLayerSpec(
+    @EditorName("$LAYER_LANG.id")
     override val id: String = newAnimationLayerId("clip"),
+    @EditorName("$LAYER_LANG.animation")
+    @EditorAsset("anim")
     val animation: String,
+    @EditorName("$LAYER_LANG.play_mode")
     val playMode: AnimationPlayMode = AnimationPlayMode.Once,
+    @EditorName("$LAYER_LANG.speed")
     val speed: AnimationExpression = AnimationExpression.ONE,
+    @EditorName("$LAYER_LANG.weight")
     override val weight: AnimationExpression = AnimationExpression.ONE,
+    @EditorName("$LAYER_LANG.priority")
     override val priority: Int = 0,
+    @EditorName("$LAYER_LANG.blend_mode")
     override val blendMode: LayerBlendMode = LayerBlendMode.Override,
+    @EditorName("$LAYER_LANG.mask")
     override val mask: BoneMask = BoneMask.full(),
+    @EditorName("$LAYER_LANG.fade_in")
     override val fadeIn: Float = 0f,
+    @EditorName("$LAYER_LANG.fade_out")
     override val fadeOut: Float = 0f,
+    @EditorName("$LAYER_LANG.reference_pose")
+    @EditorAsset("anim")
     val referencePose: String? = null,
+    @EditorName("$LAYER_LANG.remove_on_end")
     val removeOnEnd: Boolean = playMode == AnimationPlayMode.Once,
+    @EditorHidden
     val removeAtGameTime: Long? = null,
+    @EditorHidden
     val stopAtGameTime: Long? = null,
+    @EditorHidden
     val startGameTime: Long? = null,
+    @EditorHidden
+    val anchorGameTime: Long? = null,
+    @EditorHidden
+    val anchorTime: Float = 0f,
 ) : AnimatorLayerSpec() {
     override fun withCommon(
         id: String,
@@ -91,16 +125,28 @@ data class ClipAnimationLayerSpec(
 
 @Serializable
 @SerialName("hollowengine:animator/controller")
+@EditorName("$LAYER_LANG.controller")
+@SchemaType
 data class AnimationControllerLayerSpec(
+    @EditorName("$LAYER_LANG.id")
     override val id: String = newAnimationLayerId("controller"),
+    @EditorName("$LAYER_LANG.states")
     val states: List<AnimationControllerStateSpec> = emptyList(),
+    @EditorName("$LAYER_LANG.transitions")
     val transitions: List<AnimationControllerTransitionSpec> = emptyList(),
+    @EditorName("$LAYER_LANG.entry_state")
     val entryState: String? = states.firstOrNull()?.id,
+    @EditorName("$LAYER_LANG.weight")
     override val weight: AnimationExpression = AnimationExpression.ONE,
+    @EditorName("$LAYER_LANG.priority")
     override val priority: Int = 0,
+    @EditorName("$LAYER_LANG.blend_mode")
     override val blendMode: LayerBlendMode = LayerBlendMode.Override,
+    @EditorName("$LAYER_LANG.mask")
     override val mask: BoneMask = BoneMask.full(),
+    @EditorName("$LAYER_LANG.fade_in")
     override val fadeIn: Float = 0f,
+    @EditorName("$LAYER_LANG.fade_out")
     override val fadeOut: Float = 0f,
 ) : AnimatorLayerSpec() {
     override fun withCommon(
@@ -126,48 +172,11 @@ data class AnimationControllerLayerSpec(
     }
 }
 
-@Serializable
-@SerialName("hollowengine:animator/procedural")
-data class ProceduralLayerSpec(
-    override val id: String = newAnimationLayerId("procedural"),
-    val transforms: List<ProceduralBoneTransformSpec> = emptyList(),
-    override val weight: AnimationExpression = AnimationExpression.ONE,
-    override val priority: Int = 0,
-    override val blendMode: LayerBlendMode = LayerBlendMode.Additive,
-    override val mask: BoneMask = BoneMask.full(),
-    override val fadeIn: Float = 0f,
-    override val fadeOut: Float = 0f,
-) : AnimatorLayerSpec() {
-    override fun withCommon(
-        id: String,
-        weight: AnimationExpression,
-        priority: Int,
-        blendMode: LayerBlendMode,
-        mask: BoneMask,
-        fadeIn: Float,
-        fadeOut: Float,
-    ) = copy(
-        id = id, weight = weight, priority = priority, blendMode = blendMode,
-        mask = mask, fadeIn = fadeIn, fadeOut = fadeOut,
-    )
-
-    override fun expressions() = buildList {
-        add(weight)
-        transforms.forEach { transform ->
-            listOfNotNull(transform.translation, transform.rotation, transform.scale).forEach {
-                add(it.x)
-                add(it.y)
-                add(it.z)
-            }
-        }
-    }
-}
-
 /**
  * One of the controller's states: what the model does while in this state.
  */
 @Serializable
-abstract class AnimationControllerStateSpec {
+abstract class AnimationControllerStateSpec : SchemaCopyable {
     abstract val id: String
 
     /** The same state under another name. */
@@ -187,6 +196,7 @@ fun Animator.runsOnServer(): Boolean =
 /** Plays one clip for as long as the controller stays in the state. */
 @Serializable
 @SerialName("hollowengine:animator/state/clip")
+@SchemaType
 data class ClipStateSpec(
     override val id: String,
     val animation: String,
@@ -199,6 +209,7 @@ data class ClipStateSpec(
 }
 
 @Serializable
+@SchemaType
 data class AnimationControllerTransitionSpec(
     val from: String = ANY_STATE,
     val to: String,
@@ -209,17 +220,24 @@ data class AnimationControllerTransitionSpec(
 )
 
 @Serializable
-data class ProceduralBoneTransformSpec(
-    val bone: String,
-    val translation: AnimationVectorExpression? = null,
-    val rotation: AnimationVectorExpression? = null,
-    val scale: AnimationVectorExpression? = null,
-)
-
-@Serializable
+@SchemaType
 data class BoneMask(
+    @EditorName("$LAYER_LANG.mask.includes")
+    @EditorBone
     val includes: Set<String> = emptySet(),
+    @EditorName("$LAYER_LANG.mask.excludes")
+    @EditorBone
     val excludes: Set<String> = emptySet(),
+    @EditorName("$LAYER_LANG.mask.scene")
+    val includeScene: Boolean = true,
+    @EditorName("$LAYER_LANG.mask.scene_x")
+    val sceneX: Boolean = true,
+    @EditorName("$LAYER_LANG.mask.scene_y")
+    val sceneY: Boolean = true,
+    @EditorName("$LAYER_LANG.mask.scene_z")
+    val sceneZ: Boolean = true,
+    @EditorName("$LAYER_LANG.mask.scene_rotation")
+    val sceneRotation: Boolean = true,
 ) {
     companion object {
         fun full() = BoneMask(emptySet(), emptySet())
@@ -235,6 +253,8 @@ data class BoneMask(
 }
 
 @Serializable
+@EditorWidget(EditorWidgets.ANIMATION_EXPRESSION)
+@SchemaType
 data class AnimationExpression(
     val source: String = "0",
 ) {
@@ -246,30 +266,37 @@ data class AnimationExpression(
     }
 }
 
-@Serializable
-data class AnimationVectorExpression(
-    val x: AnimationExpression = AnimationExpression.ZERO,
-    val y: AnimationExpression = AnimationExpression.ZERO,
-    val z: AnimationExpression = AnimationExpression.ZERO,
-) {
-    companion object {
-        val ZERO = AnimationVectorExpression()
-        val ONE = AnimationVectorExpression(AnimationExpression.ONE, AnimationExpression.ONE, AnimationExpression.ONE)
-    }
-}
-
 enum class LayerBlendMode {
+    @EditorName("$LAYER_LANG.blend_mode.additive")
     Additive,
+    @EditorName("$LAYER_LANG.blend_mode.override")
     Override,
 }
 
 enum class AnimationPlayMode {
+    @EditorName("$LAYER_LANG.play_mode.once")
     Once,
+    @EditorName("$LAYER_LANG.play_mode.loop")
     Loop,
+    @EditorName("$LAYER_LANG.play_mode.clamp_forever")
     ClampForever,
+    @EditorName("$LAYER_LANG.play_mode.ping_pong")
     PingPong,
 }
 
 const val ANY_STATE = "__any__"
 
 fun newAnimationLayerId(prefix: String): String = "$prefix:${UUID.randomUUID()}"
+
+/** Shared binary NBT serialization for `.animator` assets. */
+object AnimatorNbt {
+    fun read(bytes: ByteArray): Animator {
+        val tag = DataInputStream(ByteArrayInputStream(bytes)).use { NbtIo.read(it) }
+        return NBTFormat.deserialize(Animator.serializer(), tag)
+    }
+
+    fun write(animator: Animator): ByteArray {
+        val tag = NBTFormat.serialize(Animator.serializer(), animator)
+        return ByteArrayOutputStream().also { tag.save(it) }.toByteArray()
+    }
+}

@@ -4,11 +4,11 @@ import org.junit.jupiter.api.Test
 import ru.hollowhorizon.hollowengine.client.ui.*
 import ru.hollowhorizon.hollowengine.client.ui.layout.UiRect
 import ru.hollowhorizon.hollowengine.client.ui.style.UiBackfaceVisibility
-import ru.hollowhorizon.hollowengine.client.ui.style.UiFilterChain
 import ru.hollowhorizon.hollowengine.client.ui.style.UiImageFit
 import ru.hollowhorizon.hollowengine.client.ui.style.UiShadow
 import ru.hollowhorizon.hollowengine.client.ui.text.UiGlyphAtlasPage
 import ru.hollowhorizon.hollowengine.client.ui.text.UiGlyphSampling
+import ru.hollowhorizon.hollowengine.common.utils.Color
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
@@ -18,7 +18,7 @@ class UiAnalyticRectBatchTest {
     fun `rounded fill and uniform border use one analytic quad`() {
         val batch = UiAnalyticRectBatch()
         val command = command(
-            border = UiBorder(width = UiInsets.all(2.px), color = UiColor.White, radius = 12f),
+            border = UiBorder(width = UiInsets.all(2.px), color = Color.WHITE, radius = 12f),
         )
 
         assertTrue(batch.canAppend(command))
@@ -32,7 +32,7 @@ class UiAnalyticRectBatchTest {
     fun `each record carries its clip rectangle`() {
         val batch = UiAnalyticRectBatch()
         val command = command(
-            border = UiBorder(width = UiInsets.all(2.px), color = UiColor.White, radius = 12f),
+            border = UiBorder(width = UiInsets.all(2.px), color = Color.WHITE, radius = 12f),
         )
         val clip = UiShaderClip(4f, 8f, 40f, 30f)
         batch.append(command, UiMatrix4.identity(), clip)
@@ -51,7 +51,7 @@ class UiAnalyticRectBatchTest {
     fun `an instance encodes the row-major transform then the local quad bounds`() {
         val batch = UiAnalyticRectBatch()
         batch.append(
-            command(border = UiBorder(width = UiInsets.all(2.px), color = UiColor.White, radius = 12f)),
+            command(border = UiBorder(width = UiInsets.all(2.px), color = Color.WHITE, radius = 12f)),
             UiMatrix4.identity(),
             UiShaderClip.None,
         )
@@ -75,7 +75,7 @@ class UiAnalyticRectBatchTest {
             UiMatrix4.identity(),
             10f, 20f, 30f, 40f,          // local bounds
             0.1f, 0.2f, 0.3f, 0.4f,       // uv rect
-            UiColor(0.5f, 0.6f, 0.7f, 0.8f),
+            Color(0.5f, 0.6f, 0.7f, 0.8f),
             clip,
             page(texture = 42),
         )
@@ -151,7 +151,7 @@ class UiAnalyticRectBatchTest {
     fun `a span background joins the glyph batch instead of interrupting it`() {
         val batch = UiAnalyticRectBatch()
         appendGlyph(batch, page(texture = 1))
-        batch.appendSolidRect(UiMatrix4.identity(), 40f, 12f, 2f, UiColor.White, UiShaderClip.None)
+        batch.appendSolidRect(UiMatrix4.identity(), 40f, 12f, 2f, Color.WHITE, UiShaderClip.None)
         appendGlyph(batch, page(texture = 1))
 
         assertEquals(3, batch.instanceCount, "background and glyphs go out together")
@@ -162,7 +162,7 @@ class UiAnalyticRectBatchTest {
         UiMatrix4.identity(),
         0f, 0f, 8f, 8f,
         0f, 0f, 1f, 1f,
-        UiColor.White,
+        Color.WHITE,
         UiShaderClip.None,
         page,
     )
@@ -179,7 +179,7 @@ class UiAnalyticRectBatchTest {
         val command = command(
             border = UiBorder(
                 width = UiInsets(1.px, 2.px, 1.px, 2.px),
-                color = UiColor.White,
+                color = Color.WHITE,
                 radius = 8f,
             ),
         )
@@ -225,13 +225,12 @@ class UiAnalyticRectBatchTest {
             shadows = emptyList(),
             opacity = 0.8f,
             transform = UiMatrix4.identity(),
-            filter = UiFilterChain.Empty,
             backfaceVisibility = UiBackfaceVisibility.VISIBLE,
         )
 
         val batch = UiAnalyticRectBatch()
         batch.appendShadow(
-            command, UiShadow(blur = 6f, spread = 2f, color = UiColor.Black), command.transform, UiShaderClip.None,
+            command, UiShadow(blur = 6f, spread = 2f, color = Color.BLACK), command.transform, UiShaderClip.None,
         )
 
         assertEquals(1, batch.instanceCount)
@@ -248,13 +247,12 @@ class UiAnalyticRectBatchTest {
             shadows = emptyList(),
             opacity = 1f,
             transform = UiMatrix4.identity(),
-            filter = UiFilterChain.Empty,
             backfaceVisibility = UiBackfaceVisibility.VISIBLE,
             borderWidth = 1f,
         )
 
         val batch = UiAnalyticRectBatch()
-        val shadow = UiShadow(offset = UiVec3(0f, 1f, 0f), blur = 3f, spread = 2f, color = UiColor.White, inset = true)
+        val shadow = UiShadow(offset = UiVec3(0f, 1f, 0f), blur = 3f, spread = 2f, color = Color.WHITE, inset = true)
         batch.appendShadow(command, shadow, command.transform, UiShaderClip.None)
 
         val instance = FloatArray(batch.instanceFloatCount)
@@ -270,7 +268,7 @@ class UiAnalyticRectBatchTest {
     }
 
     private fun command(
-        paint: UiResolvedPaint = UiResolvedPaint.Color(UiColor(0.2f, 0.4f, 0.8f, 1f)),
+        paint: UiResolvedPaint = UiResolvedPaint.Color(Color(0.2f, 0.4f, 0.8f, 1f)),
         border: UiBorder = UiBorder(),
     ) = DrawBoxCommand(
         node = BoxNode(),
@@ -279,12 +277,11 @@ class UiAnalyticRectBatchTest {
         border = border,
         shadows = emptyList(),
         opacity = 1f,
-        tint = UiColor.White,
+        tint = Color.WHITE,
         transform = UiMatrix4.identity(),
         renderToFramebuffer = false,
         fit = UiImageFit.STRETCH,
         slice = UiInsets.Zero,
-        filter = UiFilterChain.Empty,
         backfaceVisibility = UiBackfaceVisibility.VISIBLE,
     )
 }

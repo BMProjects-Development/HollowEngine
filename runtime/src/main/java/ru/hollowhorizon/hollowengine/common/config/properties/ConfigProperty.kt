@@ -23,9 +23,9 @@ class ConfigProperty<T>(
     private val validator: ((T) -> Boolean)? = null,
     private val valueSerializer: KSerializer<T>? = null,
 ) : ReadWriteProperty<Any?, T> {
+    // The file watcher and UI publish settings to the render thread and delayed saver.
+    @Volatile
     private var _value: T = initialValue
-    private var cachedElement: TomlElement? = null
-    private var isCacheValid = false
 
     var name: String? = null
     var comment: String? = null
@@ -62,7 +62,6 @@ class ConfigProperty<T>(
         }
 
         _value = value
-        isCacheValid = false
         onChange()
     }
 
@@ -81,17 +80,11 @@ class ConfigProperty<T>(
         return true
     }
 
-    fun serialize(): TomlElement? {
-        if (!isCacheValid) {
-            try {
-                cachedElement = toml.encodeToTomlElement(serializer, _value)
-                isCacheValid = true
-            } catch (e: Exception) {
-                HollowEngine.LOGGER.error("Serialization failed for property: $name", e)
-                return null
-            }
-        }
-        return cachedElement
+    fun serialize(): TomlElement? = try {
+        toml.encodeToTomlElement(serializer, _value)
+    } catch (e: Exception) {
+        HollowEngine.LOGGER.error("Serialization failed for property: $name", e)
+        null
     }
 
     fun deserialize(element: TomlElement): Boolean {
@@ -116,7 +109,6 @@ class ConfigProperty<T>(
             if (reloadableValue == null) {
                 _value = decoded
             }
-            isCacheValid = false
             return true
         } catch (e: Exception) {
             HollowEngine.LOGGER.warn("Deserialization failed for property '{}': {}. Value unchanged.", name, e.message)

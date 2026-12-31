@@ -13,6 +13,7 @@ import ru.hollowhorizon.hollowengine.client.ui.text.UiTextFonts
 import ru.hollowhorizon.hollowengine.client.ui.text.UiTextLayout
 import ru.hollowhorizon.hollowengine.client.ui.text.UiTextLayouter
 import ru.hollowhorizon.hollowengine.client.ui.text.caretPosition
+import ru.hollowhorizon.hollowengine.common.utils.Color
 import kotlin.math.ceil
 import kotlin.math.min
 import kotlin.math.roundToInt
@@ -46,10 +47,10 @@ internal class DiagnosticUnderline(fontSize: Float, fontFamily: String?) {
     val middle: Float = UiTextFonts.resolve(fontFamily).underlineY(fontSize)
 }
 
-internal fun UiTextDiagnosticSeverity.diagnosticUnderlineColor(): UiColor = when (this) {
-    UiTextDiagnosticSeverity.ERROR -> UiColor(1f, 0.33f, 0.33f, 0.9f)
-    UiTextDiagnosticSeverity.WARNING -> UiColor(1f, 0.72f, 0.26f, 0.88f)
-    UiTextDiagnosticSeverity.INFO -> UiColor(0.38f, 0.66f, 1f, 0.84f)
+internal fun UiTextDiagnosticSeverity.diagnosticUnderlineColor(): Color = when (this) {
+    UiTextDiagnosticSeverity.ERROR -> Color(1f, 0.33f, 0.33f, 0.9f)
+    UiTextDiagnosticSeverity.WARNING -> Color(1f, 0.72f, 0.26f, 0.88f)
+    UiTextDiagnosticSeverity.INFO -> Color(0.38f, 0.66f, 1f, 0.84f)
 }
 
 internal fun bucketDiagnosticsByLine(

@@ -51,6 +51,22 @@ class EventSideTests {
         assertEquals(1, heard)
     }
 
+    @Test
+    fun `register returns an idempotent closeable subscription`() {
+        val handler = EventHandler<PlainEvent>()
+        var heard = 0
+        val subscription = handler.register { heard++ }
+
+        handler.post(PlainEvent())
+        assertEquals(1, heard)
+
+        subscription.close()
+        subscription.close()
+        handler.post(PlainEvent())
+        assertEquals(1, heard)
+        assertEquals(false, handler.hasListeners)
+    }
+
     class PlainEvent : Event {
         companion object : EventHandler<PlainEvent>()
     }

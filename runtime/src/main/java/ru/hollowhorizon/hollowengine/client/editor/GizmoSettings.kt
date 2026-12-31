@@ -3,6 +3,7 @@ package ru.hollowhorizon.hollowengine.client.editor
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import ru.hollowhorizon.hollowengine.client.ui.ChangeSignal
 import ru.hollowhorizon.hollowengine.common.config.HollowEngineConfig
 
 enum class GizmoEditMode {
@@ -29,6 +30,9 @@ object GizmoSettings {
     private var modesValue by mutableStateOf(setOf(GizmoEditMode.TRANSLATE))
     private var orientationValue by mutableStateOf(GizmoOrientation.GLOBAL)
 
+    internal val changes = ChangeSignal()
+    val revision: Int get() = changes.version
+
     var modes: Set<GizmoEditMode>
         get() {
             load()
@@ -39,6 +43,7 @@ object GizmoSettings {
             if (modesValue == value) return
             modesValue = value
             HollowEngineConfig.gizmoModes = GizmoEditMode.entries.filter(value::contains).joinToString(",") { it.name }
+            changes.markChanged()
         }
 
     var orientation: GizmoOrientation
@@ -51,6 +56,7 @@ object GizmoSettings {
             if (orientationValue == value) return
             orientationValue = value
             HollowEngineConfig.gizmoOrientation = value.name
+            changes.markChanged()
         }
 
     fun toggle(mode: GizmoEditMode) {

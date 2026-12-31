@@ -3,7 +3,9 @@ package ru.hollowhorizon.hollowengine.client.ui.style
 import org.junit.jupiter.api.Test
 import ru.hollowhorizon.hollowengine.client.ui.BoxNode
 import ru.hollowhorizon.hollowengine.client.ui.Modifier
+import ru.hollowhorizon.hollowengine.client.ui.flattenModifiers
 import ru.hollowhorizon.hollowengine.client.ui.style
+import ru.hollowhorizon.hollowengine.client.ui.toStylePatch
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 
@@ -37,6 +39,27 @@ class HssVariablesTest {
     fun `a variable is written into the value, variables inside variables included`() {
         val sheet = compile("${'$'}fade: ${'$'}inner; ${'$'}inner: 0.4; .a { opacity: ${'$'}fade; }")
         assertEquals(0.4f, opacityOf(sheet, "a"))
+    }
+
+    @Test
+    fun `a variable can supply a whole filter chain to multiple rules and transitions`() {
+        val sheet = compile(
+            """
+            ${'$'}radius: 6px;
+            ${'$'}glass: blur(${'$'}radius) grayscale(0.25);
+            .shop-panel { backdrop-filter: ${'$'}glass; }
+            .product-card { backdrop-filter: ${'$'}glass; }
+            ${'$'}muted: grayscale(0.8) blur(2px);
+            .portrait { filter: ${'$'}muted; transition: filter 200ms ease-out; }
+            .portrait:hover { filter: grayscale(0) blur(0px); }
+            """.trimIndent()
+        )
+        val styles = sheet.rules.map { it.patch.modifiers().flattenModifiers().toStylePatch().resolve() }
+        val glass = styles[0].backdropFilter
+        assertEquals(listOf(UiFilterEffect.Blur(6f), UiFilterEffect.Grayscale(0.25f)), glass.effects)
+        assertEquals(glass, styles[1].backdropFilter)
+        val halfway = styles[2].filter.interpolate(styles[3].filter, 0.5f)
+        assertEquals(listOf(UiFilterEffect.Grayscale(0.4f), UiFilterEffect.Blur(1f)), halfway.effects)
     }
 
     @Test

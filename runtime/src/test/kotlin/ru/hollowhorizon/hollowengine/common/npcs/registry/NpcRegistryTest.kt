@@ -16,6 +16,7 @@ import kotlin.io.path.writeText
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertTrue
 
 class NpcRegistryTest {
     @TempDir
@@ -23,6 +24,44 @@ class NpcRegistryTest {
 
     private val file: Path get() = directory.resolve("npcs.dat")
     private val uuid = UUID.randomUUID()
+
+    @Test
+    fun movingAnInstanceUpdatesTheChunkIndexWithoutReplacingItsData() {
+        val registry = load()
+        val start = record()
+        val moved = start.copy(position = Vec3(-37.0, 83.0, 21.0))
+        registry.put(start, entity(42))
+        registry.putMetadata(moved)
+        assertTrue(registry.inChunk(OVERWORLD, start.chunk).isEmpty())
+        assertEquals(moved, registry.inChunk(OVERWORLD, moved.chunk).single())
+        assertEquals(entity(42), registry.entityNbt(uuid))
+        registry.close()
+    }
+
+    @Test
+    fun `an unsupported scene survives a registry rewrite`() {
+        val original = record()
+        val raw = CompoundTag().apply {
+            put("HollowEngine", CompoundTag().apply {
+                put("scene", CompoundTag().apply { putString("base", "legacy") })
+            })
+        }
+        NpcRegistry(file).apply {
+            put(original, raw)
+            close()
+        }
+        NpcRegistry(file).apply {
+            load()
+            assertEquals(original, get(uuid))
+            put(original.copy(uuid = UUID.randomUUID(), id = "test:other"), CompoundTag())
+            close()
+        }
+        NpcRegistry(file).apply {
+            load()
+            assertEquals(original, get(requireNotNull(original.id)))
+            assertEquals(raw, entityNbt(uuid))
+        }
+    }
 
     @Test
     fun `a write that failed is retried by the next flush`() {

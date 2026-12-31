@@ -2,6 +2,7 @@ package ru.hollowhorizon.hollowengine.addons.physics.ragdoll
 
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import ru.hollowhorizon.hollowengine.api.SchemaType
 import ru.hollowhorizon.hollowengine.common.models.AnimationControllerStateSpec
 import ru.hollowhorizon.hollowengine.common.models.AnimatorStateType
 
@@ -10,6 +11,7 @@ import ru.hollowhorizon.hollowengine.common.models.AnimatorStateType
  */
 @Serializable
 @SerialName(RagdollStateSpec.TYPE_ID)
+@SchemaType
 data class RagdollStateSpec(
     override val id: String = "ragdoll",
     /** Simulates only this bone and whatever is attached to it. Null starts from layer's mask. */
@@ -77,6 +79,7 @@ enum class RagdollSimulation {
  * What one bone does differently from the rest of the ragdoll.
  */
 @Serializable
+@SchemaType
 data class RagdollBoneSpec(
     val simulated: Boolean = true,
     val radius: Float? = null,

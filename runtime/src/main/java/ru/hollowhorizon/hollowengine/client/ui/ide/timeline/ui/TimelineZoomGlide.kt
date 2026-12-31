@@ -37,7 +37,9 @@ internal class TimelineZoomGlide {
             if (abs(ln(target / zoom)) < SettledRatio) target else zoom * (target / zoom).pow(min(1f, step * GlideRate))
         if (next == target) target = 0f
         controller.pixelsPerSecond = next
-        scroll.jumpTo(x = controller.timeX(time, next) - anchor)
+        val width = scroll.viewport.width.takeIf { it > 0f } ?: (anchor * 2f)
+        val range = controller.timelineContentWidth(width) - width
+        scroll.jumpTo(x = (controller.timeX(time, next) - anchor).coerceIn(0f, range))
         return true
     }
 

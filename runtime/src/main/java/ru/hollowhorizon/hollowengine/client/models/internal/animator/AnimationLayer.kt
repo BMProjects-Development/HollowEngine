@@ -1,50 +1,350 @@
 package ru.hollowhorizon.hollowengine.client.models.internal.animator
 
-import ru.hollowhorizon.hollowengine.client.models.internal.animations.AnimationClip
+import kotlin.math.abs
 import ru.hollowhorizon.hollowengine.client.models.bedrock.MolangDefaults
-import ru.hollowhorizon.hollowengine.client.models.internal.v2.RuntimeNode
-import ru.hollowhorizon.hollowengine.client.models.internal.v2.walk
+import ru.hollowhorizon.hollowengine.client.models.internal.NodeDefinition
+import ru.hollowhorizon.hollowengine.client.models.internal.animations.AnimationClip
+import ru.hollowhorizon.hollowengine.client.models.internal.animations.AuthoredAnimationClip
+import ru.hollowhorizon.hollowengine.client.models.internal.v2.ClientMesh
+import ru.hollowhorizon.hollowengine.client.models.internal.v2.resetMeshMorphWeights
+import ru.hollowhorizon.hollowengine.common.animation.AnimationNla
+import ru.hollowhorizon.hollowengine.common.animation.ModelAnimations
 import ru.hollowhorizon.hollowengine.common.models.*
+import ru.hollowhorizon.hollowengine.common.scene.*
+import ru.hollowhorizon.hollowengine.common.scene.pose.poseEngineOrNull
 import ru.hollowhorizon.hollowengine.common.utils.math.QuatF
+import ru.hollowhorizon.hollowengine.common.utils.math.TrsTransformF
 import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
 import ru.hollowhorizon.hollowengine.common.utils.math.deg
+import java.util.*
 import ru.hollowhorizon.hollowengine.client.models.internal.animator.AnimatorExpressionEvaluator as evaluator
 
-class PoseTarget(
-    val nodesByIndex: Map<Int, RuntimeNode>,
+class PoseTarget private constructor(
+    val poseNodesByIndex: Map<Int, SceneObject>,
     val animations: Map<String, AnimationClip>,
-    val aliases: Map<String, String> = emptyMap(),
-    val rig: ModelRig = ModelRig.EMPTY,
-    val molangDefaults: MolangDefaults = MolangDefaults.EMPTY,
+    val molangDefaults: MolangDefaults,
+    val root: SceneObject?,
+    private val state: State,
+    private val modelId: String? = ModelAnimations.owner(root),
 ) {
-    private val masks = HashMap<BoneMask, Set<Int>>()
+    constructor(
+        poseNodesByIndex: Map<Int, SceneObject>,
+        animations: Map<String, AnimationClip> = emptyMap(),
+        molangDefaults: MolangDefaults = MolangDefaults.EMPTY,
+        root: SceneObject? = null,
+    ) : this(poseNodesByIndex, animations, molangDefaults, root, State())
 
-    private val nodesByName: Map<String, RuntimeNode> by lazy {
-        buildMap {
-            nodesByIndex.values.forEach { node ->
-                putIfAbsent(node.name, node)
-                putIfAbsent(node.definition.path, node)
-            }
-            aliases.forEach { (alias, name) -> this[name]?.let { putIfAbsent(alias, it) } }
+    private class State {
+        val animated = BitSet()
+        val initial = IdentityHashMap<SceneObject, TrsTransformF>()
+        val morphs = HashMap<Int, MorphState>()
+    }
+
+    init {
+        require(poseNodesByIndex.all { (index, node) -> node.modelSource == null || index == node.poseIndex }) {
+            "Model pose node indices must match their map keys"
         }
     }
 
-    fun node(name: String): RuntimeNode? = nodesByName[name]
+    private class MorphState(val base: FloatArray, val current: FloatArray = base.copyOf())
+
+    private val masks = HashMap<BoneMask, Set<Int>>()
+    private val animatedNodes = state.animated
+    private val initialPoses = state.initial
+    private val fallbackMorphs = state.morphs
+    private var sceneView: PoseTarget? = null
+
+    /** Scene clips may address the model holder itself. Rig and physics indices remain bone-only. */
+    internal fun includingRoot(): PoseTarget {
+        val holder = root ?: return this
+        if (nodeIndex(holder) != null) return this
+        sceneView?.let { return it }
+        val index = maxOf(-1, poseNodesByIndex.keys.maxOrNull() ?: -1) + 1
+        return PoseTarget(poseNodesByIndex + (index to holder), animations, molangDefaults, holder, state, modelId)
+            .also { sceneView = it }
+    }
+
+    private val animatedTarget get() = sceneView ?: this
+    private val authoredClipCache = HashMap<String, AuthoredAnimationClip>()
+    private val scopedTargets = IdentityHashMap<SceneObject, PoseTarget>()
+
+    /**
+     * Returns a view of this [PoseTarget] rooted at [subRoot], preserving the outer integer node indices
+     * while scoping relative path and name lookups to [subRoot]'s subtree.
+     */
+    fun scopedTo(subRoot: SceneObject): PoseTarget {
+        if (subRoot === root) return this
+        if (!subRoot.isRemoved && !subRoot.scene.isClosed) {
+            subRoot.scene.poseEngineOrNull?.modelOf(subRoot)?.prepareInstance()?.let { subInstance ->
+                return subInstance.poseTarget()
+            }
+        }
+        return scopedTargets.getOrPut(subRoot) {
+            val subset = LinkedHashMap<Int, SceneObject>()
+            for ((index, node) in poseNodesByIndex) {
+                if (isInsideSubtree(node, subRoot)) subset[index] = node
+            }
+            PoseTarget(
+                poseNodesByIndex = subset,
+                animations = animations,
+                molangDefaults = molangDefaults,
+                root = subRoot,
+                state = State(),
+                modelId = modelId,
+            )
+        }
+    }
+
+    private fun isInsideSubtree(node: SceneObject, ancestor: SceneObject): Boolean {
+        var cursor: SceneObject? = node
+        while (cursor != null) {
+            if (cursor === ancestor) return true
+            cursor = cursor.physicalParent
+        }
+        return false
+    }
+
+    fun isNodeAnimated(index: Int): Boolean = index >= 0 && animatedNodes.get(index)
+
+    internal fun animatedRestPose(node: SceneObject): TrsTransformF? {
+        val index = animatedTarget.nodeIndex(node) ?: return null
+        return if (isNodeAnimated(index)) restTransformOf(node) else null
+    }
+
+    internal fun collectRestPoses(into: MutableMap<SceneObject, TrsTransformF>) {
+        var index = animatedNodes.nextSetBit(0)
+        while (index >= 0) {
+            val node = animatedTarget.poseNodesByIndex[index]
+            if (node != null && !node.isRemoved) into[node] = restTransformOf(node)
+            index = animatedNodes.nextSetBit(index + 1)
+        }
+    }
+
+    internal fun markNodeAnimated(index: Int) {
+        if (index >= 0) animatedNodes.set(index)
+    }
+
+    fun acceptsPose(node: SceneObject): Boolean =
+        if (node.modelSource != null) node.acceptsPose else isEnabledInHierarchy(node)
+
+    private fun isEnabledInHierarchy(node: SceneObject): Boolean {
+        if (node.isRemoved || node.scene.isClosed) return false
+        var cursor: SceneObject? = node
+        while (cursor != null) {
+            if (!cursor.enabled || cursor.isRemoved) return false
+            cursor = cursor.physicalParent
+        }
+        return true
+    }
+
+    internal fun forgetRestPose(node: SceneObject) {
+        initialPoses.remove(node)
+    }
+
+    fun restTransformOf(node: SceneObject): TrsTransformF =
+        node.modelRestPose() ?: initialPoses.getOrPut(node) { TrsTransformF().set(SceneConstraintSolver.unconstrainedPose(node)) }
+
+    /** Resolves a clip by local model name, virtual `model#clip` reference, or authored `.anim` asset id. */
+    fun resolveAnimation(id: String, client: Boolean = true): AnimationClip? =
+        ModelAnimations.resolve(id, modelId, client, animations) { path, asset ->
+            authoredClipCache[path]?.takeIf { it.asset === asset }
+                ?: AuthoredAnimationClip(path, asset).also { authoredClipCache[path] = it }
+        }
+
+    fun morphWeights(nodeIndex: Int): FloatArray {
+        val node = poseNodesByIndex[nodeIndex] ?: return EMPTY_MORPH_WEIGHTS
+        for (value in node.components.values) {
+            val surface = (value as? ClientMesh)?.surface() ?: continue
+            return surface.morphWeights
+        }
+        return fallbackMorphState(nodeIndex, node)?.current ?: EMPTY_MORPH_WEIGHTS
+    }
+
+    internal fun applyMorphWeights(
+        nodeIndex: Int,
+        sampled: FloatArray,
+        reference: FloatArray?,
+        blendMode: LayerBlendMode,
+        weight: Float,
+    ) {
+        val node = poseNodesByIndex[nodeIndex] ?: return
+        var appliedToSurface = false
+        for (value in node.components.values) {
+            val surface = (value as? ClientMesh)?.surface() ?: continue
+            blendWeights(
+                current = surface.morphWeights,
+                sampled = sampled,
+                reference = reference ?: surface.baseMorphWeights,
+                blendMode = blendMode,
+                weight = weight,
+            )
+            appliedToSurface = true
+        }
+        if (!appliedToSurface) {
+            val state = fallbackMorphState(nodeIndex, node) ?: return
+            blendWeights(
+                current = state.current,
+                sampled = sampled,
+                reference = reference ?: state.base,
+                blendMode = blendMode,
+                weight = weight,
+            )
+        }
+    }
+
+    internal var hierarchyChanged = false
+
+    /** Hierarchy edits may renumber plain nodes while their transforms still contain the last sample. */
+    internal fun inheritPose(previous: PoseTarget?) {
+        if (previous == null || previous.root !== root || previous.animatedNodes.isEmpty) return
+        val destination = if (previous.sceneView != null) includingRoot() else this
+        for ((oldIndex, node) in previous.animatedTarget.poseNodesByIndex) {
+            if (!previous.isNodeAnimated(oldIndex) || node.isRemoved) continue
+            val index = destination.nodeIndex(node) ?: continue
+            markNodeAnimated(index)
+            previous.initialPoses[node]?.let { initialPoses[node] = it }
+        }
+    }
+
+    private fun restore(index: Int, node: SceneObject) {
+        if (index >= 0) animatedNodes.clear(index)
+        SceneConstraintSolver.restore(node)
+        val rest = initialPoses.remove(node) ?: node.modelRestPose()
+        if (rest != null && !node.localTransform.hasSamePoseAs(rest)) node.localTransform.set(rest)
+        if (node.modelSource == null) return
+        node.resetMeshMorphWeights()
+        fallbackMorphs[index]?.let { state ->
+            if (state.current.isNotEmpty()) state.base.copyInto(state.current)
+        }
+    }
+
+    /** Hidden branches normally freeze. A released actor must not keep a borrowed pose when shown again. */
+    internal fun releaseFrozen(nodes: Set<SceneObject>) {
+        var index = animatedNodes.nextSetBit(0)
+        while (index >= 0) {
+            val node = animatedTarget.poseNodesByIndex[index]
+            if (node != null && node in nodes && !node.isRemoved && !acceptsPose(node)) restore(index, node)
+            index = animatedNodes.nextSetBit(index + 1)
+        }
+    }
+
+    fun resetPose() {
+        for ((index, node) in animatedTarget.poseNodesByIndex) {
+            if (acceptsPose(node)) restore(index, node)
+        }
+        val baseRoot = root
+        if (baseRoot != null && !baseRoot.isRemoved && !baseRoot.scene.isClosed) {
+            baseRoot.scene.poseEngineOrNull?.resetDescendantModels(baseRoot)
+        }
+    }
+
+    private fun fallbackMorphState(nodeIndex: Int, node: SceneObject): MorphState? {
+        fallbackMorphs[nodeIndex]?.let { return it }
+        val base =
+            (node.modelSource as? NodeDefinition)?.mesh?.primitives?.firstOrNull()?.weights?.takeIf { it.isNotEmpty() }
+                ?: return null
+        return MorphState(base).also { fallbackMorphs[nodeIndex] = it }
+    }
+
+    private val indicesByNode: Map<SceneObject, Int> by lazy {
+        IdentityHashMap<SceneObject, Int>(poseNodesByIndex.size).apply {
+            poseNodesByIndex.forEach { (index, node) -> put(node, index) }
+        }
+    }
+
+    private val nodesByName: Map<String, Int> by lazy {
+        buildMap {
+            poseNodesByIndex.forEach { (index, node) ->
+                if (node.modelSource != null) {
+                    putIfAbsent(node.poseName, index)
+                    putIfAbsent(node.source.path, index)
+                } else {
+                    putIfAbsent(node.name, index)
+                }
+            }
+        }
+    }
+
+    fun nodeIndex(node: SceneObject): Int? = indicesByNode[node]
+
+    fun nodeIndex(name: String): Int? = nodesByName[name]
+
+    fun nodeIndex(path: List<String>): Int? {
+        val resolved = if (path.isEmpty()) root else root?.resolveRelative(path)
+        return resolved?.let(indicesByNode::get)
+    }
+
+    fun nodeIndex(address: SceneAddress): Int? {
+        val resolved = if (!address.isScene && address.relative && !address.isExternal) {
+            val base = root ?: return null
+            if (address.path.isEmpty()) base else base.resolveRelative(address.path)
+        } else {
+            (root ?: poseNodesByIndex.values.firstOrNull())?.scene?.resolve(address)
+        } ?: return null
+        return indicesByNode[resolved]
+    }
+
+    fun node(name: String): SceneObject? = nodeIndex(name)?.let(poseNodesByIndex::get)
+
+    fun node(address: SceneAddress): SceneObject? = nodeIndex(address)?.let(poseNodesByIndex::get)
 
     fun mask(mask: BoneMask): Set<Int> = masks.getOrPut(mask) {
-        nodesByIndex.values.asSequence()
-            .filter { node ->
-                val name = node.name
-                val path = node.definition.path
-                (mask.includes.isEmpty() || mask.includes.any { it == name || path.endsWith(it) }) &&
-                        mask.excludes.none { it == name || path.endsWith(it) }
-            }
-            .map { it.definition.index }
-            .toSet()
+        poseNodesByIndex.entries.asSequence().filter { (_, node) ->
+            val name = if (node.modelSource != null) node.poseName else node.name
+            val path = if (node.modelSource != null) node.source.path else node.name
+            (mask.includes.isEmpty() || mask.includes.any { it == name || path.endsWith(it) }) &&
+                    mask.excludes.none { it == name || path.endsWith(it) }
+        }.map { it.key }.toSet()
     }
 
     fun apply(pose: AnimationPose, blendMode: LayerBlendMode, weight: Float, reference: AnimationPose? = null) {
-        applyAnimationPose(pose, nodesByIndex, blendMode, weight, reference)
+        applyAnimationPose(pose, this, blendMode, weight, reference)
+    }
+
+    companion object {
+        private val EMPTY_MORPH_WEIGHTS = FloatArray(0)
+
+        /**
+         * Builds a unified [PoseTarget] over any [SceneObject] subtree: imported model bones keep their
+         * model pose indices, and regular [SceneObject] nodes receive deterministic indices in the same space.
+         */
+        fun forHierarchy(
+            root: SceneObject,
+            animations: Map<String, AnimationClip> = emptyMap(),
+            molangDefaults: MolangDefaults = MolangDefaults.EMPTY,
+            includeRoot: Boolean = true,
+        ): PoseTarget {
+            val byIndex = LinkedHashMap<Int, SceneObject>()
+            val plainNodes = ArrayList<SceneObject>()
+            var maxModelIndex = -1
+
+            val engine = root.takeUnless { it.isRemoved || it.scene.isClosed }?.scene?.poseEngineOrNull
+            fun visit(node: SceneObject) {
+                if (node.isRemoved) return
+                val isNestedModelRoot = node !== root && (node.hasMountedModel || engine?.modelOf(node) != null)
+                if (node.modelSource != null) {
+                    val idx = node.poseIndex
+                    byIndex[idx] = node
+                    if (idx > maxModelIndex) maxModelIndex = idx
+                } else if ((includeRoot || node !== root) && !node.isSynthetic) {
+                    plainNodes += node
+                }
+                if (isNestedModelRoot) return
+                for (child in node.physicalChildren) visit(child)
+            }
+            visit(root)
+
+            var nextIndex = maxModelIndex + 1
+            for (node in plainNodes) {
+                byIndex[nextIndex++] = node
+            }
+            return PoseTarget(
+                poseNodesByIndex = byIndex,
+                animations = animations,
+                molangDefaults = molangDefaults,
+                root = root,
+            )
+        }
     }
 }
 
@@ -56,7 +356,7 @@ class LayerPose(
 )
 
 /**
- * One contributor to a model's pose.
+ * One contributor to a hierarchy's pose.
  *
  * Layers are stacked by [priority] and blended in.
  */
@@ -125,10 +425,9 @@ abstract class SpecLayer(initialSpec: AnimatorLayerSpec) : AnimationLayer {
 }
 
 /**
- * Plays one clip.
+ * Plays one clip (either a virtual model clip or an authored `.anim` asset).
  *
- * A clip with a start time plays the game time elapsed since that tick, so a late first frame catches up
- * and a long stall does not lose time; a clip without one plays the animator's frame step.
+ * Supports game-time-anchored playback, fade-out, and scene effects (`ComponentFields`/`attachments`).
  */
 class ClipLayer(clip: ClipAnimationLayerSpec) : SpecLayer(clip) {
     private val playback = ClipPlayback()
@@ -136,43 +435,70 @@ class ClipLayer(clip: ClipAnimationLayerSpec) : SpecLayer(clip) {
 
     /** Seconds since the start time that playback has already covered. */
     private var played = 0f
+    private val anchored = AnchoredClock()
+    private var currentTime = 0f
+    private var currentWeight = 0f
 
-    override val time: Float get() = playback.time
+    override val time: Float get() = currentTime
     override var finished: Boolean = false
         private set
 
-    /** Another start time is another playback, so it gets a fresh layer rather than this one's position. */
+    /** Another start time or animation id is another playback, so it gets a fresh layer. */
     override fun accepts(spec: AnimatorLayerSpec): Boolean =
-        spec is ClipAnimationLayerSpec && spec.startGameTime == clip.startGameTime
+        spec is ClipAnimationLayerSpec && spec.startGameTime == clip.startGameTime && spec.animation == clip.animation
 
     override fun nextAge(context: AnimatorEvaluationContext): Float =
         clip.startGameTime?.let { context.secondsSince(it).coerceAtLeast(0f) } ?: super.nextAge(context)
 
-    override fun sample(target: PoseTarget, context: AnimatorEvaluationContext): LayerPose? {
-        val animation = target.animations[clip.animation] ?: return null
-        val speed = evaluator.float(clip.speed, context, 1f)
-        val sampleTime = playback.advance(animation.duration, clip.playMode, speed, step(context))
+    override fun weight(context: AnimatorEvaluationContext): Float = super.weight(context).also { currentWeight = it }
 
-        val fadeOut = fadeOutScale(context)
-        if (fadeOut <= 0f && (clip.stopAtGameTime != null || (playback.ended && clip.removeOnEnd))) {
+    override fun sample(target: PoseTarget, context: AnimatorEvaluationContext): LayerPose? {
+        val animation = target.resolveAnimation(clip.animation, context.isClientSide) ?: return null
+        val speed = evaluator.float(clip.speed, context, 1f)
+        val authored = animation.asset
+
+        val motion = context.playedMotion(authored, target)
+        val anchoredTime = clip.startGameTime != null || clip.anchorGameTime != null
+        val over = when {
+            authored != null && anchoredTime -> {
+                val pace = speed.coerceAtLeast(MIN_SPEED)
+                val stepped = anchored.advance(clip, authored, context, pace, motion)
+                currentTime = stepped.coerceIn(0f, authored.duration)
+                (stepped - authored.duration) / pace
+            }
+            else -> {
+                currentTime = playback.advance(animation.duration, clip.playMode, speed, step(context))
+                playback.collect(motion)
+                if (playback.ended) playback.endElapsed else null
+            }
+        }
+        val fadeOut = fadeOutScale(context, over)
+        if (fadeOut <= 0f) {
+            // Deliver the final authored keys once. A faded layer must not jump back to full weight.
+            if (authored != null && !finished && clip.stopAtGameTime == null && clip.fadeOut <= 0f) {
+                AnimationNla.collectMoments(authored, currentTime, currentWeight, target, context.isClientSide, context.animations, evaluation = context, elapsed = if (anchoredTime) anchored.elapsedTime else playback.elapsed)
+                if (motion != null) {
+                    finished = true
+                    return LayerPose(AnimationPose().also { it.motion = motion.delta })
+                }
+            }
             finished = true
             return null
         }
-
+        val sampleTime = currentTime
         val allowed = mask(target)
         return LayerPose(
-            pose = AnimationPose.sample(animation, sampleTime, allowed, context.molang),
+            pose = animation.sampleAt(target, context, sampleTime, allowed, currentWeight * fadeOut,
+                this, speed, if (anchoredTime) anchored.loops else playback.loops, anchoredTime && anchored.seeking,
+                elapsed = if (anchoredTime) anchored.elapsedTime else playback.elapsed).also {
+                if (motion != null) it.motion = motion.delta
+            },
             weightScale = fadeOut,
-            reference = clip.referencePose
-                ?.let(target.animations::get)
-                ?.let { AnimationPose.sample(it, 0f, allowed, context.molang) },
+            reference = clip.referencePose?.let { target.resolveAnimation(it, context.isClientSide) }
+                ?.samplePose(target, 0f, allowed, context.molang),
         )
     }
 
-    /**
-     * Seconds to play this frame. With a start time that is what the clock moved past since the last frame,
-     * and nothing while the start is still ahead or the clock steps back.
-     */
     private fun step(context: AnimatorEvaluationContext): Float {
         val start = clip.startGameTime ?: return context.deltaTime
         val elapsed = context.secondsSince(start)
@@ -180,51 +506,36 @@ class ClipLayer(clip: ClipAnimationLayerSpec) : SpecLayer(clip) {
         return (elapsed - played).also { played = elapsed }
     }
 
-    /**
-     * How much of the clip is left this frame: a stop request fades from the game time it was asked at,
-     * everything else fades only once a one-shot has played out.
-     */
-    private fun fadeOutScale(context: AnimatorEvaluationContext): Float {
-        clip.stopAtGameTime?.let { stoppedAt ->
-            if (clip.fadeOut <= 0f) return 0f
-            val elapsed = context.secondsSince(stoppedAt)
-            return (1f - elapsed / clip.fadeOut).coerceIn(0f, 1f)
-        }
-        return if (clip.playMode != AnimationPlayMode.Once || clip.fadeOut <= 0f || !playback.ended) 1f
-        else (1f - playback.endElapsed / clip.fadeOut).coerceIn(0f, 1f)
+    private fun fadeOutScale(context: AnimatorEvaluationContext, over: Float?): Float {
+        val elapsed = clip.stopAtGameTime?.let(context::secondsSince)
+            ?: over?.takeIf { clip.playMode == AnimationPlayMode.Once && clip.removeOnEnd }
+            ?: return 1f
+        if (elapsed < 0f) return 1f
+        if (clip.fadeOut <= 0f) return 0f
+        return (1f - elapsed / clip.fadeOut).coerceIn(0f, 1f)
     }
-}
 
-/** Poses named bones straight from expressions, without any clip behind them. */
-class ProceduralLayer(procedural: ProceduralLayerSpec) : SpecLayer(procedural) {
-    private val procedural: ProceduralLayerSpec get() = spec as ProceduralLayerSpec
-
-    override fun accepts(spec: AnimatorLayerSpec): Boolean = spec is ProceduralLayerSpec
-
-    override fun sample(target: PoseTarget, context: AnimatorEvaluationContext): LayerPose {
-        val allowed = mask(target)
-        val pose = AnimationPose()
-
-        procedural.transforms.forEach { transform ->
-            val node = target.node(transform.bone) ?: return@forEach
-            if (node.definition.index !in allowed) return@forEach
-            val bone = pose.bone(node.definition.index)
-            transform.translation?.let { bone.translation = evaluator.vector(it, context) }
-            transform.rotation?.let { rotation ->
-                val euler = evaluator.vector(rotation, context)
-                bone.rotation = QuatF(euler.z.deg, Vec3f.Z_AXIS) *
-                        QuatF(euler.y.deg, Vec3f.Y_AXIS) *
-                        QuatF(euler.x.deg, Vec3f.X_AXIS)
-            }
-            transform.scale?.let { bone.scale = evaluator.vector(it, context) }
-        }
-
-        return LayerPose(pose)
+    private companion object {
+        const val MIN_SPEED = 0.01f
     }
 }
 
 /** Where playback of one clip currently is, and which way it is going. */
 class ClipPlayback {
+    internal var loops = 0
+        private set
+    var elapsed = 0f
+        private set
+    private var spanStart = 0f
+    private var spanEnd = 0f
+    private var mode = AnimationPlayMode.Once
+
+    internal fun collect(motion: PlayedMotion?, scale: Float = 1f, backwards: Boolean = false) {
+        if (motion == null) return
+        fun sample(t: Float) = (if (backwards) 1f - t else t) * scale
+        motion.span(sample(spanStart), sample(spanEnd), mode)
+    }
+
     var time: Float = 0f
         private set
     var reversed: Boolean = false
@@ -238,6 +549,9 @@ class ClipPlayback {
 
     /** Back to the first frame, which is where a state starts every time it is entered. */
     fun reset() {
+        elapsed = 0f
+        spanStart = 0f
+        spanEnd = 0f
         time = 0f
         reversed = false
         ended = false
@@ -245,19 +559,30 @@ class ClipPlayback {
     }
 
     fun advance(duration: Float, playMode: AnimationPlayMode, speed: Float, deltaTime: Float): Float {
-        if (duration <= 0f) return 0f
+        mode = playMode
+        loops = 0
+        spanStart = if (reversed && mode == AnimationPlayMode.PingPong) 2f * duration - time else time
+        spanEnd = spanStart
+        if (duration <= 0f) {
+            ended = playMode == AnimationPlayMode.Once
+            if (ended) endElapsed += deltaTime.coerceAtLeast(0f)
+            return 0f
+        }
         if (ended && playMode == AnimationPlayMode.Once) {
-            endElapsed += deltaTime.coerceAtLeast(0f) * if (speed < 0f) -speed else speed
+            endElapsed += deltaTime.coerceAtLeast(0f)
             return duration
         }
 
+        elapsed += abs(speed) * deltaTime.coerceAtLeast(0f)
+        spanEnd += speed * deltaTime
+        if (playMode == AnimationPlayMode.Loop) loops = (spanEnd / duration).toInt().coerceAtLeast(0)
         val rawTime = time + speed * deltaTime * if (reversed) -1f else 1f
         val result = wrapTime(rawTime, duration, playMode, reversed)
         time = result.time
         reversed = result.reversed
         ended = result.ended
         endElapsed = if (playMode == AnimationPlayMode.Once && result.ended) {
-            (rawTime - duration).coerceAtLeast(0f)
+            if (speed > 0f) (rawTime - duration).coerceAtLeast(0f) / speed else 0f
         } else {
             0f
         }
@@ -298,7 +623,3 @@ internal fun wrapTime(time: Float, duration: Float, playMode: AnimationPlayMode,
     }
 
 private fun Float.modPositive(divisor: Float): Float = (this % divisor + divisor) % divisor
-
-/** Every node of the hierarchy, indexed the way poses address them. */
-fun List<RuntimeNode>.byIndex(): Map<Int, RuntimeNode> =
-    flatMap { it.walk() }.associateBy { it.definition.index }

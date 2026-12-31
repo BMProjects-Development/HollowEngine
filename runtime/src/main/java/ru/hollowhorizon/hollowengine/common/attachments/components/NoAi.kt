@@ -1,34 +1,31 @@
 package ru.hollowhorizon.hollowengine.common.attachments.components
 
 import kotlinx.serialization.SerialName
-import kotlinx.serialization.Serializable
+import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorCategory
+import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorIcon
+import net.minecraft.world.entity.Entity
 import net.minecraft.world.entity.Mob
+import ru.hollowhorizon.hollowengine.api.Persistent
 import ru.hollowhorizon.hollowengine.api.Registerable
-import ru.hollowhorizon.hollowengine.common.attachments.tracking.MCEntity
-import java.util.*
+import ru.hollowhorizon.hollowengine.common.scene.Component
+import ru.hollowhorizon.hollowengine.common.scene.RequiresExtension
+import ru.hollowhorizon.hollowengine.common.scene.RootOnly
+import ru.hollowhorizon.hollowengine.common.scene.extensionOrNull
 
 @Registerable
-@Serializable
+@RootOnly
+@Persistent
+@RequiresExtension(Entity::class)
 @SerialName("hollowengine:no_ai")
-class NoAi
+@EditorCategory("hollowengine.gui.component_categories.entities")
+@EditorIcon("hollowengine:textures/gui/icons/logic.svg")
+class NoAi : Component() {
+    override fun onEnable() = applyToMob(true)
 
-object NoAiRuntime {
-    private val applied = hashSetOf<UUID>()
+    override fun onDisable() = applyToMob(false)
 
-    fun apply(entity: MCEntity, hasNoAiComponent: Boolean) {
-        val mob = entity as? Mob ?: return
-        if (hasNoAiComponent) {
-            mob.isNoAi = true
-            applied += entity.uuid
-        } else if (applied.remove(entity.uuid)) {
-            mob.isNoAi = false
-        }
-    }
-
-    fun cleanup(entity: MCEntity) {
-        val mob = entity as? Mob ?: return
-        if (applied.remove(entity.uuid)) {
-            mob.isNoAi = false
-        }
+    private fun applyToMob(disabled: Boolean) {
+        val mob = scene.extensionOrNull<Entity>() as? Mob ?: return
+        if (!mob.level().isClientSide) mob.isNoAi = disabled
     }
 }

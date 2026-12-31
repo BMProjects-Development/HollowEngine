@@ -12,7 +12,7 @@ void main() {
     vec2 fromCenter = texCoord - 0.5;
     vec2 shift = fromCenter * Strength * 12.0 / 1080.0 * vec2(ScreenSize.y / ScreenSize.x, 1.0) * 2.0;
     float red = texture(SceneColor, texCoord + shift).r;
-    float green = texture(SceneColor, texCoord).g;
+    vec4 center = texture(SceneColor, texCoord);
     float blue = texture(SceneColor, texCoord - shift).b;
-    fragColor = vec4(red, green, blue, 1.0);
+    fragColor = vec4(red, center.g, blue, center.a);
 }

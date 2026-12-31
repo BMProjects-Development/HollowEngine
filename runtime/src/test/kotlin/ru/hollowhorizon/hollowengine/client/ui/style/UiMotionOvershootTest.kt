@@ -76,6 +76,6 @@ class UiMotionOvershootTest {
         resolver.resolve(node, nowMillis = 101L)
 
         val color = (node.resolvedSnapshot.shapeStroke as UiPaint.Color).color
-        assertTrue(color.red in 0.45f..0.55f, "stroke changed without interpolation: ${color.red}")
+        assertTrue(color.r in 0.45f..0.55f, "stroke changed without interpolation: ${color.r}")
     }
 }

@@ -1,12 +1,9 @@
 package ru.hollowhorizon.hollowengine.addons.media.decode
 
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
-import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.flow
-import kotlinx.coroutines.flow.flowOn
 import org.bytedeco.ffmpeg.avcodec.AVCodecContext
+import org.bytedeco.ffmpeg.avcodec.AVPacket
 import org.bytedeco.ffmpeg.avutil.AVFrame
 import org.bytedeco.ffmpeg.global.avcodec.*
 import org.bytedeco.ffmpeg.global.avformat.*
@@ -23,19 +20,19 @@ class FFmpegVideoFrameDecoder(
     private val startSeconds: Double,
     private val bufferPool: ByteBufferPool = ByteBufferPool(maxPooledBuffers = 32),
 ) {
-    fun frames(): Flow<YuvVideoFrame> = flow {
-        decode { frame -> emit(frame) }
-    }.flowOn(Dispatchers.IO)
-
-    private suspend fun decode(emitFrame: suspend (YuvVideoFrame) -> Unit) {
+    /** The receiver owns each frame as soon as it is called, including cancellation during send. */
+    suspend fun decode(send: suspend (YuvVideoFrame) -> Unit) {
         val input = FFmpegMedia.openInput(source)
         val format = input.format
         var codec: AVCodecContext? = null
-        val packet = av_packet_alloc() ?: error("Failed to allocate FFmpeg video packet")
-        val decoded = av_frame_alloc() ?: error("Failed to allocate FFmpeg video frame")
+        var packet: AVPacket? = null
+        var decoded: AVFrame? = null
+        var preceding: AVFrame? = null
         var scaled: ScaledYuvFrame? = null
 
         try {
+            packet = av_packet_alloc() ?: error("Failed to allocate FFmpeg video packet")
+            decoded = av_frame_alloc() ?: error("Failed to allocate FFmpeg video frame")
             codec = FFmpegMedia.createCodec(format, info.videoStreamIndex, open = true)
             val stream = format.streams(info.videoStreamIndex)
             val timeBaseSeconds = av_q2d(stream.time_base())
@@ -50,21 +47,29 @@ class FFmpegVideoFrameDecoder(
                 }
             }
 
-            val emitDecoded: suspend () -> Unit = {
-                val timestamp = FFmpegMedia.frameTimestampSeconds(decoded, timeBaseSeconds, streamStartSeconds)
-                if (timestamp + FrameTimestampToleranceSeconds >= startSeconds) {
-                    if (scaled == null && !isDirectlyPackable(decoded)) {
-                        scaled = ScaledYuvFrame(info.width, info.height)
-                    }
-                    val frame = packFrame(decoded, scaled, timestamp)
-                    try {
-                        emitFrame(frame)
-                    } catch (error: Throwable) {
-                        frame.close()
-                        throw error
-                    }
-                    currentCoroutineContext().ensureActive()
+            suspend fun publish(image: AVFrame) {
+                if (scaled == null && !isDirectlyPackable(image)) {
+                    scaled = ScaledYuvFrame(info.width, info.height)
                 }
+                val timestamp = FFmpegMedia.frameTimestampSeconds(image, timeBaseSeconds, streamStartSeconds)
+                currentCoroutineContext().ensureActive()
+                send(packFrame(image, scaled, timestamp))
+            }
+
+            suspend fun emitDecoded() {
+                val timestamp = FFmpegMedia.frameTimestampSeconds(decoded, timeBaseSeconds, streamStartSeconds)
+                if (timestamp + FrameTimestampToleranceSeconds < startSeconds) {
+                    val held = preceding ?: checkNotNull(av_frame_alloc()).also { preceding = it }
+                    av_frame_unref(held)
+                    av_frame_move_ref(held, decoded)
+                    return
+                }
+                preceding?.let { held ->
+                    if (timestamp > startSeconds + FrameTimestampToleranceSeconds) publish(held)
+                    av_frame_free(held)
+                    preceding = null
+                }
+                publish(decoded)
             }
 
             while (true) {
@@ -82,10 +87,12 @@ class FFmpegVideoFrameDecoder(
 
             avcodec_send_packet(codec, null)
             while (avcodec_receive_frame(codec, decoded) == 0) emitDecoded()
+            preceding?.let { publish(it) }
         } finally {
             scaled?.close()
-            av_frame_free(decoded)
-            av_packet_free(packet)
+            preceding?.let { av_frame_free(it) }
+            decoded?.let { av_frame_free(it) }
+            packet?.let { av_packet_free(it) }
             codec?.let { avcodec_free_context(it) }
             input.close()
         }
@@ -110,9 +117,6 @@ class FFmpegVideoFrameDecoder(
         val height = info.height
         val chromaWidth = (width + 1) / 2
         val chromaHeight = (height + 1) / 2
-        val target = bufferPool.acquire(YuvVideoFrame.packedSize(width, height))
-        target.clear()
-
         val sourceFrame: AVFrame
         val format: VideoPixelFormat
         if (scaled != null) {
@@ -124,25 +128,31 @@ class FFmpegVideoFrameDecoder(
             format = if (decoded.format() == AV_PIX_FMT_NV12) VideoPixelFormat.NV12 else VideoPixelFormat.YUV420P
         }
 
-        putPlane(target, sourceFrame.data(0), sourceFrame.linesize(0), width, height)
-        if (format == VideoPixelFormat.NV12) {
-            putPlane(target, sourceFrame.data(1), sourceFrame.linesize(1), chromaWidth * 2, chromaHeight)
-        } else {
-            putPlane(target, sourceFrame.data(1), sourceFrame.linesize(1), chromaWidth, chromaHeight)
-            putPlane(target, sourceFrame.data(2), sourceFrame.linesize(2), chromaWidth, chromaHeight)
-        }
-        target.flip()
+        val target = bufferPool.acquire(YuvVideoFrame.packedSize(width, height))
+        try {
+            putPlane(target, sourceFrame.data(0), sourceFrame.linesize(0), width, height)
+            if (format == VideoPixelFormat.NV12) {
+                putPlane(target, sourceFrame.data(1), sourceFrame.linesize(1), chromaWidth * 2, chromaHeight)
+            } else {
+                putPlane(target, sourceFrame.data(1), sourceFrame.linesize(1), chromaWidth, chromaHeight)
+                putPlane(target, sourceFrame.data(2), sourceFrame.linesize(2), chromaWidth, chromaHeight)
+            }
+            target.flip()
 
-        return YuvVideoFrame(
-            data = target,
-            format = format,
-            width = width,
-            height = height,
-            timestampSeconds = timestamp,
-            fullRange = decoded.color_range() == AVCOL_RANGE_JPEG || decoded.format() == AV_PIX_FMT_YUVJ420P,
-            bt709 = isBt709(decoded),
-            release = bufferPool::release,
-        )
+            return YuvVideoFrame(
+                data = target,
+                format = format,
+                width = width,
+                height = height,
+                timestampSeconds = timestamp,
+                fullRange = decoded.color_range() == AVCOL_RANGE_JPEG || decoded.format() == AV_PIX_FMT_YUVJ420P,
+                bt709 = isBt709(decoded),
+                release = bufferPool::release,
+            )
+        } catch (error: Throwable) {
+            bufferPool.release(target)
+            throw error
+        }
     }
 
     private fun isBt709(decoded: AVFrame): Boolean = when (decoded.colorspace()) {
@@ -170,25 +180,26 @@ class FFmpegVideoFrameDecoder(
     /** An owned YUV420P frame plus the sws context that fills it, for sources in other pixel formats. */
     private inner class ScaledYuvFrame(width: Int, height: Int) : AutoCloseable {
         val frame: AVFrame = av_frame_alloc() ?: error("Failed to allocate FFmpeg YUV frame")
-        private val buffer: BytePointer
         private var scaler: SwsContext? = null
         private var scalerSourceFormat = Int.MIN_VALUE
 
         init {
-            val size = av_image_get_buffer_size(AV_PIX_FMT_YUV420P, width, height, 1)
-            buffer = BytePointer(av_malloc(size.toLong())).capacity(size.toLong())
-            av_image_fill_arrays(frame.data(), frame.linesize(), buffer, AV_PIX_FMT_YUV420P, width, height, 1)
+            frame.format(AV_PIX_FMT_YUV420P).width(width).height(height)
+            if (av_frame_get_buffer(frame, 0) < 0) {
+                av_frame_free(frame)
+                error("Failed to allocate FFmpeg YUV planes")
+            }
         }
 
         fun scale(decoded: AVFrame) {
             val scaler = scalerFor(decoded.format())
-            sws_scale(scaler, decoded.data(), decoded.linesize(), 0, info.height, frame.data(), frame.linesize())
+            val rows = sws_scale(scaler, decoded.data(), decoded.linesize(), 0, info.height, frame.data(), frame.linesize())
+            check(rows == info.height) { "Incomplete FFmpeg color conversion ($rows of ${info.height} rows)" }
         }
 
         private fun scalerFor(sourceFormat: Int): SwsContext {
             val existing = scaler
             if (existing != null && scalerSourceFormat == sourceFormat) return existing
-            existing?.let { sws_freeContext(it) }
             val created = sws_getContext(
                 info.width,
                 info.height,
@@ -201,6 +212,7 @@ class FFmpegVideoFrameDecoder(
                 null,
                 null as DoublePointer?,
             ) ?: error("Failed to create FFmpeg YUV scaler")
+            existing?.let { sws_freeContext(it) }
             scaler = created
             scalerSourceFormat = sourceFormat
             return created
@@ -209,7 +221,6 @@ class FFmpegVideoFrameDecoder(
         override fun close() {
             scaler?.let { sws_freeContext(it) }
             av_frame_free(frame)
-            av_free(buffer)
         }
     }
 }

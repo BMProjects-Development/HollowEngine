@@ -1,7 +1,7 @@
 package ru.hollowhorizon.hollowengine.client.models.obj
 
 import net.minecraft.resources.ResourceLocation
-import ru.hollowhorizon.hollowengine.client.models.internal.Material
+import ru.hollowhorizon.hollowengine.client.models.internal.PbrMaterial
 import ru.hollowhorizon.hollowengine.client.models.internal.Mesh
 import ru.hollowhorizon.hollowengine.client.models.internal.NodeDefinition
 import ru.hollowhorizon.hollowengine.client.models.internal.Primitive
@@ -14,7 +14,7 @@ class OBJDataMesh {
     var groups: MutableMap<OBJMaterial, MutableList<OBJFace>> = LinkedHashMap()
 
     fun toNode(
-        materials: Map<OBJMaterial, Material>,
+        materials: Map<OBJMaterial, PbrMaterial>,
         positions: MutableList<Vec3f>,
         normals: MutableList<Vec3f>,
         textures: MutableList<Vec2f>,
@@ -35,7 +35,7 @@ class OBJDataMesh {
     }
 
     fun createPrimitive(
-        material: Material,
+        material: PbrMaterial,
         positions: MutableList<Vec3f>,
         normals: MutableList<Vec3f>,
         textures: MutableList<Vec2f>,

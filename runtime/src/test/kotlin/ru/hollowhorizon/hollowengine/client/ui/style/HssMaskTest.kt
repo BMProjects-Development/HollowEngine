@@ -11,10 +11,54 @@ import kotlin.test.*
  * position spread evenly between the ones that have one.
  */
 class HssMaskTest {
+    @Test
+    fun `application masks follow their own filters through changes to content opacity`() {
+        val style = styleOf("""
+            filter: masked(grayscale(50%), source-alpha) blur(4px)
+                masked(shader("test:ghost.post", Strength: 0.4), image("test:mask.png"), red, invert, 10%, 80%);
+            mask: linear-gradient(white, transparent);
+            backdrop-filter: masked(blur(8px), radial-gradient(white, transparent));
+        """.trimIndent())
+        val chain = style.filter
+        assertEquals(4, chain.effects.size)
+        assertEquals(UiFilterEffect.Grayscale(0.5f), chain.effects.first())
+        assertEquals(UiFilterMask.Input.SourceAlpha, chain.masks[0]?.input)
+        assertNull(chain.masks[1])
+        val image = assertNotNull(chain.masks[2])
+        assertEquals(MaskChannel.RED, assertIs<UiFilterMask.Input.Image>(image.input).channel)
+        assertTrue(image.inverted)
+        assertEquals(0.1f, image.low)
+        assertEquals(0.8f, image.high)
+        assertNull(chain.masks[3])
+        assertTrue(assertIs<UiFilterMask.Input.Gradient>(style.backdropFilter.masks.single()?.input).radial)
+    }
+
+    @Test
+    fun `invalid ranges and nested application masks are rejected`() {
+        assertFailsWith<IllegalArgumentException> { parseFilterChain("masked(blur(1px), source-alpha, 0.7, 0.4)") }
+        assertFailsWith<IllegalArgumentException> { parseFilterChain("masked(masked(blur(1px), source-alpha), source-alpha)") }
+    }
+
     private fun styleOf(hss: String) =
         compileHss(".x { $hss }").rules.single().patch.modifiers().flattenModifiers().toStylePatch().resolve()
 
     private fun mask(gradient: String) = assertNotNull(styleOf("mask: $gradient;").filter.linearMask())
+
+    @Test
+    fun `all stops survive parsing and interpolation including a hard edge`() {
+        val gradient = mask("linear-gradient(90deg, transparent, white 20%, white 40%, transparent 40%, white 75%, transparent)")
+        val other = gradient.copy(stops = gradient.stops.map { it.copy(alpha = 0f) })
+        val middle = assertIs<UiFilterEffect.LinearMask>(gradient.interpolate(other, 0.5f))
+        assertEquals(listOf(0f, 0.2f, 0.4f, 0.4f, 0.75f, 1f), middle.stops.map { it.position })
+        assertEquals(listOf(0f, 0.5f, 0.5f, 0f, 0.5f, 0f), middle.stops.map { it.alpha })
+    }
+
+    @Test
+    fun `oversized masks are rejected before rendering`() {
+        val stops = List(UiFilterEffect.LinearMask.MAX_STOPS + 1) { "white" }.joinToString(",")
+        val problem = assertFailsWith<IllegalArgumentException> { parseMask("linear-gradient($stops)") }
+        assertContains(problem.message.orEmpty(), UiFilterEffect.LinearMask.MAX_STOPS.toString())
+    }
 
     @Test
     fun `the everyday recipe reads as written`() {
@@ -53,7 +97,7 @@ class HssMaskTest {
         val style = styleOf("filter: blur(4px); mask: linear-gradient(white, transparent); mask: none;")
 
         assertNull(style.filter.linearMask())
-        assertEquals(4f, style.filter.blurRadius(), "the blur must survive clearing the mask")
+        assertEquals(listOf(UiFilterEffect.Blur(4f)), style.filter.effects, "the blur must survive clearing the mask")
     }
 
     @Test

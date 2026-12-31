@@ -1,11 +1,11 @@
 package ru.hollowhorizon.hollowengine.client.ui.widgets
 
 import ru.hollowhorizon.hollowengine.client.ui.UiBorder
-import ru.hollowhorizon.hollowengine.client.ui.UiColor
 import ru.hollowhorizon.hollowengine.client.ui.UiLength
 import ru.hollowhorizon.hollowengine.client.ui.UiSize
 import ru.hollowhorizon.hollowengine.client.ui.style.UiPaint
 import ru.hollowhorizon.hollowengine.client.ui.text.Shadow
+import ru.hollowhorizon.hollowengine.common.utils.Color
 
 enum class UiCheckboxVariant {
     CHECKBOX,
@@ -86,9 +86,9 @@ data class UiCheckboxStyle(
 }
 
 data class UiTextFieldStyle(
-    val caretColor: UiColor? = null,
-    val selectionColor: UiColor? = null,
-    val lineNumberColor: UiColor? = null,
+    val caretColor: Color? = null,
+    val selectionColor: Color? = null,
+    val lineNumberColor: Color? = null,
     val lineNumbers: Boolean? = null,
     val inlayHints: Boolean? = null,
     val textShadow: Shadow? = null,

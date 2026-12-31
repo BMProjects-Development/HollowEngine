@@ -6,6 +6,7 @@ import kotlinx.serialization.descriptors.PolymorphicKind
 import kotlinx.serialization.descriptors.SerialDescriptor
 import kotlinx.serialization.descriptors.StructureKind
 import kotlinx.serialization.encoding.CompositeDecoder
+import kotlinx.serialization.json.JsonNames
 import kotlinx.serialization.modules.SerializersModule
 import net.minecraft.nbt.*
 
@@ -78,9 +79,8 @@ private sealed class AbstractNBTReader(val format: NBTFormat, open val map: Tag)
     }
 
     override fun decodeTaggedNotNullMark(tag: String): Boolean {
-        // If we don't do this assigment it fails. I have no clue why. This is a quantum bug, it cannot be debugged.
-        val byteValue = (currentElement(tag) as? ByteTag)?.asByte
-        return byteValue != NbtFormatNull
+        val element = currentElement(tag)
+        return element !is ByteTag || element.asByte != NbtFormatNull
     }
 
     override fun decodeTaggedBoolean(tag: String): Boolean = decodeTaggedByte(tag) == 1.toByte()
@@ -110,6 +110,13 @@ private sealed class AbstractNBTReader(val format: NBTFormat, open val map: Tag)
 
 private open class NBTReader(json: NBTFormat, override val map: CompoundTag) : AbstractNBTReader(json, map) {
     private var position = 0
+
+    @OptIn(ExperimentalSerializationApi::class)
+    override fun elementName(descriptor: SerialDescriptor, index: Int): String {
+        val name = super.elementName(descriptor, index)
+        val aliases = descriptor.getElementAnnotations(index).firstOrNull { it is JsonNames } as? JsonNames ?: return name
+        return if (map.contains(name)) name else aliases.names.firstOrNull(map::contains) ?: name
+    }
 
     @OptIn(ExperimentalSerializationApi::class)
     override fun decodeElementIndex(descriptor: SerialDescriptor): Int {

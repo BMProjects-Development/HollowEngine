@@ -1,0 +1,21 @@
+{
+    "target": "POST",
+    "filterLabel": "hollowengine.gui.shadergraph.filter.saturation",
+    "nodes": [
+        {"id": "source", "type": "hollowengine:input/source", "x": -520, "y": -260},
+        {"id": "luma", "type": "hollowengine:vector/dot", "x": -260, "y": 0, "values": {"B": [0.2126, 0.7152, 0.0722]}},
+        {"id": "saturation", "type": "hollowengine:input/property", "x": -260, "y": 260, "options": {"property": "Saturation"}},
+        {"id": "color", "type": "hollowengine:math/lerp", "x": 0, "y": 0},
+        {"id": "output", "type": "hollowengine:output/post", "x": 260, "y": 0}
+    ],
+    "links": [
+        {"from": "source", "output": "RGB", "to": "luma", "input": "A"},
+        {"from": "luma", "output": "Out", "to": "color", "input": "A"},
+        {"from": "source", "output": "RGB", "to": "color", "input": "B"},
+        {"from": "saturation", "output": "Out", "to": "color", "input": "T"},
+        {"from": "color", "output": "Out", "to": "output", "input": "Color"}
+    ],
+    "properties": [
+        {"name": "Saturation", "default": [1.5]}
+    ]
+}

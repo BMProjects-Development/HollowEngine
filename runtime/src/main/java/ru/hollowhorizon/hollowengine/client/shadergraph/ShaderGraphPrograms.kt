@@ -4,12 +4,8 @@ import com.mojang.blaze3d.vertex.VertexFormat
 import kotlinx.serialization.json.*
 import net.minecraft.client.Minecraft
 import net.minecraft.client.renderer.ShaderInstance
-import net.minecraft.resources.ResourceLocation
-import net.minecraft.server.packs.resources.Resource
-import net.minecraft.server.packs.resources.ResourceProvider
 import ru.hollowhorizon.hollowengine.HollowEngine
-import java.io.ByteArrayInputStream
-import java.util.*
+import ru.hollowhorizon.hollowengine.client.render.shaderpatch.GeneratedShaderResources
 
 /** A uniform a program json declares: its GLSL type as the json names it, and its starting values. */
 class ShaderGraphUniform(val name: String, val type: String, val values: List<Float>)
@@ -29,19 +25,8 @@ object ShaderGraphPrograms {
     fun create(name: String, json: String, stages: Map<String, String>, format: VertexFormat): Result<ShaderInstance> {
         val resources = Minecraft.getInstance().resourceManager
         val pack = Minecraft.getInstance().vanillaPackResources
-        val files = buildMap {
-            put("shaders/core/$FOLDER/$name.json", json)
-            stages.forEach { (extension, source) -> put("shaders/core/$FOLDER/$name.$extension", source) }
-        }
-        val provider = ResourceProvider { wanted ->
-            val text = files[wanted.path].takeIf { wanted.namespace == ResourceLocation.DEFAULT_NAMESPACE }
-            if (text != null) {
-                Optional.of(Resource(pack) { ByteArrayInputStream(text.toByteArray()) })
-            } else {
-                resources.getResource(wanted)
-            }
-        }
-        return runCatching { ShaderInstance(provider, "$FOLDER/$name", format) }.onFailure { e ->
+        val provider = GeneratedShaderResources(resources, pack, stage(name), json, stages)
+        return runCatching { provider.build(format) }.onFailure { e ->
             HollowEngine.LOGGER.warn("Could not build the shader graph program {}: {}", name, e.message)
         }
     }
@@ -76,8 +61,7 @@ object ShaderGraphPrograms {
     /** The uniform or sampler each property of a graph becomes. */
     fun propertyUniforms(properties: List<ShaderGraphProperty>): List<ShaderGraphUniform> =
         properties.filter { it.type.isVector }.map { property ->
-            val defaults = (0 until property.type.width).map { property.default.getOrElse(it) { property.default.lastOrNull() ?: 0f } }
-            ShaderGraphUniform(propertyUniform(property.name), "float", defaults)
+            ShaderGraphUniform(propertyUniform(property.name), "float", property.defaults())
         }
 
     fun propertySamplers(properties: List<ShaderGraphProperty>): List<String> =

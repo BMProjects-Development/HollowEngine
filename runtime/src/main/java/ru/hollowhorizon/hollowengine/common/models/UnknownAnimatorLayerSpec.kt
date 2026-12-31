@@ -25,6 +25,8 @@ class UnknownAnimatorLayerSpec(
     val typeId: String,
     val payload: CompoundTag,
 ) : AnimatorLayerSpec() {
+    override fun copyForSchema() = UnknownAnimatorLayerSpec(typeId, payload.copy())
+
     private val common: CommonLayerFields =
         runCatching { NBTFormat.deserialize<CommonLayerFields, Tag>(payload) }
             .getOrElse { CommonLayerFields() }
@@ -70,10 +72,10 @@ class UnknownAnimatorLayerSpec(
         override val descriptor: SerialDescriptor = SerialDescriptor(typeId, ForCompoundNBT.descriptor)
 
         override fun serialize(encoder: Encoder, value: AnimatorLayerSpec) =
-            ForCompoundNBT.serialize(encoder, (value as UnknownAnimatorLayerSpec).payload)
+            ForCompoundNBT.serializePolymorphicPayload(encoder, typeId, (value as UnknownAnimatorLayerSpec).payload)
 
         override fun deserialize(decoder: Decoder): UnknownAnimatorLayerSpec =
-            UnknownAnimatorLayerSpec(typeId, ForCompoundNBT.deserialize(decoder))
+            UnknownAnimatorLayerSpec(typeId, ForCompoundNBT.deserializePolymorphicPayload(decoder))
     }
 
     companion object {

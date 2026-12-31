@@ -74,32 +74,30 @@ fun ServerPlayer.playVideo(@EditorAsset(".mp4", ".webm", ".mkv", ".mov", ".avi")
 @EditorCategory(StoryCategory.MATERIALS)
 @SimpleAction("set-material")
 fun Entity.setMaterial(material: String, @EditorAsset("png") texture: String) {
-    materials[material] = texture(texture)
+    setMaterialTexture(material.takeIf(String::isNotBlank), texture)
 }
 
 @EditorCategory(StoryCategory.MATERIALS)
 @SimpleAction("reset-material")
-fun Entity.resetMaterial(material: String) = materials.reset(material)
+fun Entity.resetMaterial(material: String) = resetMaterials(name = material.takeIf(String::isNotBlank))
 
 @EditorCategory(StoryCategory.MATERIALS)
 @SimpleAction("reset-materials")
-fun Entity.resetMaterials() = materials.clear()
+fun Entity.resetMaterials() = resetMaterials(name = null)
 
 @EditorCategory(StoryCategory.ANIMATION)
-@SimpleAction("play-montage")
-suspend fun Entity.playMontageToEnd(montage: String, fadeIn: Double = 0.2, fadeOut: Double = 0.2, speed: Double = 1.0) {
-    playMontage(montage, fadeIn, fadeOut, speed)
+@SimpleAction("play-animation")
+suspend fun Entity.playAnimationToEnd(animation: String, fadeIn: Double = 0.2, fadeOut: Double = 0.2, speed: Double = 1.0) {
+    playAndWait(animation, fadeIn, fadeOut, speed)
 }
 
 @EditorCategory(StoryCategory.ANIMATION)
-@SimpleAction("start-montage")
-fun Entity.beginMontage(montage: String, fadeIn: Double = 0.2, fadeOut: Double = 0.2, speed: Double = 1.0) {
-    startMontage(montage, fadeIn, fadeOut, speed)
+@SimpleAction("start-animation")
+fun Entity.beginAnimation(animation: String, fadeIn: Double = 0.2, fadeOut: Double = 0.2, speed: Double = 1.0) {
+    startAnimation(animation, fadeIn, fadeOut, speed)
 }
 
-@EditorCategory(StoryCategory.ANIMATION)
-@SimpleAction("stop-montage")
-fun Entity.endMontage(montage: String, fadeOut: Double = 0.2) = stopMontage(montage, fadeOut)
+fun Entity.endAnimation(animation: String, fadeOut: Double = 0.2) = stopAnimation(animation, fadeOut)
 
 @EditorCategory(StoryCategory.ANIMATION)
 @SimpleAction("stop-all-animations")

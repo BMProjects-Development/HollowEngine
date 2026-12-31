@@ -8,9 +8,7 @@ import ru.hollowhorizon.hollowengine.common.events.client.render.RenderItemInHan
 import ru.hollowhorizon.hollowengine.common.events.client.render.RenderOverlayEvent
 import ru.hollowhorizon.hollowengine.common.utils.rl
 
-/**
- * Something that wants to point the camera, such as a cutscene or a dialogue's own camera.
- */
+/** A source of player camera poses, such as a dialogue. */
 interface CameraPoseSource {
     /** Where the camera should be, or null while this source leaves it alone. */
     val currentPose: CameraPose?
@@ -28,10 +26,7 @@ interface CameraPoseSource {
  */
 @ClientOnly
 object CameraDirector {
-    /**
-     * Sources addons contribute. The one with the highest priority that has a pose wins, so a cutscene
-     * registers above a dialogue camera.
-     */
+    /** The highest-priority source with a current pose wins. */
     val sources = ExtensionPoints.create("hollowengine:camera/pose-sources".rl, CameraPoseSource::class)
 
     /**

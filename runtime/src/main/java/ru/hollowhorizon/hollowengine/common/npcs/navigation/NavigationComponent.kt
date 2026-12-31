@@ -1,16 +1,21 @@
 package ru.hollowhorizon.hollowengine.common.npcs.navigation
 
 import kotlinx.serialization.SerialName
+import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorCategory
 import kotlinx.serialization.Serializable
 import net.minecraft.tags.EntityTypeTags
 import net.minecraft.world.entity.Entity
 import net.minecraft.world.entity.LivingEntity
 import net.minecraft.world.entity.ai.attributes.Attributes
+import ru.hollowhorizon.hollowengine.api.SchemaType
 import ru.hollowhorizon.hollowengine.api.Registerable
-import ru.hollowhorizon.hollowengine.common.attachments.api.AttachmentRegistry
+import ru.hollowhorizon.hollowengine.common.attachments.api.componentOrNull
 import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorDescription
 import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorIcon
 import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorRange
+import ru.hollowhorizon.hollowengine.common.scene.Component
+import ru.hollowhorizon.hollowengine.common.scene.RequiresExtension
+import ru.hollowhorizon.hollowengine.common.scene.RootOnly
 import kotlin.math.floor
 import kotlin.math.min
 
@@ -21,20 +26,23 @@ private const val LANG = "hollowengine.component.hollowengine.entity.navigation"
  * the NPC move and needs nothing of this.
  */
 @Registerable
-@Serializable
+@RootOnly
+@RequiresExtension(Entity::class)
 @SerialName("hollowengine:entity/navigation")
 @EditorIcon("hollowengine:textures/gui/icons/curve.svg")
 @EditorDescription("$LANG.hint")
-data class NavigationComponent(
-    val path: PathSettings = PathSettings(),
-    val jumps: JumpSettings = JumpSettings(),
-    val movement: MovementSettings = MovementSettings(),
-    val avoid: AvoidSettings = AvoidSettings(),
-    val flight: FlightSettings = FlightSettings(),
-)
+@EditorCategory("hollowengine.gui.component_categories.entities")
+class NavigationComponent(
+    var path: PathSettings = PathSettings(),
+    var jumps: JumpSettings = JumpSettings(),
+    var movement: MovementSettings = MovementSettings(),
+    var avoid: AvoidSettings = AvoidSettings(),
+    var flight: FlightSettings = FlightSettings(),
+) : Component()
 
 /** What the NPC keeps off on its way: water, and blocks it walks around or never steps on. */
 @Serializable
+@SchemaType
 data class AvoidSettings(
     @EditorDescription("$LANG.swim.hint")
     val swim: Boolean = true,
@@ -52,6 +60,7 @@ data class AvoidSettings(
  * walking; a negative cost is never.
  */
 @Serializable
+@SchemaType
 data class BlockCost(
     @EditorDescription("$LANG.block.hint")
     val block: String = "",
@@ -61,6 +70,7 @@ data class BlockCost(
 
 /** How the NPC walks its path: how it speeds up and slows down, and which way it may walk. */
 @Serializable
+@SchemaType
 data class MovementSettings(
     /** Seconds from standing to full speed. */
     @EditorDescription("$LANG.acceleration.hint")
@@ -93,6 +103,7 @@ data class MovementSettings(
 )
 
 @Serializable
+@SchemaType
 data class PathSettings(
     /** Walks the found path in straight lines wherever nothing is in the way, instead of block by block. */
     @EditorDescription("$LANG.straighten.hint")
@@ -107,6 +118,7 @@ data class PathSettings(
 )
 
 @Serializable
+@SchemaType
 data class JumpSettings(
     /** Jumps over gaps onto ground at the height it takes off from. */
     @EditorDescription("$LANG.jumpLevel.hint")
@@ -150,5 +162,4 @@ private const val MAX_FALL = 64.0
 
 /** The navigation component of this entity, read without creating any attachments for it. */
 val Entity.navigationComponent: NavigationComponent?
-    get() = AttachmentRegistry.attachmentsOrNull(this)?.components?.readOnly?.values
-        ?.firstNotNullOfOrNull { it as? NavigationComponent }
+    get() = componentOrNull()

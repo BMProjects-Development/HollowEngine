@@ -19,6 +19,7 @@ uniform float ShaderTime;
 //#uniforms
 
 out vec4 vertexColor;
+out vec3 effectLight;
 out vec2 texCoord0;
 out vec2 localUv;
 out vec3 worldPosition;
@@ -47,7 +48,9 @@ void main() {
     vec2 sg_uv = UV0;
     vec2 sg_texture_uv = UV0;
     vec3 sg_object_position = vec3(UV0 * 2.0 - 1.0, 0.0);
-    vec4 sg_color = Color * texelFetch(Sampler2, UV2 / 16, 0);
+    vec4 light = texelFetch(Sampler2, UV2 / 16, 0);
+    vec4 sg_color = Color;
+    //#lighting
     float sg_time = ShaderTime;
     vec3 sg_view_direction = normalize(eye - sg_position);
     vec3 sg_normal = sg_view_direction;

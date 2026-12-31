@@ -1,8 +1,9 @@
 package ru.hollowhorizon.hollowengine.common.scripting.ide
 
 import net.minecraft.resources.ResourceLocation
+import ru.hollowhorizon.hollowengine.common.events.LogicalSide
 import ru.hollowhorizon.hollowengine.common.files.DirectoryManager
-import ru.hollowhorizon.hollowengine.common.utils.HollowJavaUtils
+import ru.hollowhorizon.hollowengine.common.files.EngineAssets
 import java.io.File
 import java.io.IOException
 import java.nio.file.Files
@@ -81,8 +82,7 @@ object ResourceLocationTargets {
     private fun gameTarget(location: String): Target {
         val parsed = parse(location) ?: return Target.MISSING
         if (!isTextResource(parsed.path)) return Target.MISSING
-        val readable = runCatching { HollowJavaUtils.getResource(parsed).close() }.isSuccess
-        return if (readable) Target.RESOURCE else Target.MISSING
+        return if (EngineAssets.exists(parsed, LogicalSide.CLIENT)) Target.RESOURCE else Target.MISSING
     }
 
     private fun parse(location: String): ResourceLocation? =
@@ -99,9 +99,7 @@ object ResourceLocationTargets {
 
     private fun readGameResource(location: String): String? {
         val parsed = parse(location) ?: return null
-        return runCatching {
-            HollowJavaUtils.getResource(parsed).use { it.bufferedReader().readText() }
-        }.getOrNull()
+        return EngineAssets.open(parsed, LogicalSide.CLIENT)?.use { it.bufferedReader().readText() }
     }
 
     /** Binary assets have no source to show, so only text ones become read-only tabs. */

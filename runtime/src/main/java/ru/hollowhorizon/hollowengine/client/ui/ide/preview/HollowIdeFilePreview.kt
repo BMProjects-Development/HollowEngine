@@ -2,6 +2,7 @@ package ru.hollowhorizon.hollowengine.client.ui.ide.preview
 
 import androidx.compose.runtime.Composable
 import ru.hollowhorizon.hollowengine.client.ui.widgets.UiTextDiagnostic
+import ru.hollowhorizon.hollowengine.client.ui.widgets.TextFieldState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -99,6 +100,7 @@ class HollowIdePreviewContext internal constructor(
     /** The history of the file's text, which the preview's edits go into. */
     val history: UndoHistory,
     private val documents: HollowIdePreviewDocuments,
+    internal val sourceEditor: TextFieldState? = null,
 ) {
     val text: String get() = file.text
     val readOnly: Boolean get() = file.readOnly

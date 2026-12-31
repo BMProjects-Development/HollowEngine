@@ -4,11 +4,12 @@ import kotlin.math.abs
 
 /** Keys available to selection commands, including channels inside folded groups. */
 private fun TimelineController.selectableCurves(respectFocus: Boolean = true): List<ChannelCurve> = buildList {
+    val shown = TimelineTracks(this@selectableCurves).curves
     fun visit(group: TrackGroup) {
-        if (!group.hasListedContent || group.isLocked || !group.isVisible) return
-        group.properties.filter { it.isListed && it.isVisible && !it.isLocked }.forEach { property ->
+        if (group.isLocked || !group.isVisible) return
+        group.properties.filter { it.isVisible && !it.isLocked }.forEach { property ->
             property.curves.filterTo(this) { curve ->
-                curve.isListed && curve.isVisible && (viewMode != TimelineViewMode.CURVES ||
+                curve in shown && curve.isVisible && (viewMode != TimelineViewMode.CURVES ||
                         curve.spec.supportsCurveEditor && (!respectFocus || focusedCurves.isEmpty() || isFocused(curve)))
             }
         }
@@ -37,5 +38,10 @@ fun TimelineController.selectKeyColumns() {
 
 fun TimelineController.selectTrackKeys(curves: List<ChannelCurve>, additive: Boolean = false) {
     val available = selectableCurves(respectFocus = false).toSet()
-    select(curves.filter { it in available }.flatMap { it.keyframes }, additive)
+    val rows = curves.filter { it in available }
+    val targets = if (additive) targetTracks.toList() else emptyList()
+    if (!additive && selectedSegments.isNotEmpty()) selectSegment(null, null)
+    select(rows.flatMap { it.keyframes }, additive)
+    val destinations = if (curves.size == 1) curves else rows
+    targetTracks.addAll((targets + destinations).distinct())
 }

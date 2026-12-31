@@ -43,7 +43,9 @@ class SymbolLookupTest {
     fun `extension functions show their receiver and which parameters have defaults`() {
         val match = analyzer.searchSymbols("collections.joinToString", 20)
             .first { it.kind == SymbolKind.FUNCTION && it.qualifiedName == "kotlin.collections.joinToString" }
-        assertTrue(".joinToString(separator: CharSequence = …" in match.signature, match.signature)
+        assertTrue(".joinToString(separator: CharSequence = \", \"" in match.signature, match.signature)
+        assertTrue("limit: Int = -1" in match.signature, match.signature)
+        assertTrue("truncated: CharSequence = \"...\"" in match.signature, match.signature)
     }
 
     @Test

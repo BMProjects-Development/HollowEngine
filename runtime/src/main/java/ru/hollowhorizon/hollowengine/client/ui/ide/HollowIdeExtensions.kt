@@ -1,10 +1,13 @@
 package ru.hollowhorizon.hollowengine.client.ui.ide
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.staticCompositionLocalOf
 import ru.hollowhorizon.hollowengine.api.extensions.ExtensionPoints
 import ru.hollowhorizon.hollowengine.client.ui.docking.DockPlacement
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.HollowIdeLanguageService
 import ru.hollowhorizon.hollowengine.client.ui.ide.preview.HollowIdeFilePreview
+import ru.hollowhorizon.hollowengine.client.ui.inspector.EditorAssetType
+import ru.hollowhorizon.hollowengine.client.ui.widgets.UiDropdownItem
 import ru.hollowhorizon.hollowengine.common.addons.HollowAddonExtensions
 import ru.hollowhorizon.hollowengine.common.addons.HollowAddonRegistration
 import ru.hollowhorizon.hollowengine.common.utils.rl
@@ -15,6 +18,7 @@ import ru.hollowhorizon.hollowengine.common.utils.rl
  */
 object HollowIdeExtensionPoints {
     val FILE_TYPES = ExtensionPoints.create("hollowengine:ide/file-types".rl, HollowIdeFileType::class)
+    val ASSET_TYPES = ExtensionPoints.create("hollowengine:ide/asset-types".rl, EditorAssetType::class)
     val PANELS = ExtensionPoints.create("hollowengine:ide/panels".rl, HollowIdePanel::class)
     val MENU_ITEMS = ExtensionPoints.create("hollowengine:ide/menu-items".rl, HollowIdeMenuItem::class)
     val FILE_ACTIONS = ExtensionPoints.create("hollowengine:ide/file-actions".rl, HollowIdeFileActionProvider::class)
@@ -22,13 +26,32 @@ object HollowIdeExtensionPoints {
     val LANGUAGES = ExtensionPoints.create("hollowengine:ide/languages".rl, HollowIdeLanguageService::class)
     val SCRIPT_TEMPLATES = ExtensionPoints.create("hollowengine:ide/script-templates".rl, HollowIdeScriptTemplate::class)
     val PREVIEWS = ExtensionPoints.create("hollowengine:ide/previews".rl, HollowIdeFilePreview::class)
+    val WORLD_SCENE_ACTIONS = ExtensionPoints.create("hollowengine:ide/world-scene-actions".rl, WorldSceneAction::class)
 }
+
+/** Adds a command to the World row and empty space of the world hierarchy. */
+fun interface WorldSceneAction {
+    fun item(context: HollowIdeContext): UiDropdownItem
+}
+
+val LocalHollowIdeContext = staticCompositionLocalOf<HollowIdeContext?> { null }
+val LocalHollowIdeWindow = staticCompositionLocalOf<Long> { 0L }
 
 /** Operations a contributed panel or menu action may request from the IDE. */
 interface HollowIdeContext {
     val focusedFile: HollowIdeOpenFile?
+    val activeFile: HollowIdeOpenFile? get() = focusedFile
 
     fun openFile(path: String): Boolean
+
+    /** Prompts for a file name, then creates and opens the document in [directory]. */
+    fun createFile(
+        directory: String,
+        title: String,
+        suggestedName: String,
+        extension: String,
+        content: (String) -> ByteArray,
+    )
 
     /** Opens a window by its id: a built-in one or a contributed panel's qualified id (`addon:panel`). */
     fun openPanel(id: String): Boolean
@@ -79,6 +102,7 @@ enum class HollowIdeMenu {
     WINDOW,
     TOOLS,
     HELP,
+    SETTINGS,
 }
 
 /** A contributed entry of a toolbar menu. [label] may be literal text or a translation key. */
@@ -104,12 +128,19 @@ fun interface HollowIdeFileActionProvider {
     fun actions(context: HollowIdeFileActionContext): List<HollowIdeFileAction>
 }
 
+enum class HollowIdeProjectActionSection {
+    CREATE,
+    GENERAL,
+}
+
 /** An entry a contributor adds to the right-click menu of the project tree. */
 class HollowIdeProjectAction(
     val id: String,
     val label: String,
     val icon: String? = null,
-    val run: (HollowIdeProjectActionContext) -> Unit,
+    val section: HollowIdeProjectActionSection = HollowIdeProjectActionSection.GENERAL,
+    val children: List<HollowIdeProjectAction> = emptyList(),
+    val run: (HollowIdeProjectActionContext) -> Unit = {},
 ) {
     init {
         require(id.isNotBlank()) { "IDE project action ID cannot be blank" }
@@ -129,6 +160,9 @@ fun interface HollowIdeProjectActionProvider {
 
 fun HollowAddonExtensions.registerIdeFileType(type: HollowIdeFileType): HollowAddonRegistration =
     register(HollowIdeExtensionPoints.FILE_TYPES, type.id, type, type.priority)
+
+fun HollowAddonExtensions.registerIdeAssetType(type: EditorAssetType): HollowAddonRegistration =
+    register(HollowIdeExtensionPoints.ASSET_TYPES, type.id, type)
 
 fun HollowAddonExtensions.registerIdePanel(
     panel: HollowIdePanel,

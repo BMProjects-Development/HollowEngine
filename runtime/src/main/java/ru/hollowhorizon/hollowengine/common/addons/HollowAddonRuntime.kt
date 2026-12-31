@@ -9,6 +9,8 @@ import ru.hollowhorizon.hollowengine.HollowEngine
 import ru.hollowhorizon.hollowengine.bootstrap.runtime.AddonBootstrapContract
 import ru.hollowhorizon.hollowengine.bootstrap.runtime.AddonVersions
 import ru.hollowhorizon.hollowengine.common.coroutines.ServerRuntimeState
+import ru.hollowhorizon.hollowengine.common.files.EngineAssets
+import ru.hollowhorizon.hollowengine.common.scene.ScenePrefabs
 import ru.hollowhorizon.hollowengine.common.scripting.mixins.MixinScripts
 import ru.hollowhorizon.hollowengine.common.scripting.source.AddonScriptSource
 import ru.hollowhorizon.hollowengine.common.scripting.source.ScriptRegistry
@@ -66,6 +68,10 @@ internal class HollowAddonRuntime(
 
     @Volatile
     var resourcePackSnapshot: List<HollowAddonResourcePack> = emptyList()
+        private set
+
+    @Volatile
+    var assetPackSnapshot: List<HollowAddonResourcePack> = emptyList()
         private set
 
     /**
@@ -704,6 +710,19 @@ internal class HollowAddonRuntime(
                     hasAssets = candidate.hasAssets,
                 )
             }
+        assetPackSnapshot = loadedAddons.values.toList().asReversed()
+            .map(LoadedHollowAddon::candidate)
+            .filter(HollowAddonCandidate::hasAssets)
+            .map { candidate ->
+                HollowAddonResourcePack(
+                    addonId = candidate.descriptor.id,
+                    name = candidate.descriptor.name,
+                    file = candidate.artifactFile,
+                    hasAssets = true,
+                )
+            }
+        EngineAssets.invalidateAddons()
+        ScenePrefabs.invalidateAll()
     }
 
     private fun refreshEnabledSnapshot() {

@@ -36,6 +36,8 @@ class ServerNpcs internal constructor(private val server: MinecraftServer, file:
     /** Every NPC of the world, loaded or not. */
     val all: List<NpcRef> get() = registry.all.map { NpcRef(it.uuid) }
 
+    fun record(uuid: UUID): NpcRecord? = registry[uuid]
+
     operator fun get(uuid: UUID): NpcRef? = registry[uuid]?.let { NpcRef(it.uuid) }
 
     /** The NPC with the author's [id], such as `village:blacksmith`. */
@@ -50,14 +52,29 @@ class ServerNpcs internal constructor(private val server: MinecraftServer, file:
         val loaded = level.getEntitiesOfClass(NpcEntity::class.java, AABB(center, center).inflate(radius)) {
             instances[it.uuid] === it && it.uuid in bodies && it.position().distanceToSqr(center) <= radiusSqr
         }.map { it.uuid to it.position() }
-        val unloaded = registry.near(level.dimension(), center, radius).filter { it.uuid !in bodies }
+        val unloaded = registry.near(level.dimension(), center, radius).filterNot { isLoaded(it.uuid) }
             .map { it.uuid to it.position }
         return (loaded + unloaded).sortedBy { (_, position) -> position.distanceToSqr(center) }
             .map { (uuid, _) -> NpcRef(uuid) }
     }
 
     /** Whether the NPC's body stands in a loaded chunk. */
-    fun isLoaded(uuid: UUID): Boolean = uuid in bodies
+    fun isLoaded(uuid: UUID): Boolean {
+        val npc = instances[uuid] ?: return false
+        return uuid in bodies && !npc.isRemoved && (npc.level() as ServerLevel).getEntity(uuid) === npc
+    }
+
+    internal fun cached(uuid: UUID) = instances[uuid]?.takeUnless { it.isRemoved }
+
+    /** Publish the pose without serializing the inventory or rebuilding an off-world body. */
+    fun publishPlacement(npc: NpcEntity, save: Boolean = false) {
+        val id = npc.uuid
+        val previous = registry[id] ?: return
+        if (previous.isDead || !npc.isAlive || instances[id] !== npc) return
+        val record = if (save) capture(npc) else recordOf(npc, previous.id).also(registry::putMetadata)
+        val level = npc.level() as ServerLevel
+        if (id !in bodies && level.areEntitiesLoaded(record.chunk)) embody(record)?.let(::remount)
+    }
 
     /** The NPC's entity, built from its record when it has nobody; null once it is despawned. */
     fun resolve(uuid: UUID): NpcEntity? {
@@ -109,7 +126,7 @@ class ServerNpcs internal constructor(private val server: MinecraftServer, file:
             return
         }
         val record = registry[body.uuid]
-        if (record != null && (record.isDead || body.uuid in bodies && current?.level() === body.level())) {
+        if (record != null && (record.isDead || current?.level() === body.level() && !current.isRemoved)) {
             HollowEngine.LOGGER.warn("Discarding a second body of NPC {}", body.uuid)
             server.execute { body.discard() }
             return
@@ -171,6 +188,7 @@ class ServerNpcs internal constructor(private val server: MinecraftServer, file:
     }
 
     internal fun close() {
+        instances.filterKeys { it !in bodies }.values.filterNot { it.isRemoved }.forEach(::capture)
         registry.close()
         instances.filterKeys { it !in bodies }.values.forEach(::forget)
         instances.clear()
@@ -235,7 +253,8 @@ class ServerNpcs internal constructor(private val server: MinecraftServer, file:
     private fun recordOf(npc: NpcEntity, id: String?): NpcRecord {
         val root = npc.rootVehicle
         val position = Vec3(root.x, npc.y, root.z)
-        return NpcRecord(npc.uuid, id, npc.level().dimension(), position, isForceLoaded = npc.isForceLoaded)
+        return NpcRecord(npc.uuid, id, npc.level().dimension(), position, isForceLoaded = npc.isForceLoaded,
+            name = npc.name.string.takeIf { it.isNotBlank() })
     }
 
     /** The entity's NBT with its type id, which chunks would add but never get to write for NPCs. */

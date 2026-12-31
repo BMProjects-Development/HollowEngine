@@ -14,7 +14,7 @@ import ru.hollowhorizon.hollowengine.bridge.mixins.client.CameraInvoker;
 public class CameraMixin {
     @Inject(method = "setup", at = @At("RETURN"))
     private void onSetup(BlockGetter blockGetter, Entity entity, boolean detached, boolean inverseView, float partialTick, CallbackInfo ci) {
-        var override = BootstrapRuntimeManager.bridge().getCameraOverride(partialTick);
+        var override = BootstrapRuntimeManager.bridge().getCameraOverride((Camera) (Object) this);
 
         if (override.active()) {
             ((CameraInvoker) (Object) this).hollowcore$setPosition(override.x(), override.y(), override.z());

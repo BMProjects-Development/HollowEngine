@@ -1,9 +1,9 @@
 package ru.hollowhorizon.hollowengine.common.scripting
 
 import net.minecraft.resources.ResourceLocation
-import net.minecraft.server.MinecraftServer
 import net.minecraft.world.item.ItemStack
 import ru.hollowhorizon.hollowengine.common.events.SubscribeEvent
+import ru.hollowhorizon.hollowengine.common.media.VideoPlayerComponent
 import ru.hollowhorizon.hollowengine.common.scripting.annotations.Import
 import ru.hollowhorizon.hollowengine.common.scripting.console.ServerConsoleScript
 import ru.hollowhorizon.hollowengine.common.scripting.mixins.MixinScript
@@ -12,6 +12,7 @@ import ru.hollowhorizon.hollowengine.common.scripting.reload.ReloadScript
 import ru.hollowhorizon.hollowengine.common.scripting.reload.ServerReloadContext
 import ru.hollowhorizon.hollowengine.common.scripting.startup.StartupScript
 import ru.hollowhorizon.hollowengine.common.scripting.ui.UiScript
+import ru.hollowhorizon.hollowengine.common.utils.Color
 import ru.hollowhorizon.hollowengine.common.scripting.ScriptClassProvider as Provider
 
 const val NODE_SCRIPT_EXTENSION = "node.kts"
@@ -121,6 +122,7 @@ object DefaultScriptDefinitions {
                     "androidx.compose.runtime.*",
                     "kotlinx.serialization.*",
                     "ru.hollowhorizon.hollowengine.client.slots.*",
+                    Color::class.qualifiedName!!,
                     "ru.hollowhorizon.hollowengine.client.ui.*",
                     "ru.hollowhorizon.hollowengine.client.ui.widgets.*",
                     "ru.hollowhorizon.hollowengine.client.ui.layout.*",
@@ -128,6 +130,8 @@ object DefaultScriptDefinitions {
                     "ru.hollowhorizon.hollowengine.client.ui.style.*",
                     "ru.hollowhorizon.hollowengine.common.data.*",
                     "ru.hollowhorizon.hollowengine.common.ui.*",
+                    "ru.hollowhorizon.hollowengine.common.textures.*",
+                    VideoPlayerComponent::class.qualifiedName!!,
                     "ru.hollowhorizon.hollowengine.common.ui.hud.*",
                     "ru.hollowhorizon.hollowengine.common.ui.net.*",
                     "ru.hollowhorizon.hollowengine.client.ui.script.observe",
@@ -145,10 +149,19 @@ object DefaultScriptDefinitions {
                 extension = NODE_SCRIPT_EXTENSION,
                 baseClass = NodeScript::class.qualifiedName!!,
                 defaultImports = listOf(
+                    "ru.hollowhorizon.hollowengine.api.Persistent",
+                    "ru.hollowhorizon.hollowengine.api.Local",
+                    "ru.hollowhorizon.hollowengine.api.Syncable",
+                    "ru.hollowhorizon.hollowengine.api.schema.get",
+                    "ru.hollowhorizon.hollowengine.api.schema.markChanged",
                     "kotlinx.serialization.*",
                     "ru.hollowhorizon.hollowengine.common.coroutines.*",
                     "ru.hollowhorizon.hollowengine.common.scripting.annotations.*",
                     "ru.hollowhorizon.hollowengine.common.scripting.nodes.*",
+                    "ru.hollowhorizon.hollowengine.common.attachments.editor.*",
+                    "ru.hollowhorizon.hollowengine.common.ui.scene.*",
+                    "ru.hollowhorizon.hollowengine.common.textures.*",
+                    VideoPlayerComponent::class.qualifiedName!!,
                     "kotlinx.coroutines.delay",
                     "kotlinx.coroutines.yield",
                     "kotlinx.coroutines.withTimeout",
@@ -198,6 +211,7 @@ object DefaultScriptDefinitions {
                     "ru.hollowhorizon.hollowengine.common.entities.objects.WorldObjectEntity",
                     "ru.hollowhorizon.hollowengine.common.attachments.components.*",
                     "ru.hollowhorizon.hollowengine.common.models.*",
+                    "ru.hollowhorizon.hollowengine.common.scene.*",
                     "ru.hollowhorizon.hollowengine.common.colliders.*",
                     "ru.hollowhorizon.hollowengine.common.attachments.api.set",
                     "ru.hollowhorizon.hollowengine.common.utils.rl",
@@ -206,9 +220,7 @@ object DefaultScriptDefinitions {
                     "ru.hollowhorizon.hollowengine.common.ui.net.*",
                     "ru.hollowhorizon.hollowengine.common.ui.hud.*",
                 ),
-                implicitReceivers = listOf(
-                    MinecraftServer::class
-                )
+                clientSideReceivers = emptyList(),
             )
             this += mixinProvider()
             this += Provider(

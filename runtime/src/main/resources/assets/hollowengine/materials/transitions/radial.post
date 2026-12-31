@@ -1,0 +1,34 @@
+{
+    "target": "POST",
+    "filterLabel": "hollowengine.gui.shadergraph.filter.transition_radial",
+    "nodes": [
+        {"id":"Progress","type":"hollowengine:input/property","x":-1150,"y":30,"options":{"property":"Progress"}},
+        {"id":"ImageA","type":"hollowengine:input/property","x":-760,"y":-550,"options":{"property":"ImageA"}},
+        {"id":"viewA","type":"hollowengine:texture/sample","x":-380,"y":-550},
+        {"id":"ImageB","type":"hollowengine:input/property","x":-760,"y":550,"options":{"property":"ImageB"}},
+        {"id":"viewB","type":"hollowengine:texture/sample","x":-380,"y":550},
+        {"id":"Softness","type":"hollowengine:input/property","x":-810,"y":270,"options":{"property":"Softness"}},
+        {"id":"weight","type":"hollowengine:math/expression","x":-380,"y":0,"options":{"type":"float","expression":"smoothstep(0.0, max(0.001, softness), clamp(progress, 0.0, 1.0) * (1.0 + max(0.001, softness)) - clamp(length(uv - 0.5) * 1.414214, 0.0, 1.0))"}},
+        {"id":"blend","type":"hollowengine:math/lerp","x":0,"y":0},
+        {"id":"alpha","type":"hollowengine:vector/split","x":280,"y":180},
+        {"id":"output","type":"hollowengine:output/post","x":540,"y":0}
+    ],
+    "links": [
+        {"from":"ImageA","output":"Out","to":"viewA","input":"Texture"},
+        {"from":"ImageB","output":"Out","to":"viewB","input":"Texture"},
+        {"from":"Softness","output":"Out","to":"weight","input":"softness"},
+        {"from":"Progress","output":"Out","to":"weight","input":"progress"},
+        {"from":"viewA","output":"RGBA","to":"blend","input":"A"},
+        {"from":"viewB","output":"RGBA","to":"blend","input":"B"},
+        {"from":"weight","output":"Out","to":"blend","input":"T"},
+        {"from":"blend","output":"Out","to":"alpha","input":"In"},
+        {"from":"blend","output":"Out","to":"output","input":"Color"},
+        {"from":"alpha","output":"A","to":"output","input":"Alpha"}
+    ],
+    "properties": [
+        {"name":"Progress","type":"FLOAT","default":[0.5]},
+        {"name":"ImageA","type":"TEXTURE","texture":"minecraft:textures/gui/title/background/panorama_0.png","conditions":[{"property":"Progress","operator":"LESS","value":1}]},
+        {"name":"ImageB","type":"TEXTURE","texture":"minecraft:textures/gui/title/background/panorama_1.png","conditions":[{"property":"Progress","operator":"GREATER","value":0}]},
+        {"name":"Softness","type":"FLOAT","default":[0.08],"conditions":[{"property":"Progress","operator":"GREATER","value":0},{"property":"Progress","operator":"LESS","value":1}]}
+    ]
+}

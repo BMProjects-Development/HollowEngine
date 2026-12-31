@@ -4,8 +4,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import ru.hollowhorizon.hollowengine.client.history.UndoHistory
-import ru.hollowhorizon.hollowengine.client.ui.UiColor
 import ru.hollowhorizon.hollowengine.client.ui.widgets.UiDropdownItem
+import ru.hollowhorizon.hollowengine.common.utils.Color
 
 /** One pin of a placed node, where it sits in graph units. */
 data class GraphPin(val node: String, val name: String, val output: Boolean, val x: Float, val y: Float)
@@ -39,15 +39,21 @@ class GraphEditorState {
  * @param detached whether it was taken off the input it ended at, rather than pulled out of a pin anew.
  */
 data class GraphPendingLink(
-    val node: String,
-    val pin: String,
-    val fromOutput: Boolean,
+    val origin: GraphPin,
     val x: Float,
     val y: Float,
     val screenX: Float,
     val screenY: Float,
     val detached: Boolean = false,
-)
+) {
+    val node get() = origin.node
+    val pin get() = origin.name
+    val fromOutput get() = origin.output
+
+    /** Detaching a collapsed group's last external wire hides its port until the drop. */
+    fun anchor(pins: List<GraphPin>): GraphPin =
+        pins.firstOrNull { it.node == node && it.name == pin && it.output == fromOutput } ?: origin
+}
 
 /**
  * A context menu an editor has open, where it was opened on the screen.
@@ -60,16 +66,19 @@ data class GraphMenu(val x: Float, val y: Float, val items: List<UiDropdownItem>
  * A link as the canvas draws it. [key] tells it apart in a [GraphSelection] and in [GraphEditorModel]; a [dashed]
  * one carries what may be missing.
  */
-class GraphLinkView(val key: Any, val from: GraphPin, val to: GraphPin, val color: UiColor, val dashed: Boolean = false)
+class GraphLinkView(
+    val key: Any, val from: GraphPin, val to: GraphPin, val color: Color, val dashed: Boolean = false,
+    val style: GraphLinkStyle = GraphLinkStyle.WIRE,
+)
 
 /** An open group: the frame around its nodes and what its title bar shows. */
-class GraphFrameView(val id: String, val title: String, val color: UiColor, val rect: GraphRect)
+class GraphFrameView(val id: String, val title: String, val color: Color, val rect: GraphRect)
 
 /** A collapsed group, drawn as one node with a pin for each link that crosses it. */
 class GraphCardView(
     val id: String,
     val title: String,
-    val color: UiColor,
+    val color: Color,
     val rect: GraphRect,
     val inputs: List<GraphPin>,
     val outputs: List<GraphPin>,
@@ -84,7 +93,7 @@ class GraphCardView(
         fun of(
             id: String,
             title: String,
-            color: UiColor,
+            color: Color,
             around: GraphRect,
             entering: List<Pair<String, String>>,
             leaving: List<Pair<String, String>>,
@@ -163,10 +172,12 @@ interface GraphEditorModel {
     fun moveNodes(positions: Map<String, Pair<Float, Float>>)
 
     /** The color of what [pin] carries, for the link drawn from it. */
-    fun pinColor(pin: GraphPin): UiColor
+    fun pinColor(pin: GraphPin): Color
 
     /** What [pin] carries, in words, shown when the pointer is on it. */
     fun pinTooltip(pin: GraphPin): String? = null
+
+    fun linkStyle(pin: GraphPin): GraphLinkStyle = GraphLinkStyle.WIRE
 
     /** Links [from] to [to], an output and an input in either order. */
     fun connect(from: GraphPin, to: GraphPin)

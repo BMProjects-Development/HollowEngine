@@ -2,6 +2,7 @@ package ru.hollowhorizon.hollowengine.common.addons.project
 
 import ru.hollowhorizon.hollowengine.common.addons.HollowAddonLayout
 import ru.hollowhorizon.hollowengine.common.addons.HollowAddonManager
+import ru.hollowhorizon.hollowengine.common.scene.ScenePrefab
 import ru.hollowhorizon.hollowengine.common.scripting.cache.ScriptCache
 import java.io.File
 import java.nio.file.Files
@@ -62,22 +63,46 @@ object ProjectImporter {
     }
 
     /** Replaces project with [plan]'s. Returns backup of old one, if it had any files. */
-    fun apply(plan: ProjectImportPlan): File? {
+    fun apply(plan: ProjectImportPlan): File? = JarFile(plan.file).use { jar ->
+        val scenes = readPackedScenes(jar)
         plan.conflictingAddon?.let(HollowAddonManager::disable)
         val backup = backUp(HollowProject.properties().id)
         HollowProject.contentDirectories.forEach { HollowProject.root.resolve(it).deleteRecursively() }
 
-        JarFile(plan.file).use { jar ->
-            jar.entries().asSequence().filterNot { it.isDirectory }.forEach { entry ->
-                val path = importedPath(entry.name, plan.properties) ?: return@forEach
-                val target = HollowProject.root.resolve(path)
-                target.parentFile?.mkdirs()
+        jar.entries().asSequence().filterNot { it.isDirectory }.forEach { entry ->
+            val path = importedPath(entry.name, plan.properties) ?: return@forEach
+            val target = HollowProject.root.resolve(path)
+            target.parentFile?.mkdirs()
+            val scene = scenes[entry.name]
+            if (scene != null) {
+                target.outputStream().buffered().use(scene::write)
+            } else {
                 jar.getInputStream(entry).use { input ->
                     Files.copy(input, target.toPath(), StandardCopyOption.REPLACE_EXISTING)
                 }
             }
         }
-        return backup
+        backup
+    }
+
+    /** Decode before replacing the working project. Existing text files can be copied as-is. */
+    internal fun readPackedScenes(jar: JarFile): Map<String, ScenePrefab> = buildMap {
+        jar.entries().asSequence().filterNot { it.isDirectory }.forEach { entry ->
+            if (!HollowProject.isSceneAsset(entry.name)) return@forEach
+            if (!isInsideProject(entry.name)) {
+                throw ProjectException(ProjectMessage(ProjectLang.IMPORT_UNSAFE_PATH, File(jar.name).name))
+            }
+            try {
+                jar.getInputStream(entry).use { input ->
+                    val bytes = input.readBytes()
+                    if (ScenePrefab.isBinaryNbt(bytes)) put(entry.name, ScenePrefab.read(bytes))
+                }
+            } catch (failure: Exception) {
+                throw ProjectException(
+                    ProjectMessage(ProjectLang.IMPORT_SCENE_FAILED, entry.name, failure.message.orEmpty())
+                ).apply { initCause(failure) }
+            }
+        }
     }
 
     /** Where [name] from an addon jar lands in the project, or `null` when it is not part of one. */

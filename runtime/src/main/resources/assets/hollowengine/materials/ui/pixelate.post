@@ -1,0 +1,34 @@
+{
+    "target": "POST",
+    "filterLabel": "hollowengine.gui.shadergraph.filter.pixelate",
+    "nodes": [
+        {"id": "size", "type": "hollowengine:input/logical_size", "x": -1300, "y": 0},
+        {"id": "uv", "type": "hollowengine:input/uv", "x": -1040, "y": -260},
+        {"id": "blocksize", "type": "hollowengine:input/property", "x": -1560, "y": 260, "options": {"property": "BlockSize"}},
+        {"id": "limit", "type": "hollowengine:math/maximum", "x": -1300, "y": 260, "values": {"B": [1]}},
+        {"id": "cells", "type": "hollowengine:math/divide", "x": -1040, "y": 130},
+        {"id": "scaled", "type": "hollowengine:math/multiply", "x": -780, "y": -260},
+        {"id": "index", "type": "hollowengine:math/floor", "x": -520, "y": -260},
+        {"id": "center", "type": "hollowengine:math/add", "x": -260, "y": -260, "values": {"B": [0.5]}},
+        {"id": "sample", "type": "hollowengine:math/divide", "x": 0, "y": 0},
+        {"id": "source", "type": "hollowengine:input/source", "x": 260, "y": 0},
+        {"id": "output", "type": "hollowengine:output/post", "x": 520, "y": 0}
+    ],
+    "links": [
+        {"from": "blocksize", "output": "Out", "to": "limit", "input": "A"},
+        {"from": "size", "output": "Size", "to": "cells", "input": "A"},
+        {"from": "limit", "output": "Out", "to": "cells", "input": "B"},
+        {"from": "uv", "output": "UV", "to": "scaled", "input": "A"},
+        {"from": "cells", "output": "Out", "to": "scaled", "input": "B"},
+        {"from": "scaled", "output": "Out", "to": "index", "input": "In"},
+        {"from": "index", "output": "Out", "to": "center", "input": "A"},
+        {"from": "center", "output": "Out", "to": "sample", "input": "A"},
+        {"from": "cells", "output": "Out", "to": "sample", "input": "B"},
+        {"from": "sample", "output": "Out", "to": "source", "input": "UV"},
+        {"from": "source", "output": "RGB", "to": "output", "input": "Color"},
+        {"from": "source", "output": "A", "to": "output", "input": "Alpha"}
+    ],
+    "properties": [
+        {"name": "BlockSize", "default": [6]}
+    ]
+}

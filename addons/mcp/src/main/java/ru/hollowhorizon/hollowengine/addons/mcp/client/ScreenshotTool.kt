@@ -1,6 +1,7 @@
 package ru.hollowhorizon.hollowengine.addons.mcp.client
 
-import com.mojang.blaze3d.platform.NativeImage
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import io.modelcontextprotocol.kotlin.sdk.types.ImageContent
 import io.modelcontextprotocol.kotlin.sdk.types.TextContent
 import net.minecraft.client.Minecraft
@@ -21,15 +22,16 @@ import kotlin.math.sqrt
 internal fun screenshotTool() = McpTool(
     name = "screenshot",
     description = """
-        Takes a picture of the game. By default it is what the player sees, HUD and open screens
-        included; world_only leaves out the GUI and the hand. Given a camera position (x, y, z) it
+        Captures the final Minecraft window including the embedded IDE. Use game for the game panel
+        or world to omit the GUI and hand. Given a camera position (x, y, z) it
         shows the world from there instead, facing yaw/pitch or towards look_at_x/y/z: the player sees
         a short wait screen meanwhile, and only what is loaded around the player can appear. Angles
         are the F3 ones: yaw 0 faces south (+Z), 90 west, 180 north, -90 east; pitch -90 is up, 90 down.
-        A still frame cannot show whether an animation plays; check clip names with `he model entity`
-        instead. Pictures cost a lot of context, so take them only for what needs one.
+        For motion use record_clip. For the IDE tree and targeted widget captures use ui_test.
     """.trimIndent(),
     parameters = listOf(
+        ToolParameter("source", ParameterType.STRING, "Capture layer (default window)", allowed = listOf("window", "game", "world")),
+        ToolParameter("region", ParameterType.STRING, "Crop before scaling: x,y,width,height in original pixels from top left"),
         ToolParameter("world_only", ParameterType.BOOLEAN, "Leave out the HUD, any open screen and the hand"),
         ToolParameter("x", ParameterType.NUMBER, "Camera position X"),
         ToolParameter("y", ParameterType.NUMBER, "Camera position Y"),
@@ -46,14 +48,19 @@ internal fun screenshotTool() = McpTool(
 ) { arguments ->
     val pose = cameraPose(arguments)
     val maxWidth = arguments.int("max_width", DEFAULT_WIDTH).coerceIn(MIN_WIDTH, MAX_WIDTH)
-    val image = FrameCapture.capture(arguments.boolean("world_only", false), pose)
-        ?: return@McpTool errorResult("No frame was drawn within 10 seconds; the game window may be minimized")
-    val encoded = image.use { encode(it, maxWidth) }
+    val region = arguments.optionalString("region")?.let(PixelRegion::parse)
+    val world = arguments.boolean("world_only", false) || pose != null
+    val source = arguments.optionalString("source")?.let { CaptureSource.valueOf(it.uppercase()) }
+        ?: if (world) CaptureSource.WORLD else CaptureSource.WINDOW
+    if (world && source != CaptureSource.WORLD) throw ToolInputException("A camera or world_only requires source=world")
+    val pixels = FrameCapture.capture(source, pose, region)
+        ?: return@McpTool errorResult("No frame was drawn within 10 seconds. The game window may be minimized.")
+    val encoded = withContext(Dispatchers.Default) { pixels.image(maxWidth) }
     val caption = buildString {
-        append("${encoded.width}x${encoded.height}")
+        append("${source.name.lowercase()} ${pixels.width}x${pixels.height}, returned ${encoded.width}x${encoded.height}")
         pose?.let { append(", camera at %.1f %.1f %.1f, yaw %.1f, pitch %.1f".format(Locale.ROOT, it.position.x, it.position.y, it.position.z, it.yaw, it.pitch)) }
     }
-    contentResult(listOf(ImageContent(Base64.getEncoder().encodeToString(encoded.png), "image/png"), TextContent(caption)))
+    contentResult(listOf(ImageContent(Base64.getEncoder().encodeToString(encoded.png()), "image/png"), TextContent(caption)))
 }
 
 private fun cameraPose(arguments: ToolArguments): CameraPose? {
@@ -78,18 +85,6 @@ private fun cameraPose(arguments: ToolArguments): CameraPose? {
         rotation = Vec3f(pitch.toFloat().coerceIn(-90f, 90f), yaw.toFloat(), 0f),
         fov = fov.coerceIn(MIN_FOV, MAX_FOV),
     )
-}
-
-private class EncodedImage(val png: ByteArray, val width: Int, val height: Int)
-
-/** Scales [image] down to [maxWidth] when it is wider, and writes it as PNG. */
-private fun encode(image: NativeImage, maxWidth: Int): EncodedImage {
-    if (image.width <= maxWidth) return EncodedImage(image.asByteArray(), image.width, image.height)
-    val height = (image.height.toLong() * maxWidth / image.width).toInt().coerceAtLeast(1)
-    return NativeImage(maxWidth, height, false).use { scaled ->
-        image.resizeSubRectTo(0, 0, image.width, image.height, scaled)
-        EncodedImage(scaled.asByteArray(), maxWidth, height)
-    }
 }
 
 private const val DEFAULT_WIDTH = 1280

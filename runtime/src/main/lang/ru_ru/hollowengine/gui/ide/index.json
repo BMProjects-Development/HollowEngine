@@ -21,5 +21,10 @@
   "tools": "Инструменты",
   "help": "Помощь",
   "ui_preview": "Предпросмотр UI",
+  "light_clusters": "Диагностика локального света",
+  "light_clusters.off": "Выкл.",
+  "light_clusters.density": "Источники в кластере",
+  "light_clusters.coverage": "Источники на поверхности",
+  "light_clusters.cells": "Границы кластеров",
   "gui_scale": "Размер интерфейса IDE"
 }

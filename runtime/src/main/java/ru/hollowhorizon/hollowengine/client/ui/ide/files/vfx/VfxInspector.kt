@@ -1,78 +1,59 @@
 package ru.hollowhorizon.hollowengine.client.ui.ide.files.vfx
 
+import ru.hollowhorizon.hollowengine.common.scene.*
+
 import androidx.compose.runtime.*
-import ru.hollowhorizon.hollowengine.client.history.UndoLabel
+import ru.hollowhorizon.hollowengine.client.ui.inspector.AutoFields
+import org.lwjgl.glfw.GLFW
+import ru.hollowhorizon.hollowengine.client.ui.widgets.TextFieldState
 import ru.hollowhorizon.hollowengine.client.ui.*
-import ru.hollowhorizon.hollowengine.client.ui.ide.files.HollowIdeVfxDocument
-import ru.hollowhorizon.hollowengine.client.ui.ide.timeline.playback.PreviewDataSection
 import ru.hollowhorizon.hollowengine.client.ui.inspector.CollapsibleSection
-import ru.hollowhorizon.hollowengine.client.ui.inspector.InspectorTarget
-import ru.hollowhorizon.hollowengine.client.ui.inspector.Readonly
 import ru.hollowhorizon.hollowengine.client.ui.inspector.ToggleRow
 import ru.hollowhorizon.hollowengine.client.ui.widgets.tooltipOnHover
-import ru.hollowhorizon.hollowengine.client.utils.lang
+import ru.hollowhorizon.hollowengine.common.decals.Decal
 import ru.hollowhorizon.hollowengine.common.vfx.*
 
-/** What the shared inspector shows for the selected node of an effect. */
-internal fun vfxNodeInspector(
-    document: HollowIdeVfxDocument,
-    state: VfxEditorState,
-    nodeId: String,
-): InspectorTarget {
-    val node = document.effect.node(nodeId)
-    val type = node?.let(VfxNodeTypes::of)
-    return InspectorTarget(
-        id = "vfx-node-$nodeId",
-        title = node?.name ?: nodeId,
-        subtitle = type?.titleKey?.lang,
-        icon = type?.icon,
-    ) {
-        val live = document.effect.node(nodeId) ?: return@InspectorTarget
-        CompositionLocalProvider(
-            LocalVfxFieldFocus provides { property -> state.focusProperty(nodeId, property) },
-            LocalVfxDriven provides vfxDrivenLookup(document, state, nodeId),
-        ) {
-            VfxNodeFields(document, state, live)
+internal fun collectVfxBeamTargets(
+    root: SceneObject,
+    exclude: SceneObject? = null,
+    addressOf: (SceneObject) -> SceneAddress = { target -> root.selfAddressOf(target) ?: target.address },
+): List<Pair<SceneAddress, String>> = buildList {
+    fun visit(owner: SceneObject, prefix: String) {
+        for (child in owner.children) {
+            val label = if (prefix.isEmpty()) child.name else "$prefix/${child.name}"
+            if (child !== exclude) add(addressOf(child) to label)
+            visit(child, label)
         }
     }
+    visit(root, "")
 }
 
-internal fun VfxEditing.replace(node: VfxNodeSpec) = edit(mergeKey = "node:${node.id}", label = UndoLabel("${UndoLabel.LANG}.vfx.node", node.id)) { it.withNode(node) }
-
-/** Everything the inspector shows for [node], wherever the effect it belongs to lives. */
+/** Component-only inspector fields for a [VfxNodeSpec] attached to a [SceneObject]. */
 @Composable
-internal fun VfxNodeFields(document: VfxEditing, state: VfxInspectorState, node: VfxNodeSpec) {
-    NodeHead(document, node)
-
-    Folding(state, "transform", vfxText("section_transform"), VfxIcons.TRANSFORM) {
-        val transform = node.transform
-        VfxFloat3Row(vfxText("position"), transform.position, VfxProperty.POSITION) {
-            document.replace(node.withCommon(transform = transform.copy(position = it)))
-        }
-        VfxFloat3Row(vfxText("rotation"), transform.rotation, VfxProperty.ROTATION, step = 1.0) {
-            document.replace(node.withCommon(transform = transform.copy(rotation = it)))
-        }
-        VfxFloat3Row(vfxText("scale"), transform.scale, VfxProperty.SCALE) {
-            document.replace(node.withCommon(transform = transform.copy(scale = it)))
-        }
+internal fun VfxNodeSpecFields(
+    document: VfxNodeEditing,
+    state: VfxInspectorState,
+    node: ComponentConfig,
+    underEmitter: Boolean,
+) {
+    if (node.complete && node.isType<VfxParticleRendererSpec>()) {
+        if (underEmitter) ParticleFields(document, state, node)
     }
 
-    if (node is VfxParticleRendererSpec && document.effect.parentOf(node.id) is VfxEmitterSpec) {
-        ParticleFields(document, state, node)
+    if (!node.complete) {
+        AutoFields(node.type.id, node.type.codec.descriptor, node, "/${document.fieldKey}") { document.replace(it) }
+        return
     }
-
-    when (node) {
-        is VfxEmitterSpec -> EmitterFields(document, state, node, underEmitter = document.effect.parentOf(node.id) is VfxEmitterSpec)
-        is VfxPlaneSpec -> PlaneFields(document, state, node)
-        is VfxMeshSpec -> MeshFields(document, state, node)
-        is VfxModelSpec -> ModelFields(document, state, node)
-        is VfxTrailSpec -> TrailFields(document, state, node)
-        is VfxBeamSpec -> BeamFields(document, state, node)
-        is VfxPostEffectSpec -> PostEffectFields(document, state, node)
-        is VfxSkySpec -> SkyFields(document, state, node)
-        is VfxCameraShakeSpec -> CameraShakeFields(document, state, node)
-        is VfxSoundSpec -> SoundFields(document, state, node)
-        is VfxDecalSpec -> DecalFields(document, state, node)
+    when {
+        node.isType<VfxEmitterSpec>() -> EmitterFields(document, state, node, underEmitter = underEmitter)
+        node.isType<ParticleAppearance>() -> AppearanceFields(document, state, node)
+        node.isType<VfxTrailSpec>() -> TrailFields(document, state, node)
+        node.isType<VfxBeamSpec>() -> BeamFields(document, state, node)
+        node.isType<VfxPostEffectSpec>() -> PostEffectFields(document, state, node)
+        node.isType<VfxSkySpec>() -> SkyFields(document, state, node)
+        node.isType<VfxCameraShakeSpec>() -> CameraShakeFields(document, state, node)
+        node.isType<VfxSoundSpec>() -> SoundFields(document, state, node)
+        node.isType<Decal>() -> DecalFields(document, state, node)
         else -> Unit
     }
 }
@@ -82,35 +63,62 @@ internal fun VfxNodeFields(document: VfxEditing, state: VfxInspectorState, node:
  * whether it draws on particles or once, which depends on where it sits in the tree.
  */
 @Composable
-private fun NodeHead(document: VfxEditing, node: VfxNodeSpec) {
-    var draft by remember(node.id, node.name) { mutableStateOf(node.name) }
+internal fun NodeHead(
+    name: String,
+    enabled: Boolean,
+    canRename: Boolean,
+    rendererBadge: Boolean,
+    underEmitter: Boolean,
+    fieldKey: String,
+    icon: String? = null,
+    subtitle: String? = null,
+    onEnabled: (Boolean) -> Unit,
+    onRename: (String) -> Unit,
+) {
+    val draft = remember(fieldKey, name) { TextFieldState(initialText = name) }
+    fun finish(commit: Boolean) {
+        if (draft.text == name || !canRename) return
+        val next = draft.text.trim()
+        draft.setText(name)
+        if (commit && next.isNotEmpty() && next != name) onRename(next)
+    }
     Row(tags = listOf("vfx-node-head")) {
+        if (icon != null) {
+            Image(icon, tags = listOf("insp-icon"))
+        }
         Checkbox(
-            checked = node.enabled,
-            id = "vfx-node-enabled-${node.id}",
+            checked = enabled,
+            id = "vfx-node-enabled-$fieldKey",
             tags = listOf("insp-checkbox"),
             modifier = Modifier.tooltipOnHover(vfxText("enabled")),
-            onCheckedChange = { document.replace(node.withCommon(enabled = it)) },
+            onCheckedChange = onEnabled,
         )
         TextField(
-            value = draft,
-            id = "vfx-node-name-${node.id}",
+            state = draft,
+            readOnly = !canRename,
+            id = "scene-node-name-$fieldKey",
             fontSize = 9f,
             placeholder = vfxText("name"),
             tags = listOf("insp-input", "insp-inline-input"),
-            modifier = Modifier.size(0.px, UiLength.Fit).grow(1f),
-            onChange = { typed ->
-                draft = typed
-                val trimmed = typed.trim()
-                if (trimmed.isNotEmpty() && trimmed != node.name) document.replace(node.withCommon(name = trimmed))
-            },
+            modifier = Modifier.size(0.px, 22.px).grow(1f)
+                .onUnfocus { finish(true) }
+                .onKeyInput { input ->
+                    when (input.key) {
+                        GLFW.GLFW_KEY_ENTER, GLFW.GLFW_KEY_KP_ENTER -> finish(true)
+                        GLFW.GLFW_KEY_ESCAPE -> finish(false)
+                        else -> return@onKeyInput
+                    }
+                    input.consume()
+                },
         )
-        if (node is VfxParticleRendererSpec) {
-            val onParticles = document.effect.parentOf(node.id) is VfxEmitterSpec
+        if (!subtitle.isNullOrBlank()) {
+            Text(subtitle, tags = listOf("insp-subtitle"))
+        }
+        if (rendererBadge) {
             Image(
-                if (onParticles) VfxIcons.PARTICLE else VfxIcons.SPAWN_ONCE,
-                tags = listOfNotNull("vfx-placement", "active".takeIf { onParticles }),
-                modifier = Modifier.tooltipOnHover(vfxText(if (onParticles) "renders_particles" else "renders_once")),
+                if (underEmitter) VfxIcons.PARTICLE else VfxIcons.SPAWN_ONCE,
+                tags = listOfNotNull("vfx-placement", "active".takeIf { underEmitter }),
+                modifier = Modifier.tooltipOnHover(vfxText(if (underEmitter) "renders_particles" else "renders_once")),
             )
         }
     }
@@ -121,21 +129,21 @@ private fun NodeHead(document: VfxEditing, node: VfxNodeSpec) {
  * turn, so it only offers the color.
  */
 @Composable
-private fun ParticleFields(document: VfxEditing, state: VfxInspectorState, node: VfxParticleRendererSpec) {
-    val look = node.particle
-    fun update(next: VfxAppearance) = document.replace(node.withParticle(next))
+private fun ParticleFields(document: VfxNodeEditing, state: VfxInspectorState, node: ComponentConfig) {
+    val look = node[VfxParticleRendererSpec::particle]
+    fun update(next: VfxAppearance) = document.replace(node.with(VfxParticleRendererSpec::particle, next))
 
     Folding(state, "particle", vfxText("section_particle"), VfxIcons.PARTICLE) {
-        if (node !is VfxTrailSpec) {
+        if (!node.isType<VfxTrailSpec>()) {
             ToggleRow(vfxText("uniform_size"), look.uniformSize) { update(look.copy(uniformSize = it)) }
-            VfxVec3Row(vfxText("size"), look.size, VfxProperty.SIZE, vfxText("size_hint"), uniform = look.uniformSize) {
+            VfxVec3Row(vfxText("size"), look.size, "particle.size", vfxText("size_hint"), uniform = look.uniformSize) {
                 update(look.copy(size = it))
             }
-            VfxVec3Row(vfxText("spin"), look.rotation, VfxProperty.SPIN, vfxText("spin_hint")) {
+            VfxVec3Row(vfxText("spin"), look.rotation, "particle.rotation", vfxText("spin_hint")) {
                 update(look.copy(rotation = it))
             }
         }
-        VfxColorRow(vfxText("color"), look.color, VfxProperty.COLOR, vfxText("color_hint")) {
+        VfxColorRow(vfxText("color"), look.color, "particle.color", vfxText("color_hint")) {
             update(look.copy(color = it))
         }
     }
@@ -166,35 +174,12 @@ internal fun Folding(
     }
 }
 
-/** What the inspector shows for the effect itself, the root of the tree. */
-internal fun vfxEffectInspector(document: HollowIdeVfxDocument, state: VfxEditorState): InspectorTarget =
-    InspectorTarget(id = "vfx-effect", title = vfxText("effect"), icon = VfxIcons.EFFECT) {
-        val effect = document.effect
-        Folding(state, "timeline", vfxText("section_timeline"), VfxIcons.TIMELINE) {
-            VfxNumberRow(
-                vfxText("timeline_duration"),
-                effect.timeline.duration,
-                vfxText("timeline_duration_hint"),
-                min = 0.1f
-            ) { duration ->
-                document.edit { it.copy(timeline = it.timeline.copy(duration = duration)) }
-            }
-            ToggleRow(vfxText("timeline_loop"), effect.timeline.loop) { loop ->
-                document.edit { it.copy(timeline = it.timeline.copy(loop = loop)) }
-            }
-        }
-        PreviewDataSection(state.playbackPreview)
-        Folding(state, "stats", vfxText("section_stats"), VfxIcons.STATS) {
-            Readonly(vfxText("nodes"), effect.walk().size.toString())
-            Readonly(vfxText("expressions"), effect.expressions().size.toString())
-        }
-    }
-
 /** The icons of the effect editor, one family drawn for it. */
 internal object VfxIcons {
     private const val ROOT = "hollowengine:textures/gui/icons/vfx/"
 
     const val EFFECT = ROOT + "node_effect.svg"
+    const val GROUP = ROOT + "node_group.svg"
     const val TRANSFORM = ROOT + "transform.svg"
     const val PARTICLE = ROOT + "particle.svg"
     const val SPAWN_ONCE = ROOT + "key.svg"

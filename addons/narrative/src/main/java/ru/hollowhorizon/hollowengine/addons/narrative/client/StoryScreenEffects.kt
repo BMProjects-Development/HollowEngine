@@ -82,7 +82,6 @@ object StoryFadeOverlay {
         textOverlay ?: HollowUiWorldOverlay(manageCursor = false).also { host ->
             host.setContent {
                 Box(
-                    mode = UiBoxMode.STACK,
                     modifier = Modifier.size(100.percent, 100.percent).inputTransparent()
                         .style("hollowengine-narrative:ui/styles/story-fade.hss").opacity(textAlpha),
                 ) {

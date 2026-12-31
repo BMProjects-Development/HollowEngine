@@ -185,7 +185,9 @@ class ScriptingEnvironmentImpl(
                 baseClass.replaceOnlyDefault(KotlinType(provider.baseClass))
                 fileExtension.replaceOnlyDefault(provider.extension)
                 defaultImports(provider.defaultImports)
-                implicitReceivers(provider.implicitReceivers.map { KotlinType(it) })
+                if (provider.implicitReceivers.isNotEmpty()) {
+                    implicitReceivers.append(provider.implicitReceivers.map { KotlinType(it) })
+                }
                 provider.clientSideReceivers?.let { receivers ->
                     clientSideImplicitReceivers(receivers.map { KotlinType(it) })
                 }
@@ -266,10 +268,15 @@ class ScriptingEnvironmentImpl(
     }
 
     private fun disposeAnalysisEnvironment(environment: AnalysisEnvironment) {
-        environment.analyzer.fileCache.forEach { file ->
-            environment.analyzer.cleanupFile(file.value.file)
+        try {
+            environment.analyzer.fileCache.forEach { file ->
+                environment.analyzer.cleanupFile(file.value.file)
+            }
+            environment.analyzer.fileCache.clear()
+        } finally {
+            environment.dispose().whenComplete { _, failure ->
+                if (failure != null) logW("Failed to dispose the scripting analysis environment: $failure")
+            }
         }
-        environment.analyzer.fileCache.clear()
-        environment.dispose()
     }
 }

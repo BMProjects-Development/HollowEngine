@@ -6,22 +6,22 @@ import ru.hollowhorizon.hollowengine.client.models.internal.ModelSpace
 import ru.hollowhorizon.hollowengine.client.models.internal.NodeDefinition
 import ru.hollowhorizon.hollowengine.client.models.internal.Scene
 import ru.hollowhorizon.hollowengine.client.models.internal.animations.AnimationLoader
-import ru.hollowhorizon.hollowengine.client.models.internal.manager.ModelSide
+import ru.hollowhorizon.hollowengine.common.events.LogicalSide
 import ru.hollowhorizon.hollowengine.common.utils.math.Mat4f
 import ru.hollowhorizon.hollowengine.common.utils.math.TrsTransformF
-import ru.hollowhorizon.hollowengine.client.models.internal.Material as InternalMaterial
+import ru.hollowhorizon.hollowengine.client.models.internal.PbrMaterial
 import ru.hollowhorizon.hollowengine.client.models.internal.Model as InternalModel
 
 fun Document.convert(
     location: ResourceLocation,
-    side: ModelSide = ModelSide.CLIENT,
+    side: LogicalSide = LogicalSide.CLIENT,
     options: FbxImportOptions = FbxImportOptions(),
 ): InternalModel = FbxConverter(this, location, side, options).convert()
 
 internal class FbxConverter(
     val document: Document,
     val location: ResourceLocation,
-    val side: ModelSide,
+    val side: LogicalSide,
     private val options: FbxImportOptions,
 ) {
     val models = document.objects.values.filter { it.element.keyToken.stringContents == "Model" && it.id != 0L }
@@ -32,7 +32,7 @@ internal class FbxConverter(
     val animationTargets = mutableMapOf<Long, Map<String, Int>>()
     private val converted = mutableSetOf<Long>()
     private val active = mutableSetOf<Long>()
-    private val materialCache = mutableMapOf<Long, InternalMaterial>()
+    private val materialCache = mutableMapOf<Long, PbrMaterial>()
 
     fun allocateIndex() = nextIndex++
 
@@ -61,7 +61,7 @@ internal class FbxConverter(
             null,
             roots.toMutableList(),
             TrsTransformF().setMatrix(Mat4f.fromArray(basis))
-        )
+        ).also { it.isSynthetic = true }
         roots.forEach { it.parent = axisNode }
         val nodes = ModelSpace.place(
             listOf(axisNode),
@@ -78,8 +78,7 @@ internal class FbxConverter(
                 null
             }
         }
-        val materials = allNodes.values.flatMap { it.mesh?.primitives.orEmpty() }.map { it.material }.toSet()
-        return InternalModel(0, listOf(Scene(nodes)), materials, animations)
+        return InternalModel(0, listOf(Scene(nodes)), materialCache.values.toList(), animations)
     }
 
     private fun convertChildren(parent: Long): List<NodeDefinition> =
@@ -105,7 +104,7 @@ internal class FbxConverter(
             children += NodeDefinition(
                 geometryIndex, mesh.name.substringAfter("::"), mutableListOf(), geometryTransform,
                 Mesh(primitives, weights), skin,
-            )
+            ).also { it.isSynthetic = true }
         }
         children += convertChildren(model.id)
         children.forEach { it.parent = chain.last }

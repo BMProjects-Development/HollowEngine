@@ -1,6 +1,8 @@
 package ru.hollowhorizon.hollowengine.client.ui.layout
 
 import ru.hollowhorizon.hollowengine.client.ui.UiNode
+import ru.hollowhorizon.hollowengine.client.ui.scroll.ScrollbarNode
+import ru.hollowhorizon.hollowengine.client.ui.scroll.ScrollbarOrientation
 import java.util.*
 
 internal class InvalidatingMutableList<E>(
@@ -180,6 +182,26 @@ class UiNodeLayoutState internal constructor() {
     internal var styleResolverState: Any? = null
 
     internal var measureCache: NodeMeasureCache? = null
+    private var verticalScrollbar: ScrollbarNode? = null
+    private var horizontalScrollbar: ScrollbarNode? = null
+
+    internal fun scrollbarOrNull(orientation: ScrollbarOrientation): ScrollbarNode? = when (orientation) {
+        ScrollbarOrientation.VERTICAL -> verticalScrollbar
+        ScrollbarOrientation.HORIZONTAL -> horizontalScrollbar
+    }
+
+    internal fun getOrCreateScrollbar(container: UiNode, orientation: ScrollbarOrientation): ScrollbarNode =
+        when (orientation) {
+            ScrollbarOrientation.VERTICAL -> verticalScrollbar ?: ScrollbarNode(orientation).also {
+                it.layoutState.attachTo(container)
+                verticalScrollbar = it
+            }
+
+            ScrollbarOrientation.HORIZONTAL -> horizontalScrollbar ?: ScrollbarNode(orientation).also {
+                it.layoutState.attachTo(container)
+                horizontalScrollbar = it
+            }
+        }
 
     private var parent: UiNode? = null
     private var resolvedLayoutFingerprint = 0
@@ -214,10 +236,14 @@ class UiNodeLayoutState internal constructor() {
     internal val parentNode: UiNode?
         get() = parent
 
+    internal var anchorPlan: UiAnchorPlan? = null
+
     internal fun attachTo(nextParent: UiNode?) {
         if (parent === nextParent) return
+        parent?.layoutState?.markSubtreeLayoutChanged(UiLayoutRevision.next(), structure = true)
         parent = nextParent
-        invalidateLayout()
+        localLayoutRevision = UiLayoutRevision.next()
+        markSubtreeLayoutChanged(localLayoutRevision, structure = true)
     }
 
     internal fun updateResolvedLayoutFingerprint(fingerprint: Int) {
@@ -244,10 +270,11 @@ class UiNodeLayoutState internal constructor() {
         markSubtreeInputChanged(nextRevision)
     }
 
-    private fun markSubtreeLayoutChanged(nextRevision: Long) {
+    private fun markSubtreeLayoutChanged(nextRevision: Long, structure: Boolean = false) {
         if (subtreeLayoutRevisionValue == nextRevision) return
+        if (structure) anchorPlan?.invalidate()
         subtreeLayoutRevisionValue = nextRevision
-        parent?.layoutState?.markSubtreeLayoutChanged(nextRevision)
+        parent?.layoutState?.markSubtreeLayoutChanged(nextRevision, structure)
     }
 
     private fun markSubtreeDrawChanged(nextRevision: Long) {

@@ -1,10 +1,15 @@
 package ru.hollowhorizon.hollowengine.common.npcs.navigation
 
 import kotlinx.serialization.Serializable
+import net.minecraft.world.entity.Mob
 import net.minecraft.world.entity.player.Player
+import net.minecraft.world.level.pathfinder.Path
+import net.minecraft.world.phys.Vec3
 import ru.hollowhorizon.hollowengine.client.render.NpcPathDebugRenderer
 import ru.hollowhorizon.hollowengine.common.network.HollowPacket
 import ru.hollowhorizon.hollowengine.common.network.HollowPacketHandler
+import ru.hollowhorizon.hollowengine.common.network.sendTrackingEntity
+import ru.hollowhorizon.hollowengine.common.utils.isProduction
 
 @Serializable
 data class NpcPathDebugNode(
@@ -41,4 +46,34 @@ data class NpcPathDebugPacket(
     override fun handle(player: Player) {
         NpcPathDebugRenderer.update(this)
     }
+}
+
+private const val DEBUG_SYNC_INTERVAL = 10
+
+internal fun sendDebugPath(
+    mob: Mob, currentPath: Path, share: Double, steeringTarget: Vec3?, lookTarget: Vec3?,
+) {
+    if (isProduction || mob.level().isClientSide || mob.tickCount % DEBUG_SYNC_INTERVAL != 0) return
+    if (steeringTarget == null) return
+    val target = currentPath.target
+    val npcPath = currentPath as? NpcPath
+    NpcPathDebugPacket(
+        mob.id,
+        List(currentPath.nodeCount) { index ->
+            val node = currentPath.getNode(index)
+            NpcPathDebugNode(
+                node.x, node.y, node.z, node.type.name, node.costMalus,
+                jump = npcPath?.isJumpTo(index) == true,
+                flown = npcPath?.isFlownTo(index) == true,
+            )
+        },
+        currentPath.nextNodeIndex,
+        target.x,
+        target.y,
+        target.z,
+        currentPath.canReach(),
+        NpcPathDebugPoint(steeringTarget.x, steeringTarget.y, steeringTarget.z),
+        lookTarget?.let { NpcPathDebugPoint(it.x, it.y, it.z) },
+        share.toFloat(),
+    ).sendTrackingEntity(mob)
 }

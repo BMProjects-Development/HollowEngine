@@ -1,5 +1,6 @@
 package ru.hollowhorizon.hollowengine.client.models.internal.animator
 
+import ru.hollowhorizon.hollowengine.common.animation.AnimationAsset
 import ru.hollowhorizon.hollowengine.common.models.*
 import ru.hollowhorizon.hollowengine.client.models.internal.animator.AnimatorExpressionEvaluator as evaluator
 
@@ -64,6 +65,7 @@ class AnimationController(initialSpec: AnimationControllerLayerSpec) {
 
         val from = states[running.from] ?: current
         val to = states[running.to] ?: current
+        val start = context.animations.size
         val fromPose = from.sample(target, allowed, context) ?: AnimationPose()
 
         if (!running.entered) {
@@ -73,7 +75,10 @@ class AnimationController(initialSpec: AnimationControllerLayerSpec) {
 
         running.elapsed += context.deltaTime
         val factor = if (running.duration <= 0f) 1f else (running.elapsed / running.duration).coerceIn(0f, 1f)
+        val middle = context.animations.size
         val toPose = to.sample(target, allowed, context) ?: AnimationPose()
+        for (i in start until middle) context.animations[i].audioWeight *= 1f - factor
+        for (i in middle until context.animations.size) context.animations[i].audioWeight *= factor
 
         if (factor >= 1f) {
             stateId = running.to
@@ -127,13 +132,17 @@ class AnimationController(initialSpec: AnimationControllerLayerSpec) {
     }
 }
 
-/** Plays one clip for as long as the controller stays in the state. */
+/** Plays one clip (virtual model clip or authored `.anim` asset) while the controller stays in the state. */
 class ClipState(private var spec: ClipStateSpec) : AnimationState {
     private val playback = ClipPlayback()
+    private var currentTime = 0f
 
-    override val time: Float get() = playback.time
+    override val time: Float get() = currentTime
 
-    override fun enter(from: AnimationPose?) = playback.reset()
+    override fun enter(from: AnimationPose?) {
+        playback.reset()
+        currentTime = 0f
+    }
 
     override fun reconfigure(spec: AnimationControllerStateSpec): Boolean {
         val clip = spec as? ClipStateSpec ?: return false
@@ -146,11 +155,17 @@ class ClipState(private var spec: ClipStateSpec) : AnimationState {
         allowed: Set<Int>,
         context: AnimatorEvaluationContext,
     ): AnimationPose? {
-        val animation = target.animations[spec.animation] ?: return null
-        context.stateTime = playback.time
+        val animation = target.resolveAnimation(spec.animation, context.isClientSide) ?: return null
+        context.stateTime = currentTime
         val speed = evaluator.float(spec.speed, context, 1f)
-        val time = playback.advance(animation.duration, spec.playMode, speed, context.deltaTime)
-        return AnimationPose.sample(animation, time, allowed, context.molang)
+        val authored = animation.asset
+        val motion = context.playedMotion(authored, target)
+        val sampleTime = playback.advance(animation.duration, spec.playMode, speed, context.deltaTime)
+        playback.collect(motion)
+        currentTime = playback.time
+        return animation.sampleAt(target, context, sampleTime, allowed, 1f, this, speed, playback.loops, elapsed = playback.elapsed).also {
+            if (motion != null) it.motion = motion.delta
+        }
     }
 }
 

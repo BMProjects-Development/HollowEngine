@@ -10,6 +10,14 @@ import kotlin.test.assertTrue
 
 class HssColorHintsTest {
     @Test
+    fun `short hex swatches cover the full literal and respect alpha multipliers`() {
+        val source = "over(alpha(#3698, 50%), #F80) #abcde #abcdef0"
+        val literals = hssColorLiterals(source)
+        assertEquals(listOf("alpha(#3698, 50%)", "#F80"), literals.map { source.substring(it.start, it.end) })
+        assertEquals(listOf(0x44336699, 0xFFFF8800.toInt()), literals.map { it.argb })
+    }
+
+    @Test
     fun `hex and function colors are both found`() {
         val literals = hssColorLiterals("1px #FF8800 rgba(10, 20, 30, 0.5)")
         assertEquals(listOf("#FF8800", "rgba(10, 20, 30, 0.5)"), literals.map { it.text })

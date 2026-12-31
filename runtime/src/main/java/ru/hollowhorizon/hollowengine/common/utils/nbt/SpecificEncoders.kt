@@ -22,6 +22,7 @@ internal abstract class NamedValueNbtDecoder : NamedValueDecoder(), ICanDecodeTa
 }
 
 internal interface ICanEncodeTag : ICanEncodeCompoundNBT {
+    val encodeDefaults: Boolean
     fun encodeTag(tag: Tag)
     override fun encodeCompoundNBT(tag: Tag) = encodeTag(tag)
 }

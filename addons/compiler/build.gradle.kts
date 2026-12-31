@@ -30,10 +30,14 @@ val ijPlatform = "261.25134.147"
 val ijJava = "261.25134.137"
 
 val runtimeProjectPath = ":runtime"
+kotlin.sourceSets.named("main") {
+    kotlin.srcDir("schema/src/main/kotlin")
+}
 val minecraftTestClasspath = project(runtimeProjectPath).configurations.named("compileClasspath").map { classpath ->
     classpath.filter { file -> listOf("org.jetbrains", "androidx", "io.insert-koin").none { file.path.contains(it) } }
 }
 val narrativeTestJar = provider { project(":addons:narrative").tasks.named<Jar>("jar").get().archiveFile.get() }
+val narrativeTestResources = provider { project(":addons:narrative").tasks.named("processResources").get() }
 val lightTreeClasses = project.projectDir.resolve("lightTree")
 val patchedLightTreeJar = tasks.register<ShadowJar>("patchedLightTreeJar") {
     archiveBaseName.set("hollowengine-light-tree")
@@ -42,6 +46,30 @@ val patchedLightTreeJar = tasks.register<ShadowJar>("patchedLightTreeJar") {
     from(lightTreeClasses)
     relocate("org.jetbrains.kotlin.com.intellij", "com.intellij")
     relocate("org.jetbrains.kotlin.com.google", "com.google")
+}
+
+val standaloneDecompilerPath = "com/intellij/openapi/fileTypes/BinaryFileTypeDecompilers.class"
+val compilerCliCompatibility = configurations.create("compilerCliCompatibility") {
+    isCanBeConsumed = false
+    isCanBeResolved = true
+    isTransitive = false
+}
+dependencies {
+    add(compilerCliCompatibility.name, "org.jetbrains.kotlin:kotlin-compiler-cli-for-ide:$kotlinVersion")
+}
+val standaloneDecompilerOutput = layout.buildDirectory.dir("generated/standalone-decompiler")
+val selectStandaloneDecompiler = tasks.register<Sync>("selectStandaloneDecompiler") {
+    inputs.files(compilerCliCompatibility)
+    from({ zipTree(compilerCliCompatibility.singleFile) }) { include(standaloneDecompilerPath) }
+    into(standaloneDecompilerOutput)
+    doLast {
+        check(standaloneDecompilerOutput.get().file(standaloneDecompilerPath).asFile.isFile) {
+            "The pinned Kotlin CLI no longer supplies its standalone decompiler; review KT-81715"
+        }
+    }
+}
+sourceSets.named("main") {
+    output.dir(mapOf("builtBy" to selectStandaloneDecompiler), standaloneDecompilerOutput)
 }
 
 val compilerPlugins = configurations.create("compilerPlugins") {
@@ -176,6 +204,7 @@ dependencies {
     testImplementation("io.insert-koin:koin-core:${rootProject.property("koinVersion")}")
     testImplementation("androidx.compose.runtime:runtime:$composeRuntimeVersion")
     testImplementation(files(narrativeTestJar) { builtBy(":addons:narrative:jar") })
+    testRuntimeOnly(files(narrativeTestResources))
     testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.11.0")
     testImplementation(files(minecraftTestClasspath))
     testRuntimeOnly(files(patchedLightTreeJar.flatMap { it.archiveFile }))
@@ -195,8 +224,10 @@ tasks.named<Jar>("jar") {
 }
 
 val processAddonResources = tasks.named<ProcessResources>("processResources") {
+    val addonVersion = version.toString()
+    inputs.property("addonVersion", addonVersion)
     filesMatching("META-INF/plugin.properties") {
-        expand("version" to version)
+        expand("version" to addonVersion)
     }
 }
 
@@ -234,6 +265,8 @@ val verifyCompilerPluginPackaging = tasks.register("verifyCompilerPluginPackagin
 
     doLast {
         val registrarClasses = mapOf(
+            "ru.hollowhorizon.hollowengine.schema.compiler.SchemaPluginRegistrar" to
+                    "ru/hollowhorizon/hollowengine/schema/compiler/SchemaPluginRegistrar.class",
             "androidx.compose.compiler.plugins.kotlin.ComposePluginRegistrar" to
                     "androidx/compose/compiler/plugins/kotlin/ComposePluginRegistrar.class",
             "org.jetbrains.kotlinx.serialization.compiler.extensions.SerializationComponentRegistrar" to

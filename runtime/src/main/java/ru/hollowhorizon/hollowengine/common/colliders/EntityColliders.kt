@@ -7,7 +7,6 @@ import net.minecraft.world.phys.EntityHitResult
 import net.minecraft.world.phys.Vec3
 import ru.hollowhorizon.hollowengine.client.colliders.ClientColliderPoses
 import ru.hollowhorizon.hollowengine.client.colliders.ClientColliderTickPoses
-import ru.hollowhorizon.hollowengine.common.models.ModelRig
 import java.util.IdentityHashMap
 import java.util.function.Predicate
 
@@ -40,13 +39,15 @@ object EntityColliders {
     fun hosts(level: Level): List<ColliderHost> =
         if (level.isClientSide) ClientColliderTickPoses.hosts else ServerColliderPoses.hostsIn(level)
 
-    fun rig(entity: Entity): ModelRig? = lookup(entity).rig
+    /** All authored collider specs across [entity]'s models and standalone scene objects. */
+    fun specs(entity: Entity): List<Pair<String?, Collider>> = lookup(entity).specs
 
     /** Whether [entity] has colliders of the [modes] that stand in for its box. */
     fun hasTargets(entity: Entity, modes: (ColliderModes) -> Boolean = ColliderModes::isTarget): Boolean {
         val lookup = lookup(entity)
-        val rig = lookup.rig ?: return false
-        return lookup.specs?.any { modes(it.modes) } ?: rig.hasColliders(modes)
+        if (lookup.specs.isEmpty()) return false
+        val effective = lookup.effective
+        return effective?.any { modes(it.modes) } ?: lookup.specs.any { modes(it.second.modes) }
     }
 
     /** Drops what this tick found for [entity], after its colliders were changed in the middle of it. */
@@ -60,7 +61,7 @@ object EntityColliders {
     }
 
     /**
-     * The rig of [entity] and its colliders as overridden, worked out once a tick. Vanilla asks about every
+     * The colliders of [entity] as overridden, worked out once a tick. Vanilla asks about every
      * neighbor of every moving entity, so a crowd asks about one entity many times a tick.
      */
     private fun lookup(entity: Entity): ColliderLookup {
@@ -71,16 +72,19 @@ object EntityColliders {
             lookups.tick = level.gameTime
         }
         return lookups.entities.getOrPut(entity) {
-            val rig = if (level.isClientSide) ClientColliderPoses.rig(entity) else ServerColliderPoses.rig(entity)
-            val specs = if (rig != null && entity.collidersComponent != null) effectiveSpecs(entity, rig) else null
-            ColliderLookup(rig, specs)
+            val specs = if (level.isClientSide) ClientColliderPoses.specs(entity) else ServerColliderPoses.specs(entity)
+            val effective = if (specs.isNotEmpty() && entity.collidersComponent != null) effectiveSpecs(entity, specs) else null
+            ColliderLookup(specs, effective)
         }
     }
 
     private fun lookupsOf(level: Level): TickLookups = if (level.isClientSide) clientLookups else serverLookups
 
-    /** [specs] are the colliders with scripts' overrides applied, null when no script overrides any. */
-    private class ColliderLookup(val rig: ModelRig?, val specs: List<ColliderAttachmentSpec>?)
+    /** [effective] holds the colliders with scripts' overrides applied, null when no script overrides any. */
+    private class ColliderLookup(
+        val specs: List<Pair<String?, Collider>>,
+        val effective: List<Collider>?,
+    )
 
     /** The lookups of one tick on one side; each side asks from its own thread only. */
     private class TickLookups {

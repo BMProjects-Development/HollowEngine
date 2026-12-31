@@ -59,7 +59,7 @@ object NotificationOverlay {
 
 @Composable
 private fun NotificationStack() {
-    Box(mode = UiBoxMode.STACK, modifier = Modifier.size(100.percent, 100.percent).inputTransparent()) {
+    Box(modifier = Modifier.size(100.percent, 100.percent).inputTransparent()) {
         Column(
             id = "notification-stack",
             tags = listOf("notif-stack"),

@@ -1,16 +1,18 @@
 import kotlinx.serialization.json.*
 import org.junit.jupiter.api.Test
 import ru.hollowhorizon.hollowengine.client.models.bbmodel.*
+import ru.hollowhorizon.hollowengine.client.models.bedrock.BedrockContext
+import ru.hollowhorizon.hollowengine.client.models.bedrock.Query
 import ru.hollowhorizon.hollowengine.client.models.internal.Model
-import ru.hollowhorizon.hollowengine.client.models.internal.animator.AnimationPose
+import ru.hollowhorizon.hollowengine.client.models.internal.ModelSceneInstance
+import ru.hollowhorizon.hollowengine.client.models.internal.NodeDefinition
+import ru.hollowhorizon.hollowengine.client.models.internal.animator.PoseTarget
 import ru.hollowhorizon.hollowengine.client.models.internal.animator.applyAnimationPose
-import ru.hollowhorizon.hollowengine.client.models.internal.manager.ModelSide
-import ru.hollowhorizon.hollowengine.client.models.internal.v2.RuntimeNode
-import ru.hollowhorizon.hollowengine.client.models.internal.v2.modelMatrix
-import ru.hollowhorizon.hollowengine.client.models.internal.v2.modelRotation
-import ru.hollowhorizon.hollowengine.client.models.internal.v2.walk
-import ru.hollowhorizon.hollowengine.common.models.IkSolver
-import ru.hollowhorizon.hollowengine.common.models.LayerBlendMode
+import ru.hollowhorizon.hollowengine.common.events.LogicalSide
+import ru.hollowhorizon.hollowengine.common.models.*
+import ru.hollowhorizon.hollowengine.common.scene.Scene
+import ru.hollowhorizon.hollowengine.common.scene.SceneContext
+import ru.hollowhorizon.hollowengine.common.scene.SceneObject
 import ru.hollowhorizon.hollowengine.common.utils.math.MutableMat4f
 import ru.hollowhorizon.hollowengine.common.utils.math.MutableVec3f
 import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
@@ -26,11 +28,14 @@ class BlockBenchRigTests {
     }
 
     private fun convert(file: BlockBenchModel): Model =
-        BlockBenchModelLoader.convert(file, "test:models/rig.bbmodel".rl, ModelSide.SERVER)
+        BlockBenchModelLoader.convert(file, "test:models/rig.bbmodel".rl, LogicalSide.SERVER)
 
-    private fun skeleton(model: Model): Map<Int, RuntimeNode> =
-        model.scenes[0].nodes.map { RuntimeNode(it, null) }.onEach(RuntimeNode::updateHierarchyMatrices)
-            .flatMap { it.walk() }.associateBy { it.definition.index }
+    private fun skeleton(model: Model): Map<Int, SceneObject> {
+        val scene = Scene(object : SceneContext {
+            override val side = LogicalSide.SERVER
+        })
+        return ModelSceneInstance.create(scene.create("owner"), "model", model).poseTarget().poseNodesByIndex
+    }
 
     private fun triangle(id: String) = BBElement(
         id, id, "mesh", origin = listOf(2f, 0f, 0f),
@@ -75,7 +80,7 @@ class BlockBenchRigTests {
         val mesh = model.findNodeByName("mesh01-uuid")!!
         val skin = assertNotNull(mesh.skin)
         assertEquals(8f, model.findNodeByName("tip")!!.transform.translation.y)
-        val matrices = skin.compute(runtime.getValue(mesh.index).modelMatrix(), runtime)
+        val matrices = skin.pose().compute(runtime.getValue(mesh.index).modelMatrix(), runtime)
         val primitive = mesh.mesh!!.primitives.single()
         assertTrue(primitive.hasSkinning && primitive.isDynamic)
         primitive.positions!!.forEach { point ->
@@ -120,9 +125,7 @@ class BlockBenchRigTests {
         val extra = assertNotNull(primitive.additionalSkinWeights)[0]
         assertEquals(listOf(4, 5), extra.map { it.joint })
         assertEquals(
-            1f,
-            primary.x + primary.y + primary.z + primary.w + extra.sumOf { it.weight.toDouble() }.toFloat(),
-            0.00001f
+            1f, primary.x + primary.y + primary.z + primary.w + extra.sumOf { it.weight.toDouble() }.toFloat(), 0.00001f
         )
         assertEquals(6f / 21f, extra[1].weight, 0.00001f)
     }
@@ -161,18 +164,43 @@ class BlockBenchRigTests {
             )
         )
         val runtime = skeleton(model)
-        val root = runtime.values.single { it.definition.index == 0 }
+        val runtimeTarget = PoseTarget(runtime, emptyMap())
+        val root = runtime.getValue(0)
         val mid = root.children.single()
         val end = mid.children.single()
         val control = runtime.values.single { it.name == "control" }
-        model.constraints.single().apply(runtime)
+        model.constraints.single().apply(runtimeTarget)
         assertEquals(1f, end.modelMatrix().getTranslation().y, 0.0001f) // Inactive without controller keys.
-        control.isAnimated = true
-        model.constraints.single().apply(runtime)
+        runtimeTarget.markNodeAnimated(control.poseIndex)
+        model.constraints.single().apply(runtimeTarget)
         assertTrue(end.modelMatrix().getTranslation().distance(control.modelMatrix().getTranslation()) < 0.001f)
         assertTrue(mid.modelMatrix().getTranslation().z > 0f)
         val rotation = end.modelRotation()
         assertEquals(1f, rotation.w, 0.0001f)
+
+        val scene = Scene(object : SceneContext {
+            override val side = LogicalSide.SERVER
+        })
+        val owner = scene.create("owner")
+        owner.localTransform.translate(10f, 0f, 0f)
+        val instance = ModelSceneInstance.create(owner, "model", model)
+        val sceneEnd = assertNotNull(instance.node(assertNotNull(model.nodePaths.path(end.source as NodeDefinition))))
+        val sceneControl =
+            assertNotNull(instance.node(assertNotNull(model.nodePaths.path(control.source as NodeDefinition))))
+        instance.poseTarget().markNodeAnimated(sceneControl.poseIndex)
+        instance.applyAuthoredConstraints()
+        assertTrue(
+            sceneEnd.worldTransform.getTranslation().distance(sceneControl.worldTransform.getTranslation()) < 0.001f
+        )
+
+        instance.resetPose()
+        val sceneRoot = assertNotNull(instance.node(assertNotNull(model.nodePaths.path(root.source as NodeDefinition))))
+        val restEnd = Vec3f(sceneEnd.worldTransform.getTranslation())
+        sceneRoot.enabled = false
+        instance.poseTarget().markNodeAnimated(sceneControl.poseIndex)
+        instance.applyAuthoredConstraints()
+        assertEquals(restEnd, sceneEnd.worldTransform.getTranslation())
+        scene.close()
     }
 
     @Test
@@ -197,12 +225,12 @@ class BlockBenchRigTests {
             )
         )
         val runtime = skeleton(model)
-        val pose = AnimationPose.sample(model.animations.single(), 0f)
-        applyAnimationPose(pose, runtime, LayerBlendMode.Override, 1f)
+        val pose = model.animations.single().samplePose(null, 0f, null, BedrockContext(Query.EMPTY))
+        applyAnimationPose(pose, PoseTarget(runtime, emptyMap()), LayerBlendMode.Override, 1f)
         val child = runtime.values.single { it.name == "child" }
         assertEquals(1f, child.modelRotation().w, 0.0001f)
-        val masked = AnimationPose.sample(model.animations.single(), 0f, setOf(child.definition.index))
+        val masked = model.animations.single().samplePose(null, 0f, setOf(child.poseIndex), BedrockContext(Query.EMPTY))
         assertEquals(1, masked.entries.size)
-        assertEquals(pose[child.definition.index]!!.rotation, masked[child.definition.index]!!.rotation)
+        assertEquals(pose[child.poseIndex]!!.rotation, masked[child.poseIndex]!!.rotation)
     }
 }

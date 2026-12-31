@@ -2,7 +2,8 @@ package ru.hollowhorizon.hollowengine.client.models.gltf
 
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.Transient
-import ru.hollowhorizon.hollowengine.common.utils.Uint8Buffer
+import ru.hollowhorizon.hollowengine.common.utils.useRaw
+import java.nio.ByteBuffer
 
 @Serializable
 data class GltfBufferView(
@@ -16,11 +17,5 @@ data class GltfBufferView(
     @Transient
     lateinit var bufferRef: GltfBuffer
 
-    fun getData(): Uint8Buffer {
-        val array = Uint8Buffer(byteLength)
-        for (i in 0 until byteLength) {
-            array[i] = bufferRef.data[byteOffset + i]
-        }
-        return array
-    }
+    internal fun bytes(): ByteBuffer = bufferRef.data.useRaw { it.slice(byteOffset, byteLength) }
 }

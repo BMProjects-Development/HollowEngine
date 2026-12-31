@@ -4,24 +4,18 @@ import net.minecraft.client.multiplayer.ClientLevel
 import net.minecraft.client.renderer.LevelRenderer
 import net.minecraft.core.BlockPos
 import net.minecraft.server.level.ServerLevel
-import net.minecraft.util.Mth
 import net.minecraft.world.entity.Entity
 import net.minecraft.world.level.Level
 import net.minecraft.world.phys.AABB
 import net.minecraft.world.phys.Vec3
 import ru.hollowhorizon.hollowengine.client.utils.math.rotateBy
-import ru.hollowhorizon.hollowengine.common.attachments.components.TransformComponent
-import ru.hollowhorizon.hollowengine.common.attachments.tracking.MCEntity
 import ru.hollowhorizon.hollowengine.common.colliders.hostPosition
 import ru.hollowhorizon.hollowengine.common.colliders.hostRotation
-import ru.hollowhorizon.hollowengine.common.colliders.hostScale
 import ru.hollowhorizon.hollowengine.common.colliders.resolveNodeWorldTransform
-import ru.hollowhorizon.hollowengine.common.entities.objects.WorldObjectEntity
 import ru.hollowhorizon.hollowengine.common.utils.math.*
 import java.util.*
 import kotlin.math.abs
 import kotlin.math.max
-import kotlin.math.min
 
 data class ResolvedNodeTransform(
     val transform: TrsTransformF,
@@ -38,14 +32,14 @@ data class ResolvedNodeTransform(
 fun resolveNodeTransform(
     level: Level,
     hostEntityUuid: UUID?,
-    transform: TransformComponent,
+    pose: TrsTransformF?,
     partialTick: Float,
 ): ResolvedNodeTransform? {
     val worldTransform = if (hostEntityUuid == null) {
-        TrsTransformF().set(transform.transform)
+        TrsTransformF().also { transform -> pose?.let(transform::set) }
     } else {
         val host = findNodeHostEntity(level, hostEntityUuid) ?: return null
-        resolveNodeWorldTransform(host, transform, partialTick)
+        resolveNodeWorldTransform(host, partialTick, pose)
     }
 
     return ResolvedNodeTransform(
@@ -60,22 +54,8 @@ fun resolveNodeTransform(
     )
 }
 
-/**
- * How far the host's carrying point is from where the entity renderer put the pose stack.
- */
-fun hostRenderShift(host: Entity, partialTick: Float): Vec3 {
-    if (host !is WorldObjectEntity) return Vec3.ZERO
-    val rendered = Vec3(
-        Mth.lerp(partialTick.toDouble(), host.xOld, host.x),
-        Mth.lerp(partialTick.toDouble(), host.yOld, host.y),
-        Mth.lerp(partialTick.toDouble(), host.zOld, host.z),
-    )
-    return hostPosition(host, partialTick).subtract(rendered)
-}
-
 /** The world-space box of a node, from the local bounds of whatever is drawn for it. */
-fun buildNodeRenderBounds(localBounds: Pair<Vec3f, Vec3f>?, transform: TrsTransformF): AABB {
-
+fun buildNodeRenderBounds(localBounds: Bounds3f?, transform: TrsTransformF): AABB {
     if (localBounds == null) {
         val maxAxis =
             max(max(abs(transform.scale.x), abs(transform.scale.y)), abs(transform.scale.z)).toDouble()
@@ -89,60 +69,20 @@ fun buildNodeRenderBounds(localBounds: Pair<Vec3f, Vec3f>?, transform: TrsTransf
             position.z + maxAxis,
         )
     }
-
-    val min = localBounds.first
-    val max = localBounds.second
-    val matrix = transform.matrixF
-    val source = MutableVec3f()
-    val transformed = MutableVec3f()
-    var minX = Float.POSITIVE_INFINITY
-    var minY = Float.POSITIVE_INFINITY
-    var minZ = Float.POSITIVE_INFINITY
-    var maxX = Float.NEGATIVE_INFINITY
-    var maxY = Float.NEGATIVE_INFINITY
-    var maxZ = Float.NEGATIVE_INFINITY
-
-    fun update(x: Float, y: Float, z: Float) {
-        source.set(x, y, z)
-        matrix.transform(source, 1f, transformed)
-        minX = min(minX, transformed.x)
-        minY = min(minY, transformed.y)
-        minZ = min(minZ, transformed.z)
-        maxX = max(maxX, transformed.x)
-        maxY = max(maxY, transformed.y)
-        maxZ = max(maxZ, transformed.z)
-    }
-
-    update(min.x, min.y, min.z)
-    update(min.x, min.y, max.z)
-    update(min.x, max.y, min.z)
-    update(min.x, max.y, max.z)
-    update(max.x, min.y, min.z)
-    update(max.x, min.y, max.z)
-    update(max.x, max.y, min.z)
-    update(max.x, max.y, max.z)
-
-    return AABB(
-        minX.toDouble(),
-        minY.toDouble(),
-        minZ.toDouble(),
-        maxX.toDouble(),
-        maxY.toDouble(),
-        maxZ.toDouble(),
-    )
+    return localBounds.transformed(transform.matrixF).toAABB()
 }
 
-fun worldTransformToComponent(
+fun worldToLocalPose(
     level: Level,
     hostEntityUuid: UUID?,
     worldPosition: Vec3,
     worldRotation: QuatF,
     worldScale: Vec3f,
     partialTick: Float,
-): TransformComponent? {
+): TrsTransformF? {
     val normalizedScale = sanitizeScale(worldScale)
     return if (hostEntityUuid == null) {
-        TransformComponent(
+        TrsTransformF().setCompositionOf(
             translation = Vec3f(worldPosition.x.toFloat(), worldPosition.y.toFloat(), worldPosition.z.toFloat()),
             rotation = QuatF(worldRotation),
             scale = normalizedScale,
@@ -151,23 +91,22 @@ fun worldTransformToComponent(
         val host = findNodeHostEntity(level, hostEntityUuid) ?: return null
         val hostPosition = hostPosition(host, partialTick)
         val hostRotation = hostRotation(host, partialTick)
-        val hostScale = hostScale(host, partialTick)
         val inverseHostRotation = MutableQuatF(hostRotation).invert().norm()
         val localTranslation = Vec3f(
             (worldPosition.x - hostPosition.x).toFloat(),
             (worldPosition.y - hostPosition.y).toFloat(),
             (worldPosition.z - hostPosition.z).toFloat(),
-        ).rotateBy(inverseHostRotation) / hostScale
+        ).rotateBy(inverseHostRotation)
         val localRotation = MutableQuatF(inverseHostRotation).mul(worldRotation).norm()
-        TransformComponent(
+        TrsTransformF().setCompositionOf(
             translation = localTranslation,
             rotation = localRotation,
-            scale = sanitizeScale(normalizedScale / hostScale),
+            scale = normalizedScale,
         )
     }
 }
 
-fun findNodeHostEntity(level: Level, hostEntityUuid: UUID): MCEntity? {
+fun findNodeHostEntity(level: Level, hostEntityUuid: UUID): Entity? {
     if (level is ServerLevel) return level.getEntity(hostEntityUuid)
     if (level is ClientLevel) {
         level.entitiesForRendering().forEach { entity ->

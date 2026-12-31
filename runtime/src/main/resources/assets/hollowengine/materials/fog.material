@@ -1,0 +1,46 @@
+{
+    "version": 2,
+    "properties": [
+        {"name":"Density","type":"FLOAT","default":[0.17],"label":"hollowengine.gui.shadergraph.volume.Density","group":"hollowengine.gui.shadergraph.material_group.volume","description":"hollowengine.gui.shadergraph.volume.Density_hint","min":0,"step":0.01},
+        {"name":"VolumeColor","type":"COLOR","default":[0.75,0.82,0.92,1],"label":"hollowengine.gui.shadergraph.volume.VolumeColor","group":"hollowengine.gui.shadergraph.material_group.volume"},
+        {"name":"Anisotropy","type":"FLOAT","default":[0.16],"label":"hollowengine.gui.shadergraph.volume.Anisotropy","group":"hollowengine.gui.shadergraph.material_group.volume","description":"hollowengine.gui.shadergraph.volume.Anisotropy_hint","min":-0.99,"max":0.99,"step":0.01},
+        {"name":"EdgeFade","type":"FLOAT","default":[0.52],"label":"hollowengine.gui.shadergraph.volume.EdgeFade","group":"hollowengine.gui.shadergraph.material_group.volume","description":"hollowengine.gui.shadergraph.volume.EdgeFade_hint","min":0,"step":0.01},
+        {"name":"NoiseScale","type":"FLOAT","default":[3.4],"label":"hollowengine.gui.shadergraph.volume.NoiseScale","group":"hollowengine.gui.shadergraph.material_group.volume","description":"hollowengine.gui.shadergraph.volume.NoiseScale_hint","min":0,"step":0.05},
+        {"name":"DriftSpeed","type":"FLOAT","default":[0.016],"label":"hollowengine.gui.shadergraph.volume.DriftSpeed","group":"hollowengine.gui.shadergraph.material_group.volume","step":0.01},
+        {"name":"HeightFalloff","type":"FLOAT","default":[0.35],"label":"hollowengine.gui.shadergraph.volume.HeightFalloff","group":"hollowengine.gui.shadergraph.material_group.volume","min":0,"max":1,"step":0.01}
+    ],
+    "nodes": [
+        {"id":"Density","type":"hollowengine:input/property","x":-670,"y":-600,"options":{"property":"Density"}},
+        {"id":"VolumeColor","type":"hollowengine:input/property","x":-320,"y":90,"options":{"property":"VolumeColor"}},
+        {"id":"Anisotropy","type":"hollowengine:input/property","x":-320,"y":220,"options":{"property":"Anisotropy"}},
+        {"id":"EdgeFade","type":"hollowengine:input/property","x":-1240,"y":-670,"options":{"property":"EdgeFade"}},
+        {"id":"info","type":"hollowengine:input/volume_info","x":-1870,"y":-510},
+        {"id":"edge","type":"hollowengine:math/expression","x":-960,"y":-680,"options":{"expression":"smoothstep(0, max(width, 0.0001), boundary)","type":"float"},"preview":false},
+        {"id":"NoiseScale","type":"hollowengine:input/property","x":-950,"y":125,"options":{"property":"NoiseScale"}},
+        {"id":"DriftSpeed","type":"hollowengine:input/property","x":-1550,"y":-80,"options":{"property":"DriftSpeed"}},
+        {"id":"drift","type":"hollowengine:math/expression","x":-1240,"y":-245,"options":{"expression":"p - vec3(1, 0.07, 0.54) * speed * time","type":"vec3"},"preview":false},
+        {"id":"turbulence","type":"hollowengine:procedural/filtered_noise","x":-950,"y":-210,"values":{"Octaves":[2],"Roughness":[0.48]},"preview":false},
+        {"id":"HeightFalloff","type":"hollowengine:input/property","x":-660,"y":-405,"options":{"property":"HeightFalloff"}},
+        {"id":"profile","type":"hollowengine:math/expression","x":-320,"y":-320,"options":{"expression":"amount * edge * (1 - falloff * smoothstep(0, 1, p.y)) * (0.55 + 0.9 * noise)","type":"float"},"preview":false},
+        {"id":"volume","type":"hollowengine:shading/principled_volume","x":0,"y":-110},
+        {"id":"output","type":"hollowengine:output/material","x":295,"y":-110}
+    ],
+    "links": [
+        {"from":"EdgeFade","output":"Out","to":"edge","input":"width"},
+        {"from":"info","output":"Boundary Distance","to":"edge","input":"boundary"},
+        {"from":"info","output":"Generated","to":"drift","input":"p"},
+        {"from":"DriftSpeed","output":"Out","to":"drift","input":"speed"},
+        {"from":"drift","output":"Out","to":"turbulence","input":"Position"},
+        {"from":"info","output":"Generated Step","to":"turbulence","input":"Footprint"},
+        {"from":"NoiseScale","output":"Out","to":"turbulence","input":"Scale"},
+        {"from":"Density","output":"Out","to":"profile","input":"amount"},
+        {"from":"edge","output":"Out","to":"profile","input":"edge"},
+        {"from":"turbulence","output":"Out","to":"profile","input":"noise"},
+        {"from":"HeightFalloff","output":"Out","to":"profile","input":"falloff"},
+        {"from":"info","output":"Generated","to":"profile","input":"p"},
+        {"from":"profile","output":"Out","to":"volume","input":"Density"},
+        {"from":"VolumeColor","output":"Out","to":"volume","input":"Color"},
+        {"from":"Anisotropy","output":"Out","to":"volume","input":"Anisotropy"},
+        {"from":"volume","output":"Volume","to":"output","input":"Volume"}
+    ]
+}

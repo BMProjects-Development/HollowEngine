@@ -7,6 +7,7 @@ import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import com.mojang.datafixers.util.Either;
 import net.minecraft.client.Camera;
+import net.minecraft.client.DeltaTracker;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.screens.Screen;
@@ -20,6 +21,7 @@ import net.minecraft.client.player.AbstractClientPlayer;
 import net.minecraft.client.renderer.GameRenderer;
 import net.minecraft.client.renderer.LevelRenderer;
 import net.minecraft.client.renderer.MultiBufferSource;
+import net.minecraft.client.renderer.ShaderInstance;
 import net.minecraft.client.renderer.culling.Frustum;
 import net.minecraft.client.renderer.entity.EntityRenderer;
 import net.minecraft.client.renderer.entity.EntityRendererProvider;
@@ -36,6 +38,8 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.resources.FileToIdConverter;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
+import net.minecraft.network.protocol.Packet;
+import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.packs.repository.RepositorySource;
@@ -67,6 +71,9 @@ import ru.hollowhorizon.hollowengine.api.RegistryHelper;
 import ru.hollowhorizon.hollowengine.api.RegistryProvider;
 import ru.hollowhorizon.hollowengine.api.extensions.FakePlayerFactory;
 import ru.hollowhorizon.hollowengine.api.extensions.ItemStackHelper;
+import ru.hollowhorizon.hollowengine.bridge.client.LinkedShaderProgram;
+import ru.hollowhorizon.hollowengine.bridge.client.SodiumGraphicsBridge;
+import ru.hollowhorizon.hollowengine.fabric.internal.accessors.IrisShaderBridge;
 
 import java.nio.file.Path;
 import java.util.List;
@@ -111,9 +118,13 @@ public interface RuntimeBridge extends AutoCloseable {
     /** The server has just sent {@code player} its permission level: on join, op and deop. */
     void onPlayerPermissionsChanged(ServerPlayer player);
 
+    default boolean blocksGameplayInput(Player player) { return false; }
+    default void onWorldSound(@Nullable Player excluded, double x, double y, double z, double range,
+                              ResourceKey<Level> dimension, Packet<?> packet) {}
+
     ChatResult onServerChat(ServerPlayer player, Component content);
 
-    void onServerLevelSave(ServerLevel level);
+    void onServerLevelSave(ServerLevel level, boolean skipSave);
 
     boolean onServerLevelNeighborNotify(ServerLevel level, BlockPos pos, Set<Direction> sides);
 
@@ -166,6 +177,10 @@ public interface RuntimeBridge extends AutoCloseable {
 
     boolean onRenderItemInHand(Camera camera, float partialTick, Matrix4f projectionMatrix);
 
+    default boolean hideFirstPersonHand(InteractionHand hand) {
+        return false;
+    }
+
     void onRegisterParticles(ParticleEngine particleEngine);
 
     boolean onClientUseItemOn(Player player, InteractionHand hand, BlockHitResult hitResult);
@@ -212,6 +227,14 @@ public interface RuntimeBridge extends AutoCloseable {
     void onServerStopped(MinecraftServer server);
 
     void onClientCreated(Minecraft client);
+
+    /**
+     * Called right before opening a singleplayer world so the runtime can warn the player about missing addon
+     * registries before the integrated server starts. Returns {@code true} if the open flow was intercepted.
+     */
+    default boolean onBeforeOpenSingleplayerWorld(Path levelRoot, Runnable proceed, Runnable onCancel) {
+        return false;
+    }
 
     void onClientTick(Minecraft client);
 
@@ -302,13 +325,15 @@ public interface RuntimeBridge extends AutoCloseable {
 
     boolean isEntityFrustumCullingDisabled(Entity entity);
 
+    boolean hasExtendedEntityCullingBounds(Entity entity);
+
     boolean onRenderEntityNameplate(Entity entity, boolean vanillaVisible);
 
     @Nullable Vec3 entityNameplateAttachment(Entity entity, @Nullable Vec3 vanilla);
 
-    CameraSetup onCameraSetup(GameRenderer gameRenderer, Camera camera, float yaw, float pitch, float roll, float partialTick);
+    CameraSetup onCameraSetup(GameRenderer gameRenderer, Camera camera, float yaw, float pitch, float roll, float partialTick, boolean positioned);
 
-    CameraOverride getCameraOverride(float partialTick);
+    CameraOverride getCameraOverride(Camera camera);
 
     double onCameraFov(GameRenderer gameRenderer, Camera camera, double fov, float partialTick, boolean changingFov);
 
@@ -326,9 +351,24 @@ public interface RuntimeBridge extends AutoCloseable {
      */
     @Nullable PlayerSkin customizePlayerSkin(AbstractClientPlayer player, PlayerSkin vanilla);
 
+    @Nullable LinkedShaderProgram patchVanillaShader(ShaderInstance shader);
+
+    SodiumGraphicsBridge sodiumGraphics();
+
+    @Nullable LinkedShaderProgram patchSodiumShader(String name, int program, Map<String, Integer> attributes,
+                                                      Map<String, Integer> outputs, int reservedUnits);
+
+    void onVanillaShadersLoaded(GameRenderer renderer, ResourceProvider resources, Map<String, ShaderInstance> shaders);
+
+    void releaseShaderVariants(Object owner);
+
+    IrisShaderBridge irisShaders();
+
     void onIrisPipelineDestroyed();
 
     void onIrisShadowRenderStart();
+
+    void onIrisShadowEntities(PoseStack stack, double x, double y, double z);
 
     void onIrisShadowRenderBeforeEndBatch();
 
@@ -378,7 +418,7 @@ public interface RuntimeBridge extends AutoCloseable {
 
     boolean isGameViewportWindowPass();
 
-    void onRenderLevelStage(LevelRenderer renderer, PoseStack poseStack, Matrix4f projectionMatrix, int ticks, float partialTick, Camera camera, @Nullable Frustum frustum, RenderLevelStage stage);
+    void onRenderLevelStage(LevelRenderer renderer, Matrix4f viewMatrix, Matrix4f projectionMatrix, int ticks, float partialTick, Camera camera, @Nullable Frustum frustum, RenderLevelStage stage);
 
     void onCommonInitialize();
 
@@ -400,6 +440,25 @@ public interface RuntimeBridge extends AutoCloseable {
     RegistryHelper getRegistryHelper();
 
     void initRegistryProvider(RegistryProvider<?> provider);
+
+    default void onBeforeLevelFrame(Minecraft minecraft, DeltaTracker deltaTracker) {}
+
+    default boolean shouldRenderPlayerWorld() { return true; }
+
+    default boolean isRenderingWorldPreview() { return false; }
+
+    default void markWorldPreviewSectionDirty(int x, int y, int z, boolean immediate) {}
+    default void prepareLocalShadows(float partialTick) {}
+
+    default @Nullable Camera getWorldPreviewCamera() { return null; }
+
+    default void onPlayerViewReady(Camera camera, Matrix4f projection) {}
+
+    default boolean isWorldEntityVisible(Entity entity) { return true; }
+
+    default MultiBufferSource worldPreviewEntityBuffers(Entity entity, float partialTick, MultiBufferSource buffers) {
+        return buffers;
+    }
 
     void onLevelFrameRendered(Minecraft minecraft);
 

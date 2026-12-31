@@ -1,8 +1,8 @@
 package ru.hollowhorizon.hollowengine.client.ui.scroll
 
 import ru.hollowhorizon.hollowengine.client.ui.BaseUiNode
-import ru.hollowhorizon.hollowengine.client.ui.UiColor
 import ru.hollowhorizon.hollowengine.client.ui.style.*
+import ru.hollowhorizon.hollowengine.common.utils.Color
 
 const val UiScrollbarType = "scrollbar"
 const val UiScrollbarThumbType = "scrollbar-thumb"
@@ -91,8 +91,8 @@ internal val ScrollbarOrientation.tagName: String
     }
 
 internal object ScrollbarDefaultStyles {
-    val TrackPaint: UiPaint = UiPaint.Color(UiColor(0f, 0f, 0f, 0.42f))
-    val ThumbPaint: UiPaint = UiPaint.Color(UiColor(0.78f, 0.84f, 0.94f, 0.9f))
+    val TrackPaint: UiPaint = UiPaint.Color(Color(0f, 0f, 0f, 0.42f))
+    val ThumbPaint: UiPaint = UiPaint.Color(Color(0.78f, 0.84f, 0.94f, 0.9f))
     private const val DefaultRadius = 3.5f
 
     val track: UiComputedStyle = resolvePart(UiScrollbarPartStyle(), TrackPaint, draggable = false)

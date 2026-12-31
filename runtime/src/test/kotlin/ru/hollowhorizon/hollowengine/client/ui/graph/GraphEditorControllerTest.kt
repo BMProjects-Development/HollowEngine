@@ -20,6 +20,58 @@ import kotlin.test.assertTrue
 /** The controller over a material graph, the way the editor drives it. */
 class GraphEditorControllerTest {
     @Test
+    fun `only bundles keep ribbon links on both sides of a reroute and during a drag`() {
+        val original = ShaderNodeLibrary.defaultSurface()
+        val graph = original.withReroute(original.links.first(), "turn", -330f, 0f)
+        val model = Fixture(graph).controller.model
+        val links = model.scene.links
+        assertEquals(original.links.size + 1, links.size)
+        for (link in links) {
+            val bundle = link.from.node == "base" || link.from.node == "turn"
+            val style = if (bundle) GraphLinkStyle.RIBBON else GraphLinkStyle.WIRE
+            assertEquals(style, link.style)
+            assertEquals(style, model.linkStyle(link.from))
+            assertEquals(style, model.linkStyle(link.to))
+        }
+    }
+
+    @Test
+    fun `resizing a fitted canvas follows the graph until the user moves the view`() {
+        val view = GraphViewState()
+        val bounds = GraphRect(-500f, -250f, 1000f, 500f)
+        val items = listOf(GraphMiniMapItem(bounds, GraphLinkColor))
+        view.frame(bounds, 354f, 127f, onResize = true)
+        val small = view.zoom
+        assertFalse(view.needsMinimap(items, 354f, 127f))
+        view.frame(bounds, 850f, 625f, onResize = true)
+        assertTrue(view.zoom > small)
+        assertFalse(view.needsMinimap(items, 850f, 625f))
+        view.panBy(400f, 0f)
+        assertTrue(view.needsMinimap(items, 850f, 625f))
+        val moved = view.panX
+        view.frame(bounds, 1400f, 800f, onResize = true)
+        assertEquals(moved, view.panX)
+        view.frame(bounds, 1400f, 800f)
+        assertFalse(view.needsMinimap(items, 1400f, 800f))
+        assertEquals(700f, view.toCanvasX(bounds.centerX))
+    }
+
+    @Test
+    fun `resource graphs support selection without modifying nodes or history`() {
+        val fixture = Fixture(ShaderGraph(nodes = nodes), locked = true)
+        val before = fixture.document.graph
+        val node = GraphSelection.of("a")
+        fixture.controller.select(node)
+        fixture.controller.duplicateSelection()
+        fixture.controller.deleteSelection()
+        fixture.document.edit { it.copy(nodes = emptyList()) }
+        assertEquals(node, fixture.controller.selection)
+        assertEquals(before, fixture.document.graph)
+        assertFalse(fixture.document.isModified)
+        assertFalse(fixture.document.history.undo())
+    }
+
+    @Test
     fun `grab can be confirmed as a single undoable move`() {
         val fixture = Fixture(ShaderGraph(nodes = nodes))
         fixture.controller.select(GraphSelection.of("a"))
@@ -47,7 +99,7 @@ class GraphEditorControllerTest {
         ShaderGraphNode("a", "hollowengine:math/add"),
         ShaderGraphNode("b", "hollowengine:math/add", x = 300f),
         ShaderGraphNode("c", "hollowengine:math/add", x = 600f),
-        ShaderGraphNode("out", ShaderNodeLibrary.SURFACE_OUTPUT, x = 900f),
+        ShaderGraphNode("out", ShaderNodeLibrary.MATERIAL_OUTPUT, x = 900f),
     )
 
     @ParameterizedTest
@@ -81,6 +133,22 @@ class GraphEditorControllerTest {
     }
 
     @Test
+    fun `rewiring the last collapsed output keeps the exact destination pin`() {
+        val link = ShaderGraphLink("a", "Out", "b", "A")
+        val group = ShaderGraphGroup("group", "Group", listOf("a"), collapsed = true)
+        val fixture = Fixture(ShaderGraph(nodes = nodes, groups = listOf(group), links = listOf(link)))
+        val editor = fixture.controller
+        fun input(name: String) = editor.model.scene.pins.single { it.node == "b" && it.name == name && !it.output }
+        editor.pressPin(input("A"), 0f, 0f)
+        fixture.refresh()
+        assertTrue(editor.model.scene.pins.none { it.node == "a" })
+        val target = input("B")
+        editor.dragPin(editor.view.toCanvasX(target.x), editor.view.toCanvasY(target.y), 0f, 0f)
+        editor.finishLink()
+        assertEquals(listOf(link.copy(input = "B")), fixture.document.graph.links)
+    }
+
+    @Test
     fun `escape while rewiring restores the detached link`() {
         val original = ShaderGraphLink("a", "Out", "b", "A")
         val fixture = Fixture(ShaderGraph(nodes = nodes, links = listOf(original)))
@@ -102,7 +170,7 @@ class GraphEditorControllerTest {
     @Test
     fun `creating a reroute from the link menu is one undo step`() {
         val fixture = Fixture(ShaderGraph(nodes = nodes))
-        val pending = GraphPendingLink("a", "Out", true, 400f, 400f, 400f, 400f)
+        val pending = GraphPendingLink(GraphPin("a", "Out", true, 0f, 0f), 400f, 400f, 400f, 400f)
         val items = fixture.controller.model.offerNodes(pending, 400f, 400f)
 
         items.first().onClick()
@@ -152,8 +220,8 @@ class GraphEditorControllerTest {
         UiEvent(UiEventKind.KEY_PRESSED, BoxNode(), key = code, modifiers = modifiers),
     )
 
-    private class Fixture(graph: ShaderGraph) {
-        val document = HollowIdeShaderGraphDocument(ShaderGraphFormat.write(graph).toByteArray())
+    private class Fixture(graph: ShaderGraph, locked: Boolean = false) {
+        val document = HollowIdeShaderGraphDocument("test${graph.target.extension}", ShaderGraphFormat.write(graph).toByteArray(), locked)
         val controller = GraphEditorController("test-graph", GraphEditorState())
 
         init {
@@ -164,7 +232,7 @@ class GraphEditorControllerTest {
             val graph = document.graph
             val code = ShaderGraphCompiler.compile(graph)
             val boxes = graph.nodes.associate { node ->
-                node.id to ShaderNodeLayout.of(graph, node, checkNotNull(ShaderNodeTypes.of(node.type)), code.types)
+                node.id to ShaderNodeLayout.of(graph, node, checkNotNull(ShaderNodeTypes.of(node)), code.types)
             }
             controller.model =
                 ShaderGraphEditorModel(document, code, ShaderGraphScene.of(graph, boxes), controller::select)

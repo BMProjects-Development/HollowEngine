@@ -1,4 +1,10 @@
 {
+  "hollowengine.commands.cutscene.entry": "[%s] [%s]: зрителей %s",
+  "hollowengine.commands.cutscene.empty": "В этом измерении нет активных катсцен.",
+  "hollowengine.commands.cutscene.failed": "Не удалось запустить катсцену. %s",
+  "hollowengine.commands.cutscene.refused": "Показ не найден или действие недоступно. Пропуск запрещён при нескольких зрителях.",
+  "hollowengine.commands.cutscene.changed": "Изменено показов - %s.",
+  "hollowengine.commands.cutscene.mismatch": "Не удалось загрузить катсцену %s. Подробности в логах.",
   "hollowengine.commands.dialogue_no_such_option": "В вашем диалоге нет варианта %s.",
   "hollowengine.commands.dialogue_not_in_dialogue": "Сейчас вы не участвуете в диалоге.",
   "hollowengine.commands.story.checkpoint": "%s. %s (%s)",
@@ -17,6 +23,7 @@
   "hollowengine.gui.history.story.link": "Изменение связи",
   "hollowengine.gui.history.story.move": "Перемещение карточки",
   "hollowengine.gui.history.story.remove": "Удаление карточки",
-  "hollowengine.gui.history.timeline.move_cutscene": "Перемещение катсцены",
-  "hollowengine.gui.history.timeline.reanchor_cutscene": "Перепривязка катсцены"
+  "hollowengine.commands.story.rewind_requires_force": "Есть эффекты, которые нельзя восстановить. Откат не начат. Чтобы принять риск, повторите команду с rewind-force вместо rewind.",
+  "hollowengine.commands.story.rewind_forced_warning": "Откат выполняется несмотря на эффекты, которые нельзя восстановить.",
+  "hollowengine.commands.story.rewind_more_warnings": "Не показано ещё %s предупреждений."
 }

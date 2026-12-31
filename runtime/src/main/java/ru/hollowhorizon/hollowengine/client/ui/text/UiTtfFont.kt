@@ -1,5 +1,6 @@
 package ru.hollowhorizon.hollowengine.client.ui.text
 
+import kotlinx.coroutines.CompletableDeferred
 import net.minecraft.client.Minecraft
 import net.minecraft.resources.ResourceLocation
 import ru.hollowhorizon.hollowengine.HollowEngine
@@ -38,8 +39,6 @@ object UiTtfFont {
         }
     }
 
-    private fun bake(urgent: Boolean, action: () -> Unit) = bakers.execute(BakeTask(urgent, action))
-
     /** A family is a TrueType font when the file it names, ahead of any `?` options, ends in `.ttf`. */
     fun isTtfFamily(family: String): Boolean = family.substringBefore('?').trim().endsWith(Extension, ignoreCase = true)
 
@@ -59,8 +58,21 @@ object UiTtfFont {
             val atlas = open.atlas ?: continue
             open.handOverPrebaked(atlas)
             atlas.pumpUploads()
-            for (codepoint in atlas.takeRequests()) bake(urgent = true) { open.bake(family, codepoint) }
+            for (codepoint in atlas.takeRequests()) open.schedule(family, codepoint, atlas)
         }
+    }
+
+    /** One-shot renders cannot rely on a later frame to fill in missing glyphs. */
+    internal suspend fun prepareGlyphs(family: String, codepoints: Set<Int>) {
+        val font = glyphFont(family) ?: return
+        val open = families[family] as? FamilyState.Open ?: return
+        val atlas = open.atlas ?: return
+        val required = codepoints.mapTo(mutableSetOf()) {
+            if (open.face.metrics.covers(it)) it else UiMsdfFont.FallbackGlyph.code
+        }
+        for (codepoint in required) font.glyph(codepoint)
+        for (codepoint in atlas.takeRequests()) open.schedule(family, codepoint, atlas)
+        for (codepoint in required) open.awaitGlyph(codepoint)
     }
 
     fun unloadAll() {
@@ -86,7 +98,7 @@ object UiTtfFont {
         }
         val opened = openFace(family, request)
         (opened as? FamilyState.Open)?.let { open ->
-            for (codepoint in open.spec.codepoints) bake(urgent = false) { open.prebake(family, codepoint) }
+            for (codepoint in open.spec.codepoints) open.schedule(family, codepoint)
         }
         return opened
     }
@@ -114,6 +126,7 @@ object UiTtfFont {
             private var texture: GlyphAtlasTexture? = null
 
             private val prebaked = ConcurrentLinkedQueue<Delivery>()
+            private val pending = ConcurrentHashMap<Int, CompletableDeferred<Unit>>()
 
             fun openPage(): UiDynamicGlyphFont {
                 font?.let { return it }
@@ -134,14 +147,23 @@ object UiTtfFont {
                 }
             }
 
-            fun bake(family: String, codepoint: Int) {
-                val atlas = atlas ?: return
-                val delivery = bakeCell(family, codepoint)
-                atlas.deliver(codepoint, delivery.cell, delivery.advance)
+            fun schedule(family: String, codepoint: Int, target: DynamicGlyphAtlas? = null) {
+                val done = CompletableDeferred<Unit>()
+                pending[codepoint] = done
+                bakers.execute(BakeTask(urgent = target != null) {
+                    try {
+                        val delivery = bakeCell(family, codepoint)
+                        if (target == null) prebaked += delivery
+                        else target.deliver(codepoint, delivery.cell, delivery.advance)
+                    } finally {
+                        pending.remove(codepoint, done)
+                        done.complete(Unit)
+                    }
+                })
             }
 
-            fun prebake(family: String, codepoint: Int) {
-                prebaked += bakeCell(family, codepoint)
+            suspend fun awaitGlyph(codepoint: Int) {
+                pending[codepoint]?.await()
             }
 
             private fun bakeCell(family: String, codepoint: Int): Delivery {

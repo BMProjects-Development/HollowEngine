@@ -23,23 +23,30 @@ import kotlin.math.sin
  */
 @ClientOnly
 object DebugLines {
-    val OVERLAY: RenderType = overlayLines("hollowengine:debug_overlay_lines", RenderStateShard.ITEM_ENTITY_TARGET)
-    val PANEL: RenderType = overlayLines("hollowengine:debug_panel_lines", RenderStateShard.MAIN_TARGET)
+    val OVERLAY: RenderType by lazy {
+        overlayLines("hollowengine:debug_overlay_lines", RenderStateShard.ITEM_ENTITY_TARGET)
+    }
+    val PANEL: RenderType by lazy {
+        overlayLines("hollowengine:debug_panel_lines", RenderStateShard.MAIN_TARGET)
+    }
 
     /** Over a preview but behind what is drawn in front of it, as the floor under a model. */
-    val PANEL_DEPTH: RenderType =
+    val PANEL_DEPTH: RenderType by lazy {
         overlayLines("hollowengine:debug_panel_depth_lines", RenderStateShard.MAIN_TARGET, RenderStateShard.LEQUAL_DEPTH_TEST)
+    }
 
-    val BOUND: RenderType = overlayLines(
-        "hollowengine:debug_bound_lines",
-        RenderStateShard.OutputStateShard("hollowengine:bound_target", {}, {}),
-    )
+    val BOUND: RenderType by lazy {
+        overlayLines(
+            "hollowengine:debug_bound_lines",
+            RenderStateShard.OutputStateShard("hollowengine:bound_target", {}, {}),
+        )
+    }
 
     private fun overlayLines(
         name: String,
         target: RenderStateShard.OutputStateShard,
         depth: RenderStateShard.DepthTestStateShard = RenderStateShard.NO_DEPTH_TEST,
-    ) = RenderType.create(
+    ): RenderType = RenderType.create(
         name,
         DefaultVertexFormat.POSITION_COLOR_NORMAL,
         VertexFormat.Mode.LINES,
@@ -169,26 +176,26 @@ object DebugLines {
         return listOf(shoulder + right * width, shoulder + forward * width, shoulder - right * width, shoulder - forward * width)
     }
 
-    private fun perpendicular(axis: Vec3f, preferred: Vec3f): Vec3f {
-        val reference = if (abs(axis dot preferred) < 0.99f) preferred else fallbackFor(axis)
-        val projected = reference - axis * (axis dot reference)
-        return if (projected.length() > EPSILON) projected.normed() else fallbackFor(axis)
-    }
-
-    private fun fallbackFor(axis: Vec3f): Vec3f = if (abs(axis.y) < 0.9f) Vec3f.Y_AXIS else Vec3f.X_AXIS
-
-    private const val X_BIT = 1
-    private const val Y_BIT = 2
-    private const val Z_BIT = 4
-    private const val CORNERS = 8
-
-    private const val EPSILON = 1.0e-6f
-    private const val TAU = 2f * Math.PI.toFloat()
-    private const val RING_SEGMENTS = 12
-    private const val SECTOR_SEGMENTS = 16
-    private const val RADIANS = (Math.PI / 180.0).toFloat()
-    private const val CAP_SEGMENTS = 6
-
     private const val BONE_SHOULDER = 0.15f
     private const val BONE_WIDTH = 0.08f
 }
+
+private fun perpendicular(axis: Vec3f, preferred: Vec3f): Vec3f {
+    val reference = if (abs(axis dot preferred) < 0.99f) preferred else fallbackFor(axis)
+    val projected = reference - axis * (axis dot reference)
+    return if (projected.length() > EPSILON) projected.normed() else fallbackFor(axis)
+}
+
+private fun fallbackFor(axis: Vec3f): Vec3f = if (abs(axis.y) < 0.9f) Vec3f.Y_AXIS else Vec3f.X_AXIS
+
+private const val X_BIT = 1
+private const val Y_BIT = 2
+private const val Z_BIT = 4
+private const val CORNERS = 8
+
+private const val EPSILON = 1.0e-6f
+private const val TAU = 2f * Math.PI.toFloat()
+private const val RING_SEGMENTS = 12
+private const val SECTOR_SEGMENTS = 16
+private const val RADIANS = (Math.PI / 180.0).toFloat()
+private const val CAP_SEGMENTS = 6

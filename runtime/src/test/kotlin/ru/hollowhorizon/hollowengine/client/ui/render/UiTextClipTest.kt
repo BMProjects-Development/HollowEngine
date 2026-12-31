@@ -5,6 +5,8 @@ import ru.hollowhorizon.hollowengine.client.ui.*
 import ru.hollowhorizon.hollowengine.client.ui.layout.UiLayoutPipeline
 import ru.hollowhorizon.hollowengine.client.ui.scroll.UiScrollState
 import ru.hollowhorizon.hollowengine.client.ui.style.UiModifierResolver
+import ru.hollowhorizon.hollowengine.client.ui.style.compileHss
+import ru.hollowhorizon.hollowengine.client.ui.widgets.UiDropdown
 import ru.hollowhorizon.hollowengine.client.ui.style.UiTextOverflow
 import ru.hollowhorizon.hollowengine.client.ui.text.UiTextRun
 import kotlin.test.assertEquals
@@ -12,6 +14,26 @@ import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 class UiTextClipTest {
+    @Test
+    fun `a long texture source label ends before the dropdown arrow`() {
+        val styles = compileHss(checkNotNull(javaClass.getResource("/assets/hollowengine/ui/styles/widgets.hss")).readText())
+        HollowUiSurface(stylesheet = styles).use { surface ->
+            surface.setContent {
+                Column(modifier = Modifier.size(158.px, 50.px)) {
+                    UiDropdown("source", "prefab/Orbit/Dolly/Twilight Camera (664a9aac/color)", false, {}, emptyList(),
+                        tags = listOf("texture-source"))
+                }
+            }
+            val frame = surface.frame(158f, 50f, -1f, -1f, 0L)
+            val arrow = frame.layout[frame.nodes.single { "dropdown-button-arrow" in it.tags }].rect
+            val label = UiCommandRenderer().collect(frame.root, frame.layout).filterIsInstance<DrawTextCommand>().single()
+            assertTrue(arrow.x + arrow.width <= 158f && arrow.width > 0f)
+            assertTrue(label.rect.width > 0f && label.rect.x + label.rect.width < arrow.x)
+            assertEquals(UiTextOverflow.DOTS, label.overflow)
+            assertTrue(UiTextOverflowResolver.ellipsizeLine(label, label.layout.lines.single()).text.endsWith("..."))
+        }
+    }
+
     @Test
     fun `fitting hidden text does not create a clip barrier`() {
         assertFalse(requiresTextClip(UiTextOverflow.HIDDEN, 80f, 20f, 100f, 30f, 0f, 0f))

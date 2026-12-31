@@ -24,8 +24,20 @@ class VfxParticles(val capacity: Int) {
     /** A number fixed at spawn, for variation that does not flicker from step to step. */
     val random = FloatArray(capacity)
 
-    /** Spawn order within the emitter. */
+    /** Expression index, starting over for every emission loop. */
     val index = FloatArray(capacity)
+
+    private var spawnIds: LongArray? = null
+    private var lastSpawnId = 0L
+
+    /** Stable across slot compaction and unique across loops and restarts of this simulation buffer. */
+    internal fun spawnId(slot: Int): Long {
+        val ids = spawnIds ?: LongArray(capacity).also { allocated ->
+            for (i in 0 until count) allocated[i] = ++lastSpawnId
+            spawnIds = allocated
+        }
+        return ids[slot]
+    }
 
     /** The [random] of the particle a sub-emitter spawned this one from; 0 for any other. */
     val parentRandom = FloatArray(capacity)
@@ -36,18 +48,26 @@ class VfxParticles(val capacity: Int) {
     /** Packed block light of the particle position, refreshed while it moves. */
     val light = IntArray(capacity)
 
-    private var extra: MutableMap<String, Channel>? = null
+    private val channels = LinkedHashMap<Any, Channel>()
 
-    private class Channel(val stride: Int, val data: FloatArray)
+    /** Owned by the binding that requested it. Replacing a binding may overlap its teardown. */
+    internal inner class Channel(val stride: Int) : AutoCloseable {
+        val data = FloatArray(capacity * stride)
 
-    /**
-     * A private array of a module or a renderer (a renderer keeps the size and color it gives each
-     * particle in one, see [VfxParticleLook]), created on first use, [stride] floats per particle
-     * that move with it when it changes slots.
-     */
+        override fun close() {
+            channels.remove(this)
+        }
+    }
+
+    internal fun allocateChannel(stride: Int = 1): Channel {
+        require(stride > 0)
+        return Channel(stride).also { channels[it] = it }
+    }
+
+    /** Named module data lasts as long as this simulation buffer. */
     fun channel(name: String, stride: Int = 1): FloatArray {
-        val channels = extra ?: LinkedHashMap<String, Channel>().also { extra = it }
-        val channel = channels.getOrPut(name) { Channel(stride, FloatArray(capacity * stride)) }
+        require(stride > 0)
+        val channel = channels.getOrPut(name) { Channel(stride) }
         check(channel.stride == stride) { "Channel $name is already ${channel.stride} floats wide" }
         return channel.data
     }
@@ -55,6 +75,7 @@ class VfxParticles(val capacity: Int) {
     /** Claims a slot, or returns -1 when the emitter is full. */
     fun allocate(): Int {
         if (count >= capacity) return -1
+        spawnIds?.set(count, ++lastSpawnId)
         return count++
     }
 
@@ -80,9 +101,10 @@ class VfxParticles(val capacity: Int) {
         lifetime[to] = lifetime[from]
         random[to] = random[from]
         index[to] = index[from]
+        spawnIds?.let { it[to] = it[from] }
         parentRandom[to] = parentRandom[from]
         frame[to] = frame[from]
         light[to] = light[from]
-        extra?.values?.forEach { System.arraycopy(it.data, from * it.stride, it.data, to * it.stride, it.stride) }
+        channels.values.forEach { System.arraycopy(it.data, from * it.stride, it.data, to * it.stride, it.stride) }
     }
 }

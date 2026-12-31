@@ -1,7 +1,6 @@
 package ru.hollowhorizon.hollowengine.client.ui.ide.preview
 
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import ru.hollowhorizon.hollowengine.client.ui.*
 import ru.hollowhorizon.hollowengine.client.ui.style.UiTextOverflow
@@ -20,15 +19,14 @@ internal fun HollowIdeFileViewBody(
     text: @Composable () -> Unit,
     preview: @Composable () -> Unit,
 ) {
-    key(view.mode) {
-        when (view.mode) {
-            HollowIdeViewMode.TEXT -> text()
-            HollowIdeViewMode.PREVIEW -> preview()
-            HollowIdeViewMode.SPLIT -> Row(id = "$id-split", modifier = Modifier.size(100.percent, 100.percent)) {
-                Box(modifier = Modifier.size(0.px, 100.percent).grow(view.split)) { text() }
-                SplitDivider(view, id)
-                Box(modifier = Modifier.size(0.px, 100.percent).grow(1f - view.split)) { preview() }
-            }
+    val split = view.mode == HollowIdeViewMode.SPLIT
+    Row(id = "$id-split", modifier = Modifier.size(100.percent, 100.percent)) {
+        if (view.mode != HollowIdeViewMode.PREVIEW) {
+            Box(modifier = Modifier.size(0.px, 100.percent).grow(if (split) view.split else 1f)) { text() }
+        }
+        if (split) SplitDivider(view, id)
+        if (view.mode != HollowIdeViewMode.TEXT) {
+            Box(modifier = Modifier.size(0.px, 100.percent).grow(if (split) 1f - view.split else 1f)) { preview() }
         }
     }
 }

@@ -2,15 +2,12 @@ package ru.hollowhorizon.hollowengine.client.ui.inspector
 
 import androidx.compose.runtime.*
 import net.minecraft.client.Minecraft
+import net.minecraft.client.renderer.texture.MissingTextureAtlasSprite
 import net.minecraft.resources.ResourceLocation
-import ru.hollowhorizon.hollowengine.client.models.internal.manager.HollowModelManager
+import org.lwjgl.glfw.GLFW
 import ru.hollowhorizon.hollowengine.client.ui.*
 import ru.hollowhorizon.hollowengine.client.ui.widgets.*
 import ru.hollowhorizon.hollowengine.client.utils.IconHelper
-import ru.hollowhorizon.hollowengine.client.vfx.VfxAssets
-import ru.hollowhorizon.hollowengine.common.decals.DecalSpec
-import ru.hollowhorizon.hollowengine.common.sounds.SoundSource
-import ru.hollowhorizon.hollowengine.common.vfx.VfxFormat
 
 
 private const val AssetCompletionLimit = 60
@@ -38,6 +35,37 @@ fun AssetPickerButton(
         tags = listOf("insp-pick-button"),
     ) {
         host.pickAsset(InspectorAssetRequest(label, candidates(host), current, onPick))
+    }
+}
+
+/** Opens the asset at [current], or creates a new file when [current] is blank and [canCreate] is set. */
+@Composable
+internal fun AssetActionButton(
+    extensions: List<String>,
+    current: String,
+    canOpen: Boolean = true,
+    canCreate: Boolean = true,
+    onCreated: (String) -> Unit = {},
+) {
+    val host = LocalInspectorHost.current ?: return
+    val ownerAssetPath = LocalInspectorAssetPath.current
+    if (current.isNotBlank()) {
+        if (!canOpen || !host.canOpenAssets) return
+        InspectorIconButton(
+            InspectorIcons.OPEN,
+            InspectorLang.openAsset,
+            tags = listOf("insp-pick-button"),
+        ) {
+            host.openAsset(current)
+        }
+    } else if (canCreate && extensions.isNotEmpty() && host.canCreateAsset(extensions)) {
+        InspectorIconButton(
+            InspectorIcons.NEW_FILE,
+            InspectorLang.createAsset,
+            tags = listOf("insp-pick-button"),
+        ) {
+            host.createAsset(extensions, ownerAssetPath)?.let(onCreated)
+        }
     }
 }
 
@@ -102,15 +130,26 @@ fun AssetPathField(
     candidates: (InspectorHost) -> List<String>,
     exists: (String) -> Boolean = ::resourceExists,
     placeholder: String = "",
+    canOpen: Boolean = false,
+    createExtensions: List<String> = emptyList(),
+    picker: HollowUiContent? = null,
+    previewTexture: Boolean = false,
     onChange: (String) -> Unit,
 ) {
     val host = LocalInspectorHost.current
     val listed = remember(host) { host?.let(candidates).orEmpty() }
-    val diagnostics = remember(value, listed) { assetDiagnostics(value, listed, exists) }
+    val diagnostics = remember(value, listed, exists) { assetDiagnostics(value, listed, exists) }
+    val state = if (previewTexture) remember(id) { TextFieldState(value) } else null
+    if (state != null && !state.focused) {
+        val end = state.scroll.range.x
+        LaunchedEffect(state, value, end) { state.scroll.scrollTo(x = end) }
+    }
 
     Row(tags = listOf("insp-input-row")) {
+        if (previewTexture) RegisteredTexture(value)
         TextField(
             value = value,
+            state = state,
             id = id,
             fontSize = 9f,
             placeholder = placeholder,
@@ -120,10 +159,34 @@ fun AssetPathField(
             ),
             onChange = onChange,
             tags = listOf("insp-input", "insp-inline-input"),
-            modifier = Modifier.size(0.px, UiLength.Fit).grow(1f),
+            modifier = Modifier.size(0.px, UiLength.Fit).grow(1f).then(
+                if (state != null && !state.focused && diagnostics.isEmpty()) Modifier.tooltipOnHover(value) else Modifier,
+            ),
         )
-        AssetPickerButton(label, value, candidates, onChange)
+        if (picker == null) AssetPickerButton(label, value, candidates, onChange) else picker()
+        if (canOpen || createExtensions.isNotEmpty()) {
+            AssetActionButton(
+                extensions = createExtensions,
+                current = value,
+                canOpen = canOpen,
+                canCreate = createExtensions.isNotEmpty(),
+                onCreated = onChange,
+            )
+        }
     }
+}
+
+/** A model may own a virtual texture. Only consult the registry when the command executes on the render thread. */
+@Composable
+private fun RegisteredTexture(value: String) {
+    val location = remember(value) { value.trim().takeIf(String::isNotEmpty)?.let(ResourceLocation::tryParse) } ?: return
+    Box(tags = listOf("material-texture-preview"), modifier = Modifier.checkerboard(3f).drawBehind(location) {
+        drawTexture(bounds, {
+            val missing = MissingTextureAtlasSprite.getTexture()
+            val texture = Minecraft.getInstance().textureManager.getTexture(location, missing)
+            if (texture === missing) 0 else texture.id
+        })
+    }.tooltipOnHover(value))
 }
 
 /**
@@ -132,11 +195,6 @@ fun AssetPathField(
 object EditorAssetSources {
     private val providers = LinkedHashMap<String, () -> List<String>>()
 
-    init {
-        register(*HollowModelManager.allSupportedFormats.toTypedArray()) { HollowModelManager.allModels.map { it.toString() } }
-        register(VfxFormat.EXTENSION) { VfxAssets.ids.map { it.toString() } }
-    }
-
     fun register(vararg extensions: String, provider: () -> List<String>) {
         extensions.forEach {
             providers[it] = provider
@@ -144,21 +202,7 @@ object EditorAssetSources {
     }
 
     fun list(extension: String): List<String> =
-        providers[extension]?.invoke()?.sorted() ?: resourcesEndingWith(extension)
-
-    private fun resourcesEndingWith(extension: String): List<String> {
-        val manager = Minecraft.getInstance().resourceManager ?: return emptyList()
-        val root = when {
-            extension.endsWith("png") -> "textures"
-            extension.endsWith("ogg") || extension.endsWith("wav") -> "sounds"
-            extension.removePrefix(".") in SoundSource.fileExtensions -> "sounds"
-            extension in DecalSpec.VideoExtensions -> "videos"
-            else -> "models"
-        }
-        return runCatching {
-            manager.listResources(root) { it.path.endsWith(extension) }.keys.map { it.toString() }.sorted()
-        }.getOrDefault(emptyList())
-    }
+        providers[extension]?.invoke()?.sorted() ?: EditorAssetRegistry.listCandidates(extension)
 }
 
 private val CenteredOnViewport = UiPopupAlignment(
@@ -179,6 +223,12 @@ fun InspectorDialog(id: String, title: String, width: Float, onClose: () -> Unit
         layer = 100,
         modal = true,
         onDismiss = onClose,
+        modifier = Modifier.onKeyInput { event ->
+            if (event.key == GLFW.GLFW_KEY_ESCAPE) {
+                event.consume()
+                onClose()
+            }
+        },
     ) {
         Column(
             id = id,
@@ -198,6 +248,7 @@ fun InspectorDialog(id: String, title: String, width: Float, onClose: () -> Unit
 /** The tree of everything [request] offers, filtered as the user types. */
 @Composable
 fun AssetPickerDialog(request: InspectorAssetRequest, onClose: () -> Unit) {
+    if (request is SoundPickerRequest) return SoundPickerDialog(request, onClose)
     var filter by remember(request) { mutableStateOf("") }
     val expanded = remember(request) { mutableStateSetOf<String>() }
 

@@ -6,6 +6,7 @@ import ru.hollowhorizon.hollowengine.client.ui.docking.DockTarget
 import ru.hollowhorizon.hollowengine.client.ui.docking.DockingState
 import ru.hollowhorizon.hollowengine.client.ui.ide.asset.AssetManagerLang
 import ru.hollowhorizon.hollowengine.client.utils.lang
+import ru.hollowhorizon.hollowengine.common.config.HollowEngineConfig
 
 /**
  * A window the IDE can open from the Windows menu. Its placement is declared once here instead of
@@ -22,6 +23,7 @@ internal class HollowIdeToolWindow(
     val closable: Boolean = true,
     val titleInToolbar: Boolean = false,
     val detachable: Boolean = true,
+    val titleOverride: (() -> String?)? = null,
 ) {
     val title: String get() = titleKey.lang
 
@@ -34,6 +36,7 @@ internal class HollowIdeToolWindow(
         minHeight = minHeight,
         pinnable = true,
         titleInToolbar = titleInToolbar,
+        titleOverride = titleOverride,
     )
 }
 
@@ -77,6 +80,7 @@ internal object HollowIdeToolWindows {
     val Scene = HollowIdeToolWindow(
         id = SceneId,
         titleKey = "hollowengine.gui.ide.windows.scene",
+        titleOverride = { "hollowengine.gui.ide.windows.scene_read_only".takeIf { IdeScenes.current?.readOnly == true } },
         icon = "hollowengine:textures/gui/icons/layers.svg",
         placement = DockPlacement.LEFT,
         anchors = listOf(HollowIdePanelAnchor.PROJECT, HollowIdePanelAnchor.EDITORS),
@@ -129,11 +133,14 @@ internal object HollowIdeToolWindows {
     )
 
     /** Every window the editor knows how to open, for turning a remembered id back into one. */
-    val all: List<HollowIdeToolWindow> = listOf(
+    private val all: List<HollowIdeToolWindow> = listOf(
         Project, Scene, AssetManager, Console, Timeline, Inspector, GameViewport, History, UiProfiler,
     )
 
-    fun byId(id: String): HollowIdeToolWindow? = all.firstOrNull { it.id == id }
+    fun byId(id: String): HollowIdeToolWindow? {
+        if (id == UiProfilerId && !HollowEngineConfig.debugMode) return null
+        return all.firstOrNull { it.id == id }
+    }
 }
 
 /** Opens [window] beside its preferred neighbour, or just focuses it if it is already open. */

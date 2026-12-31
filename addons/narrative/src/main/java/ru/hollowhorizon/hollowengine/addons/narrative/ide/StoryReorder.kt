@@ -65,7 +65,7 @@ internal fun StoryReorderHandle(
     val start = remember(id, anchorId) { floatArrayOf(Float.NaN) }
     val tooltip = if (state.from < 0) Modifier.tooltipOnHover(storyLang("function.reorder")) else Modifier
     Box(
-        id = id, mode = UiBoxMode.STACK, tags = listOf("st-reorder-handle"),
+        id = id, tags = listOf("st-reorder-handle"),
         modifier = Modifier.cursor(UiCursorShape.MOVE).then(tooltip)
             .input(hoverable = enabled, clickable = enabled, draggable = enabled).onPress { event ->
                 if (enabled && event.button == GLFW.GLFW_MOUSE_BUTTON_LEFT) {

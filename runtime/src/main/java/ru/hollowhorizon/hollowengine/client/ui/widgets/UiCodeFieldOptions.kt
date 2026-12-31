@@ -1,7 +1,8 @@
 package ru.hollowhorizon.hollowengine.client.ui.widgets
 
-import ru.hollowhorizon.hollowengine.client.ui.UiColor
 import ru.hollowhorizon.hollowengine.common.scripting.ide.CodeFold
+import ru.hollowhorizon.hollowengine.common.scripting.ide.DefinitionLocation
+import ru.hollowhorizon.hollowengine.common.utils.Color
 
 /**
  * How typing reshapes the text of a field that holds code.
@@ -40,6 +41,7 @@ data class UiCodeInsight(
     val inlayRevision: Long = 0L,
     val highlightRevision: Long = 0L,
     val diagnosticTooltips: Boolean = true,
+    val onDocumentationLink: ((DefinitionLocation) -> Unit)? = null,
 )
 
 /**
@@ -49,9 +51,9 @@ data class UiCodeInsight(
 data class UiCodeView(
     val folds: List<CodeFold> = emptyList(),
     val markers: List<UiGutterMarker> = emptyList(),
-    val lineNumberColor: UiColor? = null,
+    val lineNumberColor: Color? = null,
     val indentGuides: Boolean = true,
-    val indentGuideColor: UiColor? = null,
+    val indentGuideColor: Color? = null,
     val preserveGutterCapacity: Boolean = false,
 )
 

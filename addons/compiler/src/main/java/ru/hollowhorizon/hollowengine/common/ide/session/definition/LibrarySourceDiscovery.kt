@@ -55,12 +55,23 @@ internal fun attachedLibrarySources(
     }
 }
 
+private fun developmentRoot(directory: Path): Path? =
+    generateSequence(directory.toAbsolutePath().normalize()) { it.parent }.firstOrNull {
+        it.resolve("settings.gradle.kts").isRegularFile() || it.resolve("settings.gradle").isRegularFile()
+    }
+
 /** Locate the generated manifest in the nearest Gradle build, without walking unrelated directories. */
 internal fun developmentSourceManifest(directory: Path): Path? {
-    val project = generateSequence(directory.toAbsolutePath().normalize()) { it.parent }.firstOrNull {
-        it.resolve("settings.gradle.kts").isRegularFile() || it.resolve("settings.gradle").isRegularFile()
-    } ?: return null
+    val project = developmentRoot(directory) ?: return null
     return project.resolve("build/ide/source-roots.txt").takeIf { it.isRegularFile() }
+}
+
+internal fun developmentModuleName(directory: Path): String? {
+    val root = developmentRoot(directory) ?: return null
+    val module = generateSequence(directory) { it.parent }.takeWhile { it.startsWith(root) }.firstOrNull {
+        it.resolve("build.gradle.kts").isRegularFile() || it.resolve("build.gradle").isRegularFile()
+    } ?: return null
+    return if (module == root) root.name else root.relativize(module).joinToString(":", prefix = ":")
 }
 
 /** A failed entry must not discard other attached archives or stop decompiler fallback. */

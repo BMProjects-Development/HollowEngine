@@ -24,6 +24,9 @@ class UndoHistory(
     val canUndo: Boolean get() = state.position > 0
     val canRedo: Boolean get() = state.position < state.steps.size
 
+    /** A transient preview can consume Undo without moving the saved history cursor. */
+    var cancelPreview: (() -> Boolean)? = null
+
     /** Whether everything is as it was at the last [markSaved]. */
     val isAtSaved: Boolean get() = state.position == state.saved
 
@@ -51,7 +54,7 @@ class UndoHistory(
 
         val merged = if (merges) last.merge(step) else null
         if (merged != null) {
-            state = current.copy(steps = current.steps.dropLast(1) + merged)
+            replaceLast(merged)
             return
         }
         push(step)
@@ -68,7 +71,7 @@ class UndoHistory(
         }
         val current = state
         val last = current.steps.lastOrNull()?.takeIf { current.position == current.steps.size } ?: return push(step)
-        state = current.copy(steps = current.steps.dropLast(1) + JoinedStep.join(last, step))
+        replaceLast(JoinedStep.join(last, step))
     }
 
     /** Starts a step that everything recorded until the matching [commit] belongs to. Transactions nest. */
@@ -106,6 +109,7 @@ class UndoHistory(
     /** Takes back the newest done step; one that can no longer be taken is dropped and the one before tried. */
     fun undo(): Boolean {
         if (transaction != null) return false
+        if (cancelPreview?.invoke() == true) return true
         lastMergeKey = null
         while (state.position > 0) {
             val index = state.position - 1
@@ -144,6 +148,7 @@ class UndoHistory(
     }
 
     fun markSaved() {
+        breakMerge()
         state = state.copy(saved = state.position)
     }
 
@@ -155,22 +160,48 @@ class UndoHistory(
 
     /** Forgets every step [predicate] picks, done or not, as when what they change was changed elsewhere. */
     fun removeAll(predicate: (UndoStep) -> Boolean) {
-        for (index in state.steps.indices.reversed()) {
-            if (predicate(state.steps[index])) drop(index)
+        val current = state
+        val kept = ArrayList<UndoStep>(current.steps.size)
+        var position = current.position
+        var saved = current.saved
+        for (index in current.steps.indices.reversed()) {
+            val step = current.steps[index]
+            if (predicate(step)) {
+                if (index < current.position) position--
+                if (index < current.saved) saved--
+            } else {
+                kept += step
+            }
         }
+        if (kept.size == current.steps.size) return
+        kept.reverse()
+        state = State(kept, position, saved)
     }
 
     private fun push(step: UndoStep) {
         val current = state
-        var steps = current.steps.take(current.position) + step
-        var saved = if (current.saved > current.position) UNKNOWN else current.saved
-        var cost = steps.sumOf { it.cost }
-        while (steps.size > 1 && (steps.size > limit || cost > budget)) {
-            cost -= steps.first().cost
-            steps = steps.drop(1)
-            saved = if (saved <= 0) UNKNOWN else saved - 1
+        val saved = if (current.saved > current.position) UNKNOWN else current.saved
+        store(current.steps.take(current.position) + step, saved)
+    }
+
+    private fun replaceLast(step: UndoStep) {
+        val current = state
+        val saved = if (current.saved == current.position) UNKNOWN else current.saved
+        store(current.steps.dropLast(1) + step, saved)
+    }
+
+    /** Apply both limits after every edit of the history, retaining at least its newest step. */
+    private fun store(steps: List<UndoStep>, saved: Int) {
+        var cost = steps.sumOf { it.cost.toLong() }
+        var dropped = 0
+        while (steps.size - dropped > 1 && (steps.size - dropped > limit || cost > budget)) {
+            cost -= steps[dropped++].cost
         }
-        state = State(steps, steps.size, saved)
+        state = State(
+            if (dropped == 0) steps else steps.drop(dropped),
+            steps.size - dropped,
+            if (saved < dropped) UNKNOWN else saved - dropped,
+        )
     }
 
     private fun drop(index: Int) {

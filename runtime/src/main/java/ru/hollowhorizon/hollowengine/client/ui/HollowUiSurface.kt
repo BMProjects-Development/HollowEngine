@@ -36,6 +36,10 @@ class HollowUiSurface(
     private var viewport by mutableStateOf(UiRect.Zero)
     private val overlayManager = OverlayManager()
 
+    /** Whether a modal [Popup] is currently displayed above the surface content. */
+    val hasModalOverlay: Boolean
+        get() = overlayManager.hasModal
+
     /** How the host keeps the pointer inside a region; set before [setContent], null for a host that cannot. */
     var pointerWrap: UiPointerWrap? = null
 
@@ -76,17 +80,12 @@ class HollowUiSurface(
         val profile = profiler.beginFrame()
         pointer = UiPointer(x, y)
         if (viewport.width != width || viewport.height != height) viewport = UiRect(0f, 0f, width, height)
-        val nowMillis = nowNanos / NanosPerMillisecond
-        runtime.prepareFrame(nowMillis)
+        runtime.prepareFrame(nowNanos / NanosPerMillisecond)
         val root = composition.frameRoot(nowNanos, profile)
-        return runtime.frame(root, width, height, x, y, nowMillis, profile)
+        return runtime.frame(root, width, height, x, y, nowNanos, profile)
     }
 
     override fun close() {
         composition.close()
-    }
-
-    private companion object {
-        const val NanosPerMillisecond = 1_000_000L
     }
 }

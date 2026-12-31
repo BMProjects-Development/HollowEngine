@@ -1,0 +1,21 @@
+{
+    "version": 2,
+    "target": "FUNCTION",
+    "nodes": [
+        {"id":"in","type":"hollowengine:function/input","x":-650,"y":85,"fields":[{"name":"Surface","type":"BUNDLE","fields":[{"name":"Roughness","type":"FLOAT","default":[0.5]}]},{"name":"Wetness","type":"FLOAT","default":[0.5]}]},
+        {"id":"read","type":"hollowengine:bundle/separate","x":-394,"y":-112,"fields":[{"name":"Roughness","type":"FLOAT"}]},
+        {"id":"lerp","type":"hollowengine:math/lerp","x":-138,"y":-112,"values":{"B":[0.08]},"preview":false},
+        {"id":"write","type":"hollowengine:bundle/combine","x":118,"y":-112,"fields":[{"name":"Roughness","type":"FLOAT"}]},
+        {"id":"join","type":"hollowengine:bundle/join","x":374,"y":85,"fields":[{"name":"A","type":"BUNDLE"},{"name":"B","type":"BUNDLE"}]},
+        {"id":"out","type":"hollowengine:function/output","x":630,"y":85,"fields":[{"name":"Surface","type":"BUNDLE"}]}
+    ],
+    "links": [
+        {"from":"in","output":"Surface","to":"read","input":"Bundle"},
+        {"from":"read","output":"Roughness","to":"lerp","input":"A"},
+        {"from":"in","output":"Wetness","to":"lerp","input":"T"},
+        {"from":"lerp","output":"Out","to":"write","input":"Roughness"},
+        {"from":"write","output":"Bundle","to":"join","input":"A"},
+        {"from":"in","output":"Surface","to":"join","input":"B"},
+        {"from":"join","output":"Bundle","to":"out","input":"Surface"}
+    ]
+}

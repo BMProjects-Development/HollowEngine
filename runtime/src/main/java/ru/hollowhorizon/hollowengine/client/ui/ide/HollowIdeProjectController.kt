@@ -42,6 +42,16 @@ internal class HollowIdeProjectController(
         val additive = event.modifiers and GLFW.GLFW_MOD_CONTROL != 0
         if (event.button == 1) {
             model.focusSelection(item.payload)
+            if (item.payload.isVirtual) {
+                contextMenu = ProjectContextMenu(
+                    path = item.payload.path,
+                    x = event.x,
+                    y = event.y,
+                    isVirtual = true,
+                )
+                nameDialog = null
+                return
+            }
             contextMenu = ProjectContextMenu(
                 path = item.payload.path,
                 x = event.x,
@@ -79,6 +89,9 @@ internal class HollowIdeProjectController(
 
     fun openCreateFileDialog(path: String) = openNameDialog(ProjectNameAction.CreateFile, path)
 
+    fun openCreateFileDialog(directory: String, creation: IdeFileCreation) =
+        openNameDialog(ProjectNameAction.CreateFile, directory, creation = creation)
+
     fun openCreateScriptDialog(path: String, template: HollowIdeScriptTemplate) =
         openNameDialog(ProjectNameAction.CreateFile, path, template)
 
@@ -93,13 +106,29 @@ internal class HollowIdeProjectController(
     fun applyNameDialog() {
         val dialog = nameDialog ?: return
         val template = dialog.template
+        val creation = dialog.fileCreation
         val result = when {
+            creation != null -> createDocument(dialog, creation)
             template != null -> createScript(dialog, template)
             dialog.action == ProjectNameAction.CreateFile -> model.createFile(dialog.path, dialog.name)
             dialog.action == ProjectNameAction.CreateFolder -> model.createFolder(dialog.path, dialog.name)
             else -> rename(dialog)
         }
         if (result == HollowIdeFileOperationResult.Success) nameDialog = null else result.notifyFailure()
+    }
+
+    private fun createDocument(dialog: ProjectNameDialog, creation: IdeFileCreation): HollowIdeFileOperationResult {
+        val input = dialog.name.trim()
+        if (input.isBlank() || input == "." || input == ".." || input.any { it == '/' || it == '\\' }) {
+            return HollowIdeFileOperationResult.InvalidName
+        }
+        val name = if (input.endsWith(creation.extension, ignoreCase = true)) input else input + creation.extension
+        if (name.length == creation.extension.length) return HollowIdeFileOperationResult.InvalidName
+        val result = model.createFileInDirectory(dialog.path, name, creation.content)
+        if (result == HollowIdeFileOperationResult.Success) {
+            (model.openFile(model.selectedTreePath) as? HollowIdeOpenResult.File)?.let { openFile(it.file) }
+        }
+        return result
     }
 
     private fun createScript(
@@ -235,6 +264,15 @@ internal class HollowIdeProjectController(
         }
     }
 
+    fun overrideVirtualAnimation(path: String) {
+        contextMenu = null
+        val created = HollowIdeVirtualSubfiles.extractEditableCopy(path) ?: return
+        model.tree.refresh()
+        model.revealPath(created)
+        val result = model.openFile(created)
+        if (result is HollowIdeOpenResult.File) openFile(result.file)
+    }
+
     fun hasOpenPopup(): Boolean {
         return contextMenu != null || nameDialog != null
     }
@@ -268,10 +306,15 @@ internal class HollowIdeProjectController(
         result.notifyFailure()
     }
 
-    private fun openNameDialog(action: ProjectNameAction, path: String, template: HollowIdeScriptTemplate? = null) {
+    private fun openNameDialog(
+        action: ProjectNameAction,
+        path: String,
+        template: HollowIdeScriptTemplate? = null,
+        creation: IdeFileCreation? = null,
+    ) {
         val defaultName = when (action) {
             ProjectNameAction.Rename -> path.substringAfterLast('/')
-            ProjectNameAction.CreateFile -> template?.suggestedFileName ?: "new_file.kts"
+            ProjectNameAction.CreateFile -> creation?.suggestedName ?: template?.suggestedFileName ?: "new_file.txt"
             ProjectNameAction.CreateFolder -> "new_folder"
         }
         val menu = contextMenu
@@ -284,6 +327,7 @@ internal class HollowIdeProjectController(
             y = menu?.y ?: pointerY(),
             template = template,
             isDirectory = path.fromReadablePath().isDirectory,
+            fileCreation = creation,
         )
     }
 
@@ -304,6 +348,13 @@ internal class HollowIdeProjectController(
         lastClickAtMillis = now
     }
 }
+
+internal class IdeFileCreation(
+    val title: String,
+    val suggestedName: String,
+    val extension: String,
+    val content: (String) -> ByteArray,
+)
 
 internal enum class ProjectShortcut {
     Copy, Cut, Paste, Delete, Rename, CreateFolder, CreateFile,

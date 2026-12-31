@@ -28,6 +28,23 @@ data class UiRect(
 }
 
 
+/** Rendering and pointer clipping use the same screen-space scissor. */
+internal fun transformedLocalRect(rect: UiRect, transform: UiMatrix4): UiRect {
+    val topLeft = transform.transform(rect.x, rect.y)
+    val bottomRight = transform.transform(rect.x + rect.width, rect.y + rect.height)
+    if (transform.isAxisAligned) return UiRect(
+        minOf(topLeft.x, bottomRight.x), minOf(topLeft.y, bottomRight.y),
+        abs(bottomRight.x - topLeft.x), abs(bottomRight.y - topLeft.y),
+    )
+    val bottomLeft = transform.transform(rect.x, rect.y + rect.height)
+    val topRight = transform.transform(rect.x + rect.width, rect.y)
+    val left = minOf(topLeft.x, bottomLeft.x, bottomRight.x, topRight.x)
+    val top = minOf(topLeft.y, bottomLeft.y, bottomRight.y, topRight.y)
+    val right = maxOf(topLeft.x, bottomLeft.x, bottomRight.x, topRight.x)
+    val bottom = maxOf(topLeft.y, bottomLeft.y, bottomRight.y, topRight.y)
+    return UiRect(left, top, (right - left).coerceAtLeast(0f), (bottom - top).coerceAtLeast(0f))
+}
+
 data class UiLayoutNode(
     val node: UiNode,
     val rect: UiRect,
@@ -45,6 +62,7 @@ data class UiLayoutNode(
     val textLayout: UiTextLayout? = null,
     val inlineDecoration: InlineGroupDecoration? = null,
     val subtreeRevision: Long = 0L,
+    val anchor: UiAnchorPlacement? = null,
 )
 
 data class UiLayoutResult(
@@ -55,6 +73,8 @@ data class UiLayoutResult(
     val scrollbars: Map<UiNode, List<ScrollbarNode>> = emptyMap(),
     /** Child edges captured by the layout pass. Completed frames never traverse the live Compose tree. */
     val childrenByNode: Map<UiNode, List<UiNode>> = snapshotVisibleChildren(nodes),
+    /** Containers whose descendants can escape their layout slots. */
+    val anchorAncestors: Set<UiNode> = emptySet(),
 ) {
     operator fun get(node: UiNode): UiLayoutNode = nodes.getValue(node)
 
@@ -126,8 +146,5 @@ internal data class ResolvedUiInsets(
 }
 
 /** Where the node is on the screen. */
-internal fun UiLayoutNode.shownRect(): UiRect {
-    val from = inputTransform.transform(0f, 0f)
-    val to = inputTransform.transform(rect.width, rect.height)
-    return UiRect(minOf(from.x, to.x), minOf(from.y, to.y), abs(to.x - from.x), abs(to.y - from.y))
-}
+fun UiLayoutNode.shownRect(): UiRect =
+    transformedLocalRect(UiRect(0f, 0f, rect.width, rect.height), inputTransform)

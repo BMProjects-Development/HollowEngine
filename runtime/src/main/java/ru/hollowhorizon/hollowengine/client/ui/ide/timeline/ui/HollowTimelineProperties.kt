@@ -5,6 +5,9 @@ import ru.hollowhorizon.hollowengine.client.ui.*
 import ru.hollowhorizon.hollowengine.client.ui.ide.timeline.*
 import ru.hollowhorizon.hollowengine.client.ui.inspector.*
 import ru.hollowhorizon.hollowengine.client.utils.lang
+import ru.hollowhorizon.hollowengine.common.animation.CurveInterpolation
+
+internal fun keyTimeLabel(time: Float): String = TimelineLang.KEY_TIME.lang(formatSeconds(time))
 
 /**
  * What is selected on a timeline: the keys and their curve, or the work area.
@@ -15,14 +18,15 @@ fun TimelineSelectionFields(
     refresh: () -> Unit,
     keyframeExtras: @Composable () -> Unit = {},
 ) {
+    val keysRevision = controller.keysRevision
     val selectedKey = controller.selectedKeyframes.firstOrNull()
     val selectedCurve = selectedKey?.let { controller.curveOf(it) }
 
     when {
         selectedKey != null && selectedCurve != null -> {
-            KeyframeSection(controller, selectedKey, selectedCurve, refresh, keyframeExtras)
+            KeyframeSection(controller, selectedKey, selectedCurve, keysRevision, refresh, keyframeExtras)
             if (selectedCurve.spec.supportsCurveEditor) {
-                CurveSection(controller, selectedKey, selectedCurve, refresh)
+                CurveSection(controller, selectedKey, selectedCurve, keysRevision, refresh)
             }
             InspectorButton(
                 if (controller.selectedKeyframes.size == 1) TimelineLang.DELETE_KEY.lang
@@ -54,18 +58,28 @@ private fun KeyframeSection(
     controller: TimelineController,
     keyframe: Keyframe,
     curve: ChannelCurve,
+    keysRevision: Int,
     refresh: () -> Unit,
     extras: @Composable () -> Unit,
 ) {
     val count = controller.selectedKeyframes.size
     val title = if (count == 1) TimelineLang.KEYFRAME.lang else TimelineLang.KEYFRAMES.lang(count)
     Section(title) {
+        if (keysRevision < 0) return@Section
         Readonly(TimelineLang.CHANNEL.lang, channelPath(controller, curve))
+        Text(keyTimeLabel(keyframe.time), modifier = Modifier.fontSize(9f).foreground(TimelineColors.Muted))
         NumberRow(TimelineLang.TIME.lang, keyframe.time) { time ->
             controller.nudgeSelectedKeyframes(snapTimelineTime(time) - keyframe.time)
             refresh()
         }
-        if (curve.spec.valueOptions.isEmpty()) {
+        val type = controller.propertyOf(keyframe)?.type
+        val value = keyframe.discrete
+        if (type is DiscretePropertyType && value != null) {
+            type.editor(value) { next ->
+                controller.setSelectedKeyframeValue(keyframe, next)
+                refresh()
+            }
+        } else if (curve.spec.valueOptions.isEmpty()) {
             val owner = controller.propertyOf(keyframe)
             val channel = owner?.curves?.indexOfFirst { it === curve } ?: -1
             val bounds = (if (channel >= 0) owner?.bounds(channel) else null) ?: ChannelBounds.Unbounded
@@ -114,8 +128,10 @@ private fun CurveSection(
     controller: TimelineController,
     keyframe: Keyframe,
     curve: ChannelCurve,
+    keysRevision: Int,
     refresh: () -> Unit,
 ) {
+    if (keysRevision < 0) return
     val index = curve.keyframes.indexOfFirst { it === keyframe }
     val next = curve.keyframes.getOrNull(index + 1)
     val active = CurvePresets.match(keyframe, next)
@@ -136,7 +152,7 @@ private fun CurveSection(
                 }
             }
         }
-        if (keyframe.interpolation != KeyInterpolation.BEZIER) return@Section
+        if (keyframe.interpolation != CurveInterpolation.BEZIER) return@Section
 
         Text(TimelineLang.HANDLES.lang, modifier = Modifier.fontSize(9f).foreground(TimelineColors.Muted))
         PillFlow(id = "timeline-handle-modes") {
@@ -204,8 +220,7 @@ private fun applyTangent(
 private fun WorkAreaSection(controller: TimelineController, refresh: () -> Unit) {
     Section(TimelineLang.WORK_AREA.lang) {
         NumberRow(TimelineLang.END.lang, controller.workAreaEnd, min = 0.1f, max = Float.POSITIVE_INFINITY) { time ->
-            controller.workAreaEnd = snapTimelineTime(time).coerceAtLeast(0.1f)
-            if (controller.currentTime > controller.workAreaEnd) controller.applyCurrentTime(0f)
+            controller.resizeWorkArea(snapTimelineTime(time).coerceAtLeast(0.1f))
             refresh()
         }
     }

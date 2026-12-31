@@ -7,7 +7,7 @@ import ru.hollowhorizon.hollowengine.common.events.Event
 import ru.hollowhorizon.hollowengine.common.events.factory.EventHandler
 
 open class LevelEvent(val level: Level) : Event {
-    class Save(level: Level) : LevelEvent(level) {
+    class Save(level: Level, val skipSave: Boolean = false) : LevelEvent(level) {
         companion object : EventHandler<Save>()
     }
 

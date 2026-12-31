@@ -4,6 +4,82 @@ package ru.hollowhorizon.hollowengine.client.shadergraph
  * GLSL functions nodes share. A shader gets each one it needs once, after the ones it depends on.
  */
 enum class ShaderLibrary(val code: String, vararg val requires: ShaderLibrary) {
+    SRGB(
+        """
+        vec3 sg_decode_srgb(vec3 rgb) {
+            return mix(rgb / 12.92, pow(max((rgb + 0.055) / 1.055, vec3(0.0)), vec3(2.4)), step(vec3(0.04045), rgb));
+        }
+
+        vec4 sg_encode_tint(vec4 color) {
+            vec3 rgb = max(color.rgb, vec3(0.0));
+            vec3 encoded = mix(12.92 * rgb, 1.055 * pow(rgb, vec3(1.0 / 2.4)) - 0.055, step(vec3(0.0031308), rgb));
+            return vec4(encoded, color.a);
+        }
+        """
+    ),
+
+    GAUSSIAN(
+        """
+        vec4 sg_weighted_source(vec2 uv) {
+            vec4 value = sg_source(uv);
+            return vec4(value.rgb * value.a, value.a);
+        }
+
+        vec4 sg_gaussian(vec2 uv, float radius, vec2 axis, vec2 size, vec2 pixels) {
+            if (radius <= 0.0 || dot(axis, axis) == 0.0) return sg_source(uv);
+            vec2 physical = normalize(axis) * pixels / size;
+            float span = radius * length(physical);
+            float stride = max(1.0, span / 8.0);
+            float sigma = max(0.5 * span / stride, 0.0001);
+            vec2 stepUv = normalize(physical) * stride / pixels;
+            float ratio = exp(-0.5 / (sigma * sigma));
+            float decay = ratio * ratio;
+            float weight = 1.0;
+            float total = 1.0;
+            vec4 sum = sg_weighted_source(uv);
+            for (int i = 1; i < 12; i += 2) {
+                float first = weight * ratio;
+                ratio *= decay;
+                weight = first * ratio;
+                ratio *= decay;
+                float pair = first + weight;
+                if (pair < 0.000001) break;
+                vec2 delta = stepUv * (float(i) + weight / pair);
+                sum += (sg_weighted_source(uv - delta) + sg_weighted_source(uv + delta)) * pair;
+                total += 2.0 * pair;
+            }
+            return sum.a > 0.0 ? vec4(sum.rgb / sum.a, sum.a / total) : vec4(0.0);
+        }
+        """
+    ),
+
+    LINEAR_PROFILE(
+        """
+        float sg_gradient_position(vec2 uv, float degrees, vec2 size) {
+            float angle = radians(degrees - 90.0);
+            vec2 axis = vec2(cos(angle), sin(angle)) * size;
+            return clamp(0.5 + dot(uv - 0.5, axis) / max(abs(axis.x) + abs(axis.y), 0.00001), 0.0, 1.0);
+        }
+
+        float sg_profile(sampler2D profile, float count, float t) {
+            if (count < 0.0) return t;
+            int n = clamp(int(count), 0, textureSize(profile, 0).x);
+            if (n == 0) return 1.0;
+            int lo = 0;
+            int hi = n;
+            while (lo < hi) {
+                int mid = (lo + hi) / 2;
+                if (texelFetch(profile, ivec2(mid, 0), 0).r <= t) lo = mid + 1;
+                else hi = mid;
+            }
+            vec2 a = texelFetch(profile, ivec2(max(0, lo - 1), 0), 0).rg;
+            if (lo == 0 || lo == n) return a.y;
+            vec2 b = texelFetch(profile, ivec2(lo, 0), 0).rg;
+            return mix(a.y, b.y, (t - a.x) / (b.x - a.x));
+        }
+        """
+    ),
+
     HASH(
         """
         float sg_hash12(vec2 p) {
@@ -135,6 +211,29 @@ enum class ShaderLibrary(val code: String, vararg val requires: ShaderLibrary) {
         HASH3,
     ),
 
+    FILTERED_NOISE3(
+        """
+        float sg_filtered_noise3(vec3 p, vec3 footprint, float octaves, float roughness) {
+            const mat3 turn = mat3(0.0, 0.8, 0.6, -0.8, 0.36, -0.48, -0.6, -0.48, 0.64);
+            float width = length(footprint) * 0.57735027;
+            float amplitude = 1.0;
+            float weight = 0.0;
+            float sum = 0.0;
+            for (int octave = 0; octave < 8; ++octave) {
+                if (float(octave) >= octaves || width >= 1.0 || amplitude <= 0.0) break;
+                float fade = (1.0 - smoothstep(0.3, 1.0, width)) * min(1.0, octaves - float(octave));
+                sum += amplitude * fade * (sg_value_noise3(p) - 0.5);
+                weight += amplitude * fade;
+                p = turn * p * 2.03 + vec3(9.7, 17.1, 23.8);
+                width *= 2.03;
+                amplitude *= clamp(roughness, 0.0, 1.0);
+            }
+            return 0.5 + sum / max(weight, 1.0);
+        }
+        """,
+        VALUE_NOISE3,
+    ),
+
     GRADIENT_NOISE3(
         """
         float sg_gradient_corner3(vec3 cell, vec3 local, vec3 corner) {
@@ -225,6 +324,18 @@ enum class ShaderLibrary(val code: String, vararg val requires: ShaderLibrary) {
         vec2 sg_polar(vec2 uv, vec2 center) {
             vec2 p = uv - center;
             return vec2(length(p) * 2.0, atan(p.y, p.x) / 6.28318530718 + 0.5);
+        }
+        """
+    ),
+
+    /** Explicit mip selection for textures sampled inside a divergent volume ray march. */
+    VOLUME_SAMPLE(
+        """
+        vec4 sg_volume_sample(sampler2D tex, vec2 uv, vec3 stepSize) {
+            vec2 size = vec2(textureSize(tex, 0));
+            vec3 stepWidth = abs(stepSize);
+            float span = max(stepWidth.x, max(stepWidth.y, stepWidth.z)) * max(size.x, size.y);
+            return textureLod(tex, uv, max(0.0, log2(max(span, 1.0))));
         }
         """
     ),

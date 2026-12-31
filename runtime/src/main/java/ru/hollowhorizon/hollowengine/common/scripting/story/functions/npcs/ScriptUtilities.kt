@@ -54,11 +54,12 @@ fun item(item: String, count: Int = 1, components: DataComponentPatch): ItemStac
 }
 
 /**
- * Makes an NPC "say" the text by sending a message to all players on the server.
+ * Broadcasts a line unless a scene currently controls the NPC.
  *
  * @param text The text of the message.
  */
 infix fun NpcEntity.say(text: String) {
+    if (isControlled) return
     server?.playerList?.players?.forEach {
         it.sendSystemMessage(
             "[".literal.colored(ChatFormatting.GRAY) +

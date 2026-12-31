@@ -10,8 +10,7 @@ import ru.hollowhorizon.hollowengine.client.ui.notification.HollowNotifications
 import ru.hollowhorizon.hollowengine.client.ui.widgets.tooltipOnHover
 import ru.hollowhorizon.hollowengine.client.utils.IconHelper
 import ru.hollowhorizon.hollowengine.client.utils.lang
-import ru.hollowhorizon.hollowengine.common.files.DirectoryManager
-import java.io.File
+import ru.hollowhorizon.hollowengine.common.files.DirectoryManager.toReadablePath
 import kotlin.time.Duration.Companion.milliseconds
 
 internal const val SearchOverlayInputId = "ide-search-overlay-input"
@@ -153,17 +152,10 @@ private const val SearchDebounceMillis = 140L
 private const val SearchMaxResults = 200
 private const val SearchMaxFileBytes = 2 * 1024 * 1024L
 
-private fun projectFiles(): Sequence<File> = DirectoryManager.HOLLOW_ENGINE.toFile().walkTopDown()
-    .onEnter { directory -> directory.name != ".git" && directory.name != "cache" }
-    .filter { it.isFile }
-
-private fun File.readablePath(): String =
-    DirectoryManager.HOLLOW_ENGINE.relativize(toPath()).toString().replace(File.separatorChar, '/')
-
 private fun searchFileNames(query: String): List<HollowIdeSearchResult> {
     val needle = query.replace('\\', '/')
     return projectFiles()
-        .map { it.readablePath() }
+        .map { it.toReadablePath() }
         .filter { it.contains(needle, ignoreCase = true) }
         .sortedWith(
             compareByDescending<String> { it.substringAfterLast('/').contains(needle, ignoreCase = true) }
@@ -199,7 +191,7 @@ private fun searchFileContents(query: String): List<HollowIdeSearchResult> {
         val text = runCatching { file.readText() }.getOrNull() ?: continue
         if (text.looksBinary()) continue
         var index = text.indexOf(query, ignoreCase = true)
-        val path = file.readablePath()
+        val path = file.toReadablePath()
         while (index >= 0 && results.size < SearchMaxResults) {
             val lineStart = text.lastIndexOf('\n', (index - 1).coerceAtLeast(0)).let { if (it < 0) 0 else it + 1 }
             val lineEnd = text.indexOf('\n', index).let { if (it < 0) text.length else it }

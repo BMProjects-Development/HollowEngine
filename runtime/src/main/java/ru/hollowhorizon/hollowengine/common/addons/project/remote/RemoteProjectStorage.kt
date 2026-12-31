@@ -68,7 +68,7 @@ internal class RemoteProjectStorage(
         val nextRevision = revision(bytes)
         if (current.contentEquals(bytes)) return RemoteProjectReply.Saved(nextRevision)
         if (revision(current) != expectedRevision) fail(RemoteProjectError.CONFLICT)
-        writeProjectFile(target, bytes)
+        writeProjectFile(target, bytes, current)
         return RemoteProjectReply.Saved(nextRevision)
     }
 

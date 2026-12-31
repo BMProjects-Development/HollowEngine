@@ -19,22 +19,6 @@ fun addonModId(addonId: String): String {
     return if (folded.firstOrNull()?.isLetter() == true) folded else "a$folded"
 }
 
-fun tomlString(value: String): String = buildString {
-    append('"')
-    value.forEach { character ->
-        when {
-            character == '"' -> append("\\\"")
-            character == '\\' -> append("\\\\")
-            character == '\n' -> append("\\n")
-            character == '\r' -> append("\\r")
-            character == '\t' -> append("\\t")
-            character < ' ' -> append("\\u%04x".format(character.code))
-            else -> append(character)
-        }
-    }
-    append('"')
-}
-
 val hollowLoaders: List<String> = (rootProject.property("enabledPlatforms") as String)
     .split(',').map(String::trim).filter(String::isNotEmpty)
 extra["hollowLoaders"] = hollowLoaders
@@ -102,10 +86,28 @@ val generateAddonModMetadata = tasks.register("generateAddonModMetadata") {
     inputs.property("license", license)
     inputs.property("resourcePackFormat", resourcePackFormat)
     inputs.property("dataPackFormat", dataPackFormat)
-    outputs.dir(addonModMetadataDir)
+    val output = addonModMetadataDir
+    val platforms = hollowAddonPlatforms
+    outputs.dir(output)
 
     doLast {
-        val root = addonModMetadataDir.get().asFile
+        fun tomlString(value: String): String = buildString {
+            append('"')
+            value.forEach { character ->
+                when {
+                    character == '"' -> append("\\\"")
+                    character == '\\' -> append("\\\\")
+                    character == '\n' -> append("\\n")
+                    character == '\r' -> append("\\r")
+                    character == '\t' -> append("\\t")
+                    character < ' ' -> append("\\u%04x".format(character.code))
+                    else -> append(character)
+                }
+            }
+            append('"')
+        }
+
+        val root = output.get().asFile
         root.deleteRecursively()
         root.resolve("META-INF").mkdirs()
 
@@ -121,9 +123,9 @@ val generateAddonModMetadata = tasks.register("generateAddonModMetadata") {
             "depends" to mapOf(engineModId to "*"),
         )
         if (icon != null) fabric["icon"] = icon
-        if ("fabric" in hollowAddonPlatforms) root.resolve("fabric.mod.json").writeText(JsonOutput.prettyPrint(JsonOutput.toJson(fabric)) + "\n")
+        if ("fabric" in platforms) root.resolve("fabric.mod.json").writeText(JsonOutput.prettyPrint(JsonOutput.toJson(fabric)) + "\n")
 
-        if ("neoforge" in hollowAddonPlatforms) root.resolve("META-INF/neoforge.mods.toml").writeText(
+        if ("neoforge" in platforms) root.resolve("META-INF/neoforge.mods.toml").writeText(
             buildString {
                 appendLine("modLoader = \"lowcodefml\"")
                 appendLine("loaderVersion = \"[1,)\"")

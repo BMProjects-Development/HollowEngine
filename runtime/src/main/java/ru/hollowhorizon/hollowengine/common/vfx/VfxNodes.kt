@@ -1,14 +1,16 @@
 package ru.hollowhorizon.hollowengine.common.vfx
 
-import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import ru.hollowhorizon.hollowengine.api.Local
+import ru.hollowhorizon.hollowengine.api.SchemaType
+import ru.hollowhorizon.hollowengine.api.schema.SchemaPath
+import ru.hollowhorizon.hollowengine.common.scene.Component
+import ru.hollowhorizon.hollowengine.common.scene.edited
 import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
 
-/** A fresh node id; readable on purpose, because it appears in timeline tracks and in save files. */
-fun newVfxNodeId(prefix: String): String = "$prefix-${Integer.toHexString((0..0xFFFFFF).random())}"
-
-/** A node placement inside the effect. */
+/** A node placement inside an effect, using Euler degrees for editor/gizmo interaction. */
 @Serializable
+@SchemaType
 data class VfxTransform(
     val position: Vec3f = Vec3f.ZERO,
     val rotation: Vec3f = Vec3f.ZERO,
@@ -19,33 +21,44 @@ data class VfxTransform(
     }
 }
 
-/**
- * One node of an effect.
- *
- * Node kinds live in [VfxNodeTypes], so an addon can add its own.
- */
-@Serializable
-abstract class VfxNodeSpec {
-    abstract val id: String
-    abstract val name: String
-    abstract val enabled: Boolean
-    abstract val transform: VfxTransform
-    abstract val children: List<VfxNodeSpec>
+/** Client-side hook installed once on the physical client so common VFX components stay server-safe. */
+internal interface VfxClientBridge {
+    fun onEnable(spec: VfxNodeSpec)
+    fun onChanged(spec: VfxNodeSpec, paths: Set<SchemaPath>)
+    fun onDisable(spec: VfxNodeSpec)
+    fun onDestroy(spec: VfxNodeSpec)
+}
 
-    /** A copy with the shared fields replaced, whichever kind of node this is. */
-    abstract fun withCommon(
-        id: String = this.id,
-        name: String = this.name,
-        enabled: Boolean = this.enabled,
-        transform: VfxTransform = this.transform,
-        children: List<VfxNodeSpec> = this.children,
-    ): VfxNodeSpec
+/** Also offered as a regular component, without taking over its owner's effect settings. */
+interface VfxAttachment
 
-    /** Every expression this node evaluates, so a file compiles them all in one pass. */
+/** Base component for authored effects and particle templates. */
+abstract class VfxNodeSpec : Component() {
+    @Local
+    internal var clientRuntime: Any? = null
+
+    override fun onEnable() {
+        clientBridge?.onEnable(this)
+    }
+
+    override fun onChanged(paths: Set<SchemaPath>) {
+        clientBridge?.onChanged(this, paths)
+    }
+
+    override fun onDisable() {
+        clientBridge?.onDisable(this)
+    }
+
+    override fun onDestroy() {
+        clientBridge?.onDestroy(this)
+    }
+
+    /** Every expression this node evaluates. */
     open fun expressions(): List<String> = emptyList()
 
-    /** What of this node, besides its placement, the timeline can drive. */
-    open fun animatables(): List<VfxAnimatable> = emptyList()
+    companion object {
+        internal var clientBridge: VfxClientBridge? = null
+    }
 }
 
 /**
@@ -53,10 +66,11 @@ abstract class VfxNodeSpec {
  * place anywhere else.
  */
 interface VfxParticleRendererSpec {
-    /** What the node gives each particle it draws; a node drawing itself does not read it. */
-    val particle: VfxAppearance
+    /** Standalone meshes, planes and models also use the rotation offset in degrees. */
+    var particle: VfxAppearance
 
-    fun withParticle(particle: VfxAppearance): VfxNodeSpec
+    fun withParticle(particle: VfxAppearance): VfxNodeSpec =
+        (this as VfxNodeSpec).edited { (this as VfxParticleRendererSpec).particle = particle }
 }
 
 /**
@@ -65,6 +79,7 @@ interface VfxParticleRendererSpec {
  * can differ.
  */
 @Serializable
+@SchemaType
 data class VfxAppearance(
     val size: VfxVec3Value = VfxVec3Value.all(0.25f),
     val uniformSize: Boolean = true,
@@ -72,29 +87,4 @@ data class VfxAppearance(
     val color: VfxColorValue = VfxColorValue.WHITE,
 ) {
     fun expressions(): List<String> = size.sources() + rotation.sources() + color.sources()
-
-    fun animatables(): List<VfxAnimatable> = listOf(
-        VfxAnimatables.vector(VfxProperty.SIZE, "size", size),
-        VfxAnimatables.rotation(VfxProperty.SPIN, "spin", rotation),
-        VfxAnimatables.color(VfxProperty.COLOR, "color", color),
-    )
-}
-
-/** Nothing but a place in the tree: moves, turns, scales and switches off everything under it. */
-@Serializable
-@SerialName("hollowengine:vfx/group")
-data class VfxGroupSpec(
-    override val id: String = newVfxNodeId("group"),
-    override val name: String = "Group",
-    override val enabled: Boolean = true,
-    override val transform: VfxTransform = VfxTransform.IDENTITY,
-    override val children: List<VfxNodeSpec> = emptyList(),
-) : VfxNodeSpec() {
-    override fun withCommon(
-        id: String,
-        name: String,
-        enabled: Boolean,
-        transform: VfxTransform,
-        children: List<VfxNodeSpec>,
-    ) = copy(id = id, name = name, enabled = enabled, transform = transform, children = children)
 }

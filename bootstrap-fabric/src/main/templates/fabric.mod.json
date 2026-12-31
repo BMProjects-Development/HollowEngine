@@ -16,6 +16,9 @@
     ],
     "client": [
       "ru.hollowhorizon.hollowengine.fabric.bootstap.HCFabricBootstrap::onClientInitialize"
+    ],
+    "sodium:config_api_user": [
+      "ru.hollowhorizon.hollowengine.bootstrap.impl.client.HollowEngineSodiumConfig"
     ]
   },
   "mixins": [

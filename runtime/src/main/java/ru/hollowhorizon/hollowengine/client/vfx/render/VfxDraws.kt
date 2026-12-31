@@ -1,19 +1,16 @@
 package ru.hollowhorizon.hollowengine.client.vfx.render
 
 import com.mojang.blaze3d.pipeline.RenderTarget
-import com.mojang.blaze3d.vertex.PoseStack
-import net.minecraft.client.Minecraft
-import net.minecraft.client.renderer.LightTexture
-import net.minecraft.client.renderer.texture.OverlayTexture
-import net.minecraft.util.Mth
 import org.joml.Matrix4f
-import org.joml.Quaternionf
 import org.joml.Vector3f
 import ru.hollowhorizon.hollowengine.client.decals.DecalGround
 import ru.hollowhorizon.hollowengine.client.decals.DecalRenderer
-import ru.hollowhorizon.hollowengine.client.models.internal.rendering.InstanceBatchManager
-import ru.hollowhorizon.hollowengine.client.models.internal.rendering.RenderContext
-import ru.hollowhorizon.hollowengine.client.vfx.VfxParticleLook
+import ru.hollowhorizon.hollowengine.client.render.RenderFrame
+import ru.hollowhorizon.hollowengine.client.render.RenderPass
+import ru.hollowhorizon.hollowengine.client.render.RenderPasses
+import ru.hollowhorizon.hollowengine.client.render.RenderView
+import ru.hollowhorizon.hollowengine.client.render.SceneTextureCopy
+import ru.hollowhorizon.hollowengine.client.vfx.VFX_VIEW_KEY
 
 /**
  * Draws one frame worth of effects, everything but the full-screen passes, which come once the
@@ -21,107 +18,78 @@ import ru.hollowhorizon.hollowengine.client.vfx.VfxParticleLook
  */
 object VfxFrameRenderer {
     /**
-     * Draws [list] as seen from [view] into [target], which is bound. Models go through the model
-     * renderer and the buffers of the game, so they take their matrices from the render system,
-     * which has to hold the same view.
+     * Submits the surface and post passes for [list] into [frame] so custom passes registered via
+     * [RenderPasses] execute in exact pass order alongside engine draws.
      */
-    fun render(list: VfxDrawList, view: VfxView, target: RenderTarget) {
-        renderModels(list.models)
-        renderSurfaces(list, view, target)
+    fun submitPasses(frame: RenderFrame, list: VfxDrawList, target: RenderTarget? = null, includePost: Boolean = true) {
+        if (list.skies.isNotEmpty()) {
+            frame.submit(RenderPasses.SKY) { view ->
+                view[VFX_VIEW_KEY]?.let { VfxSkyRenderer.render(list.skies, it) }
+            }
+        }
+        submitSurfaces(frame, list, target)
+        if (includePost && target != null) submitPosts(frame, list, target)
+    }
+
+    private fun submitSurfaces(frame: RenderFrame, list: VfxDrawList, target: RenderTarget?) {
+        if (list.decals.isNotEmpty()) {
+            frame.submit(RenderPasses.DECAL) { view ->
+                view[VFX_VIEW_KEY]?.let { DecalRenderer.render(list.decals, it) }
+            }
+        }
+        if (list.hasSurfaces) {
+            frame.submit(RenderPasses.SURFACE) { view ->
+                val vfxView = view[VFX_VIEW_KEY] ?: return@submit
+                drawGeometry(list, vfxView)
+            }
+        }
+        if (target != null && (list.glows || VfxGlow.pending(target))) {
+            frame.submit(RenderPasses.GLOW) { view ->
+                val vfxView = view[VFX_VIEW_KEY] ?: return@submit
+                drawGlow(list, vfxView, target)
+            }
+        }
+    }
+
+    internal fun submitPosts(frame: RenderFrame, list: VfxDrawList, target: RenderTarget) {
+        if (list.posts.isEmpty()) return
+        frame.submit(RenderPasses.POST) { view ->
+            val vfxView = view[VFX_VIEW_KEY] ?: return@submit
+            VfxPostProcessor.apply(list.posts, target, vfxView)
+            list.posts.clear()
+        }
     }
 
     /**
-     * Everything drawn with the effect shaders: the sky, then decals, meshes, ribbons and planes, then the glow
-     * of whatever glows, over all of them.
+     * Draw the sky, decals, ribbons and the shared glow buffer.
      */
     fun renderSurfaces(list: VfxDrawList, view: VfxView, target: RenderTarget) {
-        if (list.readsScene) VfxSceneTextures.capture(target)
+        val render = RenderView(view.modelView, view.projection, view.time, isPreview = true, target = target)
+        renderPreview(RenderFrame(isPreview = true), list, render.with(VFX_VIEW_KEY, view))
+    }
 
-        VfxSkyRenderer.render(list.skies, view)
-        DecalRenderer.render(list.decals, view)
-        VfxMeshRenderer.render(list.meshes, view)
+    /** Preview sky is a far-plane quad over the completed opaque pass. Other draws use world pass ordering. */
+    internal fun renderPreview(frame: RenderFrame, list: VfxDrawList, view: RenderView) {
+        val target = checkNotNull(view.target)
+        submitSurfaces(frame, list, target)
+        val remaining: (RenderPass) -> Boolean = { it.order > RenderPasses.OPAQUE.order }
+        val mask = if (frame.requiresSceneCopy(filter = remaining)) SceneTextureCopy.BOTH else list.requiredSceneMask()
+        VfxSceneTextures.prepare(target, mask)
+        VfxSkyRenderer.render(list.skies, checkNotNull(view[VFX_VIEW_KEY]))
+        frame.execute(view, remaining)
+    }
+
+    internal fun drawGeometry(list: VfxDrawList, view: VfxView) {
         VfxRibbonRenderer.render(list.ribbons, view)
-        VfxQuadRenderer.render(list.quads, view)
+    }
 
-        if (list.glows && VfxGlow.begin(target)) {
-            VfxMeshRenderer.renderGlow(view)
+    private fun drawGlow(list: VfxDrawList, view: VfxView, target: RenderTarget) {
+        if (VfxGlow.begin(target)) {
             VfxRibbonRenderer.render(list.ribbons, view, glow = true)
-            VfxQuadRenderer.renderGlow(view)
             VfxGlow.finish(target)
         }
     }
 
-    /**
-     * Draws [list] into a panel of the editor, over what is there: a model preview. The sky and what reads the
-     * scene or glows are left out, as the panel has no scene of its own to read or bloom.
-     */
-    fun renderInPanel(list: VfxDrawList, view: VfxView) {
-        renderModels(list.models)
-        DecalRenderer.render(list.decals, view)
-        VfxMeshRenderer.render(list.meshes, view)
-        VfxRibbonRenderer.render(list.ribbons, view)
-        VfxQuadRenderer.render(list.quads, view)
-    }
-
-    fun renderModels(draws: List<VfxModelDraw>) {
-        if (draws.isEmpty()) return
-        val source = Minecraft.getInstance().renderBuffers().bufferSource()
-        val stack = PoseStack()
-
-        draws.forEach { draw ->
-            val attachment = draw.model
-            attachment.ensureReady()
-            attachment.beginPose()
-            attachment.endPose()
-
-            val batch = draw.batch
-            val particles = batch.particles
-            for (slot in 0 until particles.count) {
-                stack.pushPose()
-                stack.mulPose(batch.matrix)
-                stack.translate(
-                    particles.positionX[slot] + batch.offset.x,
-                    particles.positionY[slot] + batch.offset.y,
-                    particles.positionZ[slot] + batch.offset.z,
-                )
-                if (draw.spec.alignToVelocity) {
-                    stack.mulPose(
-                        VfxBillboards.facing(particles.velocityX[slot], particles.velocityY[slot], particles.velocityZ[slot])
-                    )
-                }
-                val look = batch.look
-                val spin = batch.lookOf(slot) + VfxParticleLook.ROTATION
-                val size = batch.lookOf(slot) + VfxParticleLook.SIZE
-                stack.mulPose(
-                    Quaternionf().rotateZYX(
-                        (look[spin + 2] + batch.spin.z) * Mth.DEG_TO_RAD,
-                        (look[spin + 1] + batch.spin.y) * Mth.DEG_TO_RAD,
-                        (look[spin] + batch.spin.x) * Mth.DEG_TO_RAD,
-                    )
-                )
-                stack.scale(
-                    look[size] * batch.sizeScale.x,
-                    look[size + 1] * batch.sizeScale.y,
-                    look[size + 2] * batch.sizeScale.z,
-                )
-
-                attachment.pipeline.render(
-                    RenderContext(
-                        stack = stack,
-                        source = source,
-                        light = if (draw.spec.emissive) LightTexture.FULL_BRIGHT else particles.light[slot],
-                        overlay = OverlayTexture.NO_OVERLAY,
-                        allowInstancing = true,
-                    )
-                )
-                stack.popPose()
-            }
-        }
-
-        source.endBatch()
-        InstanceBatchManager.flush()
-        InstanceBatchManager.clear()
-    }
 }
 
 /**

@@ -7,16 +7,9 @@ import ru.hollowhorizon.hollowengine.client.utils.lang
 
 val LocalEditorBones = staticCompositionLocalOf { emptyList<String>() }
 
-/** The IK targets of the rig being edited, by name, for the fields that pick one. */
-val LocalEditorRigTargets = staticCompositionLocalOf { emptyList<String>() }
-
 @Composable
 internal fun BoneField(label: String?, description: String?, value: String, onChange: (String) -> Unit) =
     NamePickerField(label, description, value, LocalEditorBones.current, "bone", onChange)
-
-@Composable
-internal fun RigTargetField(label: String?, description: String?, value: String, onChange: (String) -> Unit) =
-    NamePickerField(label, description, value, LocalEditorRigTargets.current, "target", onChange)
 
 /**
  * Picks one of [names] in a searchable popup, or none. [kind] names the lang keys of its texts,

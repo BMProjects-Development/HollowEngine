@@ -19,6 +19,7 @@ internal fun animatorInspectorTarget(
         id = "animator-layer-${selection.layerId}",
         title = selection.layerId,
         icon = AnimatorIcon,
+        history = document.history,
         subtitle = animatorText("section_layer"),
     ) { LayerSection(document, selection.layerId) { renamed -> onSelect(AnimatorSelection.Layer(renamed)) } }
 
@@ -26,6 +27,7 @@ internal fun animatorInspectorTarget(
         id = "animator-state-${selection.layerId}-${selection.stateId}",
         title = selection.stateId,
         icon = AnimatorIcon,
+        history = document.history,
         subtitle = animatorText("section_state"),
     ) { StateSection(document, selection, onSelect) }
 
@@ -36,6 +38,7 @@ internal fun animatorInspectorTarget(
             ?.let { "${it.from} → ${it.to}" }
             ?: animatorText("section_link"),
         icon = AnimatorIcon,
+        history = document.history,
         subtitle = animatorText("section_transition"),
     ) { TransitionSection(document, selection, onSelect) }
 }
@@ -81,11 +84,6 @@ private fun LayerSection(
             ExpressionField(animatorText("speed"), layer.speed.source) { value ->
                 document.edit { it.withLayer(layer.copy(speed = AnimationExpression(value))) }
             }
-        }
-
-        is ProceduralLayerSpec -> Section(animatorText("section_procedural")) {
-            layer.transforms.forEach { transform -> Readonly(animatorText("bone"), transform.bone) }
-            if (layer.transforms.isEmpty()) Hint(animatorText("no_transforms"))
         }
 
         else -> Section(layer.kindName()) {
@@ -136,18 +134,6 @@ private fun StateSection(
             }
 
             is BlendStateSpec -> BlendStateFields(document, layerId, state)
-
-            is MontageStateSpec -> {
-                TextRow(animatorText("montage"), state.montage) { value ->
-                    document.edit { it.withState(layerId, state.copy(montage = value)) }
-                }
-                PlayModeRow(state.playMode) { mode ->
-                    document.edit { it.withState(layerId, state.copy(playMode = mode)) }
-                }
-                ExpressionField(animatorText("speed"), state.speed.source) { value ->
-                    document.edit { it.withState(layerId, state.copy(speed = AnimationExpression(value))) }
-                }
-            }
 
             // A state this build has no editor for: an addon's own kind, or one whose addon is missing.
             is UnknownAnimatorStateSpec -> Hint(animatorText("unknown_state"))

@@ -3,7 +3,6 @@ package ru.hollowhorizon.hollowengine.client.ui.render
 import com.mojang.blaze3d.platform.Lighting
 import com.mojang.blaze3d.systems.RenderSystem
 import com.mojang.blaze3d.vertex.PoseStack
-import com.mojang.blaze3d.vertex.VertexSorting
 import com.mojang.math.Axis
 import net.minecraft.client.Minecraft
 import net.minecraft.client.gui.GuiGraphics
@@ -21,9 +20,13 @@ import org.lwjgl.opengl.GL30
 import ru.hollowhorizon.hollowengine.HollowEngine
 import ru.hollowhorizon.hollowengine.client.handlers.TickHandler
 import ru.hollowhorizon.hollowengine.client.render.render
+import ru.hollowhorizon.hollowengine.client.shadergraph.PostRegion
+import ru.hollowhorizon.hollowengine.client.ui.scene.prepareCameraImages
 import ru.hollowhorizon.hollowengine.client.ui.*
 import ru.hollowhorizon.hollowengine.client.ui.layout.UiLayoutResult
 import ru.hollowhorizon.hollowengine.client.ui.layout.UiRect
+import ru.hollowhorizon.hollowengine.client.ui.layout.resolve
+import ru.hollowhorizon.hollowengine.client.ui.layout.transformedLocalRect
 import ru.hollowhorizon.hollowengine.client.ui.style.*
 import ru.hollowhorizon.hollowengine.client.ui.text.*
 import ru.hollowhorizon.hollowengine.client.ui.widgets.*
@@ -31,6 +34,7 @@ import ru.hollowhorizon.hollowengine.client.utils.popPose
 import ru.hollowhorizon.hollowengine.client.utils.pushPose
 import ru.hollowhorizon.hollowengine.client.utils.setIdentity
 import ru.hollowhorizon.hollowengine.common.registry.ModShaders
+import ru.hollowhorizon.hollowengine.common.utils.Color
 import java.util.*
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.*
@@ -67,7 +71,7 @@ private const val ProjectiveLayerTextureSubdivisions = 12
 private const val PORTRAIT_YAW = 180f
 
 /** Color links are drawn in when the style does not name one. */
-private val LinkColor = UiColor(0.34f, 0.67f, 1f, 1f)
+private val LinkColor = Color(0.34f, 0.67f, 1f, 1f)
 
 /** Below this an underline can fall between pixel centers and vanish entirely. */
 private const val MinTextRuleThickness = 0.5f
@@ -105,10 +109,10 @@ internal fun svgRasterPixelSize(size: Float, scale: Float): Int {
 
 internal fun UiRenderCommand.isSegmentBatchable(): Boolean = when (this) {
     is DrawShadowCommand -> true
-    is DrawBoxCommand -> !renderToFramebuffer
+    is DrawBoxCommand -> !renderToFramebuffer && paint !is UiResolvedPaint.Shader
     is DrawShapeCommand -> true
-    is DrawImageCommand -> !renderToFramebuffer && filter == UiFilterChain.Empty
-    is DrawParticlesCommand -> filter == UiFilterChain.Empty
+    is DrawImageCommand -> !renderToFramebuffer
+    is DrawParticlesCommand -> true
     is DrawTextCommand -> true
     is PushClipCommand, is PopClipCommand, is CompositeLayerCommand -> true
     else -> false
@@ -118,10 +122,13 @@ class MinecraftUiRenderer {
     private val commandRenderer = UiCommandRenderer()
     private val segment = ArrayList<UiRenderCommand>()
     private val framebuffers = UiFramebufferPool()
-    private val imageShadows = UiImageShadowCache()
+    private val post = UiPostProcessor(framebuffers)
+    private val imageShadows = UiImageShadowCache(post)
     private val layerStack = ArrayDeque<LayerState>()
     private val clipStack = ArrayDeque<UiRect>()
     private val shapeBatch = UiTriangleBatch()
+    private val svgBitmaps = UiSvgBitmapCache()
+    private val immediateBorder = UiTriangleBatch()
     private val analyticRectBatch = UiAnalyticRectBatch()
     private val analyticRectRenderer = UiAnalyticRectRenderer()
     private val pathTileBatch = UiPathTileBatch()
@@ -254,9 +261,19 @@ class MinecraftUiRenderer {
         activeProfile = profile
         val previousTarget = renderTarget
         renderTarget = target
+        post.panel = target?.panel
+        post.seconds = frame.materialTime
+        post.screenWidth = target?.logicalWidth ?: Minecraft.getInstance().window.guiScaledWidth.toFloat()
+        post.screenHeight = target?.logicalHeight ?: Minecraft.getInstance().window.guiScaledHeight.toFloat()
         val depthMask = GL11.glGetBoolean(GL11.GL_DEPTH_WRITEMASK)
         val blendEnabled = GL11.glIsEnabled(GL11.GL_BLEND)
         try {
+            frame.prepareCameraImages(
+                target?.width ?: Minecraft.getInstance().window.width,
+                target?.height ?: Minecraft.getInstance().window.height,
+                beforeWorld = false,
+            )
+            post.prepareImages(frame.textureRequests)
             UiGlyphFonts.pumpDynamicGlyphs()
             if (svgRasterGeneration != UiPathTileResources.generation) {
                 releaseSvgRasters()
@@ -294,6 +311,8 @@ class MinecraftUiRenderer {
             if (!blendEnabled) RenderSystem.disableBlend()
             releasePreparedLayers()
             renderTarget = previousTarget
+            post.panel = previousTarget?.panel
+            post.prepareImages(emptyMap())
             activeProfile?.let { it.imageDraws += imageShadows.draws }
             imageShadows.endFrame()
             activeProfile = null
@@ -336,6 +355,7 @@ class MinecraftUiRenderer {
         analyticRectRenderer.close()
         pathTileRenderer.close()
         msdfTextBatch.close()
+        post.close()
         framebuffers.close()
         imageShadows.close()
     }
@@ -415,19 +435,21 @@ class MinecraftUiRenderer {
         val prepared = preparedLayers.remove(node) ?: return
         setScissor(clip)
         val transform = calculateRootTransform(prepared.layer)
-        drawLayerTexture(
-            prepared.layer,
-            prepared.source.texture,
-            prepared.source.width,
-            prepared.source.height,
-            prepared.source.u0,
-            prepared.source.v0,
-            prepared.source.u1,
-            prepared.source.v1,
-            prepared.layer.filter.withoutBlur(),
-            transform,
-        )
-        prepared.ownedSource?.let(framebuffers::release)
+        try {
+            drawLayerTexture(
+                prepared.layer,
+                prepared.source.texture,
+                prepared.source.width,
+                prepared.source.height,
+                prepared.source.u0,
+                prepared.source.v0,
+                prepared.source.u1,
+                prepared.source.v1,
+                transform,
+            )
+        } finally {
+            prepared.ownedSource?.let(framebuffers::release)
+        }
         RenderSystem.disableDepthTest()
         GL11.glDepthMask(false)
     }
@@ -593,7 +615,7 @@ class MinecraftUiRenderer {
         val batches = linkedMapOf<ResourceLocation, MutableList<UiTexturedQuad>>()
         appendParticleQuads(command, transform, batches)
         activeProfile?.let { it.imageDraws += batches.size }
-        batches.forEach { (texture, quads) -> UiTextureEffects.drawTexturedQuads(texture, quads, command.filter) }
+        batches.forEach { (texture, quads) -> UiTextureEffects.drawTexturedQuads(texture, quads) }
     }
 
     private fun appendPhaseText(command: DrawTextCommand) {
@@ -637,7 +659,7 @@ class MinecraftUiRenderer {
         batches: MutableMap<ResourceLocation, MutableList<UiTexturedQuad>>,
     ) {
         if (command.rect.width <= 0f || command.rect.height <= 0f || command.opacity <= 0f) return
-        val location = ResourceLocation.tryParse(command.source) ?: return
+        val location = post.location(command.source) ?: return
         val transform = effective(command.transform)
         if (isBackfaceHidden(command.rect.width, command.rect.height, transform, command.backfaceVisibility)) return
         batches.getOrPut(location) { mutableListOf() } += UiTexturedQuad(
@@ -691,7 +713,7 @@ class MinecraftUiRenderer {
         if (isBackfaceHidden(width, height, transform, backfaceVisibility)) return null
         val revision = HollowUiResourceAccess.version(location)
         return runCatching {
-            val intrinsicSize = UiSvgRasterizer.intrinsicSize(location, revision)
+            val intrinsicSize = UiSvgRasterizer.intrinsicSize(location)
             val placement = imagePlacement(width, height, fit, intrinsicSize)
             val resolution = transformResolutionScale(transform, resolutionScratch)
             val pixelWidth = rasterPixelSize(placement.width * resolution)
@@ -719,7 +741,7 @@ class MinecraftUiRenderer {
     }
 
     private fun createSvgRasterTexture(key: SvgRasterKey): SvgRasterTexture {
-        val image = UiSvgRasterizer.rasterize(key.location, key.revision, key.width, key.height)
+        val image = UiSvgRasterizer.rasterize(key.location, key.width, key.height)
         val texture = DynamicTexture(image)
         val location = svgDynamicTextureLocation(key)
         Minecraft.getInstance().textureManager.register(location, texture)
@@ -827,9 +849,8 @@ class MinecraftUiRenderer {
                 width = command.rect.width,
                 height = command.rect.height,
                 radius = command.border.radius,
-                color = paint.color.withOpacity(command.opacity),
+                color = paint.color.mulAlpha(command.opacity),
                 transform = transform,
-                filter = command.filter,
             )
 
             is UiResolvedPaint.LinearGradient -> shapeBatch.appendLocalGradient(
@@ -840,7 +861,6 @@ class MinecraftUiRenderer {
                 stops = paint.stops,
                 opacity = command.opacity,
                 transform = transform,
-                filter = command.filter,
             )
 
             is UiResolvedPaint.RadialGradient -> shapeBatch.appendLocalRadialGradient(
@@ -850,10 +870,9 @@ class MinecraftUiRenderer {
                 gradient = paint.gradient,
                 opacity = command.opacity,
                 transform = transform,
-                filter = command.filter,
             )
         }
-        appendBorderShapes(command, transform)
+        shapeBatch.appendBorderShapes(command, transform)
         return true
     }
 
@@ -883,7 +902,6 @@ class MinecraftUiRenderer {
             strokeLineJoin = command.strokeLineJoin,
             opacity = command.opacity,
             transform = transform,
-            filter = command.filter,
         )
     }
 
@@ -921,19 +939,16 @@ class MinecraftUiRenderer {
         return true
     }
 
-    private fun appendBorderShapes(command: DrawBoxCommand, transform: UiMatrix4) {
-        val borderWidth = command.border.width.left.resolve(command.rect.width)
-        if (borderWidth <= 0f) return
+    private fun UiTriangleBatch.appendBorderShapes(command: DrawBoxCommand, transform: UiMatrix4) {
+        if (command.border.width == UiInsets.Zero) return
         val width = command.rect.width
         val height = command.rect.height
         val colorAt = command.border.paint.resolve()
-            .localColorAt(width, height, command.opacity, command.filter) ?: return
-        val thickness = borderWidth.coerceAtLeast(1f).coerceAtMost(minOf(width, height) * 0.5f)
-        shapeBatch.appendLocalBorder(width, height, command.border.radius, thickness, colorAt, transform)
+            .localColorAt(width, height, command.opacity) ?: return
+        appendLocalBorder(width, height, command.border.radius, command.border.width.resolve(width, height), colorAt, transform)
     }
 
     private fun prepareFramebuffers(layout: UiLayoutResult): Boolean {
-        val scale = layerScale()
         layerRequests.clear()
         layerPaddings.clear()
         for (layoutNode in layout.nodes.values) {
@@ -941,7 +956,7 @@ class MinecraftUiRenderer {
             val node = layoutNode.node
             val padding = layerPadding(node.resolvedSnapshot.filter, layout.layerOverflow(node))
             layerPaddings[node] = padding
-            val layerScale = scale * layerResolutionScale(layoutNode.worldTransform, resolutionScratch)
+            val layerScale = layerScale(layoutNode.rect, padding, layerResolutionScale(layoutNode.worldTransform, resolutionScratch))
             val width = ceil((layoutNode.rect.width + padding * 2f) * layerScale).toInt().coerceAtLeast(1)
             val height = ceil((layoutNode.rect.height + padding * 2f) * layerScale).toInt().coerceAtLeast(1)
             layerRequests += UiLayerRequest(width, height)
@@ -954,8 +969,8 @@ class MinecraftUiRenderer {
         scissorState = ScissorUnknown
         // Must match prepareFramebuffers, which sized the atlas this layer is allocated from.
         val resolution = layerResolutionScale(command.transform, resolutionScratch)
-        val scale = layerScale() * resolution
         val padding = layerPaddings[command.node] ?: layerPadding(command)
+        val scale = layerScale(command.rect, padding, resolution)
         val logicalWidth = command.rect.width + padding * 2f
         val logicalHeight = command.rect.height + padding * 2f
         val width = ceil(logicalWidth * scale).toInt().coerceAtLeast(1)
@@ -987,7 +1002,6 @@ class MinecraftUiRenderer {
                 backfaceVisibility = command.backfaceVisibility,
                 padding = padding,
                 opacity = command.opacity,
-                resolutionScale = resolution,
             )
         )
         clipStack.clear()
@@ -1014,20 +1028,17 @@ class MinecraftUiRenderer {
 
         restoreClips(layer.parentClips)
 
-        val copiedSource =
-            if (parentLayer != null || layer.filter.blurRadius() > 0f) copyLayerToScratch(layer) else null
-        val blurredSource = blurIfNeeded(copiedSource, layer.filter.blurRadius() * layer.resolutionScale)
-
-        val source = resolveRenderSource(layer, copiedSource, blurredSource)
-        val compositeFilter = layer.filter.withoutBlur()
-
+        val buffer = when {
+            layer.filter.requiresLayer -> {
+                val region = PostRegion.padded(layer.rect.width, layer.rect.height, layer.padding)
+                post.process(copyLayerToScratch(layer), layer.filter, region, rootTransform(layer.transform)).image
+            }
+            parentLayer != null -> copyLayerToScratch(layer)
+            else -> null
+        }
+        val source = resolveRenderSource(layer, buffer)
         if (deferRootComposite && parentLayer == null) {
-            if (blurredSource != null) copiedSource?.let(framebuffers::release)
-            preparedLayers[layer.node] = PreparedUiLayer(
-                layer = layer,
-                source = source,
-                ownedSource = blurredSource ?: copiedSource,
-            )
+            preparedLayers[layer.node] = PreparedUiLayer(layer, source, buffer)
             RenderSystem.disableDepthTest()
             GL11.glDepthMask(false)
             return
@@ -1041,37 +1052,26 @@ class MinecraftUiRenderer {
             calculateRootTransform(layer)
         }
 
-        drawLayerTexture(
-            layer,
-            source.texture,
-            source.width,
-            source.height,
-            source.u0,
-            source.v0,
-            source.u1,
-            source.v1,
-            compositeFilter,
-            transform
-        )
-
-        if (parentLayer == null) restoreMainProjection()
-
-        blurredSource?.let(framebuffers::release)
-        copiedSource?.let(framebuffers::release)
-        RenderSystem.disableDepthTest()
+        try {
+            drawLayerTexture(
+                layer,
+                source.texture,
+                source.width,
+                source.height,
+                source.u0,
+                source.v0,
+                source.u1,
+                source.v1,
+                transform
+            )
+        } finally {
+            buffer?.let(framebuffers::release)
+            if (parentLayer == null) restoreMainProjection()
+            RenderSystem.disableDepthTest()
+        }
     }
 
-
-    private fun blurIfNeeded(copiedSource: UiFramebuffer?, blurRadius: Float): UiFramebuffer? {
-        if (blurRadius <= 0f || copiedSource == null) return null
-        return blurTexture(
-            framebuffers, copiedSource.texture, copiedSource.width, copiedSource.height, blurRadius, copiedSource
-        )
-    }
-
-    private fun resolveRenderSource(layer: LayerState, copied: UiFramebuffer?, blurred: UiFramebuffer?): RenderSource {
-        val activeBuffer = blurred ?: copied
-
+    private fun resolveRenderSource(layer: LayerState, activeBuffer: UiFramebuffer?): RenderSource {
         return if (activeBuffer != null) {
             RenderSource(
                 texture = activeBuffer.texture,
@@ -1122,7 +1122,7 @@ class MinecraftUiRenderer {
     }
 
     private fun calculateRootTransform(layer: LayerState): UiMatrix4 {
-        return layer.transform.translated(-layer.padding, -layer.padding)
+        return rootTransform(layer.transform).translated(-layer.padding, -layer.padding)
     }
 
     private fun drawLayerTexture(
@@ -1134,7 +1134,6 @@ class MinecraftUiRenderer {
         v0: Float,
         u1: Float,
         v1: Float,
-        filter: UiFilterChain,
         transform: UiMatrix4,
     ) {
         val width = layer.rect.width + layer.padding * 2f
@@ -1158,7 +1157,6 @@ class MinecraftUiRenderer {
                 u1 = u1 - (u1 - u0) * horizontalPadding,
                 v1 = v1 - (v1 - v0) * verticalPadding,
                 flipY = true,
-                filter = filter,
                 textureWidth = textureWidth,
                 textureHeight = textureHeight,
             )
@@ -1174,7 +1172,6 @@ class MinecraftUiRenderer {
                 u1 = u1,
                 v1 = v1,
                 flipY = true,
-                filter = filter,
                 textureWidth = textureWidth,
                 textureHeight = textureHeight,
                 subdivisions = layerTextureSubdivisions(transform),
@@ -1212,90 +1209,25 @@ class MinecraftUiRenderer {
         if (isBackfaceHidden(command.rect.width, command.rect.height, transform, command.backfaceVisibility)) return
         val target = currentTarget()
         if (target.logicalWidth <= 0f || target.logicalHeight <= 0f) return
-        val insideLayer = layerStack.isNotEmpty()
-        val local = localRect(command.rect)
-        val scaleX = target.width / target.logicalWidth
-        val scaleY = target.height / target.logicalHeight
-        val blurRadius = command.filter.blurRadius()
-        val downsampleFactor = if (blurRadius > 0f) gaussianDownsampleFactor(blurRadius) else 1
-        val sampleBounds = backdropSampleBounds(
-            local,
-            target.width,
-            target.height,
-            scaleX,
-            scaleY,
-            if (blurRadius > 0f) gaussianSamplePadding(blurRadius) else 0,
-        ) ?: return
-        val captureWidth = ceil(sampleBounds.width / downsampleFactor.toFloat()).toInt().coerceAtLeast(1)
-        val captureHeight = ceil(sampleBounds.height / downsampleFactor.toFloat()).toInt().coerceAtLeast(1)
-        val captureScale = ((captureWidth / sampleBounds.width.toFloat()) +
-                (captureHeight / sampleBounds.height.toFloat())) * 0.5f
+        val insideLayer = layerStack.isNotEmpty() || renderTarget?.transparent == true
         val restoreProjection = !layerProjectionActive
         if (restoreProjection) {
             RenderSystem.backupProjectionMatrix()
             RenderSystem.getModelViewStack().pushPose()
             layerProjectionActive = true
         }
-        val workspace = framebuffers.backdropBlurWorkspace(captureWidth, captureHeight)
-        val capture = workspace.capture
         disableScissor()
         scissorState = null
-        GL30.glBindFramebuffer(GL30.GL_READ_FRAMEBUFFER, target.framebufferId)
-        GL30.glBindFramebuffer(GL30.GL_DRAW_FRAMEBUFFER, capture.framebuffer)
-        val sourceBottom = target.y + target.height - sampleBounds.y - sampleBounds.height
-        val sourceTop = target.y + target.height - sampleBounds.y
-        GL30.glBlitFramebuffer(
-            target.x + sampleBounds.x,
-            sourceBottom,
-            target.x + sampleBounds.x + sampleBounds.width,
-            sourceTop,
-            0,
-            0,
-            captureWidth,
-            captureHeight,
-            GL11.GL_COLOR_BUFFER_BIT,
-            if (downsampleFactor > 1) GL11.GL_LINEAR else GL11.GL_NEAREST,
-        )
-
-        val source = if (blurRadius > 0f) {
-            blurBackdropTexture(workspace, captureWidth, captureHeight, blurRadius * captureScale, !insideLayer)
-        } else {
-            capture
+        try {
+            drawBackdrop(framebuffers, post, command, transform, rootTransform(command.transform), target, insideLayer) {
+                bindTarget(target)
+                uiWriteAlpha(insideLayer)
+                configureLayerProjection(target.logicalWidth, target.logicalHeight)
+                restoreActiveClip()
+            }
+        } finally {
+            if (restoreProjection) restoreMainProjection()
         }
-        val compositeFilter = command.filter.withoutBlur()
-        bindTarget(target)
-        uiWriteAlpha(insideLayer)
-        configureLayerProjection(target.logicalWidth, target.logicalHeight)
-        restoreActiveClip()
-        val sampleBottom = sampleBounds.y + sampleBounds.height
-        val textureUScale = captureWidth / source.width.toFloat()
-        val textureVScale = captureHeight / source.height.toFloat()
-        val u0 = ((local.x * scaleX - sampleBounds.x) / sampleBounds.width).coerceIn(0f, 1f) * textureUScale
-        val u1 = (((local.x + local.width) * scaleX - sampleBounds.x) / sampleBounds.width)
-            .coerceIn(0f, 1f) * textureUScale
-        val v0 = ((sampleBottom - local.y * scaleY) / sampleBounds.height).coerceIn(0f, 1f) * textureVScale
-        val v1 = ((sampleBottom - (local.y + local.height) * scaleY) / sampleBounds.height)
-            .coerceIn(0f, 1f) * textureVScale
-        UiTextureEffects.drawTexturedRegion(
-            texture = source.texture,
-            width = command.rect.width,
-            height = command.rect.height,
-            transform = transform,
-            opacity = command.opacity,
-            u0 = u0,
-            v0 = v0,
-            u1 = u1,
-            v1 = v1,
-            flipY = false,
-            filter = compositeFilter,
-            textureWidth = source.width,
-            textureHeight = source.height,
-            subdivisions = 1,
-            maskRadius = command.radius,
-            maskScale = target.scale * captureScale,
-            opaqueSource = !insideLayer,
-        )
-        if (restoreProjection) restoreMainProjection()
     }
 
     private fun drawShadow(command: DrawShadowCommand) {
@@ -1315,7 +1247,6 @@ class MinecraftUiRenderer {
                 shadow,
                 command.opacity,
                 transform,
-                command.filter,
             )
         }
     }
@@ -1339,7 +1270,6 @@ class MinecraftUiRenderer {
                 strokeWidth = 0f,
                 opacity = command.opacity,
                 transform = shadowTransform,
-                filter = command.filter,
                 backfaceVisibility = command.backfaceVisibility,
                 phase = UiRenderPhase.BACKGROUND,
                 blurRadius = shadow.blur.coerceAtLeast(0f),
@@ -1355,7 +1285,7 @@ class MinecraftUiRenderer {
         if (ModShaders.UI_IMAGE_SHADOW == null || ModShaders.UI_EFFECT == null) return true
         if (command.opacity <= 0f || image.tintAlpha <= 0f || image.rect.width <= 0f || image.rect.height <= 0f) return true
         val svg = svgRasterQuad(image.rect.width, image.rect.height, image.source, 1f, UiMatrix4.identity(), image.fit)
-        val location = svg?.texture ?: ResourceLocation.tryParse(image.source) ?: return true
+        val location = svg?.texture ?: post.location(image.source) ?: return true
         if (svg == null && svgLocation(image.source) != null) return true
         val sourceTexture = Minecraft.getInstance().textureManager.getTexture(location)
         val placement = if (svg != null) {
@@ -1366,7 +1296,7 @@ class MinecraftUiRenderer {
         if (bounds.width <= 0f || bounds.height <= 0f) return true
         val cacheImage = image.copy(tintAlpha = 1f)
         for (shadow in command.shadows) {
-            if (shadow.color.alpha <= 0f) continue
+            if (shadow.color.a <= 0f) continue
             val transform = effective(command.transform.shifted(shadow.offset.x, shadow.offset.y, shadow.offset.z))
             if (isBackfaceHidden(command.rect.width, command.rect.height, transform, command.backfaceVisibility)) continue
             val shadowBounds = imageShadowBounds(bounds, shadow.blur, shadow.spread)
@@ -1393,7 +1323,7 @@ class MinecraftUiRenderer {
             if (phaseImageBatches.isNotEmpty() && (imageBatchClip != phaseClip || overlapsOtherTextures)) flushThrough(UiBatchKind.IMAGE)
             phaseImageBatches.getOrPut(mask.texture) { ArrayList() } += UiTexturedQuad(
                 mask.bounds.width, mask.bounds.height, shadowTransform, command.opacity * image.tintAlpha,
-                flipY = true, tint = shadow.color.filtered(command.filter), alphaMask = true,
+                flipY = true, tint = shadow.color, alphaMask = true,
             )
             imageBatchClip = phaseClip
             imageBatchBounds.add(quadMinX, quadMinY, quadMaxX, quadMaxY)
@@ -1402,6 +1332,7 @@ class MinecraftUiRenderer {
     }
 
     private fun releaseSvgRasters() {
+        svgBitmaps.clear()
         svgRasterTextures.values.forEach { Minecraft.getInstance().textureManager.release(it.location) }
         svgRasterTextures.clear()
         brokenSvgSources.clear()
@@ -1422,7 +1353,7 @@ class MinecraftUiRenderer {
                     command.backfaceVisibility,
                 )
             ) continue
-            if (shadow.color.alpha <= 0f) continue
+            if (shadow.color.a <= 0f) continue
             val blur = shadow.blur.coerceAtLeast(0f)
             val spread = if (shadow.inset) 0f else abs(shadow.spread)
             val padding = if (shadow.inset) 0f else spread + blur * 3f + 1f
@@ -1437,6 +1368,39 @@ class MinecraftUiRenderer {
         return true
     }
 
+    private fun drawMaterial(command: DrawBoxCommand, material: UiFilterEffect.Shader, transform: UiMatrix4) {
+        val target = currentTarget()
+        val alpha = uiBlendWritesAlpha
+        val rect = command.rect
+        if (rect.width <= 0f || rect.height <= 0f) return
+        val scale = layerScale(rect, 0f, layerResolutionScale(command.transform, resolutionScratch))
+        val input = framebuffers.acquire(ceil(rect.width * scale).toInt().coerceAtLeast(1), ceil(rect.height * scale).toInt().coerceAtLeast(1))
+        val image = try {
+            disableScissor()
+            uiWriteAlpha(true)
+            input.bind()
+            GL11.glClearColor(1f, 1f, 1f, 1f)
+            GL11.glClear(GL11.GL_COLOR_BUFFER_BIT)
+            post.shaderPass(input, material, PostRegion(rect.width, rect.height), rootTransform(command.transform), true)
+        } finally {
+            GL11.glClearColor(0f, 0f, 0f, 0f)
+            framebuffers.release(input)
+            bindTarget(target)
+            uiWriteAlpha(alpha)
+            scissorState = ScissorUnknown
+            restoreActiveClip()
+        } ?: return
+        try {
+            UiTextureEffects.drawTexturedRegion(
+                image.texture, rect.width, rect.height, transform, command.opacity,
+                0f, 0f, 1f, 1f, true, image.width, image.height,
+                maskRadius = command.border.radius, maskScale = target.scale,
+            )
+        } finally {
+            framebuffers.release(image)
+        }
+    }
+
     private fun drawBox(command: DrawBoxCommand) {
         RenderSystem.enableBlend()
 
@@ -1448,9 +1412,8 @@ class MinecraftUiRenderer {
                 command.rect.width,
                 command.rect.height,
                 command.border.radius,
-                paint.color.withOpacity(command.opacity),
+                paint.color.mulAlpha(command.opacity),
                 transform,
-                command.filter
             )
 
             is UiResolvedPaint.LinearGradient -> drawLocalGradient(
@@ -1461,7 +1424,6 @@ class MinecraftUiRenderer {
                 paint.stops,
                 command.opacity,
                 transform,
-                command.filter,
             )
 
             is UiResolvedPaint.RadialGradient -> drawLocalRadialGradient(
@@ -1471,7 +1433,6 @@ class MinecraftUiRenderer {
                 paint.gradient,
                 command.opacity,
                 transform,
-                command.filter,
             )
 
             is UiResolvedPaint.Image -> drawImage(
@@ -1482,38 +1443,20 @@ class MinecraftUiRenderer {
                 transform,
                 fit = command.fit,
                 slice = command.slice,
-                filter = command.filter,
                 tint = command.tint,
                 uv = command.uv,
             )
 
-            is UiResolvedPaint.Shader -> drawLocalPaint(
-                command.rect.width,
-                command.rect.height,
-                command.border.radius,
-                UiColor(0.2f, 0.2f, 0.24f, command.opacity),
-                transform,
-                command.filter,
-            )
+            is UiResolvedPaint.Shader -> drawMaterial(command, paint.material, transform)
         }
-        val borderWidth = command.border.width.left.resolve(command.rect.width)
-        val borderColorAt = command.border.paint.resolve()
-            .localColorAt(command.rect.width, command.rect.height, command.opacity, command.filter)
-        if (borderWidth > 0f && borderColorAt != null) {
-            drawLocalBorder(
-                command.rect.width,
-                command.rect.height,
-                command.border.radius,
-                borderWidth.coerceAtLeast(1f),
-                borderColorAt,
-                transform,
-            )
-        }
+        immediateBorder.clear()
+        immediateBorder.appendBorderShapes(command, transform)
+        drawBatchedTriangles(immediateBorder)
     }
 
     private fun drawRawTexture(command: DrawRawTextureCommand) {
         if (command.rect.width <= 0f || command.rect.height <= 0f || command.opacity <= 0f) return
-        val texture = command.texture?.invoke() ?: command.textureId
+        val texture = command.svgBitmap?.let(svgBitmaps::texture) ?: command.texture?.invoke() ?: command.textureId
         if (texture == 0) return
         val transform = effective(command.transform)
         if (isBackfaceHidden(command.rect.width, command.rect.height, transform, command.backfaceVisibility)) return
@@ -1524,9 +1467,8 @@ class MinecraftUiRenderer {
             transform = transform,
             opacity = command.opacity,
             flipY = command.flipY,
-            filter = command.filter,
             maskRadius = command.radius,
-            opaqueSource = command.opaque,
+            alpha = command.alpha,
         )
     }
 
@@ -1540,9 +1482,8 @@ class MinecraftUiRenderer {
             command.rect.width,
             command.rect.height,
             0f,
-            UiColor(0.2f, 0.2f, 0.24f, command.opacity),
+            Color(0.2f, 0.2f, 0.24f, command.opacity),
             transform,
-            command.filter,
         )
     }
 
@@ -1598,7 +1539,15 @@ class MinecraftUiRenderer {
                 when (fragment) {
                     is UiInlineImageRun -> drawInlineImage(command, fragment, line, transform)
                     is UiInlineWidgetRun -> Unit
-                    is UiTextSpaceRun -> Unit
+                    is UiTextSpaceRun -> {
+                        val style = fragment.style
+                        if (style.underline || style.strikethrough || style.background != null || style.code ||
+                            command.textEffects.underlineRule() != null || command.textEffects.strikethroughRule() != null
+                        ) {
+                            val space = UiTextRun(" ", style, fragment.x, fragment.y, fragment.width, fragment.height)
+                            drawTextRun(command, space, line, transform, now)
+                        }
+                    }
                     is UiTextRun -> drawTextRun(command, fragment, line, transform, now)
                 }
             }
@@ -1710,14 +1659,14 @@ class MinecraftUiRenderer {
         localY: Float,
     ) {
         val background = fragment.style.background ?: return
-        if (fragment.width <= 0f || fragment.height <= 0f || background.alpha <= 0f) return
+        if (fragment.width <= 0f || fragment.height <= 0f || background.a <= 0f) return
         drawTextRect(
             command,
             transform.translated(localX, localY),
             fragment.width,
             fragment.height,
             TextRectRadius,
-            background.withOpacity(command.opacity).filtered(command.filter),
+            background.mulAlpha(command.opacity),
         )
     }
 
@@ -1730,15 +1679,15 @@ class MinecraftUiRenderer {
         width: Float,
         height: Float,
         radius: Float,
-        color: UiColor,
+        color: Color,
     ) {
-        if (width <= 0f || height <= 0f || color.alpha <= 0f) return
+        if (width <= 0f || height <= 0f || color.a <= 0f) return
         if (emitUnifiedGlyphs) {
             analyticRectBatch.appendSolidRect(placement, width, height, radius, color, glyphClip)
             return
         }
         flushTextBatch()
-        drawLocalPaint(width, height, radius, color, placement, command.filter)
+        drawLocalPaint(width, height, radius, color, placement)
     }
 
     private fun drawSingleTextRun(
@@ -1749,7 +1698,7 @@ class MinecraftUiRenderer {
         localY: Float,
         fontSize: Float,
         fontFamily: String?,
-        colorOverride: UiColor?,
+        colorOverride: Color?,
         alphaMultiplier: Float,
     ) {
         if (fragment.style.code) {
@@ -1759,7 +1708,7 @@ class MinecraftUiRenderer {
                 fragment.width,
                 fragment.height,
                 TextRectRadius,
-                UiColor(0f, 0f, 0f, 0.28f * command.opacity * alphaMultiplier),
+                Color(0f, 0f, 0f, 0.28f * command.opacity * alphaMultiplier),
             )
         }
 
@@ -1776,7 +1725,7 @@ class MinecraftUiRenderer {
         } else {
             command.color
         }
-        val color = baseColor.withOpacity(command.opacity * alphaMultiplier).filtered(command.filter)
+        val color = baseColor.mulAlpha(command.opacity * alphaMultiplier)
 
         drawGlyphRun(fragment, font, glyphTransform, localX, baselineY, fontSize, color, boldWeight)
         drawTextRules(command, fragment, font, glyphTransform, localX, baselineY, fontSize, color, alphaMultiplier)
@@ -1793,7 +1742,7 @@ class MinecraftUiRenderer {
         localX: Float,
         baselineY: Float,
         fontSize: Float,
-        color: UiColor,
+        color: Color,
         boldWeight: Float,
     ) {
         val boldAdvance = boldWeight * fontSize
@@ -1830,7 +1779,7 @@ class MinecraftUiRenderer {
         x1: Float,
         yBottom: Float,
         glyph: UiPlacedGlyph,
-        color: UiColor,
+        color: Color,
         sdBias: Float,
     ) {
         if (emitUnifiedGlyphs) {
@@ -1863,7 +1812,7 @@ class MinecraftUiRenderer {
         localX: Float,
         baselineY: Float,
         fontSize: Float,
-        color: UiColor,
+        color: Color,
         alphaMultiplier: Float,
     ) {
         val underline = fragment.style.effects.underlineRule() ?: command.textEffects.underlineRule()
@@ -1875,7 +1824,7 @@ class MinecraftUiRenderer {
                 command, transform, localX, fragment.width,
                 centreY = baselineY - (font.underlineY - it.offset) * fontSize,
                 thickness = (it.thickness.takeIf { value -> value > 0f } ?: font.underlineThickness) * fontSize,
-                color = it.color?.withOpacity(command.opacity * alphaMultiplier)?.filtered(command.filter) ?: color,
+                color = it.color?.mulAlpha(command.opacity * alphaMultiplier) ?: color,
             )
         }
         strikethrough?.let {
@@ -1883,7 +1832,7 @@ class MinecraftUiRenderer {
                 command, transform, localX, fragment.width,
                 centreY = baselineY - (font.strikethroughY - it.offset) * fontSize,
                 thickness = (it.thickness.takeIf { value -> value > 0f } ?: font.strikethroughThickness) * fontSize,
-                color = it.color?.withOpacity(command.opacity * alphaMultiplier)?.filtered(command.filter) ?: color,
+                color = it.color?.mulAlpha(command.opacity * alphaMultiplier) ?: color,
             )
         }
     }
@@ -1895,7 +1844,7 @@ class MinecraftUiRenderer {
         width: Float,
         centreY: Float,
         thickness: Float,
-        color: UiColor,
+        color: Color,
     ) {
         val height = thickness.coerceAtLeast(MinTextRuleThickness)
         drawTextRect(command, transform.translated(localX, centreY - height / 2f), width, height, 0f, color)
@@ -1949,7 +1898,7 @@ class MinecraftUiRenderer {
 
             var charOffsetX = 0f
             var charOffsetY = 0f
-            var colorOverride: UiColor? = fragment.style.color
+            var colorOverride: Color? = fragment.style.color
             var alphaMul = 1f
 
             for (effect in animatedEffects) {
@@ -2026,7 +1975,6 @@ class MinecraftUiRenderer {
                 line.y + fragment.y - command.scrollOffset.y,
             ),
             UiImageFit.CONTAIN,
-            command.filter,
         )
     }
 
@@ -2040,7 +1988,6 @@ class MinecraftUiRenderer {
             command.opacity,
             transform,
             command.fit,
-            command.filter,
             command.slice,
             command.tint,
             command.uv,
@@ -2054,9 +2001,8 @@ class MinecraftUiRenderer {
         opacity: Float,
         transform: UiMatrix4,
         fit: UiImageFit = UiImageFit.STRETCH,
-        filter: UiFilterChain = UiFilterChain.Empty,
         slice: UiInsets = UiInsets.Zero,
-        tint: UiColor = UiColor.White,
+        tint: Color = Color.WHITE,
         uv: UiImageUv = UiImageUv.Full,
     ) {
         val svgQuad = svgRasterQuad(width, height, source, opacity, transform, fit)
@@ -2070,14 +2016,13 @@ class MinecraftUiRenderer {
                 flipY = false,
                 fit = fit.svgRasterDrawFit(),
                 texture = svgQuad.texture,
-                filter = filter,
                 slice = slice,
                 tint = tint,
             )
             return
         }
         if (svgLocation(source) != null) return
-        val location = ResourceLocation.tryParse(source) ?: return
+        val location = post.location(source) ?: return
         RenderSystem.setShaderTexture(0, location)
         UiTextureEffects.drawTexturedQuad(
             width,
@@ -2087,7 +2032,6 @@ class MinecraftUiRenderer {
             flipY = false,
             fit = fit,
             texture = location,
-            filter = filter,
             slice = slice,
             tint = tint,
             uv = uv,
@@ -2095,7 +2039,7 @@ class MinecraftUiRenderer {
     }
 
     private fun svgLocation(source: String): ResourceLocation? {
-        val location = ResourceLocation.tryParse(source) ?: return null
+        val location = post.location(source) ?: return null
         return location.takeIf { it.path.endsWith(".svg", ignoreCase = true) }
     }
 
@@ -2114,15 +2058,8 @@ class MinecraftUiRenderer {
         }
     }
 
-    private fun UiColor.textShadowColor(effect: UiTextEffect, textColor: UiColor): UiColor {
-        if (effect !is Shadow) return this
-        return UiColor(
-            red = red * textColor.red,
-            green = green * textColor.green,
-            blue = blue * textColor.blue,
-            alpha = alpha * textColor.alpha,
-        )
-    }
+    private fun Color.textShadowColor(effect: UiTextEffect, textColor: Color): Color =
+        if (effect is Shadow) tintedBy(textColor) else this
 
     private fun drawItem(command: DrawItemCommand) {
         val transform = effective(command.transform)
@@ -2211,15 +2148,14 @@ class MinecraftUiRenderer {
             command.rect.width,
             command.rect.height,
             0f,
-            UiColor(0.09f, 0.12f, 0.16f, command.opacity),
+            Color(0.09f, 0.12f, 0.16f, command.opacity),
             transform,
-            command.filter
         )
         drawLocalBorder(
             command.rect.width,
             command.rect.height,
             0f,
-            UiColor(0.28f, 0.42f, 0.58f, command.opacity).filtered(command.filter),
+            Color(0.28f, 0.42f, 0.58f, command.opacity),
             transform
         )
     }
@@ -2260,8 +2196,7 @@ class MinecraftUiRenderer {
             val xOffset = rect.x + rect.width / 2f + view.offsetX
             val yOffset = rect.y + rect.height + view.offsetY
             POSE_STACK.translate(xOffset.toDouble(), yOffset.toDouble(), 0.0)
-            val fit = min(rect.width / entity.bbWidth, rect.height / entity.bbHeight) * 0.92f
-            val scale = fit * view.zoom.coerceAtLeast(0.01f)
+            val scale = view.scale(rect.width, rect.height, entity.bbWidth, entity.bbHeight)
             POSE_STACK.scale(scale, scale, -scale)
             POSE_STACK.mulPose(Axis.ZP.rotationDegrees(-180f))
             if (view.pitch != 0f) POSE_STACK.mulPose(Axis.XP.rotationDegrees(view.pitch))
@@ -2394,21 +2329,8 @@ class MinecraftUiRenderer {
         )
     }
 
-    private fun UiRect.toScissorBounds(scaleX: Float, scaleY: Float): ScissorBounds {
-        val left = floor(x * scaleX).toInt()
-        val top = floor(y * scaleY).toInt()
-        val right = ceil((x + width) * scaleX).toInt()
-        val bottom = ceil((y + height) * scaleY).toInt()
-        return ScissorBounds(
-            x = left,
-            y = top,
-            width = (right - left).coerceAtLeast(0),
-            height = (bottom - top).coerceAtLeast(0),
-        )
-    }
-
     private fun bindRootTarget() {
-        uiWriteAlpha(false)
+        uiWriteAlpha(renderTarget?.transparent == true)
         val target = renderTarget
         if (target == null) {
             Minecraft.getInstance().mainRenderTarget.bindWrite(true)
@@ -2422,8 +2344,13 @@ class MinecraftUiRenderer {
         configureLayerProjection(target.logicalWidth, target.logicalHeight)
     }
 
+    private fun rootTransform(transform: UiMatrix4): UiMatrix4 {
+        val target = renderTarget ?: return transform
+        return transform.shifted(-target.originX, -target.originY)
+    }
+
     private fun effective(transform: UiMatrix4): UiMatrix4 {
-        val layer = layerStack.lastOrNull() ?: return transform
+        val layer = layerStack.lastOrNull() ?: return rootTransform(transform)
         return UiMatrix4.translation(layer.padding, layer.padding, 0f) * (layer.transform.inverse()
             ?: UiMatrix4.translation(-layer.rect.x, -layer.rect.y, 0f)) * transform
     }
@@ -2444,27 +2371,15 @@ class MinecraftUiRenderer {
         setScissor(previous as? UiRect)
     }
 
-    private fun localRect(rect: UiRect): UiRect = layerStack.lastOrNull()?.let {
-        rect.copy(
-            x = rect.x - it.rect.x + it.padding,
-            y = rect.y - it.rect.y + it.padding,
-        )
-    } ?: rect
+    private fun layerScale(): Float =
+        (renderTarget?.scale ?: Minecraft.getInstance().window.guiScale.toFloat()) * LayerSupersampling
 
-    private fun transformedLocalRect(rect: UiRect, transform: UiMatrix4): UiRect {
-        val topLeft = transform.transform(rect.x, rect.y)
-        val bottomLeft = transform.transform(rect.x, rect.y + rect.height)
-        val bottomRight = transform.transform(rect.x + rect.width, rect.y + rect.height)
-        val topRight = transform.transform(rect.x + rect.width, rect.y)
-        val left = minOf(topLeft.x, bottomLeft.x, bottomRight.x, topRight.x)
-        val top = minOf(topLeft.y, bottomLeft.y, bottomRight.y, topRight.y)
-        val right = maxOf(topLeft.x, bottomLeft.x, bottomRight.x, topRight.x)
-        val bottom = maxOf(topLeft.y, bottomLeft.y, bottomRight.y, topRight.y)
-        return UiRect(left, top, (right - left).coerceAtLeast(0f), (bottom - top).coerceAtLeast(0f))
-    }
-
-    private fun layerScale(): Float {
-        return (renderTarget?.scale ?: Minecraft.getInstance().window.guiScale.toFloat()) * LayerSupersampling
+    private fun layerScale(rect: UiRect, padding: Float, resolution: Float): Float {
+        val target = renderTarget
+        val scale = layerScale() * resolution
+        if (target == null || target.layerPixelLimit == Int.MAX_VALUE) return scale
+        val span = max(rect.width, rect.height) + padding * 2f
+        return min(scale, target.layerPixelLimit / span)
     }
 
     private fun restoreClips(clips: List<UiRect>) {
@@ -2486,16 +2401,6 @@ class MinecraftUiRenderer {
     private fun bindTarget(target: RenderTargetState) {
         GL30.glBindFramebuffer(GL30.GL_FRAMEBUFFER, target.framebufferId)
         RenderSystem.viewport(target.x, target.y, target.width, target.height)
-    }
-
-    private fun configureLayerProjection(width: Float, height: Float) {
-        RenderSystem.setProjectionMatrix(
-            Matrix4f().setOrtho(0f, width, height, 0f, -1000f, 1000f),
-            VertexSorting.ORTHOGRAPHIC_Z,
-        )
-        val stack = RenderSystem.getModelViewStack()
-        stack.setIdentity()
-        RenderSystem.applyModelViewMatrix()
     }
 
     private fun restoreMainProjection() {

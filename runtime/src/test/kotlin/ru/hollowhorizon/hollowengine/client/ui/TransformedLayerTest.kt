@@ -19,9 +19,8 @@ class TransformedLayerTest {
         var zoom by mutableStateOf(1f)
         HollowUiSurface().use { surface ->
             surface.setContent {
-                Box(mode = UiBoxMode.STACK, modifier = Modifier.size(400.px, 400.px)) {
+                Box(modifier = Modifier.size(400.px, 400.px)) {
                     Box(
-                        mode = UiBoxMode.STACK,
                         modifier = Modifier.position(0.px, 0.px).size(100.percent, 100.percent)
                             .pivot(0.px, 0.px).translate(pan, pan).scale(zoom).transition(),
                     ) {

@@ -9,17 +9,17 @@ import kotlinx.serialization.SerialInfo
  * What the component editor knows about a component beyond its serial form.
  */
 @SerialInfo
-@Target(AnnotationTarget.CLASS, AnnotationTarget.PROPERTY, AnnotationTarget.FIELD, AnnotationTarget.FUNCTION)
+@Target(AnnotationTarget.FILE, AnnotationTarget.CLASS, AnnotationTarget.PROPERTY, AnnotationTarget.FIELD, AnnotationTarget.FUNCTION)
 annotation class EditorName(val name: String)
 
 /** The line under a field, or under a component's header. */
 @SerialInfo
-@Target(AnnotationTarget.CLASS, AnnotationTarget.PROPERTY, AnnotationTarget.FUNCTION)
+@Target(AnnotationTarget.FILE, AnnotationTarget.CLASS, AnnotationTarget.PROPERTY, AnnotationTarget.FUNCTION)
 annotation class EditorDescription(val description: String)
 
 /** A `namespace:textures/...` icon shown beside the component, field or story action. */
 @SerialInfo
-@Target(AnnotationTarget.CLASS, AnnotationTarget.PROPERTY, AnnotationTarget.FUNCTION)
+@Target(AnnotationTarget.FILE, AnnotationTarget.CLASS, AnnotationTarget.PROPERTY, AnnotationTarget.FUNCTION)
 annotation class EditorIcon(val icon: String)
 
 /**
@@ -28,12 +28,12 @@ annotation class EditorIcon(val icon: String)
  * @param color the `#RRGGBB` the things of the category are told apart by; left empty, the category is given one.
  */
 @SerialInfo
-@Target(AnnotationTarget.CLASS, AnnotationTarget.FUNCTION)
+@Target(AnnotationTarget.FILE, AnnotationTarget.CLASS, AnnotationTarget.FUNCTION)
 annotation class EditorCategory(val category: String, val color: String = "")
 
 /** Kept in the data, never shown. For fields gameplay owns and a human should not type into, or actions nothing offers. */
 @SerialInfo
-@Target(AnnotationTarget.CLASS, AnnotationTarget.PROPERTY, AnnotationTarget.FUNCTION)
+@Target(AnnotationTarget.FILE, AnnotationTarget.CLASS, AnnotationTarget.PROPERTY, AnnotationTarget.FUNCTION)
 annotation class EditorHidden
 
 /**
@@ -55,7 +55,7 @@ annotation class EditorRange(
     val slider: Boolean = false,
 )
 
-/** JSON value used when enabling a nullable field; leaves its runtime default unchanged. */
+/** JSON seed for an optional field or a required channel on a new animation attachment. */
 @SerialInfo
 @Target(AnnotationTarget.PROPERTY)
 annotation class EditorDefault(val json: String)
@@ -69,16 +69,22 @@ annotation class EditorBone
  * draws its rows with the widget registered under [id].
  */
 @SerialInfo
-@Target(AnnotationTarget.PROPERTY, AnnotationTarget.FUNCTION, AnnotationTarget.VALUE_PARAMETER)
+@Target(AnnotationTarget.PROPERTY, AnnotationTarget.FUNCTION, AnnotationTarget.VALUE_PARAMETER, AnnotationTarget.CLASS)
 annotation class EditorWidget(val id: String)
 
 /** The field editors the engine registers, by the id [EditorWidget] names them with. */
 object EditorWidgets {
+    const val COLOR = "hollowengine:color"
+    const val MATERIAL = "hollowengine:material"
+    const val DRIVER = "hollowengine:driver"
+    const val LIGHT_RANGE = "hollowengine:light_range"
+    const val LIGHT_SHADOWS = "hollowengine:light_shadows"
+    const val LIGHT_MEDIUM = "hollowengine:light_medium"
+    const val HUD_LAYERS = "hollowengine:hud_layers"
+    const val SCENE_SOURCE = "hollowengine:scene_source"
+
     /** A list of names of the colliders on the same bone as the attachment, ticked off among those there are. */
     const val COLLIDERS = "hollowengine:colliders"
-
-    /** The name of one IK target of the rig, picked among those there are. */
-    const val RIG_TARGETS = "hollowengine:rig_targets"
 
     /** An expression of the animator's language, with its completion and highlighting. */
     const val ANIMATION_EXPRESSION = "hollowengine:animation_expression"

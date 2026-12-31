@@ -1,5 +1,7 @@
 package ru.hollowhorizon.hollowengine.client.editor
 
+import ru.hollowhorizon.hollowengine.client.ui.ide.preview.WorldCameraPreviewRenderer
+
 import androidx.compose.runtime.*
 import net.minecraft.client.Minecraft
 import net.minecraft.world.entity.Entity
@@ -16,13 +18,18 @@ import ru.hollowhorizon.hollowengine.client.ui.inspector.AssetPickerDialog
 import ru.hollowhorizon.hollowengine.client.ui.inspector.InspectorSelection
 import ru.hollowhorizon.hollowengine.client.ui.inspector.InspectorTarget
 import ru.hollowhorizon.hollowengine.client.ui.inspector.LocalInspectorHost
+import ru.hollowhorizon.hollowengine.client.ui.inspector.LocalInspectorSceneOwner
+import ru.hollowhorizon.hollowengine.common.attachments.api.sceneObjectOrNull
 import ru.hollowhorizon.hollowengine.common.attachments.editor.EntityEditorSnapshot
+import ru.hollowhorizon.hollowengine.common.attachments.editor.ObjectPlacement
+import ru.hollowhorizon.hollowengine.common.entities.objects.WorldObjectTransform
 import ru.hollowhorizon.hollowengine.common.entities.objects.WorldObjectEntity
 import ru.hollowhorizon.hollowengine.common.entities.objects.WorldObjects
 import ru.hollowhorizon.hollowengine.common.events.ClientOnly
 import ru.hollowhorizon.hollowengine.common.events.SubscribeEvent
 import ru.hollowhorizon.hollowengine.common.events.client.render.RenderLevelStageEvent
 import ru.hollowhorizon.hollowengine.common.events.client.render.RenderStage
+import ru.hollowhorizon.hollowengine.common.utils.Color
 
 /** How far the editor reaches: what is boxed is what a click can pick. */
 private const val EditorReach = 24.0
@@ -56,7 +63,7 @@ object WorldInspector {
 
     @SubscribeEvent
     fun onRenderLevel(event: RenderLevelStageEvent) {
-        if (event.stage != RenderStage.AFTER_LEVEL) return
+        if (WorldCameraPreviewRenderer.isRendering || event.stage != RenderStage.AFTER_LEVEL) return
         if (!EditorMode.isActive()) {
             hovered = null
             boxed = emptyList()
@@ -117,10 +124,11 @@ object WorldInspector {
     internal fun accept(state: EntityEditorSnapshot) {
         listen()
         val current = session
-        val shown = if (current != null && current.entityId == state.entityId) {
+        val shown = if (current != null && current.entityId == state.entityId && current.snapshot.entityUuid == state.entityUuid) {
             current.accept(state)
             current
         } else {
+            current?.close()
             WorldObjectParts.clear()
             EntityEditorSession(state).also { session = it }
         }
@@ -131,6 +139,13 @@ object WorldInspector {
         val entity = Minecraft.getInstance().level?.getEntity(entityId) ?: return
         if (holds(entityId)) return
         EntityEditorClient.request(entity, EntityEditorClient.Destination.INSPECTOR)
+    }
+
+    internal fun previewPlacement(target: WorldObjectEntity, transform: WorldObjectTransform) {
+        val active = session ?: return
+        if (active.entityId == target.id && active.snapshot.entityUuid == target.uuid) {
+            active.previewVirtual(ObjectPlacement.from(transform))
+        }
     }
 
     fun holds(entityId: Int): Boolean = session?.entityId == entityId
@@ -147,7 +162,7 @@ object WorldInspector {
 
     fun close() {
         val previous = session
-        previous?.closeSlots()
+        previous?.close()
         previous?.let { EntityEditorClient.forget(it.entityId) }
         session = null
         InspectorSelection.release(Source)
@@ -162,6 +177,7 @@ object WorldInspector {
     /** The entity's components and scripts, ready for whichever panel ends up drawing them. */
     private fun entityInspectorTarget(session: EntityEditorSession) = InspectorTarget(
         id = "entity-${session.entityId}",
+        history = session.history,
         title = session.snapshot.title,
         subtitle = session.snapshot.typeId,
         styles = listOf(WidgetStylesheet, EntityEditorStylesheet),
@@ -169,6 +185,7 @@ object WorldInspector {
         CompositionLocalProvider(
             LocalEntityEditorSession provides session,
             LocalInspectorHost provides session,
+            LocalInspectorSceneOwner provides (session.entity?.sceneObjectOrNull ?: session.sceneRoot),
         ) {
             EntitySidebar(session, width = null)
             session.pendingPicker?.let { picker -> AssetPickerDialog(picker) { session.pendingPicker = null } }
@@ -196,7 +213,7 @@ object WorldInspector {
         )
     }
 
-    private fun outline(scope: UiCanvasDrawScope, entity: Entity, color: UiColor) {
+    private fun outline(scope: UiCanvasDrawScope, entity: Entity, color: Color) {
         val bounds = outlineBounds(entity)
         for (edge in GizmoGeometry.World.buildBoundsEdges(bounds)) GizmoRenderer.strokeLine(scope, edge, color, 1.2f)
     }

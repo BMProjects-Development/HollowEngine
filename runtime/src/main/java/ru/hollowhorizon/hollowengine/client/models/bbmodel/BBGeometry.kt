@@ -4,7 +4,7 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.float
 import kotlinx.serialization.json.jsonPrimitive
-import ru.hollowhorizon.hollowengine.client.models.internal.Material
+import ru.hollowhorizon.hollowengine.client.models.internal.PbrMaterial
 import ru.hollowhorizon.hollowengine.client.models.internal.Primitive
 import ru.hollowhorizon.hollowengine.common.utils.math.MutableVec3f
 import ru.hollowhorizon.hollowengine.common.utils.math.Vec2f
@@ -15,8 +15,8 @@ internal data class BBGeometryPart(val primitive: Primitive, val vertexKeys: Lis
 
 internal class BBGeometry(
     private val file: BlockBenchModel,
-    private val materials: List<Material>,
-    private val untextured: Material,
+    private val materials: List<PbrMaterial>,
+    private val untextured: PbrMaterial,
 ) {
     fun convert(element: BBElement): List<BBGeometryPart> = when (element.type) {
         "cube" -> cube(element)
@@ -113,7 +113,7 @@ internal class BBGeometry(
         return if (normal.sqrLength() > 0f) normal.normed() else Vec3f.Y_AXIS
     }
 
-    private fun material(index: Int): Material = materials.getOrNull(index) ?: untextured
+    private fun material(index: Int): PbrMaterial = materials.getOrNull(index) ?: untextured
 
     private fun uvSize(index: Int): Vec2f {
         val texture = file.textures.getOrNull(index)
@@ -161,7 +161,7 @@ internal class BBGeometry(
         }
     }
 
-    private inner class Builder(private val material: Material) {
+    private inner class Builder(private val material: PbrMaterial) {
         private val positions = mutableListOf<Vec3f>()
         private val normals = mutableListOf<Vec3f>()
         private val uvs = mutableListOf<Vec2f>()

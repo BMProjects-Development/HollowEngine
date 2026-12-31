@@ -2,12 +2,16 @@ package ru.hollowhorizon.hollowengine.common.npcs.navigation
 
 import kotlinx.coroutines.delay
 import kotlinx.serialization.Serializable
+import net.minecraft.server.level.ServerLevel
 import net.minecraft.util.Mth
 import net.minecraft.world.entity.Entity
 import net.minecraft.world.level.pathfinder.Path
 import net.minecraft.world.phys.Vec3
 import ru.hollowhorizon.hollowengine.common.coroutines.Ref
 import ru.hollowhorizon.hollowengine.common.entities.NpcEntity
+import ru.hollowhorizon.hollowengine.common.npcs.actions.NpcActionKeys
+import ru.hollowhorizon.hollowengine.common.npcs.actions.Preempted
+import ru.hollowhorizon.hollowengine.common.npcs.registry.npcs
 import ru.hollowhorizon.hollowengine.common.scripting.story.functions.npcs.forceLoad
 import kotlin.math.abs
 import kotlin.time.Duration.Companion.milliseconds
@@ -87,6 +91,8 @@ suspend fun NpcEntity.moveToPosition(target: () -> Vec3?, options: MoveOptions):
  * [MoveOptions.passDistance], and the NPC plans its pace along the ones still ahead, so it rounds them as turns.
  */
 suspend fun NpcEntity.moveThrough(targets: List<() -> Vec3?>, options: MoveOptions): MoveResult = forceLoad {
+    checkMovementControl()
+    if (!awaitBody()) return@forceLoad MoveResult.Unreachable
     npcNavigation.facing.setMove(options.facing)
     npcNavigation.moveZones = options.avoid
     try {
@@ -127,6 +133,7 @@ private suspend fun NpcEntity.walkLeg(
     var reachingPath: Path? = null
 
     while (true) {
+        checkMovementControl()
         val currentTarget = target() ?: return MoveResult.TargetUnavailable
         val arrival = maxOf(reach, npcNavigation.arrivalSlack)
         if (distanceToSqr(currentTarget) <= arrival * arrival) return MoveResult.Arrived
@@ -197,6 +204,7 @@ private suspend fun NpcEntity.finishFacing(facing: Facing) {
     if (facing == Facing.Path) return
     navigation.stop()
     repeat(MAX_FINISH_TURN_TICKS) {
+        checkMovementControl()
         val faced = when (facing) {
             is Facing.Point, is Facing.Toward -> facing.target(this)?.let { faceTowards(it) } ?: true
             is Facing.Yaw -> turnBodyTo(facing.yaw)
@@ -221,12 +229,14 @@ suspend fun NpcEntity.moveToEntity(target: Ref<out Entity>, options: MoveOptions
 
 private suspend fun NpcEntity.follow(target: Ref<out Entity>, options: MoveOptions): MoveResult {
     while (true) {
+        checkMovementControl()
         if (!target.isLinkAlive && options.unavailableTarget == UnavailableTargetPolicy.FAIL) {
             return MoveResult.TargetUnavailable
         }
 
         val entity = target.resolve()
         while (!entity.isRemoved) {
+            checkMovementControl()
             if (entity.level() !== level()) {
                 if (options.unavailableTarget == UnavailableTargetPolicy.FAIL) return MoveResult.TargetUnavailable
                 delay(TICK_DURATION)
@@ -243,6 +253,21 @@ private suspend fun NpcEntity.follow(target: Ref<out Entity>, options: MoveOptio
 
         if (options.unavailableTarget == UnavailableTargetPolicy.FAIL) return MoveResult.TargetUnavailable
     }
+}
+
+/** Wait for the registry instance to acquire a live body, not for another NPC with the same UUID. */
+private suspend fun NpcEntity.awaitBody(): Boolean {
+    val npcs = server?.npcs ?: return false
+    while (true) {
+        checkMovementControl()
+        if (isRemoved || !isAlive || npcs.record(uuid) == null || npcs.resolve(uuid) !== this) return false
+        if (npcs.isLoaded(uuid) && (level() as? ServerLevel)?.isPositionEntityTicking(blockPosition()) == true) return true
+        delay(TICK_DURATION)
+    }
+}
+
+private fun NpcEntity.checkMovementControl() {
+    if (isControlled) throw Preempted(NpcActionKeys.MOVEMENT, checkNotNull(actions.holder(NpcActionKeys.MOVEMENT)))
 }
 
 private val TICK_DURATION = 50.milliseconds

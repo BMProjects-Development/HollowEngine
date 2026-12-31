@@ -100,7 +100,6 @@ fun RecipeEditing.Slot(binding: RecipeSlotBinding, large: Boolean = binding.kind
     }
     Box(
         id = "recipe-slot-${binding.id}",
-        mode = UiBoxMode.STACK,
         tags = listOfNotNull(
             "recipe-slot",
             "large".takeIf { large },

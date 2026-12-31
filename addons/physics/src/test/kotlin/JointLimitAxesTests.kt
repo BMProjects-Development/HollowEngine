@@ -7,20 +7,16 @@ import com.github.stephengold.joltjni.enumerate.EMotionType
 import ru.hollowhorizon.hollowengine.addons.physics.JoltNatives
 import ru.hollowhorizon.hollowengine.addons.physics.ragdoll.*
 import ru.hollowhorizon.hollowengine.addons.physics.rig.AxisLimit
-import ru.hollowhorizon.hollowengine.addons.physics.rig.JointAttachmentSpec
+import ru.hollowhorizon.hollowengine.addons.physics.rig.Joint
 import ru.hollowhorizon.hollowengine.addons.physics.rig.JointLimits
-import ru.hollowhorizon.hollowengine.addons.physics.rig.RigidBodyAttachmentSpec
+import ru.hollowhorizon.hollowengine.addons.physics.rig.RigidBody
 import ru.hollowhorizon.hollowengine.addons.physics.rotated
 import ru.hollowhorizon.hollowengine.addons.physics.world.PhysicsWorld
 import ru.hollowhorizon.hollowengine.client.models.internal.NodeDefinition
 import ru.hollowhorizon.hollowengine.client.models.internal.animator.AnimationPose
 import ru.hollowhorizon.hollowengine.client.models.internal.animator.PoseTarget
-import ru.hollowhorizon.hollowengine.client.models.internal.animator.byIndex
-import ru.hollowhorizon.hollowengine.client.models.internal.v2.RuntimeNode
-import ru.hollowhorizon.hollowengine.common.colliders.ColliderAttachmentSpec
+import ru.hollowhorizon.hollowengine.common.colliders.Collider
 import ru.hollowhorizon.hollowengine.common.models.BoneMask
-import ru.hollowhorizon.hollowengine.common.models.ModelRig
-import ru.hollowhorizon.hollowengine.common.models.RigBone
 import ru.hollowhorizon.hollowengine.common.utils.math.*
 import kotlin.math.abs
 import kotlin.math.atan2
@@ -41,21 +37,18 @@ class JointLimitAxesTests {
         val thigh = NodeDefinition(index = 1, name = "thigh", children = mutableListOf(shin), transform = offset(1f))
         shin.parent = thigh
 
-        fun limb(name: String, joint: JointAttachmentSpec?) = RigBone(
-            attachments = listOfNotNull(
-                ColliderAttachmentSpec(id = name, offset = Vec3f(0f, -0.2f, 0f), size = Vec3f(0.12f, 0.4f, 0.12f)),
-                RigidBodyAttachmentSpec(),
-                joint,
-            ),
-        )
-
-        val rig = ModelRig(
-            bones = mapOf(
-                "thigh" to limb("thigh", null),
-                "shin" to limb("shin", JointAttachmentSpec(parent = "thigh", limits = limits))
-            )
-        )
-        val target = PoseTarget(listOf(RuntimeNode(thigh, parent = null)).byIndex(), emptyMap(), rig = rig)
+        val modelInstance = sceneModel(thigh)
+        fun attachLimb(name: String, joint: Joint?) {
+            val node = modelInstance.poseNodes.first { it.name == name }
+            node.attachLocal(Collider(id = name, offset = Vec3f(0f, -0.2f, 0f), size = Vec3f(0.12f, 0.4f, 0.12f)))
+            node.attachLocal(RigidBody())
+            if (joint != null) node.attachLocal(joint)
+        }
+        attachLimb("thigh", null)
+        val thighNode = modelInstance.poseNodes.first { it.name == "thigh" }
+        val shinNode = modelInstance.poseNodes.first { it.name == "shin" }
+        attachLimb("shin", Joint(parent = thighNode, limits = limits))
+        val target = modelInstance.poseTarget()
 
         val plan = requireNotNull(RagdollPlan.build(target, spec, target.mask(BoneMask.full())))
         val system = PhysicsWorld.createSystem()

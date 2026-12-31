@@ -1,13 +1,14 @@
 package ru.hollowhorizon.hollowengine.client.models.obj
 
 import net.minecraft.resources.ResourceLocation
-import ru.hollowhorizon.hollowengine.client.models.internal.Material
 import ru.hollowhorizon.hollowengine.client.models.internal.Model
 import ru.hollowhorizon.hollowengine.client.models.internal.ModelSpace
+import ru.hollowhorizon.hollowengine.client.models.internal.ModelTexture
+import ru.hollowhorizon.hollowengine.client.models.internal.PbrMaterial
 import ru.hollowhorizon.hollowengine.client.models.internal.Scene
-import ru.hollowhorizon.hollowengine.client.models.internal.manager.ModelSide
-import ru.hollowhorizon.hollowengine.client.utils.stream
-import ru.hollowhorizon.hollowengine.common.models.ModelResourceIO
+import ru.hollowhorizon.hollowengine.common.events.LogicalSide
+import ru.hollowhorizon.hollowengine.common.models.MaterialBlend
+import ru.hollowhorizon.hollowengine.common.files.EngineAssets
 import ru.hollowhorizon.hollowengine.common.utils.Color
 import ru.hollowhorizon.hollowengine.common.utils.math.MutableVec3f
 import ru.hollowhorizon.hollowengine.common.utils.math.Vec2f
@@ -17,7 +18,7 @@ import ru.hollowhorizon.hollowengine.common.utils.rl
 class OBJModel(
     private var location: ResourceLocation,
     private var mtlLocation: ResourceLocation? = null,
-    private val side: ModelSide = ModelSide.CLIENT,
+    private val side: LogicalSide = LogicalSide.CLIENT,
 ) {
     private val vertices = mutableListOf<Vec3f>()
     private val textures = mutableListOf<Vec2f>()
@@ -193,11 +194,13 @@ class OBJModel(
     fun toInternalModel(): Model {
         val materials = materials.values.associate {
             it to
-                    Material(
+                    PbrMaterial(
+                        name = it.name,
                         color = Color(it.r, it.g, it.b, it.a),
-                        texture = it.texture ?: Material.MISSING_TEXTURE,
-                        normalTexture = it.normalTexture ?: Material.MISSING_NORMAL,
-                        specularTexture = it.specularTexture ?: Material.MISSING_SPECULAR,
+                        blend = if (it.a < 1f) MaterialBlend.BLEND else MaterialBlend.OPAQUE,
+                        texture = it.texture?.let(ModelTexture::of) ?: ModelTexture.MISSING,
+                        normalTexture = it.normalTexture ?: PbrMaterial.MISSING_NORMAL,
+                        specularTexture = it.specularTexture ?: PbrMaterial.MISSING_SPECULAR,
                     )
         }
         val nodes = ModelSpace.place(
@@ -207,7 +210,7 @@ class OBJModel(
         val model = Model(
             scene = 0,
             scenes = listOf(Scene(nodes)),
-            materials = materials.values.toSet()
+            materials = materials.values.toList()
         )
 
 
@@ -218,16 +221,9 @@ class OBJModel(
     private fun Array<String>.dropFirst(amount: Int = 1) = drop(amount).toTypedArray()
     private fun processMaterialName(name: String): String = name.replace("[/|\\\\]+".toRegex(), "-")
 
-    private fun ResourceLocation.open() =
-        when (side) {
-            ModelSide.CLIENT -> stream
-            ModelSide.SERVER -> ModelResourceIO.open(this)
-        }
+    private fun ResourceLocation.open() = EngineAssets.openOrThrow(this, side)
 
     private fun ResourceLocation.exists(): Boolean =
-        when (side) {
-            ModelSide.CLIENT -> true
-            ModelSide.SERVER -> ModelResourceIO.exists(this)
-        }
+        side == LogicalSide.CLIENT || EngineAssets.exists(this, side)
 
 }

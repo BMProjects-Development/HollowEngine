@@ -9,6 +9,7 @@ import net.minecraft.world.level.ChunkPos
 import net.minecraft.world.level.Level
 import net.minecraft.world.phys.Vec3
 import ru.hollowhorizon.hollowengine.HollowEngine
+import ru.hollowhorizon.hollowengine.common.attachments.api.AttachmentRegistry
 import java.nio.file.Files
 import java.nio.file.Path
 import java.util.*
@@ -56,7 +57,9 @@ class NpcRegistry(private val file: Path) {
             entry as CompoundTag
             val record = NpcRecord.load(entry.getCompound(RECORD_KEY)) ?: return@forEach
             index(record)
-            entities[record.uuid] = entry.getCompound(ENTITY_KEY)
+            val entity = entry.getCompound(ENTITY_KEY)
+            entities[record.uuid] = entity
+            AttachmentRegistry.reportInvalidScene(entity, "NPC", record.id, record.uuid)
         }
     }
 
@@ -86,6 +89,16 @@ class NpcRegistry(private val file: Path) {
 
     /** A copy of the NPC's saved entity NBT. */
     fun entityNbt(uuid: UUID): CompoundTag? = entities[uuid]?.copy()
+
+    /** Reindex a moving instance. Its complete state is captured at save, release or unload. */
+    internal fun putMetadata(record: NpcRecord) {
+        val previous = records.getValue(record.uuid)
+        require(previous.id == record.id)
+        if (previous == record) return
+        unindex(record.uuid)
+        index(record)
+        changed = true
+    }
 
     /**
      * Adds or updates a record together with its entity NBT, which the registry takes over: the caller must not

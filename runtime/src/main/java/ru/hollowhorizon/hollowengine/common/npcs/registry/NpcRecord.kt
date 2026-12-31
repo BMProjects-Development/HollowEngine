@@ -28,6 +28,7 @@ data class NpcRecord(
     val position: Vec3,
     val isDead: Boolean = false,
     val isForceLoaded: Boolean = false,
+    val name: String? = null,
 ) {
     val chunk: Long
         get() = ChunkPos.asLong(SectionPos.blockToSectionCoord(position.x), SectionPos.blockToSectionCoord(position.z))
@@ -36,6 +37,7 @@ data class NpcRecord(
         val tag = CompoundTag()
         tag.putUUID(UUID_KEY, uuid)
         id?.let { tag.putString(ID_KEY, it) }
+        name?.let { tag.putString(NAME_KEY, it) }
         tag.putString(DIMENSION_KEY, dimension.location().toString())
         tag.put(POSITION_KEY, ListTag().apply {
             add(DoubleTag.valueOf(position.x))
@@ -50,6 +52,7 @@ data class NpcRecord(
     companion object {
         private const val UUID_KEY = "uuid"
         private const val ID_KEY = "id"
+        private const val NAME_KEY = "name"
         private const val DIMENSION_KEY = "dimension"
         private const val POSITION_KEY = "pos"
         private const val DEAD_KEY = "dead"
@@ -68,6 +71,7 @@ data class NpcRecord(
                 position = Vec3(position.getDouble(0), position.getDouble(1), position.getDouble(2)),
                 isDead = tag.getBoolean(DEAD_KEY),
                 isForceLoaded = tag.getBoolean(FORCE_LOADED_KEY),
+                name = tag.getString(NAME_KEY).ifBlank { null },
             )
         }
     }

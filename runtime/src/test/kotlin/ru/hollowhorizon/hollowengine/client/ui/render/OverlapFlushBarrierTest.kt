@@ -2,6 +2,7 @@ package ru.hollowhorizon.hollowengine.client.ui.render
 
 import org.junit.jupiter.api.Test
 import ru.hollowhorizon.hollowengine.client.ui.*
+import ru.hollowhorizon.hollowengine.common.utils.Color
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
@@ -19,16 +20,16 @@ class OverlapFlushBarrierTest {
 
     private fun box(id: String, x: Int = 0, y: Int = 0) = BoxNode(
         id = id,
-        modifiers = listOf(Modifier.size(60.px, 60.px).position(x.px, y.px).background(UiColor.White)),
+        modifiers = listOf(Modifier.size(60.px, 60.px).position(x.px, y.px).background(Color.WHITE)),
     )
 
     @Test
     fun `higher-layer popup renders after earlier overlapping text`() {
         val popup = BoxNode(
             id = "popup",
-            modifiers = listOf(Modifier.size(60.px, 60.px).position(0.px, 0.px).background(UiColor.White).layer(30)),
+            modifiers = listOf(Modifier.size(60.px, 60.px).position(0.px, 0.px).background(Color.WHITE).layer(30)),
         ).also { it.children += SpanNode("popuptext") }
-        val root = BoxNode(measurePolicy = UiMeasurePolicies.box(UiBoxMode.STACK)).also { node ->
+        val root = BoxNode(measurePolicy = UiMeasurePolicies.Box).also { node ->
             node.children += SpanNode("editortext")
             node.children += popup
         }
@@ -46,15 +47,15 @@ class OverlapFlushBarrierTest {
     @Test
     fun `nested layer barrier survives inside an overlap-ordering parent`() {
         // A "field" with its own layers: editor text (layer 0) under a popup (layer 30).
-        val field = BoxNode(id = "field", measurePolicy = UiMeasurePolicies.box(UiBoxMode.STACK)).also { node ->
+        val field = BoxNode(id = "field", measurePolicy = UiMeasurePolicies.Box).also { node ->
             node.children += SpanNode("editortext")
             node.children += BoxNode(
                 id = "popup",
-                modifiers = listOf(Modifier.size(60.px, 60.px).position(0.px, 0.px).background(UiColor.White).layer(30)),
+                modifiers = listOf(Modifier.size(60.px, 60.px).position(0.px, 0.px).background(Color.WHITE).layer(30)),
             ).also { it.children += SpanNode("popuptext") }
         }
         // A panel whose children overlap on the same layer, so it wraps them in overlap ordering.
-        val panel = BoxNode(measurePolicy = UiMeasurePolicies.box(UiBoxMode.STACK)).also { node ->
+        val panel = BoxNode(measurePolicy = UiMeasurePolicies.Box).also { node ->
             node.children += field
             node.children += box("sibling")
         }
@@ -70,7 +71,7 @@ class OverlapFlushBarrierTest {
 
     @Test
     fun `later background over earlier text gets a flush barrier`() {
-        val root = BoxNode(measurePolicy = UiMeasurePolicies.box(UiBoxMode.STACK))
+        val root = BoxNode(measurePolicy = UiMeasurePolicies.Box)
             .also { it.children.add(SpanNode("under")); it.children.add(box("cover")) }
         assertEquals(1, commandsFor(root).count { it is FlushBarrierCommand }, "background inverts text")
     }
@@ -79,9 +80,9 @@ class OverlapFlushBarrierTest {
     fun `clip inside an overlap sibling survives after its background`() {
         val clipped = BoxNode(
             id = "clipped",
-            modifiers = listOf(Modifier.size(60.px, 60.px).background(UiColor.White).clip()),
+            modifiers = listOf(Modifier.size(60.px, 60.px).background(Color.WHITE).clip()),
         ).also { it.children += box("inner") }
-        val root = BoxNode(measurePolicy = UiMeasurePolicies.box(UiBoxMode.STACK)).also { node ->
+        val root = BoxNode(measurePolicy = UiMeasurePolicies.Box).also { node ->
             node.children += box("a")
             node.children += clipped
         }
@@ -93,14 +94,14 @@ class OverlapFlushBarrierTest {
 
     @Test
     fun `overlapping same-phase backgrounds batch without a barrier`() {
-        val root = BoxNode(measurePolicy = UiMeasurePolicies.box(UiBoxMode.STACK))
+        val root = BoxNode(measurePolicy = UiMeasurePolicies.Box)
             .also { it.children.add(box("a")); it.children.add(box("b")) }
         assertFalse(commandsFor(root).any { it is FlushBarrierCommand }, "same phase needs no barrier")
     }
 
     @Test
     fun `separated free children batch without a barrier`() {
-        val root = BoxNode(measurePolicy = UiMeasurePolicies.box(UiBoxMode.FREE))
+        val root = BoxNode(measurePolicy = UiMeasurePolicies.Box)
             .also { it.children.add(box("a", 0, 0)); it.children.add(box("b", 120, 120)) }
         assertFalse(commandsFor(root).any { it is FlushBarrierCommand }, "far-apart children do not overlap")
     }
@@ -114,7 +115,7 @@ class OverlapFlushBarrierTest {
 
     @Test
     fun `overlapping empty children do not split batches`() {
-        val root = BoxNode(measurePolicy = UiMeasurePolicies.box(UiBoxMode.STACK)).also { node ->
+        val root = BoxNode(measurePolicy = UiMeasurePolicies.Box).also { node ->
             repeat(1_000) { index ->
                 node.children += BoxNode(
                     id = "empty-$index",
@@ -128,14 +129,14 @@ class OverlapFlushBarrierTest {
 
     @Test
     fun `transparent rounded children do not emit geometry or split batches`() {
-        val root = BoxNode(measurePolicy = UiMeasurePolicies.box(UiBoxMode.STACK)).also { node ->
+        val root = BoxNode(measurePolicy = UiMeasurePolicies.Box).also { node ->
             repeat(1_000) { index ->
                 node.children += BoxNode(
                     id = "transparent-$index",
                     modifiers = listOf(
                         Modifier
                             .size(60.px, 60.px)
-                            .background(UiColor.Transparent)
+                            .background(Color.TRANSPARENT)
                             .borderRadius(4f),
                     ),
                 )
@@ -147,13 +148,13 @@ class OverlapFlushBarrierTest {
 
     @Test
     fun `visible rounded background still emits geometry`() {
-        val root = BoxNode(measurePolicy = UiMeasurePolicies.box(UiBoxMode.STACK)).also { node ->
+        val root = BoxNode(measurePolicy = UiMeasurePolicies.Box).also { node ->
             node.children += BoxNode(
                 id = "visible-rounded",
                 modifiers = listOf(
                     Modifier
                         .size(60.px, 60.px)
-                        .background(UiColor(1f, 1f, 1f, 0.01f))
+                        .background(Color(1f, 1f, 1f, 0.01f))
                         .borderRadius(4f),
                 ),
             )
@@ -164,7 +165,7 @@ class OverlapFlushBarrierTest {
 
     @Test
     fun `empty child does not add barriers between visual siblings`() {
-        val root = BoxNode(measurePolicy = UiMeasurePolicies.box(UiBoxMode.STACK)).also { node ->
+        val root = BoxNode(measurePolicy = UiMeasurePolicies.Box).also { node ->
             node.children += SpanNode("under")
             node.children += BoxNode(id = "empty", modifiers = listOf(Modifier.size(60.px, 60.px)))
             node.children += box("cover")
@@ -177,10 +178,10 @@ class OverlapFlushBarrierTest {
     fun `visual descendant keeps its wrapper in overlap ordering`() {
         val wrapper = BoxNode(
             id = "wrapper",
-            measurePolicy = UiMeasurePolicies.box(UiBoxMode.STACK),
+            measurePolicy = UiMeasurePolicies.Box,
             modifiers = listOf(Modifier.size(60.px, 60.px)),
         ).also { it.children += box("nested") }
-        val root = BoxNode(measurePolicy = UiMeasurePolicies.box(UiBoxMode.STACK)).also { node ->
+        val root = BoxNode(measurePolicy = UiMeasurePolicies.Box).also { node ->
             node.children += SpanNode("under")
             node.children += wrapper
         }

@@ -3,21 +3,22 @@ package ru.hollowhorizon.hollowengine.client.ui.graph
 import androidx.compose.runtime.Composable
 import org.lwjgl.glfw.GLFW
 import ru.hollowhorizon.hollowengine.client.ui.*
+import ru.hollowhorizon.hollowengine.common.utils.Color
 
 /** The colors a group can be, by the name a graph file keeps; the first one is the default. */
 object GraphGroupColors {
-    val all: Map<String, UiColor> = linkedMapOf(
-        "gray" to UiColor(0.62f, 0.65f, 0.72f),
-        "red" to UiColor(0.86f, 0.40f, 0.38f),
-        "orange" to UiColor(0.88f, 0.58f, 0.30f),
-        "yellow" to UiColor(0.88f, 0.78f, 0.36f),
-        "green" to UiColor(0.40f, 0.74f, 0.46f),
-        "teal" to UiColor(0.32f, 0.72f, 0.74f),
-        "blue" to UiColor(0.43f, 0.61f, 0.86f),
-        "purple" to UiColor(0.64f, 0.52f, 0.88f),
+    val all: Map<String, Color> = linkedMapOf(
+        "gray" to Color(0.62f, 0.65f, 0.72f),
+        "red" to Color(0.86f, 0.40f, 0.38f),
+        "orange" to Color(0.88f, 0.58f, 0.30f),
+        "yellow" to Color(0.88f, 0.78f, 0.36f),
+        "green" to Color(0.40f, 0.74f, 0.46f),
+        "teal" to Color(0.32f, 0.72f, 0.74f),
+        "blue" to Color(0.43f, 0.61f, 0.86f),
+        "purple" to Color(0.64f, 0.52f, 0.88f),
     )
 
-    fun of(name: String): UiColor = all[name] ?: all.values.first()
+    fun of(name: String): Color = all[name] ?: all.values.first()
 }
 
 /**
@@ -32,7 +33,7 @@ fun GraphGroupHeader(
     view: GraphViewState,
     frame: GraphRect,
     title: String,
-    color: UiColor,
+    color: Color,
     selected: Boolean,
     onPress: (GraphNodeGesture) -> Unit,
     onDrag: (GraphNodeGesture) -> Unit,
@@ -56,7 +57,7 @@ fun GraphGroupHeader(
         onContextMenu = onContextMenu,
     ) {
         Row(
-            modifier = Modifier.size(100.percent, 100.percent).background(color.copy(alpha = color.alpha * HEAD_TINT))
+            modifier = Modifier.size(100.percent, 100.percent).background(color.mulAlpha(HEAD_TINT))
                 .alignItems(vertical = UiAlign.CENTER),
             tags = listOf("graph-group-bar"),
         ) {

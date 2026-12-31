@@ -1,24 +1,74 @@
 package ru.hollowhorizon.hollowengine.client.ui.style
 
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.Transient
+import ru.hollowhorizon.hollowengine.api.Local
+import ru.hollowhorizon.hollowengine.api.SchemaType
+import ru.hollowhorizon.hollowengine.api.schema.SchemaCopyable
 import ru.hollowhorizon.hollowengine.client.ui.*
+import ru.hollowhorizon.hollowengine.common.animation.ClipClock
+import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorNotAnimated
+import ru.hollowhorizon.hollowengine.common.textures.TextureSource
+import ru.hollowhorizon.hollowengine.common.utils.Color as EngineColor
 import kotlin.math.PI
+
+/**
+ * Text size for anything that does not set one. It is vanilla's own glyph box, which the default
+ * font ([ru.hollowhorizon.hollowengine.client.ui.text.DefaultUiFontFamily]).
+ */
+const val DefaultUiFontSize = 8f
+
+/**
+ * A font size as written: a fixed number of pixels, or a share of the text it sits in.
+ */
+@Serializable
+sealed interface UiFontSize : SchemaCopyable {
+    /** The size in pixels; a size that never resolved falls back to the engine default. */
+    val px: Float
+
+    @Serializable
+    @SchemaType
+    data class Absolute(override val px: Float) : UiFontSize
+
+    @Serializable
+    @SchemaType
+    data class Relative(val scale: Float) : UiFontSize {
+        override val px: Float get() = DefaultUiFontSize * scale
+    }
+
+    companion object {
+        val Default = Absolute(DefaultUiFontSize)
+
+        fun of(px: Float): UiFontSize = Absolute(px.coerceAtLeast(MinSize))
+
+        fun scaled(scale: Float): UiFontSize = Relative(scale.coerceAtLeast(MinScale))
+
+        private const val MinSize = 0.0001f
+        private const val MinScale = 0.0001f
+    }
+}
 
 enum class StyleOrigin(val priority: Int) {
     THEME_DEFAULTS(1), STYLESHEET(2), STATE_STYLESHEET(3),
 }
 
+@Serializable
 enum class UiTextOverflow {
     SHOW, HIDDEN, DOTS
 }
 
+@Serializable
 enum class UiImageFit {
     STRETCH, CONTAIN, COVER, NONE, NINE_SLICE, THREE_SLICE_VERTICAL, THREE_SLICE_HORIZONTAL
 }
 
+@Serializable
 enum class UiBackfaceVisibility {
     VISIBLE, HIDDEN
 }
 
+@Serializable
+@SchemaType
 data class UiImageUv(
     val x: UiLength = 0.px,
     val y: UiLength = 0.px,
@@ -49,20 +99,44 @@ data class UiUvRect(val u0: Float, val v0: Float, val u1: Float, val v1: Float) 
     }
 }
 
-sealed interface UiPaint {
-    data object None : UiPaint
-    data class Color(val color: UiColor) : UiPaint {
+@Serializable
+sealed interface UiPaint : SchemaCopyable {
+    @Serializable
+    data object None : UiPaint {
+        override fun copyForSchema() = this
+    }
+
+    @Serializable
+    @SchemaType
+    data class Color(val color: EngineColor) : UiPaint {
+        @Transient
         internal val resolved = UiResolvedPaint.Color(color)
     }
+
+    @Serializable
+    @SchemaType
     data class LinearGradient(val angleDegrees: Float, val stops: List<UiGradientStop>) : UiPaint
+
+    @Serializable
+    @SchemaType
     data class RadialGradient(val gradient: UiRadialGradient) : UiPaint
-    data class Image(val source: String) : UiPaint
-    data class Shader(val name: String) : UiPaint
+
+    @Serializable
+    @SchemaType
+    data class Image(val source: String, val provider: TextureSource.Output? = null) : UiPaint
+
+    @Serializable
+    @SchemaType
+    data class Shader(val material: UiFilterEffect.Shader) : UiPaint {
+        constructor(name: String) : this(UiFilterEffect.Shader(name))
+    }
 }
 
 /** Converts a CSS gradient angle to radians in the UI's rightward-X, downward-Y coordinates. */
 internal fun linearGradientRadians(angleDegrees: Float): Double = (angleDegrees.mod(360f) - 90f) * PI / 180.0
 
+@Serializable
+@SchemaType
 data class UiRadialGradient(
     val centerX: UiLength = 50.percent,
     val centerY: UiLength = 50.percent,
@@ -70,16 +144,20 @@ data class UiRadialGradient(
     val stops: List<UiGradientStop>,
 )
 
+@Serializable
+@SchemaType
 data class UiGradientStop(
     val offset: Float,
-    val color: UiColor,
+    val color: EngineColor,
 )
 
+@Serializable
+@SchemaType
 data class UiShadow(
     val offset: UiVec3 = UiVec3(),
     val blur: Float = 0f,
     val spread: Float = 0f,
-    val color: UiColor = UiColor.Transparent,
+    val color: EngineColor = EngineColor.TRANSPARENT,
     val inset: Boolean = false,
 ) {
     fun interpolate(to: UiShadow, progress: Float) = UiShadow(
@@ -93,30 +171,11 @@ data class UiShadow(
 
 data class UiFilterChain(
     val effects: List<UiFilterEffect> = emptyList(),
+    val masks: List<UiFilterMask?> = emptyList(),
 ) {
-    val requiresLayer: Boolean
-    private val grayscale: Float
-    private val blur: Float
+    init { require(masks.isEmpty() || masks.size == effects.size) }
 
-    init {
-        var layer = false
-        var grayscaleAmount = 0f
-        var blurRadius = 0f
-        for (effect in effects) {
-            if (effect.requiresLayer) layer = true
-            if (effect is UiFilterEffect.Grayscale) grayscaleAmount += effect.amount
-            if (effect is UiFilterEffect.Blur) blurRadius += effect.radius
-        }
-        requiresLayer = layer
-        grayscale = grayscaleAmount.coerceIn(0f, 1f)
-        blur = blurRadius.coerceAtLeast(0f)
-    }
-
-    fun grayscaleAmount(): Float = grayscale
-
-    fun blurRadius(): Float = blur
-
-    fun withoutBlur(): UiFilterChain = UiFilterChain(effects.filterNot { it is UiFilterEffect.Blur })
+    val requiresLayer = effects.any { it.requiresLayer }
 
     /** The gradient mask to apply, if the chain carries one. */
     fun linearMask(): UiFilterEffect.LinearMask? =
@@ -124,7 +183,12 @@ data class UiFilterChain(
 
     fun interpolate(to: UiFilterChain, progress: Float): UiFilterChain {
         if (effects.size != to.effects.size) return if (progress >= 1f) to else this
-        return UiFilterChain(effects.zip(to.effects) { from, target -> from.interpolate(target, progress) })
+        val weights = if (masks.isEmpty() && to.masks.isEmpty()) emptyList() else effects.indices.map { index ->
+            val start = masks.getOrNull(index)
+            val end = to.masks.getOrNull(index)
+            if (start != null && end != null) start.interpolate(end, progress) else start
+        }
+        return UiFilterChain(effects.zip(to.effects) { from, target -> from.interpolate(target, progress) }, weights)
     }
 
     companion object {
@@ -132,11 +196,14 @@ data class UiFilterChain(
     }
 }
 
-sealed interface UiFilterEffect {
+@Serializable
+sealed interface UiFilterEffect : SchemaCopyable {
     val requiresLayer: Boolean
 
     fun interpolate(to: UiFilterEffect, progress: Float): UiFilterEffect
 
+    @Serializable
+    @SchemaType
     data class Grayscale(val amount: Float) : UiFilterEffect {
         override val requiresLayer: Boolean get() = amount != 0f
 
@@ -146,6 +213,8 @@ sealed interface UiFilterEffect {
         }
     }
 
+    @Serializable
+    @SchemaType
     data class Blur(val radius: Float) : UiFilterEffect {
         override val requiresLayer: Boolean get() = radius > 0f
 
@@ -155,17 +224,47 @@ sealed interface UiFilterEffect {
         }
     }
 
-    data class Shader(val name: String, val arguments: Map<String, Float> = emptyMap()) : UiFilterEffect {
-        override val requiresLayer: Boolean get() = true
+    @Serializable
+    @SchemaType
+    data class Shader(
+        @EditorNotAnimated val name: String,
+        val arguments: Map<String, Float> = emptyMap(),
+        val vectors: Map<String, List<Float>> = emptyMap(),
+        val textures: Map<String, String> = emptyMap(),
+        val colors: Map<String, EngineColor> = emptyMap(),
+        @Local @Transient val bindings: Map<String, MaterialBinding> = emptyMap(),
+        @Local @Transient val clock: ClipClock? = null,
+        val providers: Map<String, TextureSource.Output> = emptyMap(),
+    ) : UiFilterEffect {
+        init {
+            require(providers.keys.none { it in textures }) { "A sampler cannot have two texture sources" }
+        }
 
-        override fun interpolate(to: UiFilterEffect, progress: Float): UiFilterEffect = if (progress >= 1f) to else this
+        fun source(key: String): TextureSource? = providers[key] ?: textures[key]?.let(TextureSource::Asset)
+
+        fun withSource(key: String, source: TextureSource?) = copy(
+            textures = if (source is TextureSource.Asset) textures + (key to source.location) else textures - key,
+            providers = if (source is TextureSource.Output) providers + (key to source) else providers - key,
+            bindings = bindings - key,
+        )
+
+        override val requiresLayer: Boolean get() = name.isNotBlank()
+
+        override fun interpolate(to: UiFilterEffect, progress: Float): UiFilterEffect =
+            if (to is Shader) interpolateMaterial(this, to, progress) else if (progress >= 1f) to else this
     }
 
     /**
      * A CSS-style gradient mask: what the node draws keeps the alpha of the gradient at that point,
      * so a list can fade out towards its edges instead of being cut off.
      */
+    @Serializable
+    @SchemaType
     data class LinearMask(val angle: Float, val stops: List<MaskStop>) : UiFilterEffect {
+        init {
+            require(stops.size <= MAX_STOPS) { "A gradient mask supports at most $MAX_STOPS stops" }
+        }
+
         override val requiresLayer: Boolean get() = stops.isNotEmpty()
 
         override fun interpolate(to: UiFilterEffect, progress: Float): UiFilterEffect {
@@ -177,13 +276,15 @@ sealed interface UiFilterEffect {
         }
 
         companion object {
-            /** The shader carries this many stops; more are sampled down to it when compiled. */
-            const val MAX_STOPS = 4
+            /** Maximum width of the one-row profile shared with the renderer. */
+            const val MAX_STOPS = 1024
         }
     }
 }
 
 /** One stop of a [UiFilterEffect.LinearMask]: how visible the node is at [position] along the gradient. */
+@Serializable
+@SchemaType
 data class MaskStop(val position: Float, val alpha: Float) {
     fun interpolate(to: MaskStop, progress: Float) = MaskStop(
         position + (to.position - position) * progress,
@@ -277,6 +378,9 @@ data class ResolvedUiScrollbarStyle(
 }
 
 internal fun interpolatePaint(from: UiPaint, to: UiPaint, progress: Float): UiPaint {
+    if (from is UiPaint.Shader && to is UiPaint.Shader) {
+        return UiPaint.Shader(interpolateMaterial(from.material, to.material, progress))
+    }
     if (from is UiPaint.Color && to is UiPaint.Color) {
         return UiPaint.Color(from.color.interpolate(to.color, progress))
     }
@@ -337,10 +441,3 @@ internal fun interpolateVec3(from: UiVec3, to: UiVec3, progress: Float) = UiVec3
 internal fun addVec3(a: UiVec3, b: UiVec3) = UiVec3(a.x + b.x, a.y + b.y, a.z + b.z)
 
 internal fun mulVec3(a: UiVec3, b: UiVec3) = UiVec3(a.x * b.x, a.y * b.y, a.z * b.z)
-
-internal fun mulColor(a: UiColor, b: UiColor) = UiColor(
-    red = a.red * b.red,
-    green = a.green * b.green,
-    blue = a.blue * b.blue,
-    alpha = a.alpha * b.alpha,
-)

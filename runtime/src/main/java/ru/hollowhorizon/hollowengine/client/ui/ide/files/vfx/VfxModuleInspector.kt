@@ -1,5 +1,6 @@
 package ru.hollowhorizon.hollowengine.client.ui.ide.files.vfx
 
+import ru.hollowhorizon.hollowengine.common.scene.*
 import androidx.compose.runtime.*
 import ru.hollowhorizon.hollowengine.client.ui.*
 import ru.hollowhorizon.hollowengine.client.ui.inspector.*
@@ -10,7 +11,6 @@ import ru.hollowhorizon.hollowengine.client.ui.widgets.UiMenuParts
 import ru.hollowhorizon.hollowengine.client.utils.lang
 import ru.hollowhorizon.hollowengine.common.vfx.VfxEmitterSpec
 import ru.hollowhorizon.hollowengine.common.vfx.VfxModuleTypes
-import ru.hollowhorizon.hollowengine.common.vfx.VfxProperty
 import ru.hollowhorizon.hollowengine.common.vfx.VfxSimulationSpace
 import ru.hollowhorizon.hollowengine.common.vfx.modules.*
 import kotlin.reflect.KClass
@@ -19,14 +19,15 @@ import kotlin.reflect.KClass
  * The modules of an emitter, one folding section each, and a menu of what can still be added.
  */
 @Composable
-internal fun VfxModuleSections(document: VfxEditing, state: VfxInspectorState, emitter: VfxEmitterSpec) {
-    emitter.modules.forEachIndexed { index, module ->
+internal fun VfxModuleSections(document: VfxNodeEditing, state: VfxInspectorState, emitter: ComponentConfig) {
+    emitter[VfxEmitterSpec::modules].forEachIndexed { index, module ->
         val type = VfxModuleTypes.of(module)
-        val name = type?.titleKey?.lang ?: module.id
+        val typeId = type?.id ?: (module as? UnknownVfxModuleSpec)?.typeId ?: module.javaClass.name
+        val name = type?.titleKey?.lang ?: typeId
         val title = if (module.enabled) name else "$name (${vfxText("off")})"
         Folding(
             state,
-            "module-${emitter.id}-${module.id}",
+            "module-${document.fieldKey}-$index-$typeId",
             title,
             moduleIcon(module),
             trailing = {
@@ -51,10 +52,10 @@ internal fun VfxModuleSections(document: VfxEditing, state: VfxInspectorState, e
 }
 
 @Composable
-private fun AddModuleButton(document: VfxEditing, emitter: VfxEmitterSpec) {
+private fun AddModuleButton(document: VfxNodeEditing, emitter: ComponentConfig) {
     val addable = VfxModuleTypes.forEmitter(emitter)
         .filter { it.createDefault != null }
-        .filter { type -> type.repeatable || emitter.modules.none { type.specClass.isInstance(it) } }
+        .filter { type -> type.repeatable || emitter[VfxEmitterSpec::modules].none { type.specClass.isInstance(it) } }
     if (addable.isEmpty()) return
 
     var open by remember { mutableStateOf(false) }
@@ -90,13 +91,13 @@ private fun moduleIcon(kind: KClass<out VfxModuleSpec>): String = when (kind) {
 
 @Composable
 private fun ModuleFields(
-    document: VfxEditing,
-    emitter: VfxEmitterSpec,
+    document: VfxNodeEditing,
+    emitter: ComponentConfig,
     index: Int,
     module: VfxModuleSpec,
 ) {
     fun replace(next: VfxModuleSpec) = document.replaceModule(emitter, index, next)
-    fun property(field: String) = VfxProperty.module(module.id, field)
+    fun property(field: String) = "modules.$index.$field"
 
     when (module) {
         is VfxVelocityOverLifetimeSpec -> {
@@ -134,10 +135,10 @@ private fun ModuleFields(
             VfxValueRow(vfxText("frequency"), module.frequency, property("frequency"), vfxText("frequency_hint")) {
                 replace(module.copy(frequency = it))
             }
-            VfxNumberRow(vfxText("scroll_speed"), module.scrollSpeed, vfxText("scroll_speed_hint")) {
+            VfxNumberRow(vfxText("scroll_speed"), module.scrollSpeed, vfxText("scroll_speed_hint"), property = property("scrollSpeed")) {
                 replace(module.copy(scrollSpeed = it))
             }
-            VfxIntRow(vfxText("octaves"), module.octaves, vfxText("octaves_hint"), min = 1, max = 4) {
+            VfxIntRow(vfxText("octaves"), module.octaves, vfxText("octaves_hint"), min = 1, max = 4, property = property("octaves")) {
                 replace(module.copy(octaves = it))
             }
         }
@@ -147,35 +148,35 @@ private fun ModuleFields(
                 replace(module.copy(action = it))
             }
             if (module.action == VfxCollisionAction.BOUNCE) {
-                VfxNumberRow(vfxText("bounce"), module.bounce, vfxText("bounce_hint"), min = 0f, max = 1f) {
+                VfxNumberRow(vfxText("bounce"), module.bounce, vfxText("bounce_hint"), min = 0f, max = 1f, property = property("bounce")) {
                     replace(module.copy(bounce = it))
                 }
             }
             if (module.action != VfxCollisionAction.DIE) {
-                VfxNumberRow(vfxText("friction"), module.friction, vfxText("friction_hint"), min = 0f, max = 1f) {
+                VfxNumberRow(vfxText("friction"), module.friction, vfxText("friction_hint"), min = 0f, max = 1f, property = property("friction")) {
                     replace(module.copy(friction = it))
                 }
-                VfxNumberRow(vfxText("lifetime_loss"), module.lifetimeLoss, vfxText("lifetime_loss_hint"), min = 0f) {
+                VfxNumberRow(vfxText("lifetime_loss"), module.lifetimeLoss, vfxText("lifetime_loss_hint"), min = 0f, property = property("lifetimeLoss")) {
                     replace(module.copy(lifetimeLoss = it))
                 }
             }
-            VfxNumberRow(vfxText("hit_radius"), module.radius, vfxText("hit_radius_hint"), min = 0f, max = 1f) {
+            VfxNumberRow(vfxText("hit_radius"), module.radius, vfxText("hit_radius_hint"), min = 0f, max = 1f, property = property("radius")) {
                 replace(module.copy(radius = it))
             }
         }
 
         is VfxUvAnimationSpec -> {
-            VfxIntRow(vfxText("uv_columns"), module.columns, min = 1, max = 64) { replace(module.copy(columns = it)) }
-            VfxIntRow(vfxText("uv_rows"), module.rows, min = 1, max = 64) { replace(module.copy(rows = it)) }
-            VfxIntRow(vfxText("uv_frames"), module.frames, vfxText("uv_frames_hint"), min = 0, max = 4096) {
+            VfxIntRow(vfxText("uv_columns"), module.columns, min = 1, max = 64, property = property("columns")) { replace(module.copy(columns = it)) }
+            VfxIntRow(vfxText("uv_rows"), module.rows, min = 1, max = 64, property = property("rows")) { replace(module.copy(rows = it)) }
+            VfxIntRow(vfxText("uv_frames"), module.frames, vfxText("uv_frames_hint"), min = 0, max = 4096, property = property("frames")) {
                 replace(module.copy(frames = it))
             }
             Pills(VfxUvMode.entries, module.mode, { vfxText("uv_${it.name.lowercase()}") }) {
                 replace(module.copy(mode = it))
             }
             when (module.mode) {
-                VfxUvMode.FPS -> VfxNumberRow(vfxText("fps"), module.fps, min = 0f) { replace(module.copy(fps = it)) }
-                VfxUvMode.OVER_LIFETIME -> VfxNumberRow(vfxText("cycles"), module.cycles, vfxText("cycles_hint"), min = 0f) {
+                VfxUvMode.FPS -> VfxNumberRow(vfxText("fps"), module.fps, min = 0f, property = property("fps")) { replace(module.copy(fps = it)) }
+                VfxUvMode.OVER_LIFETIME -> VfxNumberRow(vfxText("cycles"), module.cycles, vfxText("cycles_hint"), min = 0f, property = property("cycles")) {
                     replace(module.copy(cycles = it))
                 }
 
@@ -187,18 +188,18 @@ private fun ModuleFields(
     }
 }
 
-private fun VfxEditing.replaceModule(emitter: VfxEmitterSpec, index: Int, module: VfxModuleSpec) {
-    val modules = emitter.modules.toMutableList()
+private fun VfxNodeEditing.replaceModule(emitter: ComponentConfig, index: Int, module: VfxModuleSpec) {
+    val modules = emitter[VfxEmitterSpec::modules].toMutableList()
     if (index !in modules.indices) return
     modules[index] = module
-    edit(mergeKey = "node:${emitter.id}") { it.withNode(emitter.copy(modules = modules)) }
+    replace(emitter.with(VfxEmitterSpec::modules, modules))
 }
 
-private fun VfxEditing.removeModule(emitter: VfxEmitterSpec, index: Int) {
-    val modules = emitter.modules.filterIndexed { at, _ -> at != index }
-    edit(mergeKey = "node:${emitter.id}") { it.withNode(emitter.copy(modules = modules)) }
+private fun VfxNodeEditing.removeModule(emitter: ComponentConfig, index: Int) {
+    val modules = emitter[VfxEmitterSpec::modules].filterIndexed { at, _ -> at != index }
+    replace(emitter.with(VfxEmitterSpec::modules, modules))
 }
 
-private fun VfxEditing.addModule(emitter: VfxEmitterSpec, module: VfxModuleSpec) {
-    edit { it.withNode(emitter.copy(modules = emitter.modules + module)) }
+private fun VfxNodeEditing.addModule(emitter: ComponentConfig, module: VfxModuleSpec) {
+    replace(emitter.with(VfxEmitterSpec::modules, emitter[VfxEmitterSpec::modules] + module))
 }

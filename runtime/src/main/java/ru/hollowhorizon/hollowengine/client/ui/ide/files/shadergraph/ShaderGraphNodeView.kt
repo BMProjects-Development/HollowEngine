@@ -1,18 +1,24 @@
 package ru.hollowhorizon.hollowengine.client.ui.ide.files.shadergraph
 
 import androidx.compose.runtime.Composable
+import org.lwjgl.glfw.GLFW
+import ru.hollowhorizon.hollowengine.client.shadergraph.ShaderNodeLibrary
 import ru.hollowhorizon.hollowengine.client.shadergraph.ShaderGraph
+import ru.hollowhorizon.hollowengine.client.shadergraph.ShaderPinSpec
 import ru.hollowhorizon.hollowengine.client.ui.*
 import ru.hollowhorizon.hollowengine.client.ui.graph.GraphEditorController
+import ru.hollowhorizon.hollowengine.client.ui.graph.GraphNodeOpen
 import ru.hollowhorizon.hollowengine.client.ui.graph.GraphNodeFrame
 import ru.hollowhorizon.hollowengine.client.ui.graph.GraphNodeHeader
 import ru.hollowhorizon.hollowengine.client.ui.graph.GraphPinView
+import ru.hollowhorizon.hollowengine.client.ui.widgets.tooltipOnHover
 
 internal const val ShaderGraphCanvasId = "shader-graph-canvas"
 
 /** What the fields of a node do, and its arrow. */
 internal interface ShaderNodeActions : ShaderFieldActions {
     fun toggleCollapsed(node: String)
+    fun overrideInput(node: String, pin: ShaderPinSpec, enabled: Boolean)
 }
 
 /**
@@ -40,10 +46,13 @@ internal fun ShaderNodeView(
             "error".takeIf { problem != null },
         ),
     ) {
-        GraphNodeHeader(node.id, kind.title(), kind.displayIcon(), box.width, node.collapsed, problem) {
+        val open = if (node.type == ShaderNodeLibrary.FUNCTION_CALL && node.options["path"]?.isNotEmpty() == true) {
+            GraphNodeOpen(node.options.getValue("path")) { model.openNode(node.id) }
+        } else null
+        GraphNodeHeader(node.id, node.title(), kind.displayIcon(), box.width, node.collapsed, problem, open = open) {
             actions.toggleCollapsed(node.id)
         }
-        box.rows.forEach { row -> NodeRow(graph, box, row, actions) }
+        box.rows.forEach { row -> NodeRow(graph, box, row, model, controller, actions) }
         if (box.preview > 0f) {
             Box(
                 tags = listOf("gn-node-preview"),
@@ -58,7 +67,11 @@ internal fun ShaderNodeView(
             val connected = graph.links.any {
                 if (pin.output) it.from == pin.node && it.output == pin.name else it.to == pin.node && it.input == pin.name
             }
-            GraphPinView(controller, pin, node.x, node.y, connected, listOfNotNull(model.typeOf(pin)?.tag()))
+            GraphPinView(controller, pin, node.x, node.y, connected,
+                listOfNotNull(model.typeOf(pin)?.tag(), "gn-extend-pin".takeIf { pin.name == ExtendPin }),
+                tooltip = model.pinTooltip(pin),
+                onContextMenu = { x, y -> !pin.output && model.inputMenu(node, pin.name, x, y, actions) },
+            )
         }
     }
 }
@@ -68,23 +81,52 @@ private fun NodeRow(
     graph: ShaderGraph,
     box: ShaderNodeBox,
     row: ShaderNodeRow,
+    model: ShaderGraphEditorModel,
+    controller: GraphEditorController,
     actions: ShaderNodeActions,
 ) {
     val node = box.node
+    val input = when (row) {
+        is ShaderNodeRow.Input -> row.pin
+        is ShaderNodeRow.Value -> row.pin
+        else -> null
+    }
     Row(
+        id = input?.let { "gn-row-${node.id}-${it.name}" },
         tags = listOf("gn-node-row"),
         modifier = Modifier.position(0.px, row.top.px).size(box.width.px, row.height.px)
             .padding(ShaderNodeLayout.INSET.px, 0.px)
-            .alignItems(vertical = UiAlign.CENTER),
+            .alignItems(vertical = UiAlign.CENTER)
+            .let { base ->
+                if (input == null || !model.editable) base else base.capturePointerButtons(GLFW.GLFW_MOUSE_BUTTON_RIGHT).onPress { event ->
+                    if (event.button != GLFW.GLFW_MOUSE_BUTTON_RIGHT) return@onPress
+                    if (!model.inputMenu(node, input.name, event.x, event.y, actions)) {
+                        controller.nodeMenu(node.id, event.x, event.y)
+                    }
+                    event.consume()
+                }
+            },
     ) {
         when (row) {
             is ShaderNodeRow.Output -> {
                 Box(modifier = Modifier.size(0.px, 1.px).grow(1f))
-                Text(row.name, tags = listOf("gn-pin-label", "output"))
+                Text(node.pinLabel(row.name, true), tags = listOf("gn-pin-label", "output"))
             }
 
             is ShaderNodeRow.Input -> {
-                Text(row.pin.name, tags = listOf("gn-pin-label"))
+                Text(node.pinLabel(row.pin.name, false), tags = listOf("gn-pin-label"),
+                    modifier = Modifier.size(0.px, UiLength.Fit).grow(1f))
+                if (row.inherited) {
+                    Text(
+                        graphText("socket.inherited"), id = "gn-inherit-${node.id}-${row.pin.name}",
+                        tags = if (model.editable) listOf("gn-inherited", "editable") else listOf("gn-inherited"),
+                        modifier = if (!model.editable) Modifier else Modifier.input(hoverable = true, clickable = true)
+                            .tooltipOnHover(graphText("socket.override")).onPress { event ->
+                                if (event.button == GLFW.GLFW_MOUSE_BUTTON_LEFT) actions.overrideInput(node.id, row.pin, true)
+                                event.consume()
+                            },
+                    )
+                }
                 val reads = row.pin.fallback?.takeIf { graph.linkInto(node.id, row.pin.name) == null }
                 if (reads != null) Text(reads.name.lowercase(), tags = listOf("gn-pin-hint"))
             }
@@ -92,13 +134,47 @@ private fun NodeRow(
             is ShaderNodeRow.Value -> {
                 val values =
                     node.values[row.pin.name]?.takeIf { it.isNotEmpty() } ?: row.pin.default.ifEmpty { listOf(0f) }
-                ValueFields(node, row.pin, values, row.components, actions)
+                if (model.editable) {
+                    ValueFields(node, row.pin, values, row.components, actions)
+                    if (row.reset) Box(
+                        id = "gn-reset-${node.id}-${row.pin.name}", tags = listOf("gn-node-toggle"),
+                        modifier = Modifier.input(hoverable = true, clickable = true)
+                            .tooltipOnHover(graphText("socket.reset")).onPress { event ->
+                                if (event.button == GLFW.GLFW_MOUSE_BUTTON_LEFT) actions.overrideInput(node.id, row.pin, false)
+                                event.consume()
+                            },
+                    ) {
+                        Image("hollowengine:textures/gui/icons/undo.svg", tags = listOf("gn-reset-icon"))
+                    }
+                } else StaticField(node.pinLabel(row.pin.name, false), displayValue(values, row.components))
             }
 
-            is ShaderNodeRow.Option -> box.kind.option(row.name)
-                ?.let { option -> OptionField(graph, node, option, actions) }
+            is ShaderNodeRow.Extend -> {
+                if (row.side == SocketSide.OUTPUT) Box(modifier = Modifier.size(0.px, 1.px).grow(1f))
+                Text(
+                    graphText("socket.add"), id = "gn-extend-${node.id}", tags = listOf("gn-add-socket"),
+                    modifier = if (!model.editable) Modifier else Modifier.input(hoverable = true, clickable = true)
+                        .onPress { event ->
+                            if (event.button == GLFW.GLFW_MOUSE_BUTTON_LEFT) {
+                                actions.openMenu(event.x, event.y, model.fieldItems(node))
+                            }
+                            event.consume()
+                        },
+                )
+            }
+
+            is ShaderNodeRow.Option -> box.kind.option(row.name)?.let { option ->
+                if (model.editable) OptionField(graph, node, option, actions)
+                else StaticField(optionTitle(option), node.displayOption(option))
+            }
         }
     }
+}
+
+@Composable
+private fun StaticField(label: String, value: String) {
+    Text(label, tags = listOf("gn-pin-label"), modifier = Modifier.size(0.px, UiLength.Fit).grow(1f))
+    Text(value, tags = listOf("gn-static-value"), modifier = Modifier.tooltipOnHover(value))
 }
 
 /** The corners of a preview, the same as of the fields on a node; a frame of a post effect fills it to them. */

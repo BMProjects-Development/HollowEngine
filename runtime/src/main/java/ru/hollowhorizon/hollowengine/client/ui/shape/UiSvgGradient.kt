@@ -1,12 +1,13 @@
 package ru.hollowhorizon.hollowengine.client.ui.shape
 
 import org.w3c.dom.Element
-import ru.hollowhorizon.hollowengine.client.ui.UiColor
 import ru.hollowhorizon.hollowengine.client.ui.layout.UiRect
 import ru.hollowhorizon.hollowengine.client.ui.percent
 import ru.hollowhorizon.hollowengine.client.ui.style.UiGradientStop
 import ru.hollowhorizon.hollowengine.client.ui.style.UiPaint
 import ru.hollowhorizon.hollowengine.client.ui.style.UiRadialGradient
+import ru.hollowhorizon.hollowengine.common.utils.Color
+import ru.hollowhorizon.hollowengine.common.utils.sampleGradientStops
 import kotlin.math.*
 
 /**
@@ -97,12 +98,8 @@ private fun List<UiGradientStop>.remappedTo(from: Float, span: Float): List<UiGr
     }
 }
 
-private fun List<UiGradientStop>.colorAt(offset: Float): UiColor {
-    val right = firstOrNull { it.offset >= offset } ?: return last().color
-    val left = lastOrNull { it.offset <= offset } ?: return first().color
-    if (left === right || right.offset - left.offset <= 0.0001f) return left.color
-    return left.color.interpolate(right.color, (offset - left.offset) / (right.offset - left.offset))
-}
+private fun List<UiGradientStop>.colorAt(offset: Float): Color =
+    sampleGradientStops(this, offset, Color.TRANSPARENT, UiGradientStop::offset, UiGradientStop::color, Color::interpolate)
 
 private fun gradientStops(
     element: Element,
@@ -134,7 +131,7 @@ private fun Element.toGradientStop(index: Int, owner: Element, alpha: Float): Ui
     val ownerOpacity = owner.getAttribute("opacity").trim().toFloatOrNull() ?: 1f
     return UiGradientStop(
         offset = offset.coerceIn(0f, 1f),
-        color = color.withAlphaMultiplier(stopOpacity * ownerOpacity * alpha),
+        color = color.mulAlpha((stopOpacity * ownerOpacity * alpha).coerceAtLeast(0f)),
     )
 }
 

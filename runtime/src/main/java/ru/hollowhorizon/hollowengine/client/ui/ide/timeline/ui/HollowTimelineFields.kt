@@ -3,11 +3,11 @@ package ru.hollowhorizon.hollowengine.client.ui.ide.timeline.ui
 import androidx.compose.runtime.Composable
 import ru.hollowhorizon.hollowengine.client.ui.*
 import ru.hollowhorizon.hollowengine.client.ui.ide.timeline.CurvePreset
-import ru.hollowhorizon.hollowengine.client.ui.ide.timeline.KeyInterpolation
 import ru.hollowhorizon.hollowengine.client.ui.ide.timeline.RotationMode
 import ru.hollowhorizon.hollowengine.client.ui.shape.GenericShape
 import ru.hollowhorizon.hollowengine.client.ui.style.UiPaint
 import ru.hollowhorizon.hollowengine.client.utils.lang
+import ru.hollowhorizon.hollowengine.common.animation.CurveInterpolation
 
 internal fun rotationModeLabel(mode: RotationMode): String = when (mode) {
     RotationMode.EULER -> TimelineLang.ROTATION_EULER.lang
@@ -29,14 +29,14 @@ internal fun CurvePreview(preset: CurvePreset) {
                 val shape = GenericShape {
                     moveTo(pointX(0f), pointY(0f))
                     when (preset.interpolation) {
-                        KeyInterpolation.CONSTANT -> {
+                        CurveInterpolation.CONSTANT -> {
                             lineTo(pointX(1f), pointY(0f))
                             lineTo(pointX(1f), pointY(1f))
                         }
 
-                        KeyInterpolation.LINEAR -> lineTo(pointX(1f), pointY(1f))
+                        CurveInterpolation.LINEAR -> lineTo(pointX(1f), pointY(1f))
 
-                        KeyInterpolation.BEZIER -> curveTo(
+                        CurveInterpolation.BEZIER -> curveTo(
                             pointX(preset.outX), pointY(preset.outY),
                             pointX(preset.inX), pointY(preset.inY),
                             pointX(1f), pointY(1f),

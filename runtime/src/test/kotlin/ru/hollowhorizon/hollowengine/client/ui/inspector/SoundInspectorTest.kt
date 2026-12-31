@@ -25,7 +25,7 @@ import kotlin.test.*
 class SoundInspectorTest {
     @Test
     fun `enabling the falloff distance creates a valid override and recomposes its input`() = withLanguage("ru_ru") {
-        Fixture().use { editor ->
+        for (typed in listOf(true, false)) Fixture(typed).use { editor ->
             assertNull(editor.frame().nodeByIdentifier("insp-number/sound/falloff/distance"))
             val enabled = editor.click("insp-optional/sound/falloff/distance")
             assertEquals(16f, editor.playback.falloff.distance)
@@ -38,7 +38,7 @@ class SoundInspectorTest {
 
     @Test
     fun `selecting count starts with a valid count and switching modes removes its input`() = withLanguage("ru_ru") {
-        Fixture().use { editor ->
+        for (typed in listOf(true, false)) Fixture(typed).use { editor ->
             val count = editor.click("insp-choice/sound/repeat/${SoundRepeat.Count.serializer().descriptor.serialName}")
             assertEquals(1, assertIs<SoundRepeat.Count>(editor.playback.repeat).plays)
             assertNotNull(count.nodeByIdentifier("insp-number/sound/repeat/plays"))
@@ -106,7 +106,7 @@ class SoundInspectorTest {
         try { block() } finally { Language.inject(previous) }
     }
 
-    private inner class Fixture : AutoCloseable {
+    private inner class Fixture(private val typed: Boolean = true) : AutoCloseable {
         var playback by mutableStateOf(SoundPlayback())
         private var time = 0L
         private val surface = HollowUiSurface(stylesheet = compileHss(
@@ -117,7 +117,9 @@ class SoundInspectorTest {
         init {
             surface.setContent {
                 Column(modifier = Modifier.size(600.px)) {
-                    AutoFields(
+                    if (typed) AutoFields(null, SoundPlayback.serializer().descriptor, playback, "/sound") {
+                        playback = it
+                    } else AutoFields(
                         null, SoundPlayback.serializer().descriptor,
                         ComponentJson.format.encodeToJsonElement(SoundPlayback.serializer(), playback) as JsonObject,
                         "/sound",

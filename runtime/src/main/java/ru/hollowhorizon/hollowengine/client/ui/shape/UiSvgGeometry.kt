@@ -1,7 +1,7 @@
 package ru.hollowhorizon.hollowengine.client.ui.shape
 
-import ru.hollowhorizon.hollowengine.client.ui.UiColor
 import ru.hollowhorizon.hollowengine.client.ui.style.UiPaint
+import ru.hollowhorizon.hollowengine.common.utils.Color
 import java.awt.BasicStroke
 import java.awt.geom.Area
 import java.awt.geom.Path2D
@@ -15,6 +15,7 @@ data class UiSvgPathElement(
     val id: String? = null,
     val paint: UiPaint = style.fillColor()?.let(UiPaint::Color) ?: UiPaint.None,
     val filterEffects: List<UiSvgFilterEffect> = emptyList(),
+    val bitmap: UiSvgBitmap? = null,
 )
 
 sealed interface UiSvgFilterEffect {
@@ -24,7 +25,7 @@ sealed interface UiSvgFilterEffect {
         val offsetX: Float,
         val offsetY: Float,
         val standardDeviation: Float,
-        val color: UiColor,
+        val color: Color,
     ) : UiSvgFilterEffect
 }
 
@@ -53,16 +54,16 @@ enum class UiSvgFillRule {
 }
 
 data class UiSvgStyle(
-    val fill: UiColor? = UiColor.Black,
+    val fill: Color? = Color.BLACK,
     /** A `url(#id)` fill: the gradient or pattern the paint comes from instead of [fill]. */
     val fillRef: String? = null,
     val fillRule: UiSvgFillRule = UiSvgFillRule.NON_ZERO,
-    val stroke: UiColor? = null,
+    val stroke: Color? = null,
     val strokeRef: String? = null,
     val strokeWidth: Float = 1f,
     val strokeLineCap: UiSvgStrokeLineCap = UiSvgStrokeLineCap.BUTT,
     val strokeLineJoin: UiSvgStrokeLineJoin = UiSvgStrokeLineJoin.MITER,
-    val color: UiColor = UiColor.Black,
+    val color: Color = Color.BLACK,
     val opacity: Float = 1f,
     val fillOpacity: Float = 1f,
     val strokeOpacity: Float = 1f,
@@ -74,10 +75,14 @@ data class UiSvgStyle(
     val clipPath: String? = null,
     val mask: String? = null,
     val filter: String? = null,
+    val bold: Boolean = false,
+    val italic: Boolean = false,
+    val letterSpacing: Float = 0f,
+    val clipRule: UiSvgFillRule = UiSvgFillRule.NON_ZERO,
 ) {
-    fun fillColor(): UiColor? = fill?.withAlphaMultiplier(opacity * fillOpacity)
+    fun fillColor(): Color? = fill?.mulAlpha(fillAlpha().coerceAtLeast(0f))
 
-    fun strokeColor(): UiColor? = stroke?.withAlphaMultiplier(opacity * strokeOpacity)
+    fun strokeColor(): Color? = stroke?.mulAlpha(strokeAlpha().coerceAtLeast(0f))
 
     /** How much a referenced fill is faded by the element's own opacity. */
     fun fillAlpha(): Float = opacity * fillOpacity
@@ -230,7 +235,7 @@ internal fun combineSvgPaths(paths: List<UiPath>): UiPath {
 /**
  * Flattens a `<mask>` into the area it lets through.
  */
-internal fun combineSvgMask(shapes: List<Pair<UiPath, UiColor>>): UiPath {
+internal fun combineSvgMask(shapes: List<Pair<UiPath, Color>>): UiPath {
     if (shapes.isEmpty()) return UiPath(emptyList())
     val area = Area()
     for ((path, color) in shapes) {
@@ -241,7 +246,7 @@ internal fun combineSvgMask(shapes: List<Pair<UiPath, UiColor>>): UiPath {
 }
 
 /** Bright enough to let what it covers through; anything darker punches a hole instead. */
-private fun UiColor.isMaskOpaque(): Boolean = alpha > 0.01f && (red + green + blue) / 3f > 0.5f
+private fun Color.isMaskOpaque(): Boolean = a > 0.01f && (r + g + b) / 3f > 0.5f
 
 internal fun UiPath.toSvgStrokePath(style: UiSvgStyle): UiPath? {
     val strokeWidth = style.strokeWidth
@@ -465,10 +470,6 @@ internal fun AwtShape.toUiPath(): UiPath {
         iterator.next()
     }
     return builder.build()
-}
-
-internal fun UiColor.withAlphaMultiplier(multiplier: Float): UiColor {
-    return copy(alpha = alpha * multiplier.coerceAtLeast(0f))
 }
 
 private fun UiSvgStrokeLineCap.toAwtStrokeCap(): Int {

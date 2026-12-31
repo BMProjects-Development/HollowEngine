@@ -8,7 +8,7 @@ order: 8
 Build a line with different colors, an image, or a text effect. Use `Text(value)` for a plain label. To combine several fragments, use `Text { ... }` with `Span`, `Image`, and other inline elements inside.
 
 ```kotlin
-Text(modifier = Modifier.foreground(UiColor.White)) {
+Text(modifier = Modifier.foreground(Color.WHITE)) {
     Span("Quest: ", modifier = Modifier.fontSize(16f))
     Span(data[Title])
     Image("mypack:textures/ui/star.png", modifier = Modifier.size(8.px, 8.px))
@@ -23,11 +23,11 @@ Apply colour, font, wrapping, alignment, and effects through modifiers or HSS. E
 Text(
     "Legendary",
     modifier = Modifier
-        .foreground(UiColor(1f, 0.82f, 0.25f))
+        .foreground(Color(1f, 0.82f, 0.25f))
         .fontSize(18f)
         .textEffects(
-            Shadow(offsetX = 1.5f, offsetY = 1.5f, color = UiColor(0f, 0f, 0f, 0.7f)),
-            Glow(radius = 4f, color = UiColor(1f, 0.75f, 0.2f, 0.65f)),
+            Shadow(offsetX = 1.5f, offsetY = 1.5f, color = Color(0f, 0f, 0f, 0.7f)),
+            Glow(radius = 4f, color = Color(1f, 0.75f, 0.2f, 0.65f)),
         ),
 )
 ```

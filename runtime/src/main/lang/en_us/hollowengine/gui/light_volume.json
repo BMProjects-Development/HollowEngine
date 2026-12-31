@@ -1,0 +1,9 @@
+{
+  "": "Volumetric lighting",
+  "enabled": "Create a volume",
+  "shared": "Shared medium",
+  "beam": "Light beam",
+  "material": "Volume material",
+  "hint": "A beam only scatters this light. A shared medium also reduces visibility and scatters light from other sources.",
+  "missing": "Connect the Volume output in the material graph."
+}

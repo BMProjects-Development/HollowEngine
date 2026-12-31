@@ -17,7 +17,7 @@ class ScrollbarSynthesisTest {
     ): Pair<UiLayoutResult, BoxNode> {
         val viewport = BoxNode(
             id = "viewport",
-            measurePolicy = UiMeasurePolicies.box(),
+            measurePolicy = UiMeasurePolicies.Box,
             modifiers = listOf(Modifier.size(100.px, 100.px) then scroll),
         )
         viewport.children.add(BoxNode(modifiers = listOf(Modifier.size(childSize.width, childSize.height))))
@@ -106,7 +106,7 @@ class ScrollbarSynthesisTest {
     fun `the thumb of a padded container is hittable in its gutter`() {
         val viewport = BoxNode(
             id = "padded-viewport",
-            measurePolicy = UiMeasurePolicies.box(),
+            measurePolicy = UiMeasurePolicies.Box,
             modifiers = listOf(Modifier.size(100.px, 100.px).padding(10.px).then(scrollModifier(horizontal = false))),
         ).also { it.children.add(BoxNode(modifiers = listOf(Modifier.size(60.px, 300.px)))) }
         val root = BoxNode(measurePolicy = UiMeasurePolicies.Column).also { it.children.add(viewport) }
@@ -137,7 +137,7 @@ class ScrollbarSynthesisTest {
     fun `scrollbar stays at the outer edge when the container has padding`() {
         val viewport = BoxNode(
             id = "padded-viewport",
-            measurePolicy = UiMeasurePolicies.box(),
+            measurePolicy = UiMeasurePolicies.Box,
             modifiers = listOf(
                 Modifier.size(100.px, 100.px).padding(10.px).then(scrollModifier(horizontal = false)),
             ),
@@ -165,7 +165,7 @@ class ScrollbarSynthesisTest {
             )
             val viewport = BoxNode(
                 id = "viewport",
-                measurePolicy = UiMeasurePolicies.box(),
+                measurePolicy = UiMeasurePolicies.Box,
                 modifiers = listOf(Modifier.size(100.px, 22.px).then(scrollModifier(vertical = false))),
             ).also { it.children.add(child) }
             val root = BoxNode(measurePolicy = UiMeasurePolicies.Column).also { it.children.add(viewport) }
@@ -192,7 +192,7 @@ class ScrollbarSynthesisTest {
     @Test
     fun `identity of a synthesized scrollbar is stable across recomputes`() {
         val viewport = BoxNode(
-            id = "v", measurePolicy = UiMeasurePolicies.box(),
+            id = "v", measurePolicy = UiMeasurePolicies.Box,
             modifiers = listOf(Modifier.size(100.px, 100.px).then(scrollModifier(horizontal = false))),
         )
         viewport.children.add(BoxNode(modifiers = listOf(Modifier.size(80.px, 300.px))))

@@ -2,17 +2,30 @@ package ru.hollowhorizon.hollowengine.client.shadergraph
 
 import kotlinx.serialization.Serializable
 
+/** Unpatched graph templates use GLSL 1.50. Imported programs may mix stage versions. */
+data class ShaderGlslVersions(val vertex: Int = DEFAULT, val fragment: Int = DEFAULT) {
+    companion object {
+        const val DEFAULT = 150
+
+        fun textureFunction(version: Int): String = if (version < 130) "texture2D" else "texture"
+    }
+}
+
 /** A value that flows along a link of a shader graph. */
 @Serializable
 enum class ShaderType(val glsl: String, val width: Int) {
     FLOAT("float", 1), VEC2("vec2", 2), VEC3("vec3", 3), VEC4("vec4", 4),
 
     /** A texture to sample; it only ever connects to another texture pin. */
-    TEXTURE("sampler2D", 0);
+    TEXTURE("sampler2D", 0), COLOR("vec4", 4), BUNDLE("bundle", 0), BSDF("bsdf", 0), VOLUME("volume", 0);
 
     val isVector: Boolean get() = width > 0
+    val isValue: Boolean get() = isVector || this == TEXTURE
+    val isShading: Boolean get() = this == BSDF || this == VOLUME
 
     companion object {
+        val propertyTypes = entries.filter { it.isValue }
+
         fun ofWidth(width: Int): ShaderType = when (width) {
             1 -> FLOAT
             2 -> VEC2
@@ -28,14 +41,11 @@ enum class ShaderType(val glsl: String, val width: Int) {
  * [PASS], which keeps whatever it is given, a texture too, for a node that only carries a link along.
  */
 enum class ShaderPinType(val fixed: ShaderType?) {
-    FLOAT(ShaderType.FLOAT), VEC2(ShaderType.VEC2), VEC3(ShaderType.VEC3), VEC4(ShaderType.VEC4), TEXTURE(ShaderType.TEXTURE), DYNAMIC(
-        null
-    ),
+    FLOAT(ShaderType.FLOAT), VEC2(ShaderType.VEC2), VEC3(ShaderType.VEC3), VEC4(ShaderType.VEC4), TEXTURE(ShaderType.TEXTURE),
+    COLOR(ShaderType.COLOR), BUNDLE(ShaderType.BUNDLE), BSDF(ShaderType.BSDF), VOLUME(ShaderType.VOLUME),
+    DYNAMIC(null),
     ANY(null),
     PASS(null);
-
-    /** Whether the pin takes the type of what is linked into it, rather than the node's or its own. */
-    val keepsLinkedType: Boolean get() = this == ANY || this == PASS
 
     /** Whether a value of [type] can be linked into a pin of this type. */
     fun accepts(type: ShaderType): Boolean = when {
@@ -55,14 +65,14 @@ enum class ShaderPinType(val fixed: ShaderType?) {
  * or from a texture.
  */
 fun coerce(expression: String, from: ShaderType, to: ShaderType): String? {
-    if (from == to) return expression
+    if (from == to || from.isVector && from.width == to.width) return expression
     if (!from.isVector || !to.isVector) return null
     return when {
         from == ShaderType.FLOAT -> "${to.glsl}($expression)"
         to == ShaderType.FLOAT -> "($expression).x"
         to.width < from.width -> "($expression).${"xyzw".take(to.width)}"
-        to == ShaderType.VEC4 && from == ShaderType.VEC3 -> "vec4($expression, 1.0)"
-        to == ShaderType.VEC4 -> "vec4($expression, 0.0, 1.0)"
+        to.width == 4 && from == ShaderType.VEC3 -> "vec4($expression, 1.0)"
+        to.width == 4 -> "vec4($expression, 0.0, 1.0)"
         else -> "vec3($expression, 0.0)"
     }
 }
@@ -108,7 +118,7 @@ enum class ShaderInput(
     /** The particle color, tint and light already multiplied in. */
     COLOR("sg_color", ShaderType.VEC4, expressionName = "color"),
 
-    /** Seconds; in game they run on as long as the game does, in the editor from when it opened. */
+    /** Seconds on the clock supplied by the UI, animation clip, or rendering view. */
     TIME("sg_time", ShaderType.FLOAT, expressionName = "time"),
 
     /** Where the point is, relative to the camera, in blocks. */
@@ -126,6 +136,15 @@ enum class ShaderInput(
 
     /** From the point toward the eye, unit length. */
     VIEW_DIRECTION("sg_view_direction", ShaderType.VEC3, expressionName = "view"),
+
+    GENERATED("sg_generated", ShaderType.VEC3, fragmentOnly = true),
+    /** Sample footprint in the same normalized local space as GENERATED. */
+    GENERATED_STEP("sg_generated_step", ShaderType.VEC3, fragmentOnly = true),
+    WORLD_POSITION("sg_world_position", ShaderType.VEC3, fragmentOnly = true),
+    BOUNDARY_DISTANCE("sg_boundary", ShaderType.FLOAT, fragmentOnly = true),
+    SURFACE_DISTANCE("sg_surfaceDistance", ShaderType.FLOAT, fragmentOnly = true),
+    AGE("sg_age", ShaderType.FLOAT, fragmentOnly = true),
+    ALONG("sg_along", ShaderType.FLOAT, fragmentOnly = true),
 
     /** Where on the screen the fragment is, 0 to 1. */
     SCREEN_UV("sg_screen_uv", ShaderType.VEC2, fragmentOnly = true),
@@ -152,9 +171,27 @@ enum class ShaderInput(
      * A function of a point in the space of [POSITION]: where it lands on the screen, 0 to 1, and how
      * far ahead of the eye it is, negative behind it.
      */
-    SCREEN_PROJECTION("sg_project", ShaderType.VEC3);
+    SCREEN_PROJECTION("sg_project", ShaderType.VEC3),
+
+    BASE_COLOR("sg_baseColor", ShaderType.VEC3, fragmentOnly = true),
+    BASE_ALPHA("sg_baseAlpha", ShaderType.FLOAT, fragmentOnly = true),
+    BASE_ROUGHNESS("sg_baseRoughness", ShaderType.FLOAT, fragmentOnly = true),
+    BASE_METALLIC("sg_baseMetallic", ShaderType.FLOAT, fragmentOnly = true),
+    BASE_OCCLUSION("sg_baseOcclusion", ShaderType.FLOAT, fragmentOnly = true),
+    BASE_NORMAL("sg_baseNormal", ShaderType.VEC3, fragmentOnly = true),
+    BASE_EMISSION("sg_baseEmission", ShaderType.VEC3, fragmentOnly = true),
+    BASE_CUTOFF("sg_baseCutoff", ShaderType.FLOAT, fragmentOnly = true),
+    SOURCE("sg_source", ShaderType.VEC4, fragmentOnly = true),
+    SOURCE_RGB("sg_source(sg_uv).rgb", ShaderType.VEC3, fragmentOnly = true),
+    SOURCE_ALPHA("sg_source(sg_uv).a", ShaderType.FLOAT, fragmentOnly = true),
+    LOGICAL_SIZE("LogicalSize", ShaderType.VEC2),
+    RESOLUTION("SourceSize", ShaderType.VEC2),
+    TEXEL_SIZE("(1.0 / SourceSize)", ShaderType.VEC2),
+    PIXEL_SCALE("(SourceSize / LogicalSize)", ShaderType.VEC2);
 
     companion object {
+        val volumeOnly = setOf(GENERATED, GENERATED_STEP, WORLD_POSITION, BOUNDARY_DISTANCE, SURFACE_DISTANCE, AGE, ALONG)
+        val postInputs = setOf(SOURCE, SOURCE_RGB, SOURCE_ALPHA, LOGICAL_SIZE, RESOLUTION, TEXEL_SIZE, PIXEL_SCALE)
         fun forExpression(name: String): ShaderInput? = entries.firstOrNull { it.expressionName == name }
     }
 }

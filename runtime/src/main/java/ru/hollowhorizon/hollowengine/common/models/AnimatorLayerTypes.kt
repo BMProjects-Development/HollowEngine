@@ -51,22 +51,6 @@ object AnimatorLayerTypes {
                 createDefault = { AnimationControllerLayerSpec() },
             )
         )
-        register(
-            AnimatorLayerType(
-                id = "hollowengine:animator/procedural",
-                specClass = ProceduralLayerSpec::class,
-                serializer = ProceduralLayerSpec.serializer(),
-                titleKey = "hollowengine.gui.animator_editor.kind_procedural",
-            )
-        )
-        register(
-            AnimatorLayerType(
-                id = "hollowengine:animator/montage",
-                specClass = MontageLayerSpec::class,
-                serializer = MontageLayerSpec.serializer(),
-                titleKey = "hollowengine.gui.animator_editor.kind_montage",
-            )
-        )
     }
 
     fun register(type: AnimatorLayerType<*>): ExtensionHandle = point.register(type.key, type)

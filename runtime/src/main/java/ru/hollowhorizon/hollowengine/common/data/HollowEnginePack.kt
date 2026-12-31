@@ -14,17 +14,20 @@ import ru.hollowhorizon.hollowengine.common.events.registry.RegisterResourcePack
 import ru.hollowhorizon.hollowengine.common.files.DirectoryManager
 import ru.hollowhorizon.hollowengine.common.utils.literal
 import java.io.InputStream
+import java.nio.file.Files
 import java.util.*
+
+internal const val HOLLOW_ENGINE_FOLDER_PACK_ID = "HollowEngine Folder Resources"
 
 object HollowEnginePack : PathPackResources(
     PackLocationInfo(
-        "HollowEngine Folder Resources", "HollowEngine Folder Resources".literal, PackSource.BUILT_IN,
+        HOLLOW_ENGINE_FOLDER_PACK_ID, HOLLOW_ENGINE_FOLDER_PACK_ID.literal, PackSource.BUILT_IN,
         Optional.empty()
     ), DirectoryManager.HOLLOW_ENGINE
 ) {
     private val packMetadata: String = JsonObject().apply {
         add("pack", JsonObject().apply {
-            addProperty("description", "HollowEngine Folder Resources")
+            addProperty("description", HOLLOW_ENGINE_FOLDER_PACK_ID)
             addProperty("pack_format", SharedConstants.getCurrentVersion().getPackVersion(PackType.CLIENT_RESOURCES))
             // in new version pack_format not supported
             /*
@@ -34,6 +37,12 @@ object HollowEnginePack : PathPackResources(
             */
         })
     }.toString()
+
+    override fun getResource(type: PackType, location: ResourceLocation): IoSupplier<InputStream>? {
+        val resource = super.getResource(type, location) ?: return null
+        val path = DirectoryManager.HOLLOW_ENGINE.resolve(type.directory).resolve(location.namespace).resolve(location.path)
+        return resource.takeIf { Files.isRegularFile(path) }
+    }
 
     override fun getRootResource(vararg strings: String): IoSupplier<InputStream>? {
         return when (strings[0]) {

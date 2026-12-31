@@ -1,108 +1,57 @@
-
-import kotlinx.serialization.Serializable
+import net.minecraft.nbt.CompoundTag
 import net.minecraft.resources.ResourceLocation
 import net.minecraft.world.phys.Vec3
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Test
-import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDescriptor
-import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDescriptorRegistry
-import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentPersistencePolicy
+import org.junit.jupiter.api.assertThrows
+import ru.hollowhorizon.hollowengine.api.LooseOnDeath
+import ru.hollowhorizon.hollowengine.api.SchemaType
+import ru.hollowhorizon.hollowengine.common.attachments.components.*
 import ru.hollowhorizon.hollowengine.common.attachments.components.ai.*
-import ru.hollowhorizon.hollowengine.common.attachments.snapshot.EntitySerialization
-import ru.hollowhorizon.hollowengine.common.attachments.snapshot.EntitySnapshot
+import ru.hollowhorizon.hollowengine.common.models.*
+import ru.hollowhorizon.hollowengine.common.scene.*
 import ru.hollowhorizon.hollowengine.common.utils.rl
 import java.util.*
+import kotlin.reflect.KClass
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 class EntitySerializationTests {
     private val basicId = "test:basic_component".rl
     private val looseId = "test:loose_component".rl
+    private val repeatableId = "test:repeatable_component".rl
+    private val scopeSceneId = "test:scope_scene_only".rl
+    private val hostCapId = "test:host_capability_only".rl
     private val lookAtId = "hollowengine:look_at_target".rl
     private val patrolId = "hollowengine:patrol_path".rl
+    private val noAiId = "hollowengine:no_ai".rl
+    private val meshId = "hollowengine:mesh".rl
+    private val extrusionId = MeshExtrusionSpec.TYPE_ID.rl
     private val registeredForTest = mutableSetOf<ResourceLocation>()
 
     @AfterEach
     fun cleanup() {
-        ComponentDescriptorRegistry.unregisterDescriptor(basicId)
-        ComponentDescriptorRegistry.unregisterDescriptor(looseId)
-        registeredForTest.forEach(ComponentDescriptorRegistry::unregisterDescriptor)
+        ComponentRegistry.unregister(basicId)
+        ComponentRegistry.unregister(looseId)
+        ComponentRegistry.unregister(repeatableId)
+        ComponentRegistry.unregister(scopeSceneId)
+        ComponentRegistry.unregister(hostCapId)
+        registeredForTest.forEach(ComponentRegistry::unregister)
         registeredForTest.clear()
     }
 
     @Test
-    fun `snapshot roundtrip preserves components across yaml and nbt`() {
-        registerDescriptors()
-        val snapshot = EntitySnapshot(
-            components = listOf(BasicComponent("hello"), LooseComponent("temp")),
-        )
-
-        val yamlDecoded = EntitySerialization.deserializeFromYaml(EntitySerialization.serializeToYaml(snapshot))
-        val nbtDecoded = EntitySerialization.deserializeFromNbt(EntitySerialization.serializeToNbt(snapshot))
-
-        assertEquals(snapshot, yamlDecoded)
-        assertEquals(snapshot, nbtDecoded)
-    }
-
-    @Test
-    fun `drop loose on death removes only marked components`() {
-        registerDescriptors()
-        val snapshot = EntitySnapshot(
-            components = listOf(BasicComponent("keep"), LooseComponent("drop")),
-        )
-
-        val filtered = snapshot.dropLooseOnDeathComponents()
-
-        assertEquals(listOf(BasicComponent("keep")), filtered.components)
-    }
-
-    @Test
-    fun `safe yaml deserialize returns null for unknown component`() {
-        registerDescriptors()
-        val yaml = """
-            components:
-              - type: test:missing_component
-                value: nope
-        """.trimIndent()
-
-        assertNull(EntitySerialization.tryDeserializeFromYaml(yaml, "test unknown component"))
-    }
-
-    @Test
-    fun `a component the game no longer knows is skipped`() {
-        registerDescriptors()
-        val saved = EntitySerialization.serializeToNbt(
-            EntitySnapshot(components = listOf(LooseComponent("removed from the engine"), BasicComponent("keep"))),
-        )
-        ComponentDescriptorRegistry.unregisterDescriptor(looseId)
-
-        val decoded = EntitySerialization.deserializeFromNbt(saved)
-
-        assertEquals(listOf(BasicComponent("keep")), decoded.components)
-    }
-
-    @Test
-    fun `a component the client does not know is skipped`() {
-        registerDescriptors()
-        val sent = EntitySerialization.serializeToByteBuf(
-            EntitySnapshot(components = listOf(LooseComponent("server only"), BasicComponent("keep"))),
-        )
-        ComponentDescriptorRegistry.unregisterDescriptor(looseId)
-
-        val received = EntitySerialization.deserializeFromByteBuf(sent)
-
-        assertEquals(listOf(BasicComponent("keep")), received.components)
-    }
-
-    @Test
-    fun `ai components roundtrip preserves patrol paths and entity references`() {
-        registerAiDescriptorsIfNeeded()
-        assertNotNull(ComponentDescriptorRegistry.descriptorOrNull(lookAtId))
-        assertNotNull(ComponentDescriptorRegistry.descriptorOrNull(patrolId))
-
-        val snapshot = EntitySnapshot(
-            components = listOf(
+    fun `scene roundtrip preserves components, AI components, and strips loose on death recursively`() {
+        registerTestDescriptors()
+        ensureAiDescriptors()
+        val tag = Scene(SceneContext.CLIENT_DATA).use { scene ->
+            val root = scene.create("root")
+            root.attach(BasicComponent("keep"))
+            root.attach(LooseComponent("drop_root"))
+            scene.attach(
                 LookAtTargetComponent(
                     enabled = true,
                     targetMode = LookTargetMode.ENTITY,
@@ -113,7 +62,9 @@ class EntitySerializationTests {
                     targetPosition = Vec3(1.0, 2.0, 3.0),
                     yawSpeed = 25f,
                     pitchSpeed = 15f,
-                ),
+                )
+            )
+            scene.attach(
                 PatrolPathComponent(
                     enabled = true,
                     points = listOf(
@@ -125,76 +76,157 @@ class EntitySerializationTests {
                     arrivalRadius = 1.0f,
                 )
             )
-        )
-
-        val yamlDecoded = EntitySerialization.deserializeFromYaml(EntitySerialization.serializeToYaml(snapshot))
-        val nbtDecoded = EntitySerialization.deserializeFromNbt(EntitySerialization.serializeToNbt(snapshot))
-
-        val yamlLook = yamlDecoded.components.filterIsInstance<LookAtTargetComponent>().single()
-        val yamlPatrol = yamlDecoded.components.filterIsInstance<PatrolPathComponent>().single()
-        val nbtLook = nbtDecoded.components.filterIsInstance<LookAtTargetComponent>().single()
-        val nbtPatrol = nbtDecoded.components.filterIsInstance<PatrolPathComponent>().single()
-
-        assertEquals(LookTargetMode.ENTITY, yamlLook.targetMode)
-        assertEquals(UUID.fromString("123e4567-e89b-12d3-a456-426614174000"), yamlLook.targetEntity.uuid)
-        assertEquals("minecraft:overworld".rl, yamlLook.targetEntity.level)
-        assertEquals(2, yamlPatrol.points.size)
-        assertEquals(1.0, yamlPatrol.points.first().position.x)
-        assertEquals(64.0, yamlPatrol.points.first().position.y)
-        assertEquals(4.0, yamlPatrol.points.last().position.z)
-        assertEquals(false, yamlPatrol.points.last().lookAtNextPoint)
-
-        assertEquals(LookTargetMode.ENTITY, nbtLook.targetMode)
-        assertEquals(UUID.fromString("123e4567-e89b-12d3-a456-426614174000"), nbtLook.targetEntity.uuid)
-        assertEquals("minecraft:overworld".rl, nbtLook.targetEntity.level)
-        assertEquals(2, nbtPatrol.points.size)
-        assertEquals(10, nbtPatrol.points.first().waitTicks)
-        assertEquals(1.25f, nbtPatrol.speed)
-        assertEquals(1.0f, nbtPatrol.arrivalRadius)
-    }
-
-    private fun registerDescriptors() {
-        if (ComponentDescriptorRegistry.descriptorOrNull(basicId) == null) {
-            ComponentDescriptorRegistry.register(
-                ComponentDescriptor(
-                    id = basicId,
-                    value = BasicComponent::class,
-                    serializer = BasicComponent.serializer(),
-                )
-            )
+            val child = root.create("child")
+            child.attach(BasicComponent("keep_child"))
+            child.attach(LooseComponent("drop_child"))
+            ScenePrefab.branch(root, ComponentProjection.TRANSFER, includeScene = true)
         }
-        if (ComponentDescriptorRegistry.descriptorOrNull(looseId) == null) {
-            ComponentDescriptorRegistry.register(
-                ComponentDescriptor(
-                    id = looseId,
-                    value = LooseComponent::class,
-                    serializer = LooseComponent.serializer(),
-                    persistencePolicy = ComponentPersistencePolicy.LOOSE_ON_DEATH,
-                )
-            )
+
+        Scene(SceneContext.CLIENT_DATA).use { scene ->
+            val root = scene.create("root")
+            PrefabOverrides.replace(root, tag, includeScene = true)
+
+            assertEquals("keep", root.componentOfType<BasicComponent>()?.value)
+            assertEquals("drop_root", root.componentOfType<LooseComponent>()?.value)
+            assertNull(root.componentOfType<LookAtTargetComponent>())
+            assertNull(root.componentOfType<PatrolPathComponent>())
+            val look = scene.componentOfType<LookAtTargetComponent>()
+            val patrol = scene.componentOfType<PatrolPathComponent>()
+            assertNotNull(look)
+            assertNotNull(patrol)
+            assertEquals(LookTargetMode.ENTITY, look.targetMode)
+            assertEquals(UUID.fromString("123e4567-e89b-12d3-a456-426614174000"), look.targetEntity.uuid)
+            assertEquals(10, patrol.points.first().waitTicks)
+            assertEquals(1.25f, patrol.speed)
+
+            root.stripLooseOnDeath()
+
+            assertNull(root.componentOfType<LooseComponent>())
+            assertNotNull(root.componentOfType<BasicComponent>())
+            val child = root.children.single()
+            assertNull(child.componentOfType<LooseComponent>())
+            assertEquals("keep_child", child.componentOfType<BasicComponent>()?.value)
         }
     }
 
-    private fun registerAiDescriptorsIfNeeded() {
-        ensureRegistered(lookAtId, LookAtTargetComponent::class, LookAtTargetComponent.serializer())
-        ensureRegistered(patrolId, PatrolPathComponent::class, PatrolPathComponent.serializer())
+    @Test
+    fun `component rules enforce owner and dependency checks while loading unordered data`() {
+        registerTestDescriptors()
+        ensureRegistered(noAiId, NoAi::class)
+        ensureRegistered(meshId, Mesh::class)
+        if (ComponentRegistry.ofOrNull(MeshExtrusionSpec::class) == null) {
+            ComponentRegistry.registerAnnotated(MeshExtrusionSpec::class.java)
+            registeredForTest += extrusionId
+        }
+
+        val basicType = ComponentRegistry.ofOrNull(basicId)!!
+        val repeatableType = ComponentRegistry.ofOrNull(repeatableId)!!
+        val extrusionType = ComponentRegistry.ofOrNull(MeshExtrusionSpec::class)!!
+        val noAiType = ComponentRegistry.ofOrNull(noAiId)!!
+
+        Scene(SceneContext.CLIENT_DATA).use { scene ->
+            val root = scene.create("root")
+            val child = root.create("child")
+
+            // @RequiresExtension(Scene::class)
+            assertFalse(root.accepts(SceneOnlyComponent("nope")))
+            assertTrue(scene.accepts(SceneOnlyComponent("ok")))
+
+            assertTrue(scene.accepts(NoAi()))
+            assertTrue(scene.canOfferInEditor(noAiType))
+            assertFalse(root.accepts(NoAi()))
+            assertFalse(root.canOfferInEditor(noAiType))
+            assertFalse(child.accepts(NoAi()))
+            assertFalse(child.canOfferInEditor(noAiType))
+
+            // Unique by default
+            val id = root.setUniqueComponent(BasicComponent("first"))
+            assertFalse(root.canOfferInEditor(basicType))
+            assertThrows<IllegalArgumentException> { root.attach(BasicComponent("second")) }
+            assertEquals(id, root.setUniqueComponent(BasicComponent("updated")))
+            assertEquals("updated", root.componentOfType<BasicComponent>()?.value)
+
+            // @AllowMultiple
+            root.attach(RepeatableComponent("one"))
+            root.attach(RepeatableComponent("two"))
+            assertEquals(2, root.componentsOfType<RepeatableComponent>().size)
+            assertTrue(root.canOfferInEditor(repeatableType))
+
+            // Offline SceneContext does not enforce external capabilities (@RequiresExtension(CustomHostCapability::class))
+            assertTrue(root.accepts(HostCapabilityComponent("offline")))
+
+            assertFalse(child.canOfferInEditor(extrusionType))
+            assertThrows<IllegalArgumentException> { child.attach(MeshExtrusionSpec()) }
+            val mesh = child.attach(Mesh())
+            assertTrue(child.canOfferInEditor(extrusionType))
+            val extrusion = child.attach(MeshExtrusionSpec())
+            assertFalse(child.detach(mesh))
+            assertTrue(child.detach(extrusion))
+            assertTrue(child.detach(mesh))
+
+            val extrusionFirstId = UUID.fromString("00000000-0000-0000-0000-000000000001")
+            val meshSecondId = UUID.fromString("ffffffff-ffff-ffff-ffff-ffffffffffff")
+            val unorderedNbt = CompoundTag().apply {
+                put(extrusionFirstId.toString(), SceneComponentData.encode(MeshExtrusionSpec(), enabled = true)!!)
+                put(meshSecondId.toString(), SceneComponentData.encode(Mesh(), enabled = true)!!)
+            }
+            val loadedNode = root.create("loaded")
+            SceneComponentData.apply(loadedNode, unorderedNbt, syncOnly = false)
+            assertNotNull(loadedNode.componentOfType<MeshExtrusionSpec>())
+            assertNotNull(loadedNode.componentOfType<Mesh>())
+        }
+
+        Scene(SceneContext.SERVER_ENFORCED).use { scene ->
+            assertFalse(scene.create("root").accepts(HostCapabilityComponent("missing")))
+        }
+
+        Scene(SceneContext.SERVER_ENFORCED).use { scene ->
+            scene.setExtension(CustomHostCapability)
+            assertTrue(scene.create("root").accepts(HostCapabilityComponent("present")))
+        }
     }
 
-    private fun <T : Any> ensureRegistered(id: ResourceLocation, type: kotlin.reflect.KClass<T>, serializer: kotlinx.serialization.KSerializer<T>) {
-        if (ComponentDescriptorRegistry.descriptorOrNull(id) != null) return
-        ComponentDescriptorRegistry.register(
-            ComponentDescriptor(
-                id = id,
-                value = type,
-                serializer = serializer,
-            )
-        )
+    private fun registerTestDescriptors() {
+        ensureRegistered(basicId, BasicComponent::class)
+        ensureRegistered(looseId, LooseComponent::class, looseOnDeath = true)
+        ensureRegistered(repeatableId, RepeatableComponent::class)
+        ensureRegistered(scopeSceneId, SceneOnlyComponent::class)
+        ensureRegistered(hostCapId, HostCapabilityComponent::class)
+    }
+
+    private fun ensureAiDescriptors() {
+        ensureRegistered(lookAtId, LookAtTargetComponent::class)
+        ensureRegistered(patrolId, PatrolPathComponent::class)
+    }
+
+    private fun <T : Component> ensureRegistered(
+        id: ResourceLocation,
+        type: KClass<T>,
+        looseOnDeath: Boolean = false,
+    ) {
+        if (ComponentRegistry.ofOrNull(id) != null) return
+        ComponentRegistry.register(id, type, looseOnDeath = looseOnDeath)
         registeredForTest += id
     }
 }
 
-@Serializable
-private data class BasicComponent(val value: String)
+@SchemaType
+private class BasicComponent(var value: String = "") : Component()
 
-@Serializable
-private data class LooseComponent(val value: String)
+@LooseOnDeath
+@SchemaType
+private class LooseComponent(var value: String = "") : Component()
+
+@AllowMultiple
+@SchemaType
+private class RepeatableComponent(var value: String = "") : Component()
+
+@RequiresExtension(Scene::class)
+@SchemaType
+private class SceneOnlyComponent(var value: String = "") : Component()
+
+private object CustomHostCapability
+
+@RequiresExtension(CustomHostCapability::class)
+@SchemaType
+private class HostCapabilityComponent(var value: String = "") : Component()

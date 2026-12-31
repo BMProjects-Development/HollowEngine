@@ -28,7 +28,6 @@ import ru.hollowhorizon.hollowengine.common.ide.session.highlight.highlightCode
 import ru.hollowhorizon.hollowengine.common.ide.session.highlight.occurrencesCode
 import ru.hollowhorizon.hollowengine.common.ide.session.insight.findHoverInfo
 import ru.hollowhorizon.hollowengine.common.ide.session.insight.findSignatureHelp
-import ru.hollowhorizon.hollowengine.common.ide.session.modules.KaKotlinSourceModule
 import ru.hollowhorizon.hollowengine.common.ide.session.modules.KaRekotLibraryModule
 import ru.hollowhorizon.hollowengine.common.ide.session.modules.KaScriptModule
 import ru.hollowhorizon.hollowengine.common.ide.session.rename.SymbolRename
@@ -38,7 +37,7 @@ import ru.hollowhorizon.hollowengine.common.ide.session.symbols.searchSymbols
 import ru.hollowhorizon.hollowengine.common.ide.session.symbols.symbolSource
 import ru.hollowhorizon.hollowengine.common.scripting.compiling.sharedScriptImportError
 import ru.hollowhorizon.hollowengine.common.scripting.ide.*
-import ru.hollowhorizon.hollowengine.common.scripting.source.SandboxScriptSource
+import ru.hollowhorizon.hollowengine.common.scripting.source.ProjectScriptSource
 import ru.hollowhorizon.hollowengine.common.scripting.source.ScriptRegistry
 import java.io.File
 import java.io.IOException
@@ -90,8 +89,6 @@ class ScriptingAnalyzerImpl internal constructor(
     private val importDiagnostics = IdentityHashMap<KtFile, List<Diagnostic>>()
     private val translatedSources = IdentityHashMap<KtFile, String>()
     private val librarySources = LinkedHashSet<KtFile>()
-    private val sourceDependencies by lazy { libraries + builtins.kaModule }
-    private val classpath by lazy { libraries.filterNot { it.isSdk } }
 
     private fun getOrCreateFile(name: String, original: String): KtFile {
         val text = original.withUnixLineSeparators()
@@ -140,9 +137,7 @@ class ScriptingAnalyzerImpl internal constructor(
                 librarySources += file
                 updateLibrarySourcesModule()
             } else {
-                projectStructureProvider.setModule(
-                    file, KaKotlinSourceModule(project, listOf(file), sourceDependencies, classpath)
-                )
+                projectStructureProvider.setSourceModule(listOf(file))
             }
             return file
         }
@@ -168,9 +163,7 @@ class ScriptingAnalyzerImpl internal constructor(
      * declarations of the others even where the classpath has no binary for them.
      */
     private fun updateLibrarySourcesModule() {
-        if (librarySources.isEmpty()) return
-        val module = KaKotlinSourceModule(project, librarySources.toList(), sourceDependencies, classpath)
-        librarySources.forEach { projectStructureProvider.setModule(it, module) }
+        projectStructureProvider.setSourceModule(librarySources.toList())
     }
 
     /**
@@ -410,11 +403,13 @@ class ScriptingAnalyzerImpl internal constructor(
     }
 
     /** The scripts of the project, by the path the editor opens them with. */
-    private fun projectScripts(): List<Pair<String, File>> =
-        ScriptRegistry.listIn(ScriptRegistry.sandboxNamespace, ".kts").mapNotNull { id ->
+    private fun projectScripts(): List<Pair<String, File>> {
+        val namespace = ScriptRegistry.projectNamespace ?: return emptyList()
+        return ScriptRegistry.listIn(namespace, ".kts").mapNotNull { id ->
             ScriptRegistry.artifacts(id)?.sourceFile?.absoluteFile?.normalize()
                 ?.let { AnalysisScriptSources.editorPathOf(it) to it }
         }
+    }
 
     override fun signatureHelp(name: String, text: String, offset: Int): SignatureHelp? = synchronized(lock) {
         findSignatureHelp(getOrCreateFile(name, text), offset)
@@ -443,8 +438,8 @@ class ScriptingAnalyzerImpl internal constructor(
     }
 
     private companion object {
-        /** An empty sandbox script, so name lookups see the classpath the project's own scripts compile against. */
-        val SymbolLookupScript = "${SandboxScriptSource.SCRIPTS_DIRECTORY}/.symbol-lookup.kts"
+        /** An empty project script, so name lookups see the classpath the project's own scripts compile against. */
+        val SymbolLookupScript = "${ProjectScriptSource.SCRIPTS_DIRECTORY}/.symbol-lookup.kts"
     }
 }
 

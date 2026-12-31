@@ -1,21 +1,42 @@
 package ru.hollowhorizon.hollowengine.client.models.gltf
 
-import com.mojang.blaze3d.platform.NativeImage
-import com.mojang.blaze3d.systems.RenderSystem
+import ru.hollowhorizon.hollowengine.common.textures.TextureSource
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.Transient
-import net.minecraft.client.Minecraft
-import net.minecraft.client.renderer.texture.DynamicTexture
 import net.minecraft.resources.ResourceLocation
-import ru.hollowhorizon.hollowengine.client.utils.stream
+import ru.hollowhorizon.hollowengine.common.events.LogicalSide
 import ru.hollowhorizon.hollowengine.common.utils.math.Vec2f
 import ru.hollowhorizon.hollowengine.common.utils.rl
-import java.io.ByteArrayInputStream
-import java.io.InputStream
-import java.util.*
 import kotlin.math.cos
 import kotlin.math.sin
+
+private const val IMAGE_PREFIX = "/unnamed_texture_"
+
+/** Qualify old prefab references only against their own imported channel, never a global alias. */
+internal inline fun Map<String, TextureSource>.resolveEmbeddedTextures(imported: (String) -> TextureSource?): Map<String, TextureSource> {
+    var changed: MutableMap<String, TextureSource>? = null
+    for ((key, binding) in this) {
+        val reference = (binding as? TextureSource.Asset)?.location ?: continue
+        val index = reference.lastIndexOf(IMAGE_PREFIX)
+        if (index < 0) continue
+        val source = (imported(key) as? TextureSource.Asset)?.location ?: continue
+        if (source == reference) continue
+        val model = source.substringBeforeLast(IMAGE_PREFIX, "")
+        val path = model.removeSuffix(".gz")
+        if (!path.endsWith(".glb") && !path.endsWith(".gltf")) continue
+        val folder = reference.substring(0, index)
+        if (folder.substringBefore(':') != path.substringBefore(':')) continue
+        val modelPath = path.substringAfter(':')
+        val directory = folder.substringAfter(':')
+        if (directory != modelPath.substringBeforeLast('.') && directory != modelPath.substringBefore('.')) continue
+        val image = reference.substring(index + IMAGE_PREFIX.length).toIntOrNull() ?: continue
+        if (image < 0) continue
+        if (changed == null) changed = toMutableMap()
+        changed[key] = TextureSource.Asset("$model$IMAGE_PREFIX$image")
+    }
+    return changed ?: this
+}
 
 @Serializable
 data class GltfTexture(
@@ -29,58 +50,11 @@ data class GltfTexture(
     @Transient
     var samplerRef: GltfSampler? = null
 
-    @Transient
-    private lateinit var createdTex: DynamicTexture
-    @Transient
-    private var isRegistered = false
-
-    fun makeTexture(location: ResourceLocation): ResourceLocation {
+    private fun textureId(location: ResourceLocation): ResourceLocation {
         val uri = imageRef.uri
-        val name = if (uri != null && !uri.startsWith("data:", true)) {
-            uri
-        } else {
-            val folderPath = location.path.substringBefore(".")
-            "${location.namespace}:$folderPath/unnamed_texture_$source"
-        }
-
-        if (!this::createdTex.isInitialized) {
-            if (uri != null && imageRef.bufferViewRef == null) {
-                fun retrieveFile(path: String): InputStream {
-                    if (path.startsWith("data:application/octet-stream;base64,")) {
-                        return Base64.getDecoder().wrap(path.substring(37).byteInputStream())
-                    }
-                    if (path.startsWith("data:image/png;base64,")) {
-                        return Base64.getDecoder().wrap(path.substring(22).byteInputStream())
-                    }
-
-                    return path.rl.stream
-                }
-
-                createdTex = DynamicTexture(NativeImage.read(retrieveFile(uri)))
-            } else {
-                createdTex = DynamicTexture(
-                    NativeImage.read(
-                        ByteArrayInputStream(
-                            imageRef.bufferViewRef!!.getData().toArray()
-                        )
-                    )
-                )
-            }
-        }
-
-        val textureId = name.lowercase().rl
-        if (!isRegistered) {
-            isRegistered = true
-            if (RenderSystem.isOnRenderThreadOrInit()) {
-                Minecraft.getInstance().textureManager.register(textureId, createdTex)
-            } else {
-                RenderSystem.recordRenderCall {
-                    Minecraft.getInstance().textureManager.register(textureId, createdTex)
-                }
-            }
-        }
-
-        return textureId
+        if (uri != null && !uri.startsWith("data:", true)) return uri.lowercase().rl
+        // The entire model ID identifies the embedded image, including format and compression.
+        return location.withPath("${location.path}$IMAGE_PREFIX$source")
     }
 
     @Serializable
@@ -96,8 +70,11 @@ data class GltfTexture(
 
         val transform: TextureTransform? get() = extensions?.textureTransform?.takeUnless { it.isIdentity }
 
-        fun getTexture(gltfFile: GltfFile, location: ResourceLocation): ResourceLocation {
-            return gltfFile.textures[index].makeTexture(location)
+        fun getTexture(gltfFile: GltfFile, location: ResourceLocation, side: LogicalSide): ResourceLocation {
+            val texture = gltfFile.textures[index]
+            val id = texture.textureId(location)
+            if (side == LogicalSide.CLIENT) texture.imageRef.register(id)
+            return id
         }
     }
 

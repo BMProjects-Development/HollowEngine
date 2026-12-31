@@ -1,7 +1,8 @@
 package ru.hollowhorizon.hollowengine.addons.narrative.story
 
 import ru.hollowhorizon.hollowengine.addons.narrative.graph.*
-import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDescriptorRegistry
+import ru.hollowhorizon.hollowengine.common.scene.Component
+import ru.hollowhorizon.hollowengine.common.scene.ComponentRegistry
 import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorHidden
 import ru.hollowhorizon.hollowengine.common.scripting.deobf.mappings.Mappings
 import ru.hollowhorizon.hollowengine.common.utils.nbt.TagModuleRevision
@@ -162,9 +163,12 @@ object TypeOperators {
         listOf(own) + fieldOutputs(nested, "$name.", read, empty || field.type.isMarkedNullable, seen + nested)
     }
 
+    private fun KClass<*>.isStructured(): Boolean =
+        isData || Component::class.java.isAssignableFrom(java)
+
     private fun sectionOf(type: KType): KClass<*>? {
         val kind = type.classifier as? KClass<*> ?: return null
-        if (!kind.isData || StoryCommand.isValue(type) || kind.hasAnnotation<EditorHidden>()) return null
+        if (!kind.isStructured() || StoryCommand.isValue(type) || kind.hasAnnotation<EditorHidden>()) return null
         return kind.takeIf { fieldsOf(it).isNotEmpty() }
     }
 
@@ -221,7 +225,7 @@ object TypeOperators {
             if (kind.hasAnnotation<EditorHidden>()) return
             if (kind.java.isEnum) StoryKotlinTypes.className(kind)?.let { types[it] = kind }
             if (!kind.java.isAnnotationPresent(Metadata::class.java)) return
-            if (kind.isSealed || kind.isData) StoryKotlinTypes.className(kind)?.let { types[it] = kind }
+            if (kind.isSealed || kind.isStructured()) StoryKotlinTypes.className(kind)?.let { types[it] = kind }
             val classes = if (kind.isSealed) kind.sealedSubclasses else listOf(kind)
             classes.forEach { each -> fieldsOf(each).forEach { visit(it.type) } }
         }
@@ -230,7 +234,7 @@ object TypeOperators {
             action.function.parameters.forEach { visit(it.type) }
             visit(action.function.returnType)
         }
-        ComponentDescriptorRegistry.forEach { visit(it.value.value.starProjectedType) }
+        ComponentRegistry.forEach { visit(it.value.type.starProjectedType) }
         return types.values
     }
 }

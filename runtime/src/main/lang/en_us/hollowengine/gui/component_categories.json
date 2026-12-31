@@ -1,0 +1,18 @@
+{
+  "containers": "Containers",
+  "content": "Content",
+  "embedded": "Embedded views",
+  "layout": "Layout",
+  "appearance": "Appearance",
+  "input": "Input and actions",
+  "interface": "Interface",
+  "animation": "Animation and rigging",
+  "geometry": "Geometry",
+  "physics": "Physics",
+  "entities": "Entity",
+  "behavior": "Behavior",
+  "effects": "Effects and audio",
+  "shapes": "Shapes and models",
+  "environment": "Camera and environment",
+  "other": "Other"
+}

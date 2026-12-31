@@ -1,12 +1,13 @@
 package ru.hollowhorizon.hollowengine.common.vfx.modules
 
+import ru.hollowhorizon.hollowengine.api.SchemaType
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
 @Serializable
 @SerialName("hollowengine:vfx/collision")
+@SchemaType
 data class VfxCollisionSpec(
-    override val id: String = "collision",
     override val enabled: Boolean = true,
     val action: VfxCollisionAction = VfxCollisionAction.BOUNCE,
     /** How much speed survives a bounce, 0 to 1. */

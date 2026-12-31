@@ -5,6 +5,7 @@ import org.lwjgl.glfw.GLFW
 import ru.hollowhorizon.hollowengine.client.ui.*
 import ru.hollowhorizon.hollowengine.client.ui.style.UiTextOverflow
 import ru.hollowhorizon.hollowengine.client.ui.widgets.*
+import ru.hollowhorizon.hollowengine.common.utils.Color
 
 /** A titled group of rows. [boxed] draws the group as a card instead of a ruled heading. */
 @Composable
@@ -34,6 +35,8 @@ fun CollapsibleSection(
     id: String? = null,
     icon: String? = null,
     trailing: HollowUiContent? = null,
+    iconTint: Color? = null,
+    collapsible: Boolean = true,
     onToggle: () -> Unit,
     content: HollowUiContent,
 ) {
@@ -42,17 +45,17 @@ fun CollapsibleSection(
             id = id?.let { "$it-head" },
             tags = listOf("insp-section-head"),
             attributes = mapOf("expanded" to expanded.toString()),
-            modifier = Modifier.input(hoverable = true, clickable = true).cursor(UiCursorShape.HAND).onClick { event ->
+            modifier = if (!collapsible) Modifier else Modifier.input(hoverable = true, clickable = true).cursor(UiCursorShape.HAND).onClick { event ->
                     if (event.button == GLFW.GLFW_MOUSE_BUTTON_LEFT) onToggle()
                     event.consume()
                 },
         ) {
-            icon?.let { Image(it, tags = listOf("insp-section-icon")) }
+            icon?.let { Image(it, tags = listOf("insp-section-icon"), modifier = iconTint?.let { tint -> Modifier.tint(tint) } ?: Modifier) }
             Text(title, tags = listOf("insp-section-title"))
             trailing?.invoke()
-            DisclosureArrow(expanded)
+            if (collapsible) DisclosureArrow(expanded)
         }
-        if (expanded) Column(tags = listOf("insp-section-body"), content = content)
+        if (collapsible && expanded) Column(tags = listOf("insp-section-body"), content = content)
     }
 }
 
@@ -190,6 +193,7 @@ fun ToggleRow(
     checked: Boolean,
     switch: Boolean = false,
     hint: String? = null,
+    help: String? = null,
     onChange: (Boolean) -> Unit,
 ) {
     Row(
@@ -201,10 +205,12 @@ fun ToggleRow(
     ) {
         if (switch) {
             Text(label, tags = listOf("insp-check-label"))
+            FieldHelp(help)
             Checkbox(checked = checked, variant = UiCheckboxVariant.SWITCH, onCheckedChange = onChange)
         } else {
             Checkbox(checked = checked, tags = listOf("insp-checkbox"), onCheckedChange = onChange)
             Text(label, tags = listOf("insp-check-label"))
+            FieldHelp(help)
         }
     }
 }
@@ -247,10 +253,11 @@ fun <T> Pills(values: List<T>, current: T, label: (T) -> String, onChange: (T) -
 fun InspectorButton(
     label: String,
     icon: String? = null,
+    id: String? = null,
     modifier: Modifier = Modifier,
     tags: List<String> = emptyList(),
     onClick: () -> Unit,
-) = Button(label, icon = icon, tags = listOf("insp-button") + tags, modifier = modifier, onClick = onClick)
+) = Button(label, id = id, icon = icon, tags = listOf("insp-button") + tags, modifier = modifier, onClick = onClick)
 
 @Composable
 fun InspectorIconButton(

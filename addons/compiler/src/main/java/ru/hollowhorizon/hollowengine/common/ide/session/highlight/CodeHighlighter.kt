@@ -411,58 +411,64 @@ private fun pickBestSymbol(symbols: Collection<KaSymbol>): KaSymbol? {
 }
 
 context(session: KaSession)
-private fun LineBuilder.SpanBuilder.computeSymbolStyle(symbol: KaSymbol) {
-    with(session) {
-        tokenType = when (symbol) {
-            is KaPackageSymbol -> TokenType.DEFAULT
-            is KaTypeAliasSymbol -> {
-                symbol.expandedType.expandedSymbol?.let {
-                    computeSymbolStyle(it)
-                    tokenType
+internal fun referenceTokenType(reference: KtSimpleNameExpression): TokenType? =
+    pickBestSymbol(resolveSymbolsForHighlight(reference))?.let { symbolTokenType(it) }
+
+context(session: KaSession)
+internal fun symbolTokenType(symbol: KaSymbol): TokenType = with(session) {
+    when (symbol) {
+        is KaPackageSymbol -> TokenType.DEFAULT
+        is KaTypeAliasSymbol -> {
+            symbol.expandedType.expandedSymbol?.let { symbolTokenType(it) } ?: TokenType.CLASS
+        }
+
+        is KaTypeParameterSymbol -> TokenType.PARAMETER
+        is KaClassSymbol -> when (symbol.classKind) {
+            KaClassKind.CLASS -> TokenType.CLASS
+            KaClassKind.ENUM_CLASS -> TokenType.ENUM
+            KaClassKind.INTERFACE -> TokenType.INTERFACE
+            KaClassKind.ANNOTATION_CLASS -> TokenType.ANNOTATION
+            KaClassKind.OBJECT, KaClassKind.COMPANION_OBJECT, KaClassKind.ANONYMOUS_OBJECT -> TokenType.OBJECT
+        }
+
+        is KaVariableSymbol -> when (symbol) {
+            is KaEnumEntrySymbol -> TokenType.PROPERTY_IDENTIFIER
+            is KaBackingFieldSymbol, is KaJavaFieldSymbol -> TokenType.FIELD
+            is KaLocalVariableSymbol -> TokenType.VARIABLE
+            is KaValueParameterSymbol -> TokenType.PARAMETER
+            is KaKotlinPropertySymbol, is KaSyntheticJavaPropertySymbol -> TokenType.PROPERTY_IDENTIFIER
+            else -> TokenType.VARIABLE
+        }
+
+        is KaFunctionSymbol -> when (symbol) {
+            is KaConstructorSymbol -> {
+                (symbol.containingSymbol as? KaClassSymbol)?.let {
+                    when (it.classKind) {
+                        KaClassKind.ANNOTATION_CLASS -> TokenType.ANNOTATION
+                        KaClassKind.INTERFACE -> TokenType.INTERFACE
+                        else -> TokenType.CLASS
+                    }
                 } ?: TokenType.CLASS
             }
 
-            is KaTypeParameterSymbol -> TokenType.PARAMETER
-            is KaClassSymbol -> when (symbol.classKind) {
-                KaClassKind.CLASS -> TokenType.CLASS
-                KaClassKind.ENUM_CLASS -> TokenType.ENUM
-                KaClassKind.INTERFACE -> TokenType.INTERFACE
-                KaClassKind.ANNOTATION_CLASS -> TokenType.ANNOTATION
-                KaClassKind.OBJECT, KaClassKind.COMPANION_OBJECT, KaClassKind.ANONYMOUS_OBJECT -> TokenType.OBJECT
+            is KaNamedFunctionSymbol -> {
+                if (symbol.isExtension) TokenType.EXTENSION_RECEIVER
+                else if (symbol.location == KaSymbolLocation.TOP_LEVEL) TokenType.TOP_LEVEL
+                else if (symbol.location == KaSymbolLocation.CLASS) TokenType.METHOD
+                else TokenType.FUNCTION
             }
 
-            is KaVariableSymbol -> when (symbol) {
-                is KaEnumEntrySymbol -> TokenType.PROPERTY_IDENTIFIER
-                is KaBackingFieldSymbol, is KaJavaFieldSymbol -> TokenType.FIELD
-                is KaLocalVariableSymbol -> TokenType.VARIABLE
-                is KaValueParameterSymbol -> TokenType.PARAMETER
-                is KaKotlinPropertySymbol, is KaSyntheticJavaPropertySymbol -> TokenType.PROPERTY_IDENTIFIER
-                else -> TokenType.VARIABLE
-            }
-
-            is KaFunctionSymbol -> when (symbol) {
-                is KaConstructorSymbol -> {
-                    (symbol.containingSymbol as? KaClassSymbol)?.let {
-                        when (it.classKind) {
-                            KaClassKind.ANNOTATION_CLASS -> TokenType.ANNOTATION
-                            KaClassKind.INTERFACE -> TokenType.INTERFACE
-                            else -> TokenType.CLASS
-                        }
-                    } ?: TokenType.CLASS
-                }
-
-                is KaNamedFunctionSymbol -> {
-                    if (symbol.isExtension) TokenType.EXTENSION_RECEIVER
-                    else if (symbol.location == KaSymbolLocation.TOP_LEVEL) TokenType.TOP_LEVEL
-                    else if (symbol.location == KaSymbolLocation.CLASS) TokenType.METHOD
-                    else TokenType.FUNCTION
-                }
-
-                else -> TokenType.FUNCTION
-            }
-
-            else -> TokenType.DEFAULT
+            else -> TokenType.FUNCTION
         }
+
+        else -> TokenType.DEFAULT
+    }
+}
+
+context(session: KaSession)
+private fun LineBuilder.SpanBuilder.computeSymbolStyle(symbol: KaSymbol) {
+    with(session) {
+        tokenType = symbolTokenType(symbol)
         applyDslMarker(symbol)
         applyModifiers(symbol)
     }

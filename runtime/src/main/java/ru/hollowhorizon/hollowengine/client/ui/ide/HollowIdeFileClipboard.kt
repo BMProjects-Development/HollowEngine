@@ -63,6 +63,14 @@ internal object HollowIdeFileClipboard : ClipboardOwner {
         return setSystemContents(clipboard, fallback)
     }
 
+    fun copiedFile(): File? {
+        if (Platform.isWindows()) return WindowsDropFileClipboard.read()?.takeUnless { it.cut }?.files?.singleOrNull()
+        val clipboard = systemClipboard() ?: return internal?.takeUnless { it.cut }?.files?.singleOrNull()
+        val files = clipboard.readFiles()
+        val cut = internal?.takeIf { it.sameFilesAs(files) }?.cut ?: clipboard.readsAsMove()
+        return if (cut) null else files.singleOrNull()
+    }
+
     fun pasteInto(targetDir: Path): Boolean {
         if (Platform.isWindows()) {
             WindowsDropFileClipboard.read()?.let { payload ->

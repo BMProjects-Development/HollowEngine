@@ -1,98 +1,174 @@
 package ru.hollowhorizon.hollowengine.client.models.internal.v2
 
+import org.joml.Vector3d
 import ru.hollowhorizon.hollowengine.client.models.internal.animator.AnimatorEvaluationContext
 import ru.hollowhorizon.hollowengine.client.models.internal.animator.AnimatorExpressionEvaluator
 import ru.hollowhorizon.hollowengine.common.models.*
+import ru.hollowhorizon.hollowengine.common.scene.SceneAddress
+import ru.hollowhorizon.hollowengine.common.scene.SceneObject
+import ru.hollowhorizon.hollowengine.common.scene.SceneWorldSpace
+import ru.hollowhorizon.hollowengine.common.scene.spatialScope
 import ru.hollowhorizon.hollowengine.common.utils.math.*
+import java.util.*
 import kotlin.math.abs
 import kotlin.math.sqrt
 
-/**
- * Bends every IK chain of [rig] on the nodes under [roots].
- *
- * Chains are solved in the order the rig lists them, each on the pose the ones before it left.
- */
-fun applyRigConstraints(
-    roots: List<RuntimeNode>,
-    rig: ModelRig,
+internal data class BoundIkChain(val bone: String, val bindingId: UUID, val chain: IkChain)
+
+/** Solves IK on a model pose. A renderer can also scale the unskinned meshes on each stretched link. */
+fun applyRigConstraintsToPose(
+    pose: Collection<SceneObject>,
     context: AnimatorEvaluationContext,
     grounding: RigGroundingState? = null,
+    scaleMeshes: ((SceneObject, Vec3f) -> Unit)? = null,
 ) {
-    val chains = rig.ikChains()
-    if (chains.isEmpty()) return
+    val chains = collectSceneIkChains(pose)
+    if (chains.isEmpty()) {
+        grounding?.pruneWeights(emptySet())
+        return
+    }
+    val nodes = HashMap<String, SceneObject>()
+    pose.forEach { nodes.putIfAbsent(it.poseName, it) }
+    val stretch: (List<SceneObject>, Float) -> Unit = { links, factor ->
+        if (factor != 1f || scaleMeshes != null) stretchBranches(links, factor, scaleMeshes)
+    }
+    val grounded = chains.filter { it.chain.ground }
+    val planted = grounding?.takeIf { it.plantFeet && grounded.isNotEmpty() }
+        ?.let { plantFeet(grounded, nodes, context, it) } ?: emptyMap()
 
-    val nodes = HashMap<String, RuntimeNode>()
-    roots.forEach { root -> root.walk().forEach { nodes.putIfAbsent(it.name, it) } }
-    val grounded = chains.filter { it.second.ground }
-    val planted = if (grounding != null && grounded.isNotEmpty()) plantFeet(grounded, nodes, rig, context, grounding) else emptyMap()
-
-    chains.forEach { (bone, chain) ->
+    val activeKeys = if (grounding != null) HashSet<String>(chains.size) else null
+    chains.forEach { (bone, bindingId, chain) ->
         val end = nodes[bone] ?: return@forEach
-        if (!chain.ground) solveChain(chain, end, nodes, rig, context, goal = null, steps = false)
-        else planted[groundKey(bone, chain)]?.let { solveChain(chain, end, nodes, rig, context, it.goal, steps = it.raised) }
+        val key = groundKey(bone, bindingId)
+        activeKeys?.add(key)
+        if (!chain.ground) {
+            solveChain(chain, end, context, goal = null, steps = false, stretch, grounding, key)
+        } else {
+            planted[key]?.let {
+                solveChain(chain, end, context, it.goal, steps = it.raised, stretch, grounding, key)
+            }
+        }
+    }
+    if (grounding != null && activeKeys != null) {
+        grounding.pruneWeights(activeKeys)
     }
 }
 
-/** [this] node's matrix in the space of its model, from the local transforms as they are now. */
-fun RuntimeNode.modelMatrix(): Mat4f {
-    val above = parent as? RuntimeNode ?: return transform.matrixF
-    return above.modelMatrix().mul(transform.matrixF, MutableMat4f())
-}
-
-/** [this] node's turn in the space of its model. */
-fun RuntimeNode.modelRotation(): QuatF {
-    val above = parent as? RuntimeNode ?: return MutableQuatF(transform.rotation)
-    return above.modelRotation() * transform.rotation
+private fun collectSceneIkChains(pose: Collection<SceneObject>): List<BoundIkChain> = buildList {
+    for (node in pose) {
+        if (!node.isActive) continue
+        for ((id, component) in node.components) {
+            if (component is IkChain && node.componentEnabled(id)) add(BoundIkChain(node.poseName, id, component))
+        }
+    }
 }
 
 /** [this] node's matrix in the space of its model in the rest pose, before anything animates it. */
-fun RuntimeNode.restModelMatrix(): Mat4f {
-    val above = parent as? RuntimeNode ?: return definition.baseTransform.matrixF
-    return above.restModelMatrix().mul(definition.baseTransform.matrixF, MutableMat4f())
+fun SceneObject.restModelMatrix(): Mat4f {
+    val above = poseParent ?: return restTransform.matrixF
+    return above.restModelMatrix().mul(restTransform.matrixF, MutableMat4f())
 }
 
 /** The bones a chain hung on [end] bends, from its root down to [end] itself. */
-fun IkChainSpec.links(end: RuntimeNode): List<RuntimeNode> {
+fun IkChain.links(end: SceneObject): List<SceneObject> {
     val links = mutableListOf(end)
-    while (links.size <= bones) links += links.last().parent as? RuntimeNode ?: break
+    while (links.size <= bones) links += links.last().poseParent ?: break
     return links.asReversed()
 }
 
-/** Where the target named [id] stands in model space, turned as it is turned; null when the rig has none. */
-fun ModelRig.ikTargetMatrix(id: String, nodes: (String) -> RuntimeNode?): Mat4f? {
-    if (id.isBlank()) return null
-    val (bone, spec) = ikTarget(id) ?: return null
-    val holder = if (bone == null) Mat4f.IDENTITY else nodes(bone)?.modelMatrix() ?: return null
-    return holder.mul(spec.localTransform().matrixF, MutableMat4f())
+private fun SceneObject.ikModelRoot(): SceneObject? {
+    var top = this
+    while (true) top = top.poseParent ?: return top.parent
+}
+
+internal fun IkChain.targetMatrix(
+    reference: SceneObject, state: RigGroundingState?, key: String, seconds: Float,
+): Mat4f? {
+    val point = targetPoint
+    if (targetAddress != null || point == null) {
+        state?.forgetPoint(key)
+        return resolveIkNodeMatrix(targetAddress, reference)
+    }
+    if (!point.x.isFinite() || !point.y.isFinite() || !point.z.isFinite() || reference.spatialScope != null) return null
+    val host = reference.scene.context.worldSpace()
+    val world = when (pointSpace) {
+        IkPointSpace.WORLD -> SceneWorldSpace(Vector3d(point.x, point.y, point.z))
+        IkPointSpace.SCENE -> SceneWorldSpace(host.toWorld(point.toVec3f()), host.rotation)
+    }
+    val placement = state?.easePoint(key, point, pointSpace, world, seconds, blend) ?: world
+    val local = host.matrixFrom(placement)
+    val root = reference.ikModelRoot() ?: return local
+    val inverse = MutableMat4f()
+    if (!root.worldTransform.invert(inverse)) return null
+    return inverse.mul(local)
+}
+
+/** Resolves a node into the model space of [reference]. */
+fun resolveIkNodeMatrix(
+    address: SceneAddress?,
+    reference: SceneObject,
+): Mat4f? {
+    if (address == null) return null
+    val modelRoot = reference.ikModelRoot()
+    val (target, targetWorld) = reference.resolveAddressInOwnSpace(address) ?: return null
+    if (target === modelRoot) return Mat4f.IDENTITY
+
+    if (target.scene === reference.scene) {
+        val chain = ArrayList<SceneObject>()
+        var current: SceneObject? = target
+        while (current != null && current !== modelRoot) {
+            chain += current
+            current = current.parent
+        }
+        if (current === modelRoot) {
+            val result = MutableMat4f()
+            for (index in chain.lastIndex downTo 0) {
+                result.mul(chain[index].localTransform.matrixF)
+            }
+            return result
+        }
+    }
+
+    if (modelRoot == null) return targetWorld
+    val inverseRoot = MutableMat4f()
+    if (modelRoot.worldTransform.invert(inverseRoot)) return inverseRoot.mul(targetWorld)
+    return targetWorld
 }
 
 private fun solveChain(
-    chain: IkChainSpec,
-    end: RuntimeNode,
-    nodes: Map<String, RuntimeNode>,
-    rig: ModelRig,
+    chain: IkChain,
+    end: SceneObject,
     context: AnimatorEvaluationContext,
     goal: Vec3f?,
     steps: Boolean,
+    stretchGeometry: (List<SceneObject>, Float) -> Unit,
+    grounding: RigGroundingState?,
+    stateKey: String,
 ) {
     val links = chain.links(end)
-    if (links.size < 2) return
+    if (links.size < 2 || links.any { !it.acceptsPose }) return
 
-    val weight = AnimatorExpressionEvaluator.float(chain.weight, context, 0f).coerceIn(0f, 1f)
+    val targetWeight = AnimatorExpressionEvaluator.float(chain.weight, context, 0f).coerceIn(0f, 1f)
+    val state = grounding?.takeIf { context.entity != null || context.deltaTime > 0f }
+    val weight = if (state != null && !chain.ground) {
+        state.easeWeight(stateKey, targetWeight, context.deltaTime, chain.blend, initial = 0f)
+    } else {
+        targetWeight
+    }
     if (weight <= 0f) {
         if (chain.stretch > 1f) stretchGeometry(links, 1f)
         return
     }
 
     val joints = links.map { it.modelMatrix().getTranslation() }
-    val target = rig.ikTargetMatrix(chain.target, nodes::get)
+    val target = chain.targetMatrix(end, state, stateKey, if (chain.ground) 0f else context.deltaTime)
     val reached = goal ?: target?.getTranslation() ?: joints.last()
     if (reached.distance(joints.last()) < UNMOVED && (chain.end != IkEndRotation.TARGET || target == null)) {
         if (chain.stretch > 1f) stretchGeometry(links, 1f)
         return
     }
 
-    val pole = rig.ikTargetMatrix(chain.pole, nodes::get)?.getTranslation()
+    val pole = resolveIkNodeMatrix(chain.poleAddress, end)?.getTranslation()
     val bendAxis = IkSolver.rotate(Vec3f.X_AXIS, links.first().modelRotation())
     val reach = restReach(links)
     var solution = IkSolver.solve(joints, reached, pole, bendAxis, chain.stretch, reach)
@@ -105,18 +181,18 @@ private fun solveChain(
     val stretch = 1f + (solution.stretch - 1f) * weight
     if (stretch != 1f) {
         for (i in 1..links.lastIndex) {
-            val translation = links[i].transform.translation
-            translation.set(Vec3f(translation) * stretch)
-            links[i].transform.markDirty()
+            val pose = links[i].localTransform
+            pose.translation.set(Vec3f(pose.translation) * stretch)
+            pose.markDirty()
         }
     }
     if (chain.stretch > 1f) stretchGeometry(links, stretch)
 
-    val original = links.map { MutableQuatF(it.transform.rotation) }
+    val original = links.map { MutableQuatF(it.localTransform.rotation) }
     val endRotation = links.last().modelRotation()
     val solved = arrayOfNulls<QuatF>(links.size)
     val current = joints.map { MutableVec3f(it) }
-    var above: QuatF = (links.first().parent as? RuntimeNode)?.modelRotation() ?: QuatF.IDENTITY
+    var above: QuatF = links.first().poseParent?.modelRotation() ?: QuatF.IDENTITY
 
     for (i in 0 until links.lastIndex) {
         val turn = IkSolver.rotationBetween(current[i + 1] - current[i], solution.joints[i + 1] - solution.joints[i])
@@ -133,8 +209,8 @@ private fun solveChain(
 
     links.forEachIndexed { i, node ->
         val turn = solved[i] ?: return@forEachIndexed
-        node.transform.rotation.set(original[i].mix(turn, weight).norm())
-        node.transform.markDirty()
+        node.localTransform.rotation.set(original[i].mix(turn, weight).norm())
+        node.localTransform.markDirty()
     }
 }
 
@@ -170,39 +246,38 @@ private const val MIN_LENGTH = 1e-4f
 private const val AHEAD = 4f
 
 /** How far the end of the chain stands from its root in the rest pose, where the limb looks straight. */
-private fun restReach(links: List<RuntimeNode>): Float {
-    val rest = MutableMat4f(links.first().definition.baseTransform.matrixF)
+private fun restReach(links: List<SceneObject>): Float {
+    val rest = MutableMat4f(links.first().restTransform.matrixF)
     val root = rest.getTranslation()
-    for (i in 1..links.lastIndex) rest.mul(links[i].definition.baseTransform.matrixF)
+    for (i in 1..links.lastIndex) rest.mul(links[i].restTransform.matrixF)
     return root.distance(rest.getTranslation())
 }
 
 /**
  * Stretches what each bone of the chain draws along the bone, by [factor].
  */
-private fun stretchGeometry(links: List<RuntimeNode>, factor: Float) {
+private fun stretchBranches(
+    links: List<SceneObject>,
+    factor: Float,
+    scaleMeshes: ((SceneObject, Vec3f) -> Unit)?,
+) {
     for (i in 0 until links.lastIndex) {
         val bone = links[i]
         val next = links[i + 1]
-        val along = Vec3f(next.transform.translation)
+        val along = Vec3f(next.localTransform.translation)
         if (along.length() < 1e-5f) continue
         val axis = along.normed()
         val scale =
             Vec3f(1f + (factor - 1f) * abs(axis.x), 1f + (factor - 1f) * abs(axis.y), 1f + (factor - 1f) * abs(axis.z))
 
-        if (bone.definition.skin == null) {
-            bone.attachments.forEach { attachment ->
-                if (attachment !is MeshAttachment) return@forEach
-                attachment.transform.scale.set(scale)
-                attachment.transform.markDirty()
-            }
-        }
+        scaleMeshes?.invoke(bone, scale)
         if (factor == 1f) continue
-        bone.children.forEach { child ->
-            if (child === next || child.children.isNotEmpty()) return@forEach
-            child.transform.translation.set(Vec3f(child.transform.translation) * scale)
-            child.transform.scale.set(Vec3f(child.transform.scale) * scale)
-            child.transform.markDirty()
+        bone.physicalChildren.forEach { child ->
+            if (child === next || !child.acceptsPose || child.physicalChildren.any { it.modelSource != null }) return@forEach
+            val transform = child.localTransform
+            transform.translation.set(Vec3f(transform.translation) * scale)
+            transform.scale.set(Vec3f(transform.scale) * scale)
+            transform.markDirty()
         }
     }
 }

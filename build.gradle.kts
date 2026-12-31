@@ -1,5 +1,5 @@
-
 import dev.architectury.plugin.ArchitectPluginExtension
+import dev.architectury.plugin.PrepareArchitecturyTransformer
 import me.modmuss50.mpp.ReleaseType
 import net.fabricmc.loom.api.LoomGradleExtensionAPI
 import net.fabricmc.loom.task.GenerateSourcesTask
@@ -164,7 +164,8 @@ fun Project.configureHollowAddon() {
     }
 }
 
-val specializedAddonProjectPaths = setOf(":addons:compiler")
+val schemaPluginPath = ":addons:compiler:schema"
+val specializedAddonProjectPaths = setOf(":addons:compiler", schemaPluginPath)
 
 fun Project.isHollowAddonProject(): Boolean =
     projectDir.resolve("build.gradle.kts").isFile &&
@@ -190,6 +191,21 @@ subprojects {
 
     if (usesHollowAddonConvention()) {
         configureHollowAddon()
+    }
+
+    if (path == ":runtime" || usesHollowAddonConvention()) {
+        pluginManager.withPlugin("org.jetbrains.kotlin.jvm") {
+            tasks.withType<KotlinCompile>().configureEach {
+                compilerOptions.freeCompilerArgs.add(
+                    "-Xcompiler-plugin-order=org.jetbrains.kotlinx.serialization>ru.hollowhorizon.hollowengine.schema"
+                )
+            }
+            dependencies {
+                add("kotlinCompilerPluginClasspath", project(path = schemaPluginPath)) {
+                    isTransitive = false
+                }
+            }
+        }
     }
 }
 
@@ -242,6 +258,9 @@ apply(from = rootProject.file("gradle/development-jar.gradle.kts"))
 apply(from = rootProject.file("gradle/ide-sources.gradle.kts"))
 
 subprojects {
+    tasks.withType<PrepareArchitecturyTransformer>().configureEach {
+        notCompatibleWithConfigurationCache("Architectury resolves transformer settings from Task.project during execution.")
+    }
     plugins.withId("dev.architectury.loom") {
         val sourceGeneration = tasks.withType<GenerateSourcesTask>()
         // Loom also updates the game's line numbers in the binary JAR while generating sources.

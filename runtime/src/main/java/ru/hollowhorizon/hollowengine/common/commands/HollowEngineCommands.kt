@@ -14,6 +14,7 @@ import net.minecraft.commands.arguments.EntityArgument
 import net.minecraft.commands.arguments.coordinates.Vec3Argument
 import net.minecraft.core.registries.BuiltInRegistries
 import net.minecraft.server.level.ServerPlayer
+import net.minecraft.world.entity.Entity
 import net.minecraft.world.entity.LivingEntity
 import net.minecraft.world.entity.player.Player
 import net.minecraft.world.phys.Vec3
@@ -25,13 +26,10 @@ import ru.hollowhorizon.hollowengine.client.particles.ParticleEffect
 import ru.hollowhorizon.hollowengine.client.particles.Transform
 import ru.hollowhorizon.hollowengine.client.utils.mc
 import ru.hollowhorizon.hollowengine.client.vfx.VfxAssets
-import ru.hollowhorizon.hollowengine.common.attachments.api.AttachmentRegistry
-import ru.hollowhorizon.hollowengine.common.attachments.binding.NodeRuntimeState
-import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDescriptorRegistry
+import ru.hollowhorizon.hollowengine.common.attachments.api.removeComponent
+import ru.hollowhorizon.hollowengine.common.attachments.api.set
 import ru.hollowhorizon.hollowengine.common.attachments.components.HideVanillaEntityModelComponent
-import ru.hollowhorizon.hollowengine.common.attachments.components.Model
-import ru.hollowhorizon.hollowengine.common.attachments.components.TransformComponent
-import ru.hollowhorizon.hollowengine.common.attachments.snapshot.EntitySnapshot
+import ru.hollowhorizon.hollowengine.common.scene.setModel
 import ru.hollowhorizon.hollowengine.common.commands.arguments.ScriptPathArgument
 import ru.hollowhorizon.hollowengine.common.coroutines.runtimeContext
 import ru.hollowhorizon.hollowengine.common.events.SubscribeEvent
@@ -47,7 +45,7 @@ import ru.hollowhorizon.hollowengine.common.scripting.*
 import ru.hollowhorizon.hollowengine.common.scripting.execution.ServerScriptAccessDenied
 import ru.hollowhorizon.hollowengine.common.scripting.execution.canControlServerScripts
 import ru.hollowhorizon.hollowengine.common.scripting.mixins.MixinScripts
-import ru.hollowhorizon.hollowengine.common.scripting.nodes.EntityNodeRuntime
+import ru.hollowhorizon.hollowengine.common.scripting.nodes.NodeScriptRuntime
 import ru.hollowhorizon.hollowengine.common.scripting.nodes.addNode
 import ru.hollowhorizon.hollowengine.common.scripting.nodes.removeNode
 import ru.hollowhorizon.hollowengine.common.scripting.source.ScriptId
@@ -69,11 +67,36 @@ fun onRegisterCommands(event: RegisterCommandsEvent) {
             registerUtilityCommands()
             registerScriptingCommands()
             registerAddonCommands()
+            registerRegistryCommands()
         }
     }
 }
 
 typealias CommandExtension = CommandEditor<CommandSourceStack, LiteralArgumentBuilder<CommandSourceStack>>
+
+private fun CommandExtension.registerRegistryCommands() {
+    "registry" {
+        requires { hasPermission(PlayerPermissions.ADMINISTRATOR) }
+        "accept" {
+            executes {
+                val store = source.server.runtimeContext.registrySnapshots
+                val missing = store.currentDiff().missingGroups()
+                when {
+                    !store.isWritable -> sendFailure("hollowengine.commands.registry_failed".mcTranslate())
+                    missing.isEmpty() -> {
+                        sendSuccess { "hollowengine.commands.registry_unchanged".mcTranslate() }
+                        SUCCESS
+                    }
+                    store.acceptChanges(missing) -> {
+                        sendSuccess(true) { "hollowengine.commands.registry_accepted".mcTranslate() }
+                        SUCCESS
+                    }
+                    else -> sendFailure("hollowengine.commands.registry_failed".mcTranslate())
+                }
+            }
+        }
+    }
+}
 
 private fun CommandExtension.registerParticleCommands() {
     "particle"(
@@ -296,8 +319,7 @@ private fun CommandExtension.registerScriptingCommands() {
             executesWithScriptAccess {
                 val id = ScriptPathArgument.getScript(this, "path")
                 if (isNodeScriptPath(id.path)) {
-                    source.server.addNode(ScriptRegistry.display(id))
-                    return@executesWithScriptAccess SUCCESS
+                    return@executesWithScriptAccess startServerNode(id)
                 }
                 if (isMixinScriptPath(id.path)) return@executesWithScriptAccess reloadMixinScript(source, id)
                 runPlainScript(source, id)
@@ -316,17 +338,13 @@ private fun CommandExtension.registerScriptingCommands() {
                             .mcTranslate(ScriptRegistry.display(id))
                     )
                 }
-                source.server.addNode(
-                    ScriptRegistry.display(id),
-                    entry = StringArgumentType.getString(this, "state")
-                )
-                SUCCESS
+                startServerNode(id, StringArgumentType.getString(this, "state"))
             }
         }
 
         "stop"(runningNodeArgument()) {
             executesWithScriptAccess {
-                source.server.removeNode(ScriptRegistry.display(ScriptPathArgument.getScript(this, "path")))
+                source.server.removeNode(ScriptPathArgument.getScript(this, "path"))
                 SUCCESS
             }
         }
@@ -364,8 +382,9 @@ private fun CommandExtension.registerScriptingCommands() {
         ) {
             executesWithScriptAccess {
                 val entity = EntityArgument.getEntity(this, "entity")
-                val path = ScriptRegistry.display(ScriptPathArgument.getScript(this, "path"))
-                if (EntityNodeRuntime.detach(entity, path)) SUCCESS
+                val id = ScriptPathArgument.getScript(this, "path")
+                val path = ScriptRegistry.display(id)
+                if (NodeScriptRuntime.detach(entity, id)) SUCCESS
                 else sendFailure("Node '$path' is not attached to ${entity.name.string}".literal)
             }
         }
@@ -470,19 +489,25 @@ private fun runPlainScript(source: CommandSourceStack, id: ScriptId): Int {
 /** Only the nodes actually running on this server, which is what one can stop. */
 private fun runningNodeArgument(): RequiredArgumentBuilder<CommandSourceStack, ScriptId> =
     arg<ScriptId, CommandSourceStack>("path", ScriptPathArgument.scriptPath()).suggests { context, builder ->
-        SharedSuggestionProvider.suggest(context.source.server.runtimeContext.nodes.paths(), builder)
+        SharedSuggestionProvider.suggest(NodeScriptRuntime.paths(context.source.server.runtimeContext.scene), builder)
     }
 
 /** Only the nodes attached to the entity named earlier in the command. */
 private fun attachedNodeArgument(): RequiredArgumentBuilder<CommandSourceStack, ScriptId> =
     arg<ScriptId, CommandSourceStack>("path", ScriptPathArgument.scriptPath()).suggests { context, builder ->
-        val attached = runCatching { EntityNodeRuntime.paths(EntityArgument.getEntity(context, "entity")) }
+        val attached = runCatching { NodeScriptRuntime.paths(EntityArgument.getEntity(context, "entity")) }
             .getOrDefault(emptySet())
         SharedSuggestionProvider.suggest(attached, builder)
     }
 
-private fun com.mojang.brigadier.context.CommandContext<CommandSourceStack>.attachEntityNode(
-    entity: net.minecraft.world.entity.Entity,
+private fun CommandContext<CommandSourceStack>.startServerNode(id: ScriptId, entry: String? = null): Int {
+    val path = ScriptRegistry.display(id)
+    return if (source.server.addNode(id, entry = entry)) 1
+    else sendFailure("Failed to start node '$path'".literal)
+}
+
+private fun CommandContext<CommandSourceStack>.attachEntityNode(
+    entity: Entity,
     id: ScriptId,
     state: String?,
 ): Int {
@@ -490,7 +515,7 @@ private fun com.mojang.brigadier.context.CommandContext<CommandSourceStack>.atta
     if (!isNodeScriptPath(id.path)) {
         return sendFailure("hollowengine.commands.scripting_state_requires_node_script".mcTranslate(path))
     }
-    return if (EntityNodeRuntime.attach(entity, path, entry = state)) {
+    return if (NodeScriptRuntime.attach(entity, id, entry = state)) {
         sendSuccess(true) { "Attached node '$path' to ${entity.name.string}".literal }
     } else {
         sendFailure("Failed to attach node '$path' to ${entity.name.string}".literal)
@@ -498,7 +523,7 @@ private fun com.mojang.brigadier.context.CommandContext<CommandSourceStack>.atta
 }
 
 private fun listServerNodes(source: CommandSourceStack): Int {
-    val paths = source.server.runtimeContext.nodes.paths().sorted()
+    val paths = NodeScriptRuntime.paths(source.server.runtimeContext.scene).sorted()
     if (paths.isEmpty()) {
         source.sendFailure("No server nodes are running".literal)
         return 0
@@ -508,8 +533,8 @@ private fun listServerNodes(source: CommandSourceStack): Int {
     return paths.size
 }
 
-private fun listEntityNodes(source: CommandSourceStack, entity: net.minecraft.world.entity.Entity): Int {
-    val paths = EntityNodeRuntime.paths(entity).sorted()
+private fun listEntityNodes(source: CommandSourceStack, entity: Entity): Int {
+    val paths = NodeScriptRuntime.paths(entity).sorted()
     if (paths.isEmpty()) {
         source.sendFailure("No nodes are attached to ${entity.name.string}".literal)
         return 0
@@ -619,7 +644,7 @@ private fun applyStandardPlayerAnimationPreset(
 
 private fun playEntityAnimation(
     source: CommandSourceStack,
-    entity: net.minecraft.world.entity.Entity,
+    entity: Entity,
     animation: String,
     playMode: AnimationPlayMode,
     fadeIn: Float = DEFAULT_ANIMATION_FADE_DURATION,
@@ -655,7 +680,7 @@ private fun playEntityAnimation(
 
 private fun stopEntityAnimation(
     source: CommandSourceStack,
-    entity: net.minecraft.world.entity.Entity,
+    entity: Entity,
     animation: String,
     fadeDuration: Float,
 ): Int {
@@ -684,13 +709,11 @@ private fun parseAnimationPlayMode(value: String): AnimationPlayMode =
 private fun animationPlayModeNames(): List<String> =
     AnimationPlayMode.entries.map { it.name.lowercase() }
 
-private fun setHideVanillaEntityModel(entity: net.minecraft.world.entity.Entity, hidden: Boolean): Boolean {
-    val componentId = ComponentDescriptorRegistry.idFor(HideVanillaEntityModelComponent::class) ?: return false
-    val components = AttachmentRegistry.componentsById(entity)
+private fun setHideVanillaEntityModel(entity: Entity, hidden: Boolean): Boolean {
     if (hidden) {
-        components[componentId] = HideVanillaEntityModelComponent()
+        entity set HideVanillaEntityModelComponent()
     } else {
-        components.remove(componentId)
+        entity.removeComponent<HideVanillaEntityModelComponent>()
     }
     return true
 }
@@ -702,17 +725,9 @@ private fun attachNodeModel(
     modelName: String,
     extraComponents: List<Any> = emptyList(),
 ): UUID {
-    val snapshotId = host.uuid
-    val service = NodeRuntimeState.service(host.level())
-    val snapshot = EntitySnapshot(
-        components = listOf(
-            Model(modelName),
-            TransformComponent(),
-        ) + extraComponents
-    ).withEntity(host)
-    service.materialize(snapshot)
-
-    return snapshotId
+    host.setModel(modelName)
+    extraComponents.forEach { host set it }
+    return host.uuid
 }
 
 

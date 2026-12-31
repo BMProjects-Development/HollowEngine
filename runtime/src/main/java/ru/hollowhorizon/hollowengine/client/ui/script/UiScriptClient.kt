@@ -32,7 +32,7 @@ object UiScriptClient {
     }
 
     fun showOverlay(sessionId: Int, overlay: ResourceLocation, state: CompoundTag) {
-        UiScriptHudHost.show(overlay, sessionId, state)
+        UiScriptOverlays.primary.show(overlay, sessionId, state)
     }
 
     /** Opens a surface that picks its own host; see [UiAdaptiveSurfaces]. */
@@ -43,7 +43,7 @@ object UiScriptClient {
     fun applyPatch(sessionId: Int, patch: CompoundTag, removed: List<String>) {
         if (UiAdaptiveSurfaces.applyPatch(sessionId, patch, removed)) return
         activeScreen(sessionId)?.data?.applyPatch(patch, removed)
-        UiScriptHudHost.applyPatch(sessionId, patch, removed)
+        UiScriptOverlays.primary.applyPatch(sessionId, patch, removed)
     }
 
     fun close(sessionId: Int) {
@@ -56,7 +56,7 @@ object UiScriptClient {
             screenSessionId = null
             if (!screen.dismiss()) mc.setScreen(null)
         }
-        UiScriptHudHost.closeSession(sessionId)
+        UiScriptOverlays.primary.closeSession(sessionId)
         ClientSlots.close(sessionId)
     }
 
@@ -71,6 +71,7 @@ object UiScriptClient {
 
     /** Tells the server the player dismissed the screen, so it can drop the session. */
     fun notifyClosed(sessionId: Int) {
+        UiAdaptiveSurfaces.forget(sessionId)
         if (screenSessionId == sessionId) screenSessionId = null
         ClientSlots.close(sessionId)
         CloseUiPacket(sessionId).send()
@@ -80,7 +81,7 @@ object UiScriptClient {
     fun reset() {
         UiAdaptiveSurfaces.reset()
         screenSessionId = null
-        UiScriptHudHost.reload()
+        UiScriptOverlays.primary.reload()
         HudLayerRegistry.releaseAll(HudLayerRegistry.ServerOwner)
         ClientSlots.clear()
     }
@@ -107,5 +108,4 @@ object UiScriptClient {
 @SubscribeEvent
 fun onClientTickResetUi(event: TickEvent.Client) {
     UiScriptClient.onLevelPresenceChanged(event.minecraft.level != null)
-    UiScriptHudHost.tick()
 }

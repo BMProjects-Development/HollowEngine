@@ -1,0 +1,18 @@
+{
+  ops: [
+    {set_component: {id: [I; 1953325969, -1525424045, -106153472, -11116186], component: {type: "hollowengine:ui/row", enabled: 1b, data: {}}}},
+    {set_component: {id: [I; 98813395, 1524253201, 1121895055, -457736571], component: {type: "hollowengine:ui/size", enabled: 1b, data: {width: {fill: {}}}}}},
+    {set_component: {id: [I; 1504994599, 906518831, 1346232806, 1649140602], component: {type: "hollowengine:ui/align", enabled: 1b, data: {alignHorizontal: "CENTER", alignVertical: "END"}}}},
+    {set_component: {id: [I; 591147252, -1908380583, -447084785, -1476838545], component: {type: "hollowengine:ui/layer", enabled: 1b, data: {layer: 1}}}},
+    {set_component: {id: [I; 1258597927, -1962502692, 1144122089, 1668890876], component: {type: "hollowengine:ui/background", enabled: 1b, data: {background: {ru.hollowhorizon.hollowengine.client.ui.style.UiPaint.Color: {color: {red: 0f, green: 0f, blue: 0f, alpha: 0.76f}}}}}}},
+    {set_component: {id: [I; -1820299937, -1375456178, -1967079135, -1606214792], component: {type: "hollowengine:ui/padding", enabled: 1b, data: {padding: {top: {px: {value: 8f}}, bottom: {px: {value: 8f}}, left: {px: {value: 12f}}, right: {px: {value: 12f}}}}}}},
+    {add_node: {name: "Portrait"}},
+    {set_component: {path: ["Portrait"], id: [I; -2073513290, -1627038433, 1063790128, 282362627], component: {type: "hollowengine:ui/image", enabled: 1b, data: {texture: "hollowengine:textures/gui/icons/npcs.svg"}}}},
+    {set_component: {path: ["Portrait"], id: [I; 2041921929, -422367808, -1300786709, -1406865640], component: {type: "hollowengine:ui/size", enabled: 1b, data: {width: {px: {value: 40f}}, height: {px: {value: 40f}}}}}},
+    {add_node: {name: "Line"}},
+    {set_component: {path: ["Line"], id: [I; -204288634, -1021056524, -1936137138, -754121957], component: {type: "hollowengine:ui/text", enabled: 1b, data: {text: "hollowengine.gui.ide.cutscene.caption", translate: 1b}}}},
+    {set_component: {path: ["Line"], id: [I; 1828659538, -400802303, -524869365, -177999676], component: {type: "hollowengine:ui/text_style", enabled: 1b, data: {foreground: {red: 1f, green: 1f, blue: 1f, alpha: 1f}}}}},
+    {set_component: {path: ["Line"], id: [I; -1702357766, 998768263, 578169841, 574682463], component: {type: "hollowengine:ui/align", enabled: 1b, data: {alignVertical: "CENTER"}}}},
+    {set_component: {path: ["Line"], id: [I; 147171971, 910172119, 1871257608, 759225855], component: {type: "hollowengine:ui/margin", enabled: 1b, data: {margin: {left: {px: {value: 10f}}}}}}}
+  ]
+}

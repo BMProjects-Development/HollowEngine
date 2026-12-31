@@ -3,6 +3,9 @@ package ru.hollowhorizon.hollowengine.client.ui.ide.files.sounds
 import androidx.compose.runtime.*
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.isActive
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.currentCoroutineContext
+import javax.sound.sampled.AudioFormat
 import kotlinx.coroutines.withContext
 import net.minecraft.client.Minecraft
 import net.minecraft.resources.ResourceLocation
@@ -11,6 +14,7 @@ import ru.hollowhorizon.hollowengine.client.sounds.ManagedSound
 import ru.hollowhorizon.hollowengine.client.sounds.SoundDecoders
 import ru.hollowhorizon.hollowengine.client.ui.*
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.animator.AnimatorColors
+import ru.hollowhorizon.hollowengine.client.ui.inspector.EditorAssetRegistry
 import ru.hollowhorizon.hollowengine.client.ui.inspector.InspectorIconButton
 import ru.hollowhorizon.hollowengine.client.ui.inspector.InspectorStylesheet
 import ru.hollowhorizon.hollowengine.client.ui.layout.UiRect
@@ -20,6 +24,7 @@ import ru.hollowhorizon.hollowengine.common.sounds.MediaSource
 import ru.hollowhorizon.hollowengine.common.sounds.SoundMode
 import ru.hollowhorizon.hollowengine.common.sounds.SoundPlayback
 import ru.hollowhorizon.hollowengine.common.sounds.SoundRepeat
+import ru.hollowhorizon.hollowengine.common.utils.Color
 import java.nio.ByteOrder
 import kotlin.math.abs
 import kotlin.math.max
@@ -123,34 +128,7 @@ private class AudioFileState(path: String) {
     private var sound: ManagedSound? = null
 
     suspend fun load() {
-        val result = withContext(Dispatchers.IO) {
-            runCatching {
-                SoundDecoders.open(source, Minecraft.getInstance().resourceManager).use { stream ->
-                    val format = stream.format
-                    val channels = format.channels
-                    val blocks = ArrayList<Float>()
-                    var peak = 0
-                    var inBlock = 0
-                    var frames = 0L
-                    while (true) {
-                        val chunk = stream.read(CHUNK).order(ByteOrder.LITTLE_ENDIAN)
-                        if (!chunk.hasRemaining()) break
-                        while (chunk.remaining() >= channels * 2) {
-                            repeat(channels) { peak = max(peak, abs(chunk.short.toInt())) }
-                            frames++
-                            if (++inBlock == BLOCK) {
-                                blocks += peak / 32768f
-                                peak = 0
-                                inBlock = 0
-                            }
-                        }
-                    }
-                    if (inBlock > 0) blocks += peak / 32768f
-                    Triple(blocks.toFloatArray(), frames / format.sampleRate.toDouble(), format)
-                }
-            }
-        }
-        result.onSuccess { (blocks, seconds, format) ->
+        analyzeAudio(source).onSuccess { (blocks, seconds, format) ->
             peaks = blocks
             duration = seconds
             info = "${format.sampleRate.toInt()} Hz | ${if (format.channels == 1) text("mono") else text("stereo")}"
@@ -222,7 +200,7 @@ private fun clock(seconds: Double): String {
 
 private fun text(key: String) = "hollowengine.gui.audio_preview.$key".lang
 
-private val WAVE_COLOR = UiColor(0.44f, 0.74f, 0.85f)
+private val WAVE_COLOR = Color(0.44f, 0.74f, 0.85f)
 private const val BLOCK = 256
 private const val CHUNK = 65_536
 private const val PLAY_ICON = "hollowengine:textures/gui/icons/play.svg"
@@ -231,8 +209,8 @@ private const val STOP_ICON = "hollowengine:textures/gui/icons/stop.svg"
 private const val LOOP_ICON = "hollowengine:textures/gui/icons/loops.svg"
 
 /** What the IDE opens as audio. Video containers, though they may carry sound, open as video. */
-internal val AudioFileExtensions =
-    listOf(".ogg", ".wav", ".mp3", ".flac", ".opus", ".aac", ".m4a", ".aif", ".aiff", ".wma", ".mka")
+internal val AudioFileExtensions: List<String>
+    get() = EditorAssetRegistry.dotExtensionsOf("sound") - EditorAssetRegistry.dotExtensionsOf("video").toSet()
 
 /** The sound an IDE path names: a resource of the loaded packs opened from the asset manager, or a file of the project. */
 internal fun audioSourceOf(path: String): MediaSource {
@@ -247,3 +225,39 @@ internal fun audioSourceOf(path: String): MediaSource {
 }
 
 private const val PACK_PREFIX = "resource://client/assets/"
+
+internal data class AudioWaveform(val peaks: FloatArray, val duration: Double, val format: AudioFormat)
+
+internal suspend fun analyzeAudio(source: MediaSource, limitSeconds: Double? = null): Result<AudioWaveform> {
+    return withContext(Dispatchers.IO) {
+        runCatching {
+            SoundDecoders.open(source, Minecraft.getInstance().resourceManager).use { stream ->
+                val format = stream.format
+                val channels = format.channels
+                require(channels in 1..2 && format.sampleRate > 0) { "Invalid audio format" }
+                val blocks = ArrayList<Float>()
+                var peak = 0
+                var inBlock = 0
+                var frames = 0L
+                val limit = limitSeconds?.let { (it * format.sampleRate).toLong().coerceAtLeast(1L) } ?: Long.MAX_VALUE
+                while (frames < limit) {
+                    currentCoroutineContext().ensureActive()
+                    val chunk = stream.read(CHUNK).order(ByteOrder.LITTLE_ENDIAN)
+                    if (!chunk.hasRemaining()) break
+                    while (frames < limit && chunk.remaining() >= channels * 2) {
+                        repeat(channels) { peak = max(peak, abs(chunk.short.toInt())) }
+                        frames++
+                        if (++inBlock == BLOCK) {
+                            blocks += peak / 32768f
+                            peak = 0
+                            inBlock = 0
+                        }
+                    }
+                }
+                if (inBlock > 0) blocks += peak / 32768f
+                require(frames > 0) { "No audio samples" }
+                AudioWaveform(blocks.toFloatArray(), frames / format.sampleRate.toDouble(), format)
+            }
+        }
+    }
+}

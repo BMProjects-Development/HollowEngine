@@ -4,6 +4,7 @@ import com.mojang.blaze3d.platform.GlStateManager
 import net.minecraft.client.Minecraft
 import net.minecraft.resources.ResourceLocation
 import org.lwjgl.opengl.GL11
+import ru.hollowhorizon.hollowengine.client.textures.MaterialBaker
 import ru.hollowhorizon.hollowengine.client.ui.style.UiImageFit
 import ru.hollowhorizon.hollowengine.client.ui.style.UiImageUv
 import ru.hollowhorizon.hollowengine.client.ui.style.UiUvRect
@@ -40,7 +41,7 @@ internal fun imagePlacement(
     texture: ResourceLocation?,
     uv: UiImageUv = UiImageUv.Full,
 ): ImagePlacement {
-    return imagePlacement(width, height, fit, texture?.let(::textureSize), uv)
+    return imagePlacement(width, height, fit, texture?.let(::imageSourceSize), uv)
 }
 
 internal fun imagePlacement(
@@ -103,6 +104,10 @@ private fun coverPlacement(width: Float, height: Float, sourceAspect: Float, tar
     }
     return ImagePlacement(0f, 0f, width, height, cropX, cropY, 1f - cropX, 1f - cropY)
 }
+
+/** Layout and slice coordinates use source pixels independently of the GPU storage allocation. */
+internal fun imageSourceSize(location: ResourceLocation): Pair<Float, Float>? =
+    MaterialBaker.imageSize(location) ?: textureSize(location)
 
 internal fun textureSize(location: ResourceLocation): Pair<Float, Float>? {
     val texture = Minecraft.getInstance().textureManager.getTexture(location)

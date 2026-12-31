@@ -7,7 +7,8 @@ import kotlinx.serialization.KSerializer
 import net.minecraft.nbt.CompoundTag
 import ru.hollowhorizon.hollowengine.HollowEngine
 import ru.hollowhorizon.hollowengine.addons.narrative.story.StoryInstances.register
-import ru.hollowhorizon.hollowengine.common.scripting.nodes.NodeHost
+import ru.hollowhorizon.hollowengine.common.scene.Scene
+import ru.hollowhorizon.hollowengine.common.scene.SceneObject
 import ru.hollowhorizon.hollowengine.common.scripting.nodes.NodeScript
 import ru.hollowhorizon.hollowengine.common.scripting.source.ScriptId
 import ru.hollowhorizon.hollowengine.common.scripting.source.ScriptRegistry
@@ -156,6 +157,42 @@ object StoryInstances {
         return stage in stagesOf(instance.javaClass).entries
     }
 
+    /** Only explicit plans for named, parameterless stages may be selected by author tools. */
+    internal fun jumpTargets(key: String): List<StoryJumpTarget> {
+        val instance = find(key) ?: return emptyList()
+        return instance.javaClass.declaredMethods
+            .mapNotNull { it.getAnnotation(PrepareStage::class.java)?.stage }
+            .distinct().filter { stage ->
+                runCatching { jumpPreparation(key, stage) }.isSuccess
+            }.sorted().map { StoryJumpTarget(key, it) }
+    }
+
+    internal fun prepareJump(target: StoryJumpTarget): StoryJumpScope {
+        val (instance, method) = jumpPreparation(target.instance, target.stage)
+        return StoryJumpScope().also { plan ->
+            try {
+                method.isAccessible = true
+                method.invoke(instance, plan)
+            } catch (failure: InvocationTargetException) {
+                throw failure.targetException
+            }
+        }
+    }
+
+    private fun jumpPreparation(key: String, stage: String): Pair<Any, Method> {
+        val instance = find(key) ?: throw StoryException("No running script is registered as '$key'")
+        val function = stageFunction(key, stage)
+        if (function.parameters.any { it.kind != kotlin.reflect.KParameter.Kind.INSTANCE }) {
+            throw StoryException("Jump stage '$stage' must take no arguments")
+        }
+        val candidates = instance.javaClass.declaredMethods.filter { it.getAnnotation(PrepareStage::class.java)?.stage == stage }
+        val method = candidates.singleOrNull() ?: throw StoryException("Stage '$stage' needs exactly one @PrepareStage plan")
+        if (method.parameterTypes.toList() != listOf(StoryJumpScope::class.java) || method.returnType != Void.TYPE) {
+            throw StoryException("@PrepareStage('$stage') must be a non-suspend function taking StoryJumpScope and returning Unit")
+        }
+        return instance to method
+    }
+
     private suspend fun invoke(
         key: String,
         stage: String,
@@ -214,9 +251,14 @@ object StoryInstances {
         builtins.entries.firstOrNull { it.value === instance }?.let { return it.key }
         val path = scriptPathOf(instance.javaClass) ?: return instance.javaClass.name
         if (instance !is NodeScript) return path
-        return when (val host = instance.host) {
-            is NodeHost.Server -> "$path@server"
-            is NodeHost.OfEntity -> "$path@${host.entity.uuid}"
+        return when (val owner = instance.owner) {
+            is Scene -> if (owner === instance.serverScene) "$path@server" else "$path@scene#${instance.componentId}"
+            is SceneObject -> {
+                val entity = instance.entity
+                if (entity != null && owner.parent == null) "$path@${entity.uuid}"
+                else "$path@${entity?.uuid ?: "scene"}#${instance.componentId}"
+            }
+            else -> "$path@${instance.componentId}"
         }
     }
 

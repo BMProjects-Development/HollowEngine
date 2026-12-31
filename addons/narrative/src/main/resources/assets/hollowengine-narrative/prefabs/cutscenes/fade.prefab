@@ -1,0 +1,9 @@
+{
+  ops: [
+    {set_component: {id: [I; 1568451130, 1415501407, 304249058, 1851292511], component: {type: "hollowengine:ui/box", enabled: 1b, data: {}}}},
+    {set_component: {id: [I; -964774324, -2008381480, -335176356, 1335922090], component: {type: "hollowengine:ui/size", enabled: 1b, data: {width: {fill: {}}, height: {fill: {}}}}}},
+    {set_component: {id: [I; 364536324, 489605617, -38914880, -382436220], component: {type: "hollowengine:ui/background", enabled: 1b, data: {background: {ru.hollowhorizon.hollowengine.client.ui.style.UiPaint.Color: {color: {red: 0f, green: 0f, blue: 0f, alpha: 1.0f}}}}}}},
+    {set_component: {id: [I; -877063544, 678974263, 681516231, -1563203118], component: {type: "hollowengine:ui/opacity", enabled: 1b, data: {opacity: 0f}}}},
+    {set_component: {id: [I; 233627353, 1700275674, -537636191, -1921998535], component: {type: "hollowengine:ui/layer", enabled: 1b, data: {layer: 0}}}}
+  ]
+}

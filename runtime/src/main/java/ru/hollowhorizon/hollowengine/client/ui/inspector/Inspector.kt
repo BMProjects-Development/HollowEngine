@@ -2,9 +2,11 @@ package ru.hollowhorizon.hollowengine.client.ui.inspector
 
 import androidx.compose.runtime.*
 import ru.hollowhorizon.hollowengine.client.history.UndoHistory
+import ru.hollowhorizon.hollowengine.client.history.UndoKeys
 import ru.hollowhorizon.hollowengine.client.ui.*
 import ru.hollowhorizon.hollowengine.client.ui.scroll.UiScrollHandle
 import ru.hollowhorizon.hollowengine.client.ui.scroll.rememberScrollState
+import ru.hollowhorizon.hollowengine.client.ui.widgets.LocalNumberFieldHistory
 
 /** The one stylesheet every inspector pulls in; editors add their own chrome on top. */
 const val InspectorStylesheet = "hollowengine:ui/styles/inspector.hss"
@@ -23,6 +25,7 @@ class InspectorTarget(
     val subtitle: String? = null,
     val styles: List<String> = emptyList(),
     val history: UndoHistory? = null,
+    val headerContent: HollowUiContent? = null,
     val content: HollowUiContent,
 )
 
@@ -38,9 +41,19 @@ interface InspectorHost {
     val canPickAssets: Boolean get() = false
 
     fun pickAsset(request: InspectorAssetRequest) = Unit
+
+    /** Whether [openAsset] can navigate to the referenced asset in the editor. */
+    val canOpenAssets: Boolean get() = false
+
+    fun openAsset(path: String): Boolean = false
+
+    /** Whether [createAsset] can create a new file for at least one extension in [extensions]. */
+    fun canCreateAsset(extensions: List<String>): Boolean = false
+
+    fun createAsset(extensions: List<String>, ownerAssetPath: String? = null): String? = null
 }
 
-class InspectorAssetRequest(
+open class InspectorAssetRequest(
     val title: String,
     val candidates: List<String>,
     val current: String,
@@ -48,6 +61,8 @@ class InspectorAssetRequest(
 )
 
 val LocalInspectorHost: ProvidableCompositionLocal<InspectorHost?> = compositionLocalOf { null }
+
+val LocalInspectorAssetPath: ProvidableCompositionLocal<String?> = compositionLocalOf { null }
 
 /**
  * The panel itself: heading, then the target's own fields under a scrollbar. [leading] is for chrome
@@ -74,14 +89,24 @@ fun InspectorPanel(
     Column(
         id = "inspector-panel",
         tags = listOf("insp-panel"),
-        modifier = styled.scrollable(horizontal = false, state = scroll),
+        modifier = styled.scrollable(horizontal = false, state = scroll).focusScope().onKeyInput { input ->
+            val history = target?.history
+            if (!input.repeat && history != null && UndoKeys.handle(history, input.key, input.modifiers)) {
+                input.consume()
+            }
+        },
     ) {
         if (leading != null || trailing != null || target != null) {
             Row(tags = listOf("insp-head")) {
                 leading?.invoke()
-                target?.icon?.let { Image(it, tags = listOf("insp-icon")) }
-                target?.let { Text(it.title, tags = listOf("insp-title")) }
-                target?.subtitle?.let { Text(it, tags = listOf("insp-subtitle")) }
+                val customHeader = target?.headerContent
+                if (customHeader != null) {
+                    CompositionLocalProvider(LocalNumberFieldHistory provides target.history) { customHeader() }
+                } else {
+                    target?.icon?.let { Image(it, tags = listOf("insp-icon")) }
+                    target?.let { Text(it.title, tags = listOf("insp-title")) }
+                    target?.subtitle?.let { Text(it, tags = listOf("insp-subtitle")) }
+                }
                 trailing?.invoke()
             }
         }
@@ -96,7 +121,9 @@ fun InspectorPanel(
             return@Column
         }
 
-        Column(tags = listOf("insp-body")) { target.content() }
+        CompositionLocalProvider(LocalNumberFieldHistory provides target.history) {
+            Column(tags = listOf("insp-body")) { target.content() }
+        }
     }
 }
 

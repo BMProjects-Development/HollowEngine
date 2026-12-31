@@ -1,13 +1,13 @@
 package ru.hollowhorizon.hollowengine.client.ui.ide
 
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.setValue
 import net.minecraft.client.Minecraft
 import ru.hollowhorizon.hollowengine.HollowEngine
 import ru.hollowhorizon.hollowengine.api.extensions.ExtensionPoint
+import ru.hollowhorizon.hollowengine.client.ui.ChangeSignal
 import ru.hollowhorizon.hollowengine.client.ui.docking.DockingState
+import ru.hollowhorizon.hollowengine.client.ui.inspector.EditorAssetRegistry
+import ru.hollowhorizon.hollowengine.client.ui.inspector.EditorAssetType
 import ru.hollowhorizon.hollowengine.client.ui.widgets.UiDropdownItem
 import ru.hollowhorizon.hollowengine.client.ui.widgets.UiMenuParts
 import ru.hollowhorizon.hollowengine.client.utils.lang
@@ -27,9 +27,10 @@ internal class HollowIdeContributions(
     private val onLanguagesChanged: () -> Unit,
     private val onPreviewsChanged: () -> Unit,
 ) {
+    private val changes = ChangeSignal()
+
     /** Read by compositions that list contributions, so they are rebuilt when an addon comes or goes. */
-    var revision by mutableIntStateOf(0)
-        private set
+    val revision: Int get() = changes.version
 
     fun start() {
         HollowIdeExtensionPoints.FILE_TYPES.observeOnClient { change ->
@@ -41,6 +42,12 @@ internal class HollowIdeContributions(
                 }
             }
         }
+        HollowIdeExtensionPoints.ASSET_TYPES.observeOnClient { change ->
+            when (change) {
+                is HollowAddonExtensionChange.Added -> installAssetType(change.extension)
+                is HollowAddonExtensionChange.Removed -> EditorAssetRegistry.unregister(change.extension.qualifiedId)
+            }
+        }
         HollowIdeExtensionPoints.PANELS.observeOnClient { change ->
             if (change is HollowAddonExtensionChange.Removed) dock.close(change.extension.qualifiedId)
         }
@@ -49,6 +56,7 @@ internal class HollowIdeContributions(
         HollowIdeExtensionPoints.LANGUAGES.observeOnClient { onLanguagesChanged() }
         HollowIdeExtensionPoints.PREVIEWS.observeOnClient { onPreviewsChanged() }
         HollowIdeExtensionPoints.FILE_TYPES.registrations.forEach(::installFileType)
+        HollowIdeExtensionPoints.ASSET_TYPES.registrations.forEach(::installAssetType)
     }
 
     /** A contributed panel as a tool window, found by its qualified id. */
@@ -56,7 +64,7 @@ internal class HollowIdeContributions(
         HollowIdeExtensionPoints.PANELS.registrations.firstOrNull { it.qualifiedId == id }?.toToolWindow()
 
     fun windowMenu(): List<HollowIdeToolWindow> {
-        revision
+        changes.observe()
         return HollowIdeExtensionPoints.PANELS.registrations
             .filter { it.value.showInWindowMenu }
             .map { it.toToolWindow() }
@@ -67,13 +75,13 @@ internal class HollowIdeContributions(
 
     @Composable
     fun PanelContent(id: String) {
-        revision
+        changes.observe()
         val panel = HollowIdeExtensionPoints.PANELS.registrations.firstOrNull { it.qualifiedId == id } ?: return
         panel.value.content(context)
     }
 
     fun menuItems(menu: HollowIdeMenu): List<UiDropdownItem> {
-        revision
+        changes.observe()
         return HollowIdeExtensionPoints.MENU_ITEMS.registrations
             .filter { it.value.menu == menu && it.call(false) { item -> item.isVisible(context) } }
             .mapIndexed { index, registration ->
@@ -95,7 +103,7 @@ internal class HollowIdeContributions(
     }
 
     fun projectActions(path: String, isDirectory: Boolean): List<HollowIdeProjectActionEntry> {
-        revision
+        changes.observe()
         val actionContext = object : HollowIdeProjectActionContext {
             override val ide: HollowIdeContext = context
             override val path: String = path
@@ -103,22 +111,40 @@ internal class HollowIdeContributions(
         }
         return HollowIdeExtensionPoints.PROJECT_ACTIONS.registrations.flatMap { registration ->
             registration.call(emptyList()) { it.actions(actionContext) }.map { action ->
-                HollowIdeProjectActionEntry(action.label.lang, action.icon) {
-                    registration.call(Unit) { action.run(actionContext) }
-                }
+                toEntry(action, registration, actionContext)
             }
         }
+    }
+
+    private fun toEntry(
+        action: HollowIdeProjectAction,
+        registration: HollowAddonExtension<HollowIdeProjectActionProvider>,
+        actionContext: HollowIdeProjectActionContext,
+    ): HollowIdeProjectActionEntry = HollowIdeProjectActionEntry(
+        label = action.label.lang,
+        icon = action.icon,
+        id = action.id,
+        section = action.section,
+        children = action.children.map { child -> toEntry(child, registration, actionContext) },
+    ) {
+        registration.call(Unit) { action.run(actionContext) }
     }
 
     private fun installFileType(extension: HollowAddonExtension<HollowIdeFileType>) {
         if (fileTypes.find(extension.qualifiedId) == null) fileTypes.register(extension.qualifiedId, extension.value)
     }
 
+    private fun installAssetType(extension: HollowAddonExtension<EditorAssetType>) {
+        if (EditorAssetRegistry.find(extension.qualifiedId) == null) {
+            EditorAssetRegistry.register(extension.qualifiedId, extension.value)
+        }
+    }
+
     private fun <T : Any> ExtensionPoint<T>.observeOnClient(onChange: (HollowAddonExtensionChange<T>) -> Unit) {
         observe { change ->
             Minecraft.getInstance().execute {
                 onChange(change)
-                revision++
+                changes.markChanged()
             }
         }
     }
@@ -144,5 +170,8 @@ internal class HollowIdeContributions(
 internal class HollowIdeProjectActionEntry(
     val label: String,
     val icon: String?,
-    val run: () -> Unit,
+    val id: String = "",
+    val section: HollowIdeProjectActionSection = HollowIdeProjectActionSection.GENERAL,
+    val children: List<HollowIdeProjectActionEntry> = emptyList(),
+    val run: () -> Unit = {},
 )

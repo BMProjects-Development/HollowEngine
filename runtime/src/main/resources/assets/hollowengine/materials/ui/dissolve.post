@@ -1,0 +1,27 @@
+{
+    "target": "POST",
+    "filterLabel": "hollowengine.gui.shadergraph.filter.dissolve",
+    "nodes": [
+        {"id":"source","type":"hollowengine:input/source","x":-560,"y":-250},
+        {"id":"Scale","type":"hollowengine:input/property","x":-820,"y":130,"options":{"property":"Scale"}},
+        {"id":"noise","type":"hollowengine:procedural/gradient_noise","x":-560,"y":130},
+        {"id":"Progress","type":"hollowengine:input/property","x":-560,"y":474,"options":{"property":"Progress"}},
+        {"id":"Softness","type":"hollowengine:input/property","x":-560,"y":770,"options":{"property":"Softness"}},
+        {"id":"fade","type":"hollowengine:math/expression","x":-240,"y":170,"options":{"type":"float","expression":"coverage * smoothstep(0.0, max(0.001, softness), clamp(grain, 0.0, 1.0) + max(0.001, softness) - clamp(progress, 0.0, 1.0) * (1.0 + max(0.001, softness)))"}},
+        {"id":"output","type":"hollowengine:output/post","x":44,"y":-80}
+    ],
+    "links": [
+        {"from":"Scale","output":"Out","to":"noise","input":"Scale"},
+        {"from":"source","output":"A","to":"fade","input":"coverage"},
+        {"from":"noise","output":"Out","to":"fade","input":"grain"},
+        {"from":"Progress","output":"Out","to":"fade","input":"progress"},
+        {"from":"Softness","output":"Out","to":"fade","input":"softness"},
+        {"from":"source","output":"RGB","to":"output","input":"Color"},
+        {"from":"fade","output":"Out","to":"output","input":"Alpha"}
+    ],
+    "properties": [
+        {"name":"Progress","type":"FLOAT","default":[0.5]},
+        {"name":"Scale","type":"FLOAT","default":[9]},
+        {"name":"Softness","type":"FLOAT","default":[0.09]}
+    ]
+}

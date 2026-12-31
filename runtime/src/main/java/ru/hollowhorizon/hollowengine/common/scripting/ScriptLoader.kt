@@ -5,6 +5,7 @@ import ru.hollowhorizon.hollowengine.common.scripting.cache.ScriptCache
 import ru.hollowhorizon.hollowengine.common.scripting.cache.ScriptFingerprint
 import ru.hollowhorizon.hollowengine.common.scripting.compiling.CompiledScript
 import ru.hollowhorizon.hollowengine.common.scripting.compiling.ScriptCompilationContext
+import ru.hollowhorizon.hollowengine.common.scripting.compiling.defaultScriptContext
 import ru.hollowhorizon.hollowengine.common.scripting.compiling.loadKotlinCompiledScriptFromJar
 import ru.hollowhorizon.hollowengine.common.scripting.source.ScriptArtifacts
 import ru.hollowhorizon.hollowengine.common.scripting.source.ScriptId
@@ -92,7 +93,10 @@ object ScriptLoader {
             val result = runCatching {
                 val compiled = precompiled?.takeIf { attempt == 0 } ?: compile(id).getOrThrow()
                 validate(compiled)
-                compiled.execute<T>(body).getOrThrow()
+                compiled.execute<T> {
+                    defaultScriptContext(ScriptContext.forScript(id))
+                    body()
+                }.getOrThrow()
             }
             val failure = result.exceptionOrNull() ?: return result
             if (!isStaleArtifact(failure) || attempt > 0 || !ScriptingEnvironment.isAvailable()) {

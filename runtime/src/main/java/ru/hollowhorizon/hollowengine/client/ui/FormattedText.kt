@@ -8,6 +8,7 @@ import ru.hollowhorizon.hollowengine.common.ui.text.FormattedTextDocument
 import ru.hollowhorizon.hollowengine.common.ui.text.FormattedTextParser
 import ru.hollowhorizon.hollowengine.common.ui.text.FormattedTextStyle
 import ru.hollowhorizon.hollowengine.client.ui.text.Gradient as UiGradient
+import ru.hollowhorizon.hollowengine.common.utils.Color
 
 /**
  * Renders the lightweight markup understood by [FormattedTextParser] as an ordinary inline-flow
@@ -80,24 +81,24 @@ fun FormattedTextSpans(
     }
 }
 
-private fun List<FormattedTextStyle>.toModifier(): Modifier? {
-    if (isEmpty()) return null
-    val effects = filterNot { it is FormattedTextStyle.Scale }.map { it.toUiEffect() }
+internal fun List<FormattedTextStyle>.toModifier(extraEffects: List<UiTextEffect> = emptyList()): Modifier? {
+    if (isEmpty() && extraEffects.isEmpty()) return null
+    val effects = filterNot { it is FormattedTextStyle.Scale }.map { it.toUiEffect() } + extraEffects
     val scale = filterIsInstance<FormattedTextStyle.Scale>().fold(1f) { value, style -> value * style.value }
     var modifier = Modifier.textEffects(*effects.toTypedArray())
     if (scale != 1f) modifier = modifier.fontScale(scale)
     return modifier
 }
 
-private fun FormattedTextStyle.toUiEffect(): UiTextEffect = when (this) {
+internal fun FormattedTextStyle.toUiEffect(): UiTextEffect = when (this) {
     FormattedTextStyle.Bold -> Bold()
     FormattedTextStyle.Italic -> Italic()
     FormattedTextStyle.Underline -> Underline()
     FormattedTextStyle.Strikethrough -> Strikethrough()
     is FormattedTextStyle.Scale -> error("Font scale is applied to the span")
-    is FormattedTextStyle.Color -> TextColor(toUiColor())
+    is FormattedTextStyle.Color -> TextColor(toColor())
     is FormattedTextStyle.Gradient -> UiGradient(
-        colors = listOf(from.toUiColor(), to.toUiColor()),
+        colors = listOf(from.toColor(), to.toColor()),
         speed = speed,
     )
 
@@ -152,9 +153,9 @@ private fun FormattedTextStyle.toUiEffect(): UiTextEffect = when (this) {
 
 private fun FormattedTextStyle.Animation.number(name: String, default: Float): Float = parameters[name] ?: default
 
-private fun FormattedTextStyle.Color.toUiColor() = UiColor(
-    red = red / 255f,
-    green = green / 255f,
-    blue = blue / 255f,
-    alpha = alpha / 255f,
+private fun FormattedTextStyle.Color.toColor() = Color(
+    r = red / 255f,
+    g = green / 255f,
+    b = blue / 255f,
+    a = alpha / 255f,
 )

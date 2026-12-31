@@ -10,6 +10,11 @@ import kotlin.coroutines.resume
 import kotlin.reflect.KClass
 import kotlin.reflect.full.companionObjectInstance
 
+/** Handle returned by [EventHandler.register]; call [close] to unsubscribe. */
+fun interface EventSubscription : AutoCloseable {
+    override fun close()
+}
+
 open class EventHandler<T : Event> {
     /** Ordered by priority; replaced as a whole on every change, so posting never copies or locks. */
     @Volatile
@@ -23,15 +28,14 @@ open class EventHandler<T : Event> {
     /** Whether anything listens, for events that are costly to work out before they can be posted. */
     val hasListeners: Boolean get() = subscriptions.isNotEmpty()
 
-    fun register(priority: Int = 0, listener: (T) -> Unit): (T) -> Unit {
-        add(Subscription(eventListenerOf(priority, listener), side = null, job = null))
-        return listener
-    }
+    fun register(priority: Int = 0, listener: (T) -> Unit): EventSubscription =
+        register(eventListenerOf(priority, listener))
 
-    /** Subscribes [listener] until it is [unregister]ed. Meant for the engine's own lifelong listeners. */
-    fun register(listener: EventListener<T>): EventListener<T> {
-        add(Subscription(listener, side = null, job = null))
-        return listener
+    /** Subscribes [listener] until the returned handle is closed or [unregister] is called. */
+    fun register(listener: EventListener<T>): EventSubscription {
+        val subscription = Subscription(listener, side = null, job = null)
+        add(subscription)
+        return EventSubscription { remove(subscription) }
     }
 
     /**
@@ -69,7 +73,12 @@ open class EventHandler<T : Event> {
         subscriptions = emptyArray()
     }
 
-    open fun post(event: T): T {
+    open fun post(event: T): T = dispatch(event) { it(event) }
+
+    /** Allows an event to isolate contributions while sharing the ordinary subscription order and filters. */
+    protected fun postEach(event: T, deliver: (EventListener<T>) -> Unit): T = dispatch(event, deliver)
+
+    private inline fun dispatch(event: T, deliver: (EventListener<T>) -> Unit): T {
         val current = subscriptions
         val cancellable = event as? Cancellable
         var postingSide: LogicalSide? = null
@@ -82,7 +91,7 @@ open class EventHandler<T : Event> {
             }
             if (subscription.job?.isActive == false) continue
 
-            subscription.listener(event)
+            deliver(subscription.listener)
             if (cancellable?.isCanceled == true) break
         }
         return event
@@ -112,7 +121,8 @@ open class EventHandler<T : Event> {
 
     @Synchronized
     private fun remove(subscription: Subscription<T>) {
-        subscriptions = subscriptions.filter { it !== subscription }.toTypedArray()
+        val index = subscriptions.indexOfFirst { it === subscription }
+        if (index >= 0) subscriptions = subscriptions.filterIndexed { i, _ -> i != index }.toTypedArray()
     }
 
     private class Subscription<T : Event>(

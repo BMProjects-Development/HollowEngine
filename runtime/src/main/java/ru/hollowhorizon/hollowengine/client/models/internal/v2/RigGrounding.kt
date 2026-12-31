@@ -4,22 +4,97 @@ import net.minecraft.world.entity.Entity
 import net.minecraft.world.level.ClipContext
 import net.minecraft.world.phys.HitResult
 import net.minecraft.world.phys.Vec3
+import org.joml.Vector3d
 import ru.hollowhorizon.hollowengine.client.models.internal.animator.AnimatorEvaluationContext
 import ru.hollowhorizon.hollowengine.client.models.internal.animator.AnimatorExpressionEvaluator
-import ru.hollowhorizon.hollowengine.common.models.IkChainSpec
-import ru.hollowhorizon.hollowengine.common.models.IkSolver
-import ru.hollowhorizon.hollowengine.common.models.ModelRig
+import ru.hollowhorizon.hollowengine.common.models.*
+import ru.hollowhorizon.hollowengine.common.scene.SceneObject
+import ru.hollowhorizon.hollowengine.common.scene.SceneWorldSpace
 import ru.hollowhorizon.hollowengine.common.utils.math.*
+import java.util.*
 import kotlin.math.abs
 
 /**
  * What one drawn model keeps between frames for the chains that stand on the ground: the ground each foot is
  * on, eased toward where it now is, so a foot does not jump at the edge of a block.
  */
-class RigGroundingState {
+class RigGroundingState(internal val plantFeet: Boolean = true) {
     private class Eased(var value: Float, var velocity: Float = 0f, var feet: Float = 0f, var floating: Boolean = false)
+    private class WeightBlend(var from: Float, var to: Float, var progress: Float, var current: Float)
 
     private val values = HashMap<String, Eased>()
+    private val weights = HashMap<String, WeightBlend>()
+    private val points = HashMap<String, PointBlend>()
+
+    private class PointBlend(
+        var goal: Vec3d, var space: IkPointSpace, var current: SceneWorldSpace,
+        var from: SceneWorldSpace = current, var progress: Float = 1f,
+    )
+
+    /** A change of basis starts at the last displayed point. Movement of the owner itself never restarts a blend. */
+    internal fun easePoint(
+        key: String, goal: Vec3d, space: IkPointSpace, world: SceneWorldSpace, seconds: Float, duration: Float,
+    ): SceneWorldSpace {
+        val state = points.getOrPut(key) { PointBlend(goal, space, world) }
+        if (state.goal != goal || state.space != space) {
+            state.from = state.current
+            state.goal = goal
+            state.space = space
+            state.progress = 0f
+        }
+        state.progress = if (duration <= 0f) 1f else (state.progress + seconds / duration).coerceIn(0f, 1f)
+        state.current = if (state.progress >= 1f) world else {
+            val alpha = Easing.smoothStep(0f, 1f, state.progress)
+            SceneWorldSpace(
+                state.from.position.lerp(world.position, alpha.toDouble(), Vector3d()),
+                state.from.rotation.mix(world.rotation, alpha).normed(),
+            )
+        }
+        return state.current
+    }
+
+    internal fun forgetPoint(key: String) { points.remove(key) }
+
+    /**
+     * Smoothly eases an IK chain's weight toward [wanted] over [duration] seconds at full render frame rate,
+     * so weight transitions driven by scripts or state changes never stutter at server tick rate.
+     */
+    internal fun easeWeight(
+        key: String,
+        wanted: Float,
+        seconds: Float,
+        duration: Float,
+        initial: Float = 0f,
+    ): Float {
+        val clampedWanted = wanted.coerceIn(0f, 1f)
+        if (duration <= 0f) {
+            weights[key] = WeightBlend(clampedWanted, clampedWanted, 1f, clampedWanted)
+            return clampedWanted
+        }
+        val state = weights.getOrPut(key) {
+            val start = initial.coerceIn(0f, 1f)
+            WeightBlend(start, clampedWanted, if (abs(start - clampedWanted) < 1e-4f) 1f else 0f, start)
+        }
+        if (seconds <= 0f) return state.current
+        if (abs(state.to - clampedWanted) > 1e-4f) {
+            state.from = state.current
+            state.to = clampedWanted
+            state.progress = 0f
+        }
+        if (state.progress < 1f) {
+            state.progress = (state.progress + seconds / duration).coerceIn(0f, 1f)
+            val alpha = Easing.smoothStep(0f, 1f, state.progress)
+            state.current = state.from + (state.to - state.from) * alpha
+        } else {
+            state.current = state.to
+        }
+        return state.current.coerceIn(0f, 1f)
+    }
+
+    internal fun pruneWeights(activeKeys: Set<String>) {
+        if (weights.isNotEmpty()) weights.keys.retainAll(activeKeys)
+        if (points.isNotEmpty()) points.keys.retainAll(activeKeys)
+    }
 
     internal fun easeGround(key: String, ground: Float?, feet: Float, seconds: Float, duration: Float): Float {
         val previous = values[key]
@@ -47,7 +122,9 @@ class RigGroundingState {
 
     internal fun ease(key: String, wanted: Float, seconds: Float, duration: Float): Float {
         val eased = values[key]
-        if (eased == null || duration <= 0f || abs(eased.value - wanted) > JUMP) return wanted.also { values[key] = Eased(it) }
+        if (eased == null || duration <= 0f || abs(eased.value - wanted) > JUMP) return wanted.also {
+            values[key] = Eased(it)
+        }
 
         val omega = 2f / duration
         val x = omega * seconds
@@ -75,7 +152,7 @@ internal class PlantedGoal(val goal: Vec3f, val raised: Boolean)
 private const val RAISED_BY_GROUND = 0.01f
 
 /** The key a chain's eased ground is kept under. */
-internal fun groundKey(bone: String, chain: IkChainSpec): String = "$bone/${chain.id}"
+internal fun groundKey(bone: String, bindingId: UUID): String = "$bone/$bindingId"
 
 /**
  * Where the chains of [grounded] put their goal on the ground under it, by [groundKey], and lowers the pelvis
@@ -83,9 +160,8 @@ internal fun groundKey(bone: String, chain: IkChainSpec): String = "$bone/${chai
  * the feet stay where they stand and the legs bend.
  */
 internal fun plantFeet(
-    grounded: List<Pair<String, IkChainSpec>>,
-    nodes: Map<String, RuntimeNode>,
-    rig: ModelRig,
+    grounded: List<BoundIkChain>,
+    nodes: Map<String, SceneObject>,
     context: AnimatorEvaluationContext,
     state: RigGroundingState,
 ): Map<String, PlantedGoal> {
@@ -93,27 +169,37 @@ internal fun plantFeet(
     val goals = HashMap<String, PlantedGoal>()
     val legs = HashMap<String, MutableList<Leg>>()
 
-    grounded.forEach { (bone, chain) ->
+    grounded.forEach { (bone, bindingId, chain) ->
         val end = nodes[bone] ?: return@forEach
         val links = chain.links(end)
-        if (links.size < 2) return@forEach
+        if (links.size < 2 || links.any { !it.acceptsPose }) return@forEach
 
-        val goal = rig.ikTargetMatrix(chain.target, nodes::get)?.getTranslation() ?: end.modelMatrix().getTranslation()
+        val goal = chain.targetMatrix(end, state, groundKey(bone, bindingId), context.deltaTime)?.getTranslation()
+            ?: end.modelMatrix().getTranslation()
         val reach = links.map { it.modelMatrix().getTranslation() }.zipWithNext { a, b -> a.distance(b) }.sum()
         val rest = end.restModelMatrix().getTranslation().y
-        val footing = ground.footing(groundKey(bone, chain), goal, rest, reach, state, context.deltaTime, chain.blend)
-        goals[groundKey(bone, chain)] = PlantedGoal(Vec3f(goal.x, goal.y + footing.shift, goal.z), raised = footing.shift > RAISED_BY_GROUND)
+        val footing =
+            ground.footing(groundKey(bone, bindingId), goal, rest, reach, state, context.deltaTime, chain.blend)
+        goals[groundKey(bone, bindingId)] =
+            PlantedGoal(Vec3f(goal.x, goal.y + footing.shift, goal.z), raised = footing.shift > RAISED_BY_GROUND)
 
         if (chain.pelvis.isNotBlank()) {
             val weight = AnimatorExpressionEvaluator.float(chain.weight, context, 0f).coerceIn(0f, 1f)
-            legs.getOrPut(chain.pelvis) { mutableListOf() } += Leg(footing.shift * weight, reach, footing.firm, chain.blend)
+            legs.getOrPut(chain.pelvis) { mutableListOf() } += Leg(
+                footing.shift * weight,
+                reach,
+                footing.firm,
+                chain.blend
+            )
         }
     }
 
     legs.forEach { (pelvis, standing) ->
         val node = nodes[pelvis] ?: return@forEach
+        if (!node.acceptsPose) return@forEach
         val wanted = if (ground.moving || standing.any(Leg::firm)) 1f else 0f
-        val share = state.ease("$PELVIS_KEY$pelvis", wanted, context.deltaTime, standing.maxOf(Leg::blend)).coerceIn(0f, 1f)
+        val share =
+            state.ease("$PELVIS_KEY$pelvis", wanted, context.deltaTime, standing.maxOf(Leg::blend)).coerceIn(0f, 1f)
         if (share <= 0f) return@forEach
         val limit = minOf(ground.maxDrop, standing.minOf(Leg::reach) * MAX_LEG_DROP)
         val drop = standing.map { minOf(it.shift, 0f) }.average().toFloat()
@@ -122,23 +208,24 @@ internal fun plantFeet(
     return goals
 }
 
-/** One leg standing under a pelvis: how far its foot moves, how long it is, whether it stands firm, and its [IkChainSpec.blend]. */
+/** One leg standing under a pelvis: how far its foot moves, how long it is, whether it stands firm, and its [IkChain.blend]. */
 private class Leg(val shift: Float, val reach: Float, val firm: Boolean, val blend: Float)
 
 /** The prefix a pelvis's eased share of its drop is kept under, apart from the chains' ground. */
 private const val PELVIS_KEY = "pelvis:"
 
 /** Moves [node] down by [drop] in model space, whatever its parent turns it by. */
-private fun lower(node: RuntimeNode, drop: Float) {
+private fun lower(node: SceneObject, drop: Float) {
     if (drop == 0f) return
     val down = Vec3f(0f, drop, 0f)
-    val local = (node.parent as? RuntimeNode)?.let { parent ->
+    val local = node.poseParent?.let { parent ->
         val inverse = MutableMat4f(parent.modelMatrix())
         if (!inverse.invert()) return
         inverse.transform(down, 0f, MutableVec3f())
     } ?: down
-    node.transform.translation.set(Vec3f(node.transform.translation) + local)
-    node.transform.markDirty()
+    val pose = node.localTransform
+    pose.translation.set(Vec3f(pose.translation) + local)
+    pose.markDirty()
 }
 
 /** How far down a pelvis goes at most, as a share of the shortest leg standing on it. */
@@ -197,21 +284,31 @@ private sealed interface IkGround {
         private val rotation: QuatF = MutableQuatF(toWorld.rotation)
         private val scale: Vec3f = Vec3f(toWorld.scale)
 
-        private val shift: Vec3f = Vec3f(toWorld.translation) - Vec3f(feet.x.toFloat(), feet.y.toFloat(), feet.z.toFloat())
+        private val shift: Vec3f =
+            Vec3f(toWorld.translation) - Vec3f(feet.x.toFloat(), feet.y.toFloat(), feet.z.toFloat())
 
         /** An entity in the air has nothing under its feet, or its legs would reach down for the ground. */
         private val standing: Boolean = entity.onGround() || entity.isNoGravity
 
         /** Where the entity is heading, a few ticks of its last motion on, for feet to rise onto a step early. */
-        private val ahead: Vec3 = Vec3(entity.x - entity.xo, 0.0, entity.z - entity.zo).scale(LOOKAHEAD_TICKS).let { motion ->
-            if (motion.length() > LOOKAHEAD_MAX) motion.normalize().scale(LOOKAHEAD_MAX) else motion
-        }
+        private val ahead: Vec3 =
+            Vec3(entity.x - entity.xo, 0.0, entity.z - entity.zo).scale(LOOKAHEAD_TICKS).let { motion ->
+                if (motion.length() > LOOKAHEAD_MAX) motion.normalize().scale(LOOKAHEAD_MAX) else motion
+            }
 
         override val maxDrop: Float = MAX_DROP_BLOCKS / scale.y
 
         override val moving: Boolean = ahead.lengthSqr() >= MIN_MOTION
 
-        override fun footing(key: String, goal: Vec3f, rest: Float, reach: Float, state: RigGroundingState, seconds: Float, blend: Float): Footing {
+        override fun footing(
+            key: String,
+            goal: Vec3f,
+            rest: Float,
+            reach: Float,
+            state: RigGroundingState,
+            seconds: Float,
+            blend: Float,
+        ): Footing {
             val offset = shift + IkSolver.rotate(goal * scale, rotation)
             val span = (reach * scale.y).coerceAtLeast(MIN_REACH).toDouble()
             val probe = groundAt(feet.x + offset.x, feet.z + offset.z, span)

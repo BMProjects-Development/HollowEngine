@@ -10,6 +10,7 @@ import ru.hollowhorizon.hollowengine.common.ide.session.definition.SourceDeclara
 import ru.hollowhorizon.hollowengine.common.ide.session.definition.SourceDeclarationMatcher
 import ru.hollowhorizon.hollowengine.common.scripting.ScriptClassProvider
 import ru.hollowhorizon.hollowengine.common.scripting.deobf.mappings.Mappings
+import ru.hollowhorizon.hollowengine.common.scripting.ide.CompletionItem
 import ru.hollowhorizon.hollowengine.common.scripting.ide.DiagnosticFix
 import ru.hollowhorizon.hollowengine.common.scripting.ide.TokenType
 import ru.hollowhorizon.hollowengine.common.scripting.nodes.NodeScript
@@ -87,6 +88,30 @@ class IdeCodeInsightTest {
         val items = analyzer.collectCompletions("middle.kts", text, text.lastIndexOf("some") + 4)
         assertTrue(items.any { it.name == "someOtherFunction" }, items.toString())
         assertEquals("someOtherFunction", items.first { it.name == "someOtherFunction" }.insert)
+    }
+
+    @Test
+    fun `safe-call completion suggests receiver members instead of unrelated top-level symbols`() {
+        fun completeAtCaret(name: String, code: String): List<CompletionItem> {
+            val offset = code.indexOf('|')
+            require(offset >= 0)
+            return analyzer.collectCompletions(name, code.replace("|", ""), offset)
+        }
+
+        val scenarios = listOf(
+            "safe-empty.kts" to "val nullableList: List<String>? = null\nnullableList?.|",
+            "safe-prefix.kts" to "val nullableList: List<String>? = null\nnullableList?.si|",
+            "dot-prefix.kts" to "val regularList: List<String> = emptyList()\nregularList.si|",
+            "safe-chain.kts" to "class Holder(val list: List<String>?)\nval holder: Holder? = null\nholder?.list?.|",
+        )
+        for ((name, code) in scenarios) {
+            val items = completeAtCaret(name, code)
+            assertTrue(items.any { it.name == "size" }, "$name expected 'size' in ${items.map { it.name }}")
+            assertTrue(
+                items.none { it.name == "StringBuilder" || it.name == "IllegalStateException" },
+                "$name unexpectedly suggested top-level classes: ${items.map { it.name }}",
+            )
+        }
     }
 
     @Test
@@ -197,22 +222,69 @@ class IdeCodeInsightTest {
     }
 
     @Test
-    fun `node handler definitions use the development source manifest`() {
+    fun `documentation for compiled Kotlin functions follows the selected source declaration`() = withEngineSources {
+        val text = """
+            import ru.hollowhorizon.hollowengine.common.scripting.story.functions.npcs.wait
+            import ru.hollowhorizon.hollowengine.common.time.sec
+            suspend fun setup() = wait(1.sec)
+        """.trimIndent()
+        val offset = text.lastIndexOf("wait")
+        val hover = assertNotNull(analyzer.hover("story.kts", text, offset + 1))
+        assertEquals("public suspend fun wait(time: Duration): Unit", hover.signature)
+        val origin = assertNotNull(hover.origin)
+        assertEquals("ScriptUtilities.kt", origin.fileName)
+        assertEquals(":runtime", origin.module)
+        assertTrue(origin.packageName.orEmpty().endsWith("functions.npcs"))
+        val target = assertNotNull(origin.definition)
+        assertTrue(target.text!!.startsWith("wait(", target.offset))
+        val docs = assertNotNull(hover.documentation, hover.signature)
+        assertContains(docs, "Pauses the coroutine")
+        assertContains(docs, "**Parameter:**")
+        assertContains(docs, "how long to wait.")
+        val link = assertNotNull(hover.documentationLinks.values.find { it.text?.startsWith("time:", it.offset) == true }, docs)
+        assertTrue(link.path.endsWith("ScriptUtilities.kt"), link.path)
+        val help = assertNotNull(analyzer.signatureHelp("story.kts", text, offset + "wait(".length))
+        assertContains(assertNotNull(help.signatures[help.activeSignature].documentation), "Pauses the coroutine")
+        val seconds = assertNotNull(analyzer.definition("story.kts", text, text.lastIndexOf("sec") + 1))
+        assertTrue(seconds.text!!.take(seconds.offset).endsWith("Int."), seconds.path)
+
+        val source = """
+            import ru.hollowhorizon.hollowengine.common.scripting.story.functions.npcs.item
+            import net.minecraft.core.component.DataComponentPatch
+        """.trimIndent()
+        val call = source + "\nval result = item(\"apple\")"
+        val documented = assertNotNull(analyzer.hover("items.kts", call, call.lastIndexOf("item") + 1))
+        assertContains(assertNotNull(documented.documentation), "ItemStack")
+        assertContains(documented.signature, "count: Int = 1")
+        val helpForItem = assertNotNull(analyzer.signatureHelp("items.kts", call, call.lastIndexOf(')')))
+        assertContains(helpForItem.signatures[helpForItem.activeSignature].label, "count: Int = 1")
+        val overload = source + "\nval result = item(\"apple\", 1, DataComponentPatch.EMPTY)"
+        val other = assertNotNull(analyzer.hover("items.kts", overload, overload.lastIndexOf("item") + 1))
+        assertNull(other.documentation)
+        assertContains(other.signature, "count: Int = 1, components: DataComponentPatch")
+    }
+
+    @Test
+    fun `node handler definitions use the development source manifest`() = withEngineSources {
+        for (name in listOf("onStart", "onStop", "onSave", "onLoad", "onUpdate")) {
+            val target = assertNotNull(analyzer.definition("development.node.kts", "$name { }", 2), name)
+            assertTrue(target.path.endsWith("NodeHandlers.kt"), target.path)
+            assertTrue(target.text!!.startsWith("$name(", target.offset), target.path)
+        }
+    }
+
+    private fun withEngineSources(block: () -> Unit) {
         val sourceRoot =
             generateSequence(Path.of("").toAbsolutePath()) { it.parent }.map { it.resolve("runtime/src/main/java") }
                 .first { it.isDirectory() }
         val manifest = directory.resolve("source-roots.txt").also { it.writeText(sourceRoot.toString()) }
-        val property = "hollowengine.ide.sourceRoots"
-        val previous = System.getProperty(property)
-        System.setProperty(property, manifest.toString())
+        val previous = System.getProperty(sourceManifestProperty)
+        System.setProperty(sourceManifestProperty, manifest.toString())
         try {
-            for (name in listOf("onStart", "onStop", "onSave", "onLoad", "onUpdate")) {
-                val target = assertNotNull(analyzer.definition("development.node.kts", "$name { }", 2), name)
-                assertTrue(target.path.endsWith("NodeHandlers.kt"), target.path)
-                assertTrue(target.text!!.startsWith("$name(", target.offset), target.path)
-            }
+            block()
         } finally {
-            if (previous == null) System.clearProperty(property) else System.setProperty(property, previous)
+            if (previous == null) System.clearProperty(sourceManifestProperty)
+            else System.setProperty(sourceManifestProperty, previous)
         }
     }
 
@@ -267,13 +339,46 @@ class IdeCodeInsightTest {
             class Example {
                 void run() { select(42); }
                 void select(String value) {}
+                /** Accepts a number. */
                 void select(int value) {}
             }
         """.trimIndent()
         val target = assertNotNull(javaAnalyzer.definition("Example.java", text, text.indexOf("select") + 2))
         assertEquals(text.indexOf("select(int"), target.offset)
-        assertNotNull(javaAnalyzer.hover("Example.java", text, text.indexOf("select") + 2))
+        val info = assertNotNull(javaAnalyzer.hover("Example.java", text, text.indexOf("select") + 2))
+        assertEquals("void Example.select(int value)", info.signature)
+        assertEquals("Accepts a number.", info.documentation)
         assertEquals(2, javaAnalyzer.occurrences("Example.java", text, text.indexOf("select") + 2).size)
+    }
+
+    @Test
+    fun `Javadoc inline links use declaration scope and unresolved references stay text`() {
+        val text = """
+            class Owner {
+                void target() {}
+                /** Calls {@link #target() label}, {@link #missing() unknown} and {@code value < 2}.
+                 * @param value argument
+                 * @return result
+                 * @see #target()
+                 */
+                int documented(int value) { return value; }
+            }
+            class Caller {
+                void target() {}
+                void run() { new Owner().documented(1); }
+            }
+        """.trimIndent()
+        val info = assertNotNull(javaAnalyzer.hover("Owner.java", text, text.lastIndexOf("documented") + 2))
+        val docs = assertNotNull(info.documentation)
+        assertTrue(docs.contains("**Parameter:** value argument"), docs)
+        assertTrue(docs.contains("**Returns:** result"), docs)
+        assertTrue(docs.contains("unknown"), docs)
+        assertTrue(docs.contains("value < 2"), docs)
+        assertTrue(info.documentationLinks.isNotEmpty(), docs)
+        for ((link, location) in info.documentationLinks) {
+            assertTrue(docs.contains("]($link)"), docs)
+            assertEquals(text.indexOf("target()"), location.offset, docs)
+        }
     }
 
     @Test
@@ -304,7 +409,7 @@ class IdeCodeInsightTest {
         assertTrue(definition.path.startsWith("decompiled/"), definition.path)
         val spans = javaAnalyzer.highlight(definition.path, definition.text!!, definition.offset).flatMap { it.spans }
         assertTrue(spans.any { (text, style) -> text == "Model" && style.color == TokenType.CLASS }, spans.toString())
-        assertTrue(spans.any { (text, style) -> text == "getRig" && style.color == TokenType.METHOD }, spans.toString())
+        assertTrue(spans.any { (text, style) -> text == "getModel" && style.color == TokenType.METHOD }, spans.toString())
         assertEquals(definition.text, javaAnalyzer.documentText(definition.path), "A restored tab is decompiled again")
     }
 
@@ -344,6 +449,61 @@ class IdeCodeInsightTest {
     }
 
     @Test
+    fun `short defaults follow the overload in an attached Kotlin sources jar without KDoc`() {
+        val archive = DirectoryManager.LIBRARY_SOURCES.resolve("parameter-defaults-sources.jar")
+        val call = "navigationDefaults(1)"
+        fun signature() = assertNotNull(analyzer.hover("defaults.kts", call, 3)).signature
+        assertContains(signature(), "label: String = ...")
+        val source = """
+            private const val DEFAULT_LABEL = "sample"
+            fun navigationDefaults(value: String, label: String = "other") = value + label
+            fun navigationDefaults(value: Int, label: String = DEFAULT_LABEL) = value.toString() + label
+            class NavigationLabels(val label: String = DEFAULT_LABEL) {
+                constructor(number: Int, prefix: String = "#") : this(prefix + number)
+            }
+        """.trimIndent()
+        JarOutputStream(archive.outputStream()).use { jar ->
+            jar.putNextEntry(JarEntry("commonMain/Declarations.kt"))
+            jar.write(source.toByteArray())
+            jar.closeEntry()
+        }
+        try {
+            assertContains(signature(), "label: String = DEFAULT_LABEL")
+            val help = assertNotNull(analyzer.signatureHelp("defaults.kts", call, call.lastIndexOf(')')))
+            assertContains(help.signatures[help.activeSignature].label, "label: String = DEFAULT_LABEL")
+            val hover = assertNotNull(analyzer.hover("defaults.kts", call, 3))
+            val active = help.signatures[help.activeSignature]
+            for ((label, highlights) in listOf(hover.signature to hover.highlights, active.label to active.highlights)) {
+                assertEquals(TokenType.PROPERTY_IDENTIFIER, highlights.single {
+                    label.substring(it.range.start, it.range.end) == "DEFAULT_LABEL"
+                }.tokenType, label)
+            }
+            val other = "navigationDefaults(\"value\")"
+            assertContains(assertNotNull(analyzer.hover("other.kts", other, 3)).signature, "label: String = \"other\"")
+            val constructors = "NavigationLabels()"
+            val signatures = assertNotNull(analyzer.signatureHelp("constructors.kts", constructors, constructors.lastIndex))
+            assertEquals(
+                setOf("NavigationLabels(label: String = DEFAULT_LABEL)", "NavigationLabels(number: Int, prefix: String = \"#\")"),
+                signatures.signatures.map { it.label }.toSet(),
+            )
+        } finally {
+            archive.toFile().delete()
+        }
+        assertContains(signature(), "label: String = ...")
+    }
+
+    @Test
+    fun `Kotlin signature help keeps both platform types from a Java method`() {
+        val text = "insight.NavigationFixture.join(\"a\", \"b\")"
+        val help = assertNotNull(analyzer.signatureHelp("platform.kts", text, text.lastIndexOf(')')))
+        val signature = help.signatures.single()
+        val parameters = signature.parameters.map { signature.label.substring(it.start, it.end) }
+        assertEquals(2, parameters.size, signature.label)
+        assertEquals(parameters.joinToString(", ", "(", ")"),
+            signature.label.substring(signature.presentation.start).substringBeforeLast(": "), signature.label)
+    }
+
+    @Test
     fun `library navigation prefers attached source archives and selects the called overload`() {
         val archive = DirectoryManager.LIBRARY_SOURCES.resolve("navigation-test-sources.jar")
         JarOutputStream(archive.outputStream()).use { jar ->
@@ -356,9 +516,11 @@ class IdeCodeInsightTest {
             val target = assertNotNull(analyzer.definition("library.kts", text, text.indexOf("select") + 1))
             assertTrue(target.path.contains("navigation-test-sources.jar"), target.path)
             assertEquals(JavaFixtureSource.indexOf("select(int"), target.offset)
+            assertEquals("Integer overload.", analyzer.hover("library.kts", text, text.indexOf("select") + 1)?.documentation)
             val java = "class Use { void run() { insight.NavigationFixture.select(\"text\"); } }"
             val javaTarget = assertNotNull(javaAnalyzer.definition("Use.java", java, java.indexOf("select") + 1))
             assertEquals(JavaFixtureSource.indexOf("select(String"), javaTarget.offset)
+            assertEquals("String overload.", javaAnalyzer.hover("Use.java", java, java.indexOf("select") + 1)?.documentation)
         } finally {
             archive.toFile().delete()
         }
@@ -523,13 +685,23 @@ private val JavaFixtureSource = """
         public final String dynamic = System.getProperty("user.name");
         public NavigationFixture(String value) {}
         public NavigationFixture(int value) {}
+        public static String join(String left, String right) { return left + right; }
+        /** String overload. */
         public static String select(String value) { return value; }
+        /** Integer overload. */
         public static int select(int value) { return value; }
     }
 """.trimIndent()
 
 fun navigationKotlinOverload(value: String): String = value
 fun navigationKotlinOverload(value: Int): Int = value
+private const val DEFAULT_LABEL = "sample"
+fun navigationDefaults(value: String, label: String = "other") = value + label
+fun navigationDefaults(value: Int, label: String = DEFAULT_LABEL) = value.toString() + label
+class NavigationLabels(val label: String = DEFAULT_LABEL) {
+    constructor(number: Int, prefix: String = "#") : this(prefix + number)
+}
+
 suspend fun navigationKotlinSuspending(value: Int): Int = value
 
 @JvmName("renamedNavigation")

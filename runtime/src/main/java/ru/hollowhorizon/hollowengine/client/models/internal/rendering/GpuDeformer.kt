@@ -7,8 +7,6 @@ import ru.hollowhorizon.hollowengine.client.models.internal.Primitive
 import ru.hollowhorizon.hollowengine.client.models.internal.manager.HollowModelManager
 import ru.hollowhorizon.hollowengine.client.models.internal.utils.VboWrapper
 import ru.hollowhorizon.hollowengine.client.models.internal.utils.toFloatBuffer
-import ru.hollowhorizon.hollowengine.client.models.internal.v2.MeshAttachment
-import ru.hollowhorizon.hollowengine.common.utils.math.Mat4f
 import kotlin.math.min
 
 private const val MaxMorphTargets = 64
@@ -183,14 +181,14 @@ class GpuDeformer(private val primitive: Primitive) {
         return textureId
     }
 
-    fun compute(instance: MeshAttachment) {
+    internal fun compute(pose: MeshPose) {
         val shaderId: Int
 
         if (primitive.hasSkinning) {
             shaderId = HollowModelManager.glProgramSkinning
             GL20.glUseProgram(shaderId)
 
-            updateJointMatrices(instance.skinMatrices())
+            updateJointMatrices(checkNotNull(pose.joints))
 
             GL13.glActiveTexture(GL13.GL_TEXTURE0)
             GL11.glBindTexture(GL31.GL_TEXTURE_BUFFER, jointMatrixTexture)
@@ -201,7 +199,7 @@ class GpuDeformer(private val primitive: Primitive) {
             GL20.glUseProgram(shaderId)
         }
 
-        setupMorphUniforms(shaderId, instance.morphWeights)
+        setupMorphUniforms(shaderId, pose.weights)
 
         GL30.glBindBufferBase(GL30.GL_TRANSFORM_FEEDBACK_BUFFER, 0, outPosBufferId)
         GL30.glBindBufferBase(GL30.GL_TRANSFORM_FEEDBACK_BUFFER, 1, outNorBufferId)
@@ -222,17 +220,9 @@ class GpuDeformer(private val primitive: Primitive) {
         GL30.glBindBufferBase(GL30.GL_TRANSFORM_FEEDBACK_BUFFER, 2, 0)
     }
 
-    private fun updateJointMatrices(matrices: Array<Mat4f>) {
-        val buffer = BufferUtils.createFloatBuffer(matrices.size * 16)
-        for (m in matrices) {
-            buffer.put(m.m00).put(m.m01).put(m.m02).put(m.m03)
-            buffer.put(m.m10).put(m.m11).put(m.m12).put(m.m13)
-            buffer.put(m.m20).put(m.m21).put(m.m22).put(m.m23)
-            buffer.put(m.m30).put(m.m31).put(m.m32).put(m.m33)
-        }
-        buffer.flip()
+    private fun updateJointMatrices(matrices: FloatArray) {
         jointMatrixBuffer?.bind()
-        GL33.glBufferSubData(GL31.GL_TEXTURE_BUFFER, 0, buffer)
+        GL33.glBufferSubData(GL31.GL_TEXTURE_BUFFER, 0L, matrices)
         jointMatrixBuffer?.unbind()
     }
 

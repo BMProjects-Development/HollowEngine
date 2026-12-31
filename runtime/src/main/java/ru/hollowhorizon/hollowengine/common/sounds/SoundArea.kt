@@ -2,6 +2,8 @@ package ru.hollowhorizon.hollowengine.common.sounds
 
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import ru.hollowhorizon.hollowengine.api.schema.SchemaCopyable
+import ru.hollowhorizon.hollowengine.api.SchemaType
 import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorName
 import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorRange
 import ru.hollowhorizon.hollowengine.common.utils.math.MutableMat4f
@@ -17,7 +19,7 @@ private const val LANG = "hollowengine.gui.sound_area"
  * around; outside, it comes from the nearest of them and fades from its edge.
  */
 @Serializable
-sealed interface SoundArea {
+sealed interface SoundArea : SchemaCopyable {
     val offset: Vec3f
 
     /**
@@ -29,6 +31,7 @@ sealed interface SoundArea {
     @Serializable
     @SerialName("box")
     @EditorName("$LANG.box")
+    @SchemaType
     data class Box(
         @EditorName("$LANG.offset")
         override val offset: Vec3f = Vec3f.ZERO,
@@ -63,6 +66,7 @@ sealed interface SoundArea {
     @Serializable
     @SerialName("sphere")
     @EditorName("$LANG.sphere")
+    @SchemaType
     data class Sphere(
         @EditorName("$LANG.offset")
         override val offset: Vec3f = Vec3f.ZERO,

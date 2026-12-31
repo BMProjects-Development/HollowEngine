@@ -2,6 +2,8 @@
 
 package ru.hollowhorizon.hollowengine.client.ui.ide.timeline
 
+import ru.hollowhorizon.hollowengine.common.animation.DiscreteValue
+import ru.hollowhorizon.hollowengine.client.ui.HollowUiContent
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
@@ -10,6 +12,9 @@ import ru.hollowhorizon.hollowengine.client.history.SnapshotStep
 import ru.hollowhorizon.hollowengine.client.history.UndoHistory
 import ru.hollowhorizon.hollowengine.client.history.UndoLabel
 import ru.hollowhorizon.hollowengine.client.history.UndoOwner
+import ru.hollowhorizon.hollowengine.client.ui.ChangeSignal
+import ru.hollowhorizon.hollowengine.client.ui.widgets.UiDropdownItem
+import ru.hollowhorizon.hollowengine.common.animation.CurveInterpolation
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
@@ -31,9 +36,6 @@ class TimelineController(override val history: UndoHistory = UndoHistory()) : Un
     companion object {
         const val KEYFRAME_TIME_EPSILON = ChannelCurve.KEY_TIME_EPSILON
         private const val DEFAULT_CURVE_SPAN = 20f
-
-        /** How near the playhead, in seconds, a key is changed by recording instead of getting one beside it. */
-        private const val RECORD_REUSE = 1f / 60f
     }
 
     val groups = mutableStateListOf<TrackGroup>()
@@ -41,6 +43,17 @@ class TimelineController(override val history: UndoHistory = UndoHistory()) : Un
     /** Lanes of segments that stand on their own above the groups, such as a montage's clips. */
     val lanes = mutableStateListOf<SegmentLane>()
 
+    internal var selectedLane by mutableStateOf<SegmentLane?>(null)
+        private set
+
+    internal fun selectLane(lane: SegmentLane) {
+        clearSelection()
+        selectedLane = lane
+    }
+
+    internal var laneEffects: HollowUiContent? = null
+    internal var acceptsFile: ((String) -> Boolean)? = null
+    internal var dropFile: ((SegmentLane?, String, Float) -> Unit)? = null
     var currentTime by mutableStateOf(0f)
     var isPlaying by mutableStateOf(false)
     var workAreaEnd by mutableStateOf(10f)
@@ -55,7 +68,10 @@ class TimelineController(override val history: UndoHistory = UndoHistory()) : Un
      */
     var viewStart by mutableStateOf(0f)
     var viewMode by mutableStateOf(TimelineViewMode.DOPE_SHEET)
-    var headerWidth by mutableStateOf(240f)
+    var headerWidth by mutableStateOf(312f)
+    var trackSearchQuery by mutableStateOf("")
+    var onlyKeyed by mutableStateOf(false)
+    var onlyAtPlayhead by mutableStateOf(false)
     val curveAxis = TimelineCurveAxis(DEFAULT_CURVE_SPAN)
 
     val curveValueCenter: Float get() = curveAxis.center
@@ -64,6 +80,16 @@ class TimelineController(override val history: UndoHistory = UndoHistory()) : Un
     val selectedKeyframes = mutableStateListOf<Keyframe>()
 
     val focusedCurves = mutableStateListOf<ChannelCurve>()
+    internal var graphOverview by mutableStateOf(false)
+    internal var sceneSelectionRevision by mutableStateOf(0)
+        private set
+
+    internal fun sceneSelectionChanged() {
+        sceneSelectionRevision++
+        graphOverview = false
+        focusedCurves.clear()
+    }
+    internal val targetTracks = mutableStateListOf<ChannelCurve>()
     var isWorkAreaSelected by mutableStateOf(false)
     var isCameraPreviewEnabled by mutableStateOf(false)
 
@@ -73,15 +99,20 @@ class TimelineController(override val history: UndoHistory = UndoHistory()) : Un
      */
     var isRecording by mutableStateOf(false)
 
+    internal class RecordedKeys(val propertyId: String, val channels: Set<Int>, val time: Float)
+    internal var pendingRecording by mutableStateOf<RecordedKeys?>(null)
+        private set
+
+    internal fun consumeRecording(request: RecordedKeys): Boolean {
+        if (pendingRecording !== request) return false
+        pendingRecording = null
+        return isRecording && (isPlaying || currentTime == request.time)
+    }
+
     /** The tracks as they were when the transaction under way began. */
     private var transactionStart: TimelineSnapshot? = null
     private var transactionLabel = UndoLabel.EDIT
 
-    /**
-     * Where the playhead gets to from a time, played on for some seconds; straight on unless the owner has places
-     * it goes instead, as sections with rules do.
-     */
-    var advance: ((from: Float, by: Float) -> Float)? = null
 
     var onChanged: (() -> Unit)? = null
     var onTimeChanged: (() -> Unit)? = null
@@ -109,6 +140,22 @@ class TimelineController(override val history: UndoHistory = UndoHistory()) : Un
 
     /** Lists again every channel taken off the list alone, as showing every track does. */
     fun relistChannels() = allProperties().forEach { property -> property.curves.forEach { it.isListed = true } }
+
+    /** True when any lane, group, or property is currently pinned to bypass filters. */
+    val hasPinnedTracks: Boolean
+        get() = lanes.any { it.isPinned } || groups.any { it.hasPinnedContent }
+
+    /** Clears [SegmentLane.isPinned], [TrackGroup.isPinned], and [AnimProperty.isPinned] across the timeline. */
+    fun unpinAll() {
+        lanes.forEach { it.isPinned = false }
+        fun clearGroup(group: TrackGroup) {
+            group.isPinned = false
+            group.lanes.forEach { it.isPinned = false }
+            group.properties.forEach { it.isPinned = false }
+            group.children.forEach(::clearGroup)
+        }
+        groups.forEach(::clearGroup)
+    }
 
     /** What the menu by the track list does; without it there is no menu. */
     var listing: TrackListing? = null
@@ -175,23 +222,49 @@ class TimelineController(override val history: UndoHistory = UndoHistory()) : Un
         return findIn(groups)
     }
 
+    internal var seekGeneration = 0
+        private set
+    private var playedBeforeLoop by mutableStateOf(0f)
+    internal val elapsedTime get() = playedBeforeLoop + currentTime
+    internal var loopCount = 0
+        private set
+
     fun onUpdate(deltaSeconds: Float) {
         if (isPlaying) {
-            val by = deltaSeconds * playbackSpeed.value
-            applyCurrentTime(advance?.invoke(currentTime, by) ?: (currentTime + by))
-
             val end = workAreaEnd
-            if (currentTime >= end) {
-                applyCurrentTime(0f)
-                if (playbackMode.value == PlaybackMode.ONCE) {
+            val next = currentTime + deltaSeconds * playbackSpeed.value
+            when {
+                next < end -> setPlayhead(next)
+                end > 0f && playbackMode.value == PlaybackMode.LOOP -> {
+                    val loops = (next / end).toInt()
+                    playedBeforeLoop += loops * end
+                    loopCount += loops
+                    setPlayhead(next % end)
+                }
+                else -> {
                     isPlaying = false
+                    playedBeforeLoop = 0f
+                    setPlayhead(0f)
                 }
             }
         }
         allProperties().forEach { it.update(currentTime) }
     }
 
+    internal fun resizeWorkArea(end: Float) {
+        if (end == workAreaEnd) return
+        workAreaEnd = end
+        if (currentTime > end) applyCurrentTime(0f)
+        notifyKeysChanged()
+    }
+
     fun applyCurrentTime(time: Float) {
+        if (time != currentTime || playedBeforeLoop != 0f) seekGeneration++
+        playedBeforeLoop = 0f
+        setPlayhead(time)
+    }
+
+    private fun setPlayhead(time: Float) {
         currentTime = time.coerceIn(0f, workAreaEnd)
         onTimeChanged?.invoke()
     }
@@ -202,6 +275,7 @@ class TimelineController(override val history: UndoHistory = UndoHistory()) : Un
     fun followPlayhead(time: Float) {
         val end = workAreaEnd
         currentTime = if (end > 0f) time.mod(end) else time.coerceAtLeast(0f)
+        playedBeforeLoop = (time - currentTime).coerceAtLeast(0f)
         allProperties().forEach { it.update(currentTime) }
     }
 
@@ -234,12 +308,12 @@ class TimelineController(override val history: UndoHistory = UndoHistory()) : Un
     }
 
     /**
-     * Moves the playhead to the nearest key after it ([direction] > 0) or before it, on the tracks the
+     * Moves the playhead to the nearest key or segment edge after it ([direction] > 0) or before it, on the tracks the
      * list shows. Returns false when there is none that way.
      */
     fun jumpToKey(direction: Int): Boolean {
         val now = currentTime
-        val times = allProperties().filter { it.isListed }.flatMap { it.curves }.flatMap { it.keyframes }.map { it.time }
+        val times = TimelineTracks(this).times()
         val target = if (direction > 0) {
             times.filter { it > now + KEYFRAME_TIME_EPSILON }.minOrNull()
         } else {
@@ -252,16 +326,16 @@ class TimelineController(override val history: UndoHistory = UndoHistory()) : Un
 
     fun isSelected(keyframe: Keyframe): Boolean = selectedKeyframes.any { it === keyframe }
 
-    /**
-     * Bumped whenever keys change. Keys keep their numbers in plain fields, so what draws from them reads this to
-     * draw again, whoever changed them: an edit here, an undo, a transform.
-     */
-    var keysRevision by mutableStateOf(0)
-        private set
+    private val keyChanges = ChangeSignal()
+
+    /** Observed by timeline canvases and reactive readers whenever any keyframe mutates. */
+    val keysRevision: Int get() = keyChanges.version
+
+    fun observeKeys(): Int = keyChanges.observe()
 
     /** Tells whoever draws or keeps the keys that they changed. */
     fun notifyKeysChanged() {
-        keysRevision++
+        keyChanges.markChanged()
         onChanged?.invoke()
     }
 
@@ -281,6 +355,7 @@ class TimelineController(override val history: UndoHistory = UndoHistory()) : Un
 
     /** Picks the [side] handle of [keyframe] alone, or adds it to what is picked, or takes it off. */
     fun selectHandle(keyframe: Keyframe, side: TangentSide, additive: Boolean) {
+        targetTracks.clear()
         if (additive) {
             if (isSelected(keyframe, side)) selectedHandles.removeAll { it.keyframe === keyframe && it.side == side }
             else selectedHandles += HandlePick(keyframe, side)
@@ -294,42 +369,118 @@ class TimelineController(override val history: UndoHistory = UndoHistory()) : Un
     }
 
     fun clearSelection() {
+        targetTracks.clear()
+        clearSelectedItems()
+    }
+
+    internal fun clearSelectedItems() {
         selectedKeyframes.clear()
         selectedHandles.clear()
         isWorkAreaSelected = false
         selectSegment(null, null)
     }
 
-    /** The segment the author picked on a [SegmentLane]; picking one lets go of the keys, and keys let go of it. */
-    var selectedSegment by mutableStateOf<TimelineSegment?>(null)
-        private set
-    private var selectedLane: SegmentLane? = null
+    /** One segment picked together with the lane that owns it. */
+    data class SegmentPick(val lane: SegmentLane, val segment: TimelineSegment)
+
+    /** Segments currently picked across any [SegmentLane]; picking segments clears keyframes and vice versa. */
+    val selectedSegments = mutableStateListOf<SegmentPick>()
+
+    /** The primary segment picked on a [SegmentLane], or null when none is selected. */
+    val selectedSegment: TimelineSegment?
+        get() = selectedSegments.lastOrNull()?.segment
+
+    /** Optional owner hooks for segment copy/cut/paste/duplicate/delete and multi-segment batch commits. */
+    internal var keyMenuItems: (() -> List<UiDropdownItem>)? = null
+    var segmentActions: SegmentActions? = null
+
+    fun isSegmentSelected(segment: TimelineSegment): Boolean = selectedSegments.any { it.segment === segment }
+
+    fun allShownLanes(): List<SegmentLane> = TimelineTracks(this, graph = false).lanes.toList()
 
     /**
      * Picks [segment] on [lane], or nothing. Without [notify] the lanes are not told, as when the owner rebuilt
      * its segments and only puts back the one that was picked.
      */
     fun selectSegment(lane: SegmentLane?, segment: TimelineSegment?, notify: Boolean = true) {
-        if (segment === selectedSegment) return
-        val previous = selectedLane
-        selectedSegment = segment
-        selectedLane = lane.takeIf { segment != null }
-        if (segment != null) {
+        val picks = if (lane != null && segment != null) listOf(SegmentPick(lane, segment)) else emptyList()
+        selectSegments(picks, additive = false, notify = notify)
+    }
+
+    fun selectSegments(picks: List<SegmentPick>, additive: Boolean, notify: Boolean = true) {
+        selectedLane = null
+        val previousLanes = selectedSegments.mapTo(LinkedHashSet()) { it.lane }
+        val prevPrimary = selectedSegments.lastOrNull()
+        if (!additive) {
+            selectedSegments.clear()
+        }
+        if (picks.isNotEmpty()) {
+            targetTracks.clear()
             selectedKeyframes.clear()
+            selectedHandles.clear()
             isWorkAreaSelected = false
         }
+        picks.forEach { pick ->
+            if (!isSegmentSelected(pick.segment)) selectedSegments += pick
+        }
         if (!notify) return
-        if (previous !== lane) previous?.onSelect?.invoke(null)
-        lane?.onSelect?.invoke(segment)
+        val nextPrimary = selectedSegments.lastOrNull()
+        val activeLanes = selectedSegments.mapTo(LinkedHashSet()) { it.lane }
+        previousLanes.forEach { oldLane ->
+            if (oldLane !in activeLanes) oldLane.onSelect?.invoke(null)
+        }
+        if (nextPrimary != null && nextPrimary.segment !== prevPrimary?.segment) {
+            nextPrimary.lane.onSelect?.invoke(nextPrimary.segment)
+        } else if (nextPrimary == null && prevPrimary != null) {
+            prevPrimary.lane.onSelect?.invoke(null)
+        }
+    }
+
+    fun toggleSegmentSelection(lane: SegmentLane, segment: TimelineSegment) {
+        val existingIdx = selectedSegments.indexOfFirst { it.segment === segment }
+        if (existingIdx >= 0) {
+            val remaining = selectedSegments.toMutableList().apply { removeAt(existingIdx) }
+            selectSegments(remaining, additive = false, notify = true)
+        } else {
+            selectSegments(listOf(SegmentPick(lane, segment)), additive = true, notify = true)
+        }
+    }
+
+    fun selectAllSegments(): Boolean {
+        val all = allShownLanes().flatMap { lane -> lane.segments.map { SegmentPick(lane, it) } }
+        if (all.isEmpty()) return false
+        selectSegments(all, additive = false, notify = true)
+        return true
+    }
+
+    fun commitSegmentBatch(picks: List<SegmentPick>) {
+        if (picks.isEmpty()) return
+        if (segmentActions?.commitBatch(picks) == true) return
+        picks.forEach { pick -> pick.lane.onEdit?.invoke(pick.segment) }
+    }
+
+    fun nudgeSelectedSegments(deltaSeconds: Float): Boolean {
+        val picks = selectedSegments.toList()
+        if (picks.isEmpty()) return false
+        val minStart = picks.minOf { it.segment.start }
+        val clamped = if (minStart + deltaSeconds < 0f) -minStart else deltaSeconds
+        if (abs(clamped) <= 1e-6f) return true
+        picks.forEach { pick ->
+            pick.segment.start = (pick.segment.start + clamped).coerceAtLeast(0f)
+        }
+        commitSegmentBatch(picks)
+        return true
     }
 
     fun select(keys: List<Keyframe>, additive: Boolean) {
+        targetTracks.clear()
         if (keys.isNotEmpty()) selectSegment(null, null)
         if (!additive) {
             selectedKeyframes.clear()
             selectedHandles.clear()
         }
-        keys.forEach { key -> if (!isSelected(key)) selectedKeyframes.add(key) }
+        val picked = selectedKeyframes.toMutableSet()
+        selectedKeyframes.addAll(keys.filter(picked::add))
         isWorkAreaSelected = false
     }
 
@@ -342,11 +493,15 @@ class TimelineController(override val history: UndoHistory = UndoHistory()) : Un
             val allFocused = editable.all { isFocused(it) }
             if (allFocused) editable.forEach { curve -> focusedCurves.removeAll { it === curve } }
             else editable.forEach { curve -> if (!isFocused(curve)) focusedCurves.add(curve) }
-            return
+        } else {
+            val alreadyExactly = focusedCurves.size == editable.size && editable.all { isFocused(it) }
+            focusedCurves.clear()
+            if (!alreadyExactly) focusedCurves.addAll(editable)
         }
-        val alreadyExactly = focusedCurves.size == editable.size && editable.all { isFocused(it) }
-        focusedCurves.clear()
-        if (!alreadyExactly) focusedCurves.addAll(editable)
+        targetTracks.clear()
+        targetTracks.addAll(focusedCurves)
+        graphOverview = focusedCurves.isEmpty()
+        if (viewMode == TimelineViewMode.CURVES) frameCurves()
     }
 
     fun selectStacked(pressed: Keyframe, stacked: List<Keyframe>, additive: Boolean) {
@@ -366,6 +521,7 @@ class TimelineController(override val history: UndoHistory = UndoHistory()) : Un
     }
 
     fun toggleSelection(keys: List<Keyframe>) {
+        targetTracks.clear()
         val allSelected = keys.all { isSelected(it) }
         if (allSelected) keys.forEach { key -> selectedKeyframes.removeAll { it === key } }
         else keys.forEach { key -> if (!isSelected(key)) selectedKeyframes.add(key) }
@@ -405,9 +561,9 @@ class TimelineController(override val history: UndoHistory = UndoHistory()) : Un
                 time = time,
                 value = bounded,
                 interpolation = if (curve.spec.supportsCurveEditor) {
-                    previous?.interpolation ?: KeyInterpolation.BEZIER
+                    previous?.interpolation ?: CurveInterpolation.BEZIER
                 } else {
-                    KeyInterpolation.CONSTANT
+                    CurveInterpolation.CONSTANT
                 },
             ).also { curve.keyframes.add(it) }
         }
@@ -416,11 +572,28 @@ class TimelineController(override val history: UndoHistory = UndoHistory()) : Un
         return key
     }
 
+    internal fun cycleKeyValue(curve: ChannelCurve, key: Keyframe) {
+        val options = curve.spec.valueOptions
+        if (options.size < 2 || isLocked(propertyOf(curve) ?: return)) return
+        val index = options.indexOfFirst { it.value == key.value }
+        select(listOf(key), additive = false)
+        setSelectedKeyframeValue(key, options[(index + 1) % options.size].value)
+    }
+
+    internal fun setSelectedKeyframeValue(reference: Keyframe, value: DiscreteValue) {
+        val property = propertyOf(reference) ?: return
+        if (isLocked(property) || reference.discrete?.accepts(value) != true) return
+        edit(TimelineEdits.EDIT_VALUE) {
+            for (key in selectedKeyframes) if (property.curveOf(key) != null) key.discrete = value
+        }
+    }
+
     fun setSelectedKeyframeValue(reference: Keyframe, value: Float) {
         val referenceCurve = curveOf(reference) ?: return
         val delta = value - reference.value
         edit(TimelineEdits.EDIT_VALUE) {
             selectedKeyframes.forEach { key ->
+                if (key.discrete != null) return@forEach
                 val property = propertyOf(key) ?: return@forEach
                 if (isLocked(property)) return@forEach
                 val curve = property.curveOf(key) ?: return@forEach
@@ -439,23 +612,43 @@ class TimelineController(override val history: UndoHistory = UndoHistory()) : Un
      * Keys every channel of [property] at [time]: with [values] when given, as what the edited thing shows there,
      * otherwise with what the curves already hold.
      */
-    fun addKeyframes(property: AnimProperty<*>, time: Float, values: FloatArray? = null): List<Keyframe> {
+    fun addKeyframes(property: AnimProperty<*>, time: Float, values: FloatArray? = null, discrete: DiscreteValue? = null): List<Keyframe> {
         if (isLocked(property)) return emptyList()
         return edited(TimelineEdits.ADD_KEY) {
-            property.curves.mapIndexed { channel, curve ->
-                val current = curve.valueAt(time, defaultChannel(property, channel))
-                val value = values?.getOrNull(channel)?.let { curve.spec.unwrap(it, current) } ?: current
-                setKey(curve, time, value, selectKey = false)
-            }.also { select(it, additive = false) }
+            insertKeys(property, time, values, discrete).also { select(it, additive = false) }
         }
     }
+
+    /** Inserts one property's channels inside a caller-owned edit, without changing the selection. */
+    internal fun insertKeys(property: AnimProperty<*>, time: Float, values: FloatArray?, discrete: DiscreteValue? = null): List<Keyframe> =
+        property.curves.mapIndexed { channel, curve ->
+            if (property.type is DiscretePropertyType) {
+                val step = discrete ?: property.valueAt(time) as DiscreteValue
+                val existing = curve.keyAt(time)
+                if (existing != null) {
+                    existing.discrete = step
+                    return@mapIndexed existing
+                }
+                return@mapIndexed Keyframe(time, step).also {
+                    curve.keyframes.add(it)
+                    curve.sort()
+                }
+            }
+            val current = curve.valueAt(time, defaultChannel(property, channel))
+            val value = values?.getOrNull(channel)?.let { curve.spec.unwrap(it, current) } ?: current
+            setKey(curve, time, value, selectKey = false)
+        }
 
     /**
      * Keys [values] (channel to value) of [property] at the playhead, the way auto-keying records an
      * edit. A channel keyed for the first time away from the start also gets a key at zero holding
      * [previous], what it was before the edit, so the edit animates from there rather than jumping.
      */
-    fun recordKeys(property: AnimProperty<*>, values: Map<Int, Float>, previous: FloatArray? = null) {
+    fun recordKeys(
+        property: AnimProperty<*>,
+        values: Map<Int, Float>,
+        previous: FloatArray? = null,
+    ) {
         if (values.isEmpty() || isLocked(property)) return
         val time = currentTime
         edit(TimelineEdits.RECORD_KEYS) {
@@ -465,9 +658,23 @@ class TimelineController(override val history: UndoHistory = UndoHistory()) : Un
                 if (curve.keyframes.isEmpty() && time > KEYFRAME_TIME_EPSILON) {
                     setKey(curve, 0f, before, selectKey = false)
                 }
-                val at = curve.keyframes.minByOrNull { abs(it.time - time) }?.time?.takeIf { abs(it - time) <= RECORD_REUSE } ?: time
-                setKey(curve, at, curve.spec.unwrap(value, curve.valueAt(at, before)), selectKey = false)
+                setKey(curve, time, curve.spec.unwrap(value, curve.valueAt(time, before)), selectKey = false)
             }
+        }
+        revealRecording(property, values.keys, time)
+    }
+
+    internal fun recordDiscrete(property: AnimProperty<*>, value: DiscreteValue) {
+        if (isLocked(property)) return
+        val time = currentTime
+        edit(TimelineEdits.RECORD_KEYS) { insertKeys(property, time, null, value) }
+        revealRecording(property, setOf(0), time)
+    }
+
+    private fun revealRecording(property: AnimProperty<*>, channels: Set<Int>, time: Float) {
+        if (isRecording) {
+            generateSequence(groupOf(property), ::parentOf).forEach { it.isCollapsed = false }
+            pendingRecording = RecordedKeys(property.id, channels.toSet(), time)
         }
     }
 
@@ -477,48 +684,38 @@ class TimelineController(override val history: UndoHistory = UndoHistory()) : Un
         return values.getOrElse(channel) { 0f }
     }
 
-    private class KeyframeClip(val curve: ChannelCurve, val offset: Float, val state: KeyframeState)
+    internal val clipboardOwner = Any()
+    internal var keyClipboard = TimelineClipboard()
+    internal var canEditKeys: () -> Boolean = { true }
+    internal var resolvePasteTracks: (Set<String>) -> Map<String, PasteTrack> = { emptyMap() }
 
-    private var clipboard: List<KeyframeClip> = emptyList()
+    val canPaste: Boolean get() = keyClipboard.keys != null
 
-    val canPaste: Boolean get() = clipboard.isNotEmpty()
+    internal fun canPasteTo(curve: ChannelCurve?) = keyClipboard.keys?.canPaste(this, curve) == true
+
+    fun clearKeyframeClipboard() {
+        keyClipboard.keys = null
+    }
 
     fun copySelectedKeyframes() {
-        val keys = selectedKeyframes.toList()
-        if (keys.isEmpty()) return
-        val earliest = keys.minOf { it.time }
-        clipboard = keys.mapNotNull { key ->
-            val curve = curveOf(key) ?: return@mapNotNull null
-            KeyframeClip(curve, key.time - earliest, KeyframeState.of(key))
-        }
+        copyKeys()
+    }
+
+    private fun copyKeys(): Boolean {
+        keyClipboard.keys = KeyframeClipboard.copy(this) ?: return false
+        targetTracks.clear()
+        segmentActions?.clearClipboard()
+        return true
     }
 
     fun cutSelectedKeyframes() {
-        copySelectedKeyframes()
-        deleteSelectedKeyframes()
+        if (canEditKeys() && copyKeys()) deleteSelectedKeyframes()
     }
 
-    fun pasteKeyframes(time: Float = currentTime) {
-        if (clipboard.isEmpty()) return
-        val live = allCurves()
-        edit(TimelineEdits.PASTE_KEYS) {
-            val created = mutableListOf<Keyframe>()
-            clipboard.forEach { clip ->
-                if (live.none { it === clip.curve }) return@forEach
-                val owner = propertyOf(clip.curve)
-                if (owner != null && isLocked(owner)) return@forEach
-                val target = time + clip.offset
-                clip.curve.keyframes.removeAll { abs(it.time - target) <= KEYFRAME_TIME_EPSILON }
-                val key = clip.state.toKeyframe().also {
-                    it.time = target
-                    it.value = boundsOf(clip.curve).clamp(it.value)
-                }
-                clip.curve.keyframes.add(key)
-                clip.curve.sort()
-                created += key
-            }
-            select(created, additive = false)
-        }
+    fun pasteKeyframes(time: Float = currentTime) = pasteKeyframes(time, null)
+
+    internal fun pasteKeyframes(time: Float, destination: ChannelCurve?) {
+        keyClipboard.keys?.paste(this, time, destination)
     }
 
     internal fun boundsOf(curve: ChannelCurve?): ChannelBounds {
@@ -529,25 +726,19 @@ class TimelineController(override val history: UndoHistory = UndoHistory()) : Un
         return property.bounds(channel)
     }
 
-    fun duplicateSelectedKeyframes() {
+    internal var placement by mutableStateOf<KeyPlacement?>(null)
+        private set
 
-        val originals = selectedKeyframes.toList()
-        if (originals.isEmpty()) return
-        edit(TimelineEdits.DUPLICATE_KEYS) {
-            val created = mutableListOf<Keyframe>()
-            originals.forEach { original ->
-                val curve = curveOf(original) ?: return@forEach
-                val owner = propertyOf(original) ?: return@forEach
-                if (isLocked(owner)) return@forEach
-                val target = findFreeTime(curve, original.time + KEYFRAME_TIME_EPSILON * 2f)
-                if (curve.keyAt(target) != null) return@forEach
-                val copy = original.copy(target)
-                curve.keyframes.add(copy)
-                curve.sort()
-                created += copy
-            }
-            select(created, additive = false)
-        }
+    fun duplicateSelectedKeyframes() {
+        if (placement != null || dragDriver != null) return
+        placement = KeyPlacement.start(this, null, viewMode == TimelineViewMode.CURVES)
+    }
+
+    internal fun finishPlacement(confirm: Boolean) {
+        val pending = placement ?: return
+        placement = null
+        if (!pending.followsPointer) clearDrag()
+        if (confirm) pending.commit()
     }
 
     var dragStartTimes: Map<Keyframe, Float>? = null
@@ -570,30 +761,11 @@ class TimelineController(override val history: UndoHistory = UndoHistory()) : Un
     }
 
     fun beginCloneDrag(driver: Keyframe, withValues: Boolean): Boolean {
-        val originals = selectedKeyframes.toList().ifEmpty { listOf(driver) }
-        beginHistoryTransaction(TimelineEdits.CLONE_KEYS)
-        val clones = LinkedHashMap<Keyframe, Keyframe>()
-        originals.forEach { original ->
-            val curve = curveOf(original) ?: return@forEach
-            val owner = propertyOf(original) ?: return@forEach
-            if (isLocked(owner)) return@forEach
-            val target = findFreeTime(curve, original.time + KEYFRAME_TIME_EPSILON * 2f)
-            if (curve.keyAt(target) != null) return@forEach
-            val copy = original.copy(target)
-            curve.keyframes.add(copy)
-            curve.sort()
-            clones[original] = copy
-        }
-        if (clones.isEmpty()) {
-            commitHistoryTransaction()
-            return false
-        }
-        select(clones.values.toList(), additive = false)
-        dragStartTimes = clones.values.associateWith { it.time }
-        if (withValues) dragStartValues = clones.values.associateWith { it.value }
-        dragFocusKeyframe = clones[driver] ?: clones.values.first()
+        val pending = KeyPlacement.start(this, driver, withValues) ?: return false
+        placement = pending
         dragDriver = driver
-        notifyKeysChanged()
+        dragFocusKeyframe = pending.focus
+        dragStartTimes = pending.items.associate { it.copy to it.original.time }
         return true
     }
 
@@ -603,11 +775,13 @@ class TimelineController(override val history: UndoHistory = UndoHistory()) : Un
     }
 
     fun applyKeyframeDrag(deltaSeconds: Float) {
+        placement?.let { return it.move(deltaSeconds) }
         val starts = dragStartTimes ?: return
         if (moveKeyframesFromStarts(starts, deltaSeconds)) notifyKeysChanged()
     }
 
     fun applyCurveDrag(deltaSeconds: Float, deltaValue: Float) {
+        placement?.let { return it.move(deltaSeconds, deltaValue) }
         val starts = dragStartTimes ?: return
         var changed = moveKeyframesFromStarts(starts, deltaSeconds)
         dragStartValues?.forEach { (keyframe, startValue) ->
@@ -621,11 +795,17 @@ class TimelineController(override val history: UndoHistory = UndoHistory()) : Un
     }
 
     fun endKeyframeDrag() {
+        if (placement != null) return finishPlacement(true)
+        if (dragDriver == null) return
+        clearDrag()
+        commitHistoryTransaction()
+    }
+
+    private fun clearDrag() {
         dragStartTimes = null
         dragFocusKeyframe = null
         dragDriver = null
         dragStartValues = null
-        commitHistoryTransaction()
     }
 
     fun nudgeSelectedKeyframes(deltaSeconds: Float) {
@@ -726,7 +906,7 @@ class TimelineController(override val history: UndoHistory = UndoHistory()) : Un
             selectedKeyframes.forEach { key ->
                 val curve = curveOf(key) ?: return@forEach
                 if (!curve.spec.supportsCurveEditor) return@forEach
-                key.interpolation = KeyInterpolation.BEZIER
+                key.interpolation = CurveInterpolation.BEZIER
                 key.handleMode = HandleMode.AUTO
                 key.incoming = KeyTangent.ZERO
                 key.outgoing = KeyTangent.ZERO
@@ -746,30 +926,10 @@ class TimelineController(override val history: UndoHistory = UndoHistory()) : Un
         val wasDopeSheet = viewMode == TimelineViewMode.DOPE_SHEET
         focusedCurves.removeAll { !it.spec.supportsCurveEditor }
         viewMode = TimelineViewMode.CURVES
-        if (wasDopeSheet) frameCurves()
+        if (wasDopeSheet) focusGraphSelection()
     }
 
-    fun frameCurves() {
-        var lowest = Float.MAX_VALUE
-        var highest = -Float.MAX_VALUE
-        allProperties().forEach { property ->
-            if (!property.isVisible) return@forEach
-            property.curves.forEach { curve ->
-                if (!curve.isVisible) return@forEach
-                if (!curve.spec.supportsCurveEditor) return@forEach
-                if (focusedCurves.isNotEmpty() && !isFocused(curve)) return@forEach
-                curve.keyframes.forEach { key ->
-                    lowest = min(lowest, key.value)
-                    highest = max(highest, key.value)
-                }
-            }
-        }
-        if (lowest > highest) {
-            curveAxis.glideTo(0f, DEFAULT_CURVE_SPAN)
-            return
-        }
-        curveAxis.glideTo((lowest + highest) * 0.5f, max(highest - lowest, 1f) * 1.4f)
-    }
+    fun frameCurves() = fitGraph(DEFAULT_CURVE_SPAN)
 
     val canEditSelectedCurves: Boolean
         get() = selectedKeyframes.any { key -> curveOf(key)?.spec?.supportsCurveEditor == true }
@@ -797,6 +957,7 @@ class TimelineController(override val history: UndoHistory = UndoHistory()) : Un
     }
 
     private fun restoreFromHistory(snapshot: TimelineSnapshot) {
+        pendingRecording = null
         restoreSnapshot(snapshot)
         notifyKeysChanged()
         onTimeChanged?.invoke()
@@ -809,6 +970,7 @@ class TimelineController(override val history: UndoHistory = UndoHistory()) : Un
                 type = property.type,
                 state = PropertyState.of(property),
                 curves = property.curves,
+                expressions = property.curves.map { it.expression },
                 keys = property.curves.map { curve -> curve.keyframes.map { KeyframeState.of(it) } },
             )
         },
@@ -818,9 +980,17 @@ class TimelineController(override val history: UndoHistory = UndoHistory()) : Un
     )
 
     internal fun restoreSnapshot(snapshot: TimelineSnapshot) {
+        val current = allProperties().toHashSet()
+        val byId = current.groupBy { it.id }
         snapshot.properties.forEach { propertySnapshot ->
-            propertySnapshot.state.applyTo(propertySnapshot.property)
-            propertySnapshot.curves.forEachIndexed { index, curve ->
+            val saved = propertySnapshot.property
+            val property = if (saved in current) saved else byId[saved.id]?.singleOrNull() ?: return@forEach
+            val curves = if (property !== propertySnapshot.property && property.channels == propertySnapshot.type.channels) {
+                property.curves
+            } else propertySnapshot.curves
+            propertySnapshot.state.applyTo(property)
+            curves.forEachIndexed { index, curve ->
+                curve.expression = propertySnapshot.expressions[index]
                 val keys = propertySnapshot.keys.getOrNull(index).orEmpty()
                 if (curve.keyframes.size == keys.size) {
                     curve.keyframes.forEachIndexed { key, keyframe -> keys[key].applyTo(keyframe) }
@@ -829,14 +999,16 @@ class TimelineController(override val history: UndoHistory = UndoHistory()) : Un
                     curve.keyframes.addAll(keys.map { it.toKeyframe() })
                 }
             }
-            propertySnapshot.property.restoreState(propertySnapshot.type, propertySnapshot.curves)
+            val type = if (property.type is DiscretePropertyType) property.type else propertySnapshot.type
+            property.restoreState(type, curves)
         }
         val liveKeys = allCurves().flatMap { it.keyframes }
         selectedKeyframes.retainAll { key -> liveKeys.any { it === key } }
         selectedHandles.retainAll { pick -> liveKeys.any { it === pick.keyframe } }
-        keysRevision++
+        keyChanges.markChanged()
         val liveCurves = allCurves()
         focusedCurves.retainAll { curve -> liveCurves.any { it === curve } }
+        if (snapshot.currentTime != currentTime) playedBeforeLoop = 0f
         currentTime = snapshot.currentTime
         workAreaEnd = snapshot.workAreaEnd
         restoreExtraState?.invoke(snapshot.extra)
@@ -848,22 +1020,17 @@ class TimelineController(override val history: UndoHistory = UndoHistory()) : Un
         return result as T
     }
 
-    private fun findFreeTime(curve: ChannelCurve, requestedTime: Float): Float {
-        var time = requestedTime
-        while (curve.keyAt(time) != null) time += KEYFRAME_TIME_EPSILON * 2f
-        return time
-    }
 }
 
 
 /** Writes the channels of the property's default value into [into]. */
 fun AnimProperty<*>.decomposeDefault(into: FloatArray) {
-    (type as PropertyType<Any?>).decompose(defaultValue, into)
+    (numericType as PropertyType<Any?>).decompose(defaultValue, into)
 }
 
 internal fun AnimProperty<*>.decomposeAt(time: Float): FloatArray {
     val values = FloatArray(channels.size)
-    (type as PropertyType<Any?>).decompose(valueAt(time), values)
+    (numericType as PropertyType<Any?>).decompose(valueAt(time), values)
     return values
 }
 

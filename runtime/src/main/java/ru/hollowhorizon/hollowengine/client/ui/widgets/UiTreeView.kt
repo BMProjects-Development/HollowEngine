@@ -35,6 +35,7 @@ data class UiTreeItem<T>(
     val hasChildren: Boolean = false,
     val expanded: Boolean = false,
     val selected: Boolean = false,
+    val tags: List<String> = emptyList(),
 )
 
 /** Asks the tree to scroll [itemId] into view; a new [revision] asks again for the same item. */
@@ -77,6 +78,7 @@ fun <T> UiTreeView(
     onBackgroundContextMenu: ((UiEvent) -> Unit)? = null,
     reveal: UiTreeReveal? = null,
     onRevealed: (() -> Unit)? = null,
+    rowIdPrefix: String = "tree-item",
     rowTail: (@Composable (UiTreeItem<T>) -> Unit)? = null,
 ) {
     val latestItems by rememberUpdatedState(items)
@@ -132,6 +134,7 @@ fun <T> UiTreeView(
                 key(item.id) {
                     UiTreeRow(
                         item,
+                        "$rowIdPrefix-${item.id}",
                         continuations[index],
                         onToggle,
                         onSelect,
@@ -207,6 +210,7 @@ private fun UiTreeFilter(
 @Composable
 private fun <T> UiTreeRow(
     item: UiTreeItem<T>,
+    id: String,
     continues: BooleanArray,
     onToggle: (UiTreeItem<T>) -> Unit,
     onSelect: (UiTreeItem<T>, UiEvent) -> Unit,
@@ -220,7 +224,6 @@ private fun <T> UiTreeRow(
     tail: (@Composable (UiTreeItem<T>) -> Unit)?,
     drag: () -> UiDragItem?,
 ) {
-    val id = "tree-item-${item.id}"
     val dragAndDrop = LocalDragAndDrop.current
     val dragSource = dragAndDrop.takeIf { draggable }
     val dropModifier = if (onDrop == null) Modifier else Modifier.dropTarget(
@@ -234,7 +237,7 @@ private fun <T> UiTreeRow(
     }
     val width = if (fillRowWidth) 100.percent else UiLength.Auto
     val minimum = if (fillRowWidth) Modifier else Modifier.minSize(minWidth.px)
-    Box(mode = UiBoxMode.STACK, id = "$id-stack", modifier = Modifier.size(width, TreeRowHeight.px).then(minimum)) {
+    Box(id = "$id-stack", modifier = Modifier.size(width, TreeRowHeight.px).then(minimum)) {
         Row(id = "$id-guides", modifier = Modifier.size(UiLength.Auto, TreeRowHeight.px).inputTransparent()) {
             repeat(item.depth) { level ->
                 val parentLevel = level == item.depth - 1
@@ -285,7 +288,7 @@ private fun <T> UiTreeRowContent(
             if (dragAndDrop?.hoveredTargetId == id) {
                 if (dragAndDrop.canDrop) "drop-target" else "drop-rejected"
             } else null
-        ),
+        ) + item.tags,
         modifier = Modifier.size(width, TreeRowHeight.px).then(minimum).alignItems(vertical = UiAlign.CENTER)
             .input(hoverable = true, clickable = true).cursor(UiCursorShape.HAND).then(interaction)
     ) {
@@ -313,8 +316,14 @@ private fun <T> UiTreeRowContent(
                 modifier = iconModifier,
             )
         }
-        Text(item.label, tags = listOf("tree-label"))
-        tail?.invoke(item)
+        Text(
+            item.label,
+            tags = listOf("tree-label"),
+        )
+        if (tail != null) {
+            Box(modifier = Modifier.size(6.px, 1.px).grow(1f))
+            tail.invoke(item)
+        }
     }
 }
 

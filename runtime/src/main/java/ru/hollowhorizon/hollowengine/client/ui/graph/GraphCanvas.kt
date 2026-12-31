@@ -8,6 +8,7 @@ import ru.hollowhorizon.hollowengine.client.ui.layout.UiRect
 import ru.hollowhorizon.hollowengine.client.ui.style.UiPaint
 import ru.hollowhorizon.hollowengine.client.ui.widgets.UiKeyInput
 import ru.hollowhorizon.hollowengine.client.ui.widgets.tooltipOnHover
+import ru.hollowhorizon.hollowengine.common.utils.Color
 import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.hypot
@@ -17,11 +18,11 @@ const val GraphStylesheet = "hollowengine:ui/styles/graph.hss"
 
 /** The colors the canvas draws itself; everything built out of nodes takes its look from [GraphStylesheet]. */
 object GraphColors {
-    val Grid = UiColor(1f, 1f, 1f, 0.04f)
-    val Edge = UiColor(0.60f, 0.64f, 0.72f)
-    val EdgeHover = UiColor(0.82f, 0.86f, 0.94f)
-    val EdgeSelected = UiColor(0.37f, 0.62f, 0.98f)
-    val Link = UiColor(0.37f, 0.62f, 0.98f)
+    val Grid = Color(1f, 1f, 1f, 0.04f)
+    val Edge = Color(0.60f, 0.64f, 0.72f)
+    val EdgeHover = Color(0.82f, 0.86f, 0.94f)
+    val EdgeSelected = Color(0.37f, 0.62f, 0.98f)
+    val Link = Color(0.37f, 0.62f, 0.98f)
 }
 
 /** Where the pointer is, in every space a handler of the graph may want it in. */
@@ -38,14 +39,17 @@ data class GraphPointer(
     val shift: Boolean get() = modifiers and GLFW.GLFW_MOD_SHIFT != 0
 }
 
+enum class GraphLinkStyle { WIRE, RIBBON }
+
 /** A link of the graph as the canvas draws it under the nodes. [key] is what a click on it reports. */
 data class GraphEdge(
     val key: Any,
     val curve: GraphCurve,
-    val color: UiColor = GraphColors.Edge,
+    val color: Color = GraphColors.Edge,
     val arrow: Boolean = false,
     val selected: Boolean = false,
     val dashed: Boolean = false,
+    val style: GraphLinkStyle = GraphLinkStyle.WIRE,
 )
 
 /**
@@ -57,20 +61,21 @@ data class GraphLinkPreview(
     val fromY: Float,
     val toX: Float,
     val toY: Float,
-    val color: UiColor = GraphColors.Link,
+    val color: Color = GraphColors.Link,
     val curve: GraphCurve? = null,
+    val style: GraphLinkStyle = GraphLinkStyle.WIRE,
 )
 
 /**
  * The backdrop of a group of nodes, in graph space: drawn under the links, so they stay readable over
  * it. Its title bar is a node of its own ([GraphGroupHeader]), since only that bar takes the pointer.
  */
-data class GraphFrame(val rect: GraphRect, val color: UiColor)
+data class GraphFrame(val rect: GraphRect, val color: Color)
 
 /** A node as the minimap marks it, in graph space. */
 data class GraphMiniMapItem(
     val rect: GraphRect,
-    val color: UiColor,
+    val color: Color,
     val tooltip: String? = null,
 )
 
@@ -148,7 +153,6 @@ fun GraphCanvas(
 
     Box(
         id = id,
-        mode = UiBoxMode.STACK,
         tags = listOf("graph-canvas"),
         modifier = modifier
             .style(GraphStylesheet)
@@ -255,19 +259,18 @@ fun GraphCanvas(
                             edge.key == hovered -> GraphColors.EdgeHover
                             else -> edge.color
                         }
-                        drawCurve(edge.curve, zoom, color, edge.arrow, edge.dashed)
+                        drawCurve(edge.curve, zoom, color, edge.style, edge.arrow, edge.dashed)
                     }
                     link?.let { pending ->
                         val curve = pending.curve ?: GraphCurve(
                             floatArrayOf(pending.fromX, pending.fromY, pending.toX, pending.toY),
                         )
-                        drawCurve(curve, zoom, pending.color, arrow = false)
+                        drawCurve(curve, zoom, pending.color, pending.style, arrow = false)
                     }
                 },
         )
 
         Box(
-            mode = UiBoxMode.STACK,
             modifier = Modifier
                 .position(0.px, 0.px)
                 .size(100.percent, 100.percent)
@@ -286,7 +289,7 @@ fun GraphCanvas(
             )
         }
 
-        if (minimap.isNotEmpty()) {
+        if (view.needsMinimap(minimap, canvas.width, canvas.height)) {
             Column(
                 modifier = Modifier.size(100.percent, 100.percent).padding(8.px).inputTransparent()
                     .alignItems(horizontal = UiAlign.END, vertical = UiAlign.END),
@@ -298,9 +301,16 @@ fun GraphCanvas(
     }
 }
 
-/**
- * Every node of the graph at a glance; a click on one brings it to the middle of the canvas.
- */
+/** The overview only helps when there are nodes outside a sufficiently large viewport. */
+internal fun GraphViewState.needsMinimap(items: List<GraphMiniMapItem>, width: Float, height: Float): Boolean {
+    if (width < MINIMAP_WIDTH * 3 || height < MINIMAP_HEIGHT * 3) return false
+    return items.any { (rect) ->
+        toCanvasX(rect.x) < 0f || toCanvasY(rect.y) < 0f ||
+            toCanvasX(rect.x + rect.width) > width || toCanvasY(rect.y + rect.height) > height
+    }
+}
+
+/** A click on a node brings it to the middle of the canvas. */
 @Composable
 private fun GraphMiniMap(items: List<GraphMiniMapItem>, onJumpTo: (Float, Float) -> Unit) {
     val minX = items.minOf { it.rect.x }
@@ -313,7 +323,6 @@ private fun GraphMiniMap(items: List<GraphMiniMapItem>, onJumpTo: (Float, Float)
     )
 
     Box(
-        mode = UiBoxMode.STACK,
         tags = listOf("graph-minimap"),
         modifier = Modifier.size(MINIMAP_WIDTH.px, MINIMAP_HEIGHT.px),
     ) {
@@ -354,16 +363,25 @@ private fun UiCanvasDrawScope.drawGrid(zoom: Float, panX: Float, panY: Float) {
     }
 }
 
-/** Draws a curve as one stroke, with an arrowhead at its end when asked to. */
-private fun UiCanvasDrawScope.drawCurve(curve: GraphCurve, zoom: Float, color: UiColor, arrow: Boolean, dashed: Boolean = false) {
+/** Ribbons keep an outline at crossings and while selected. */
+private fun UiCanvasDrawScope.drawCurve(
+    curve: GraphCurve, zoom: Float, color: Color, style: GraphLinkStyle, arrow: Boolean, dashed: Boolean = false,
+) {
     if (curve.pointCount < 2) return
     val paint = UiPaint.Color(color)
-    val stroke = UiDrawStyle.Stroke((1.5f * zoom).coerceIn(1f, 3f))
-    if (dashed) {
-        curve.dashes(DASH * zoom, GAP * zoom).forEach { drawShape(it.shape, it.bounds, paint, stroke) }
-    } else {
-        drawShape(curve.shape, curve.bounds, paint, stroke)
+    val width = when (style) {
+        GraphLinkStyle.WIRE -> (1.5f * zoom).coerceIn(1f, 3f)
+        GraphLinkStyle.RIBBON -> (5.5f * zoom).coerceIn(3f, 10f)
     }
+    val stroke = UiDrawStyle.Stroke(width)
+    fun drawPart(part: GraphCurve) {
+        if (style == GraphLinkStyle.RIBBON) {
+            val border = UiPaint.Color(color.interpolate(Color.BLACK, 0.65f))
+            drawShape(part.shape, part.bounds, border, UiDrawStyle.Stroke(width + 2f))
+        }
+        drawShape(part.shape, part.bounds, paint, stroke)
+    }
+    if (dashed) curve.dashes(DASH * zoom, GAP * zoom).forEach(::drawPart) else drawPart(curve)
     if (!arrow) return
 
     val points = curve.points
@@ -386,9 +404,9 @@ private fun UiCanvasDrawScope.drawFrame(frame: GraphFrame, zoom: Float) {
     val radius = FRAME_RADIUS * zoom
     drawRect(
         UiRect(onCanvas.x, onCanvas.y, onCanvas.width, onCanvas.height),
-        UiPaint.Color(frame.color.copy(alpha = frame.color.alpha * FRAME_FILL)),
+        UiPaint.Color(frame.color.mulAlpha(FRAME_FILL)),
         radius = radius,
-        border = UiBorder(UiInsets.all(1.px), frame.color.copy(alpha = frame.color.alpha * FRAME_OUTLINE), radius),
+        border = UiBorder(UiInsets.all(1.px), frame.color.mulAlpha(FRAME_OUTLINE), radius),
     )
 }
 

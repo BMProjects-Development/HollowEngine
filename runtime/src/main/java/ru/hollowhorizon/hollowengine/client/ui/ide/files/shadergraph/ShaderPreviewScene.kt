@@ -4,7 +4,8 @@ import com.mojang.blaze3d.pipeline.TextureTarget
 import com.mojang.blaze3d.platform.GlStateManager
 import net.minecraft.client.Minecraft
 import org.lwjgl.opengl.GL33
-import ru.hollowhorizon.hollowengine.common.utils.rl
+import net.minecraft.client.renderer.texture.MissingTextureAtlasSprite
+import net.minecraft.resources.ResourceLocation
 
 /**
  * An image a post effect is previewed over, the screenshot or its depth, copied into a target of its
@@ -21,7 +22,8 @@ internal class ShaderPreviewScene {
         release()
         this.location = location
 
-        val source = Minecraft.getInstance().textureManager.getTexture(location.rl).id
+        val id = location.takeIf(String::isNotBlank)?.let(ResourceLocation::tryParse) ?: MissingTextureAtlasSprite.getLocation()
+        val source = Minecraft.getInstance().textureManager.getTexture(id).id
         GlStateManager._bindTexture(source)
         val width = GL33.glGetTexLevelParameteri(GL33.GL_TEXTURE_2D, 0, GL33.GL_TEXTURE_WIDTH).coerceAtLeast(1)
         val height = GL33.glGetTexLevelParameteri(GL33.GL_TEXTURE_2D, 0, GL33.GL_TEXTURE_HEIGHT).coerceAtLeast(1)

@@ -19,7 +19,6 @@ internal data class ChildPlacementScope(
     val content: UiRect,
     val parentRect: UiRect,
     val transform: UiMatrix4,
-    val inputTransform: UiMatrix4,
     val clip: UiRect?,
     val insideFramebuffer: Boolean,
     val scrollbarReserves: Map<UiNode, UiScrollbarReserve>,

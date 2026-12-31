@@ -6,6 +6,6 @@
   "orientation.global": "global",
   "orientation.local": "local",
   "orientation.view": "view",
-  "rotation.view_aligned": "View-aligned rotation · Switch to trackball",
-  "rotation.trackball": "Trackball rotation · Switch to view-aligned"
+  "rotation.view_aligned": "View-aligned rotation",
+  "rotation.trackball": "Trackball rotation"
 }

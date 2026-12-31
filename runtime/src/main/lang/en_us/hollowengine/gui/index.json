@@ -1,4 +1,5 @@
 {
+  "graphics": "Graphics",
   "ide": "Integrated Development Environment",
   "menu": "HollowEngine Menu"
 }

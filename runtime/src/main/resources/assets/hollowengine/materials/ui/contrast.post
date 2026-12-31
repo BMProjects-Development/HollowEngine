@@ -1,0 +1,22 @@
+{
+    "target": "POST",
+    "filterLabel": "hollowengine.gui.shadergraph.filter.contrast",
+    "nodes": [
+        {"id": "source", "type": "hollowengine:input/source", "x": -520, "y": -260},
+        {"id": "center", "type": "hollowengine:math/subtract", "x": -260, "y": -260, "values": {"B": [0.5]}},
+        {"id": "contrast", "type": "hollowengine:input/property", "x": -260, "y": 130, "options": {"property": "Contrast"}},
+        {"id": "gain", "type": "hollowengine:math/multiply", "x": 0, "y": 0},
+        {"id": "restore", "type": "hollowengine:math/add", "x": 260, "y": 0, "values": {"B": [0.5]}},
+        {"id": "output", "type": "hollowengine:output/post", "x": 520, "y": 0}
+    ],
+    "links": [
+        {"from": "source", "output": "RGB", "to": "center", "input": "A"},
+        {"from": "center", "output": "Out", "to": "gain", "input": "A"},
+        {"from": "contrast", "output": "Out", "to": "gain", "input": "B"},
+        {"from": "gain", "output": "Out", "to": "restore", "input": "A"},
+        {"from": "restore", "output": "Out", "to": "output", "input": "Color"}
+    ],
+    "properties": [
+        {"name": "Contrast", "default": [1.5]}
+    ]
+}

@@ -1,0 +1,17 @@
+{
+  ops: [
+    {set_component: {id: [I; 1014216001, 1146381413, -518898725, -835659711], component: {type: "hollowengine:ui/box", enabled: 1b, data: {}}}},
+    {set_component: {id: [I; -9739630, 299159863, -454113864, 1838114385], component: {type: "hollowengine:ui/size", enabled: 1b, data: {width: {fill: {}}, height: {fill: {}}}}}},
+    {set_component: {id: [I; 1824197838, 394934779, -2084706613, 1729939179], component: {type: "hollowengine:ui/layer", enabled: 1b, data: {layer: 1}}}},
+    {add_node: {name: "Top"}},
+    {set_component: {path: ["Top"], id: [I; 1296598148, 1543225380, -734064162, 1318816211], component: {type: "hollowengine:ui/box", enabled: 1b, data: {}}}},
+    {set_component: {path: ["Top"], id: [I; -1982876876, 1688885484, 1425044319, 1705350095], component: {type: "hollowengine:ui/size", enabled: 1b, data: {width: {fill: {}}, height: {percent: {value: 0.1f}}}}}},
+    {set_component: {path: ["Top"], id: [I; -1652943463, -1926951997, 1015277346, -976945956], component: {type: "hollowengine:ui/align", enabled: 1b, data: {alignVertical: "START"}}}},
+    {set_component: {path: ["Top"], id: [I; 1593390140, 662165963, -359686821, -1383166350], component: {type: "hollowengine:ui/background", enabled: 1b, data: {background: {ru.hollowhorizon.hollowengine.client.ui.style.UiPaint.Color: {color: {red: 0f, green: 0f, blue: 0f, alpha: 1.0f}}}}}}},
+    {add_node: {name: "Bottom"}},
+    {set_component: {path: ["Bottom"], id: [I; 277102438, 668154075, -730091552, -705952565], component: {type: "hollowengine:ui/box", enabled: 1b, data: {}}}},
+    {set_component: {path: ["Bottom"], id: [I; -1329503553, 1090691974, -1366929321, 674818823], component: {type: "hollowengine:ui/size", enabled: 1b, data: {width: {fill: {}}, height: {percent: {value: 0.1f}}}}}},
+    {set_component: {path: ["Bottom"], id: [I; -578123212, 946440981, 1889567837, -816899990], component: {type: "hollowengine:ui/align", enabled: 1b, data: {alignVertical: "END"}}}},
+    {set_component: {path: ["Bottom"], id: [I; -855148603, 1654835788, 2022679047, -257348164], component: {type: "hollowengine:ui/background", enabled: 1b, data: {background: {ru.hollowhorizon.hollowengine.client.ui.style.UiPaint.Color: {color: {red: 0f, green: 0f, blue: 0f, alpha: 1.0f}}}}}}}
+  ]
+}

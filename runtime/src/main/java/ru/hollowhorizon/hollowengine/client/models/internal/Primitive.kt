@@ -1,13 +1,13 @@
 package ru.hollowhorizon.hollowengine.client.models.internal
 
 import ru.hollowhorizon.hollowengine.client.models.internal.rendering.PipelineRenderer
-import ru.hollowhorizon.hollowengine.client.models.internal.rendering.RenderPipeline
 import ru.hollowhorizon.hollowengine.client.models.internal.rendering.StaticGeometry
+import ru.hollowhorizon.hollowengine.client.models.internal.rendering.StaticPart
+import ru.hollowhorizon.hollowengine.client.models.internal.rendering.StaticSlot
 import ru.hollowhorizon.hollowengine.client.models.internal.utils.GeometryUtils
-import ru.hollowhorizon.hollowengine.client.models.internal.v2.MeshAttachment
+import ru.hollowhorizon.hollowengine.client.render.volumetric.geometry.DeformationBounds
+import ru.hollowhorizon.hollowengine.client.render.volumetric.geometry.isClosedMesh
 import ru.hollowhorizon.hollowengine.common.utils.math.*
-import kotlin.math.max
-import kotlin.math.min
 
 class Primitive(
     var positions: Array<Vec3f>? = null,
@@ -18,14 +18,24 @@ class Primitive(
     var joints: Array<Vec4i>? = null,
     var jointWeights: Array<Vec4f>? = null,
     val indices: IntArray? = null,
-    val material: Material,
+    val material: PbrMaterial,
     val morphTargets: List<Map<String, FloatArray>> = listOf(),
     var weights: FloatArray = FloatArray(morphTargets.size) { 0f },
     var additionalSkinWeights: Array<List<SkinInfluence>>? = null,
+    retainSurface: Boolean = true,
 ) {
     val hasSkinning = joints != null && jointWeights != null
-    val positionsCount: Int get() = (positions?.size ?: 0) * 3
+    val positionsCount: Int = (positions?.size ?: 0) * 3
     var jointCount = 0
+    internal val texturedSurface = if (retainSurface && positions != null && texCoords != null) {
+        TexturedMeshSurface(positions!!, texCoords!!, joints, jointWeights, additionalSkinWeights)
+    } else null
+    internal val supportsExtrusion: Boolean get() = texturedSurface != null && positionsCount > 0
+    internal val isClosed by lazy(LazyThreadSafetyMode.NONE) {
+        val points = positions ?: texturedSurface?.positions
+        points != null && isClosedMesh(points, indices)
+    }
+    internal val deformationBounds by lazy(LazyThreadSafetyMode.NONE) { DeformationBounds.of(this) }
 
     /**
      * Whether the vertices move on their own, by skinning or morph targets. Such a primitive is drawn by itself;
@@ -33,20 +43,15 @@ class Primitive(
      */
     val isDynamic: Boolean get() = hasSkinning || morphTargets.isNotEmpty()
 
-    val localBounds: Pair<Vec3f, Vec3f>? = computeBounds()
+    val localBounds: Bounds3f? = computeBounds()
 
     private var renderer: PipelineRenderer? = null
 
-    private var isLoaded = false
-
-    /** Uploads a dynamic primitive; a static one is uploaded as part of its model's [StaticGeometry]. */
-    fun init() {
-        if (isLoaded || !isDynamic) return
-        isLoaded = true
-
-        prepareGeometry()
-        renderer = PipelineRenderer(this).also(PipelineRenderer::init)
-        releaseCpu()
+    /** A stable batch key shared by meshes and particle streams, even before a draw needs GPU buffers. */
+    internal val instancePart by lazy(LazyThreadSafetyMode.NONE) {
+        val count = indices?.size ?: positionsCount / 3
+        val slot = StaticSlot(0, this, 0, 0, 0, count, 0)
+        StaticPart(::standaloneRenderer, material, listOf(slot), 0, count)
     }
 
     /** Fills in what the loader left out and drawing needs: normals, centers of the UV rectangles and tangents. */
@@ -62,12 +67,19 @@ class Primitive(
         }
     }
 
-    fun setupPipeline(
-        pipeline: RenderPipeline,
-        instance: MeshAttachment,
-    ) {
-        init()
-        renderer?.setupPipeline(pipeline, instance)
+    internal fun standaloneRenderer(): PipelineRenderer {
+        renderer?.let { return it }
+        prepareGeometry()
+        val next = PipelineRenderer(this)
+        try {
+            next.init()
+        } catch (error: Exception) {
+            next.destroy()
+            throw error
+        }
+        renderer = next
+        releaseCpu()
+        return next
     }
 
     fun destroy() {
@@ -76,6 +88,10 @@ class Primitive(
 
     /** Drops the vertex data once the GPU has its own copy. */
     fun releaseCpu() {
+        if (texturedSurface == null) {
+            isClosed
+            if (hasSkinning) deformationBounds
+        }
         positions = null
         normals = null
         texCoords = null
@@ -86,17 +102,11 @@ class Primitive(
         additionalSkinWeights = null
     }
 
-    private fun computeBounds(): Pair<Vec3f, Vec3f>? {
+    private fun computeBounds(): Bounds3f? {
         val pos = positions ?: return null
         if (pos.isEmpty()) return null
-
-        var min = MutableVec3f(Float.POSITIVE_INFINITY)
-        var max = MutableVec3f(Float.NEGATIVE_INFINITY)
-
-        pos.forEach {
-            min.x = min(min.x, it.x); min.y = min(min.y, it.y); min.z = min(min.z, it.z)
-            max.x = max(max.x, it.x); max.y = max(max.y, it.y); max.z = max(max.z, it.z)
-        }
-        return Vec3f(min) to Vec3f(max)
+        val builder = BoundsBuilder()
+        pos.forEach(builder::include)
+        return builder.build()
     }
 }

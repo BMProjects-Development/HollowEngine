@@ -18,17 +18,20 @@ interface UiPanelScope {
     /** The object or NPC the panel hangs on. */
     val entity: Entity
 
+    /** A standalone scene or an editor preview can have no entity. */
+    val entityOrNull: Entity? get() = entity
+
     /** The data of [entity], as the server syncs it; reading it in the content follows its changes. */
     val data: EntityData get() = entity.data
 
     /** Whether the viewer is pointing at the panel right now. */
     val isHovered: Boolean
 
-    /** Sends [payload] to the server, where `onPanelEvent` of the node scripts of [entity] gets it. */
+    /** Sends [payload] through the host's event route. Scene previews handle it locally. */
     fun send(payload: CompoundTag)
 }
 
-/** Builds and sends a payload to the server, e.g. `send { putString("action", "open") }`. */
+/** Builds and sends a payload, e.g. `send { putString("action", "open") }`. */
 fun UiPanelScope.send(builder: CompoundTag.() -> Unit) = send(CompoundTag().apply(builder))
 
 /**
@@ -41,7 +44,7 @@ class UiPanelDefinition(
     val height: Int,
     val frameRate: Int,
     val rebuildEveryFrame: Boolean,
-    val background: Int,
+    val background: Int?,
     val keyboard: Boolean,
     val content: UiPanelContent,
 )
@@ -56,8 +59,8 @@ class UiPanelBuilder internal constructor(private val id: ResourceLocation) {
     /** Recomposes the panel on every frame it is drawn; enable only for content that tracks live game state. */
     var rebuildEveryFrame: Boolean = false
 
-    /** What fills the panel under its content, as `0xAARRGGBB`; the alpha is ignored, panels are opaque. */
-    var background: Int = 0xFF101418.toInt()
+    /** Opaque RGB fill. Set to null for a transparent panel with optional world backdrop. */
+    var background: Int? = 0xFF101418.toInt()
 
     /**
      * Whether the panel takes the keyboard while one of its text fields is clicked into, until Escape or the player

@@ -1,6 +1,8 @@
 package ru.hollowhorizon.hollowengine.common.attachments.components.ai
 
 import kotlinx.serialization.SerialName
+import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorCategory
+import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorIcon
 import kotlinx.serialization.Serializable
 import net.minecraft.core.registries.Registries
 import net.minecraft.resources.ResourceKey
@@ -9,7 +11,11 @@ import net.minecraft.server.level.ServerLevel
 import net.minecraft.world.entity.Entity
 import net.minecraft.world.level.Level
 import net.minecraft.world.phys.Vec3
+import ru.hollowhorizon.hollowengine.api.SchemaType
 import ru.hollowhorizon.hollowengine.api.Registerable
+import ru.hollowhorizon.hollowengine.common.scene.Component
+import ru.hollowhorizon.hollowengine.common.scene.RequiresExtension
+import ru.hollowhorizon.hollowengine.common.scene.RootOnly
 import ru.hollowhorizon.hollowengine.common.utils.nbt.ForResourceLocation
 import ru.hollowhorizon.hollowengine.common.utils.nbt.ForUuid
 import ru.hollowhorizon.hollowengine.common.utils.nbt.ForVec3
@@ -19,6 +25,7 @@ import java.util.*
 private val EMPTY_UUID: UUID = UUID(0L, 0L)
 
 @Serializable
+@SchemaType
 data class EntityReference(
 
     val uuid: @Serializable(ForUuid::class) UUID = EMPTY_UUID,
@@ -38,92 +45,109 @@ data class EntityReference(
     }
 }
 
+@Serializable
 enum class LookTargetMode {
     ENTITY,
     POSITION,
 }
 
 @Registerable
-@Serializable
+@RootOnly
+@RequiresExtension(Entity::class)
 @SerialName("hollowengine:look_at_target")
-data class LookAtTargetComponent(
+@EditorCategory("hollowengine.gui.component_categories.behavior")
+@EditorIcon("hollowengine:textures/gui/icons/eye.svg")
+class LookAtTargetComponent(
 
-    val enabled: Boolean = true,
+    var enabled: Boolean = true,
 
-    val targetMode: LookTargetMode = LookTargetMode.ENTITY,
+    var targetMode: LookTargetMode = LookTargetMode.ENTITY,
 
-    val targetEntity: EntityReference = EntityReference(),
+    var targetEntity: EntityReference = EntityReference(),
 
-    val targetPosition: @Serializable(ForVec3::class) Vec3 = Vec3.ZERO,
+    var targetPosition: Vec3 = Vec3.ZERO,
 
-    val yawSpeed: Float = 10f,
+    var yawSpeed: Float = 10f,
 
-    val pitchSpeed: Float = 10f,
-)
+    var pitchSpeed: Float = 10f,
+) : Component()
 
 @Registerable
-@Serializable
+@RootOnly
+@RequiresExtension(Entity::class)
 @SerialName("hollowengine:follow_target")
-data class FollowTargetComponent(
+@EditorCategory("hollowengine.gui.component_categories.behavior")
+@EditorIcon("hollowengine:textures/gui/icons/players.svg")
+class FollowTargetComponent(
 
-    val enabled: Boolean = true,
+    var enabled: Boolean = true,
 
-    val targetEntity: EntityReference = EntityReference(),
+    var targetEntity: EntityReference = EntityReference(),
 
-    val speed: Float = 1f,
+    var speed: Float = 1f,
 
-    val preferredDistance: Float = 2f,
+    var preferredDistance: Float = 2f,
 
-    val maxDistance: Float = 24f,
-)
+    var maxDistance: Float = 24f,
+) : Component()
 
 @Registerable
-@Serializable
+@RootOnly
+@RequiresExtension(Entity::class)
 @SerialName("hollowengine:move_to_position")
-data class MoveToPositionComponent(
+@EditorCategory("hollowengine.gui.component_categories.behavior")
+@EditorIcon("hollowengine:textures/gui/icons/gizmo_translate.svg")
+class MoveToPositionComponent(
 
-    val enabled: Boolean = true,
+    var enabled: Boolean = true,
 
-    val target: @Serializable(ForVec3::class) Vec3 = Vec3.ZERO,
+    var target: Vec3 = Vec3.ZERO,
 
-    val speed: Float = 1f,
+    var speed: Float = 1f,
 
-    val arrivalRadius: Float = 1.5f,
+    var arrivalRadius: Float = 1.5f,
 
-    val stopOnArrival: Boolean = true,
-)
+    var stopOnArrival: Boolean = true,
+) : Component()
 
 @Registerable
-@Serializable
+@RootOnly
+@RequiresExtension(Entity::class)
 @SerialName("hollowengine:attack_target")
-data class AttackTargetComponent(
+@EditorCategory("hollowengine.gui.component_categories.behavior")
+@EditorIcon("hollowengine:textures/gui/icons/interaction.svg")
+class AttackTargetComponent(
 
-    val enabled: Boolean = true,
+    var enabled: Boolean = true,
 
-    val targetEntity: EntityReference = EntityReference(),
+    var targetEntity: EntityReference = EntityReference(),
 
-    val attackRange: Float = 2f,
+    var attackRange: Float = 2f,
 
-    val chaseRange: Float = 16f,
+    var chaseRange: Float = 16f,
 
-    val forgetDistance: Float = 32f,
+    var forgetDistance: Float = 32f,
 
-    val cooldownTicks: Int = 20,
-)
+    var cooldownTicks: Int = 20,
+) : Component()
 
 @Registerable
-@Serializable
+@RootOnly
+@RequiresExtension(Entity::class)
 @SerialName("hollowengine:pickup_loot")
-data class PickupLootComponent(
+@EditorCategory("hollowengine.gui.component_categories.behavior")
+@EditorIcon("hollowengine:textures/gui/icons/box.svg")
+class PickupLootComponent(
 
-    val enabled: Boolean = true,
+    var enabled: Boolean = true,
 
-    val radius: Float = 6f,
+    var radius: Float = 6f,
 
-    val scanIntervalTicks: Int = 10,
-)
+    var scanIntervalTicks: Int = 10,
+) : Component()
 
 @Serializable
+@SchemaType
 data class PatrolPoint(
 
     val position: @Serializable(ForVec3::class) Vec3 = Vec3.ZERO,
@@ -134,17 +158,20 @@ data class PatrolPoint(
 )
 
 @Registerable
-@Serializable
+@RootOnly
+@RequiresExtension(Entity::class)
 @SerialName("hollowengine:patrol_path")
-data class PatrolPathComponent(
+@EditorCategory("hollowengine.gui.component_categories.behavior")
+@EditorIcon("hollowengine:textures/gui/icons/curve.svg")
+class PatrolPathComponent(
 
-    val enabled: Boolean = true,
+    var enabled: Boolean = true,
 
-    val points: List<PatrolPoint> = emptyList(),
+    var points: List<PatrolPoint> = emptyList(),
 
-    val loop: Boolean = true,
+    var loop: Boolean = true,
 
-    val speed: Float = 1f,
+    var speed: Float = 1f,
 
-    val arrivalRadius: Float = 1.5f,
-)
+    var arrivalRadius: Float = 1.5f,
+) : Component()

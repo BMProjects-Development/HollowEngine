@@ -5,11 +5,10 @@ data class UiMenuMatch(val item: UiDropdownItem, val path: String)
 
 /** Finds what can be picked in a menu, through every submenu, by the words typed. */
 object UiMenuSearch {
-    private const val LIMIT = 60
     private const val PATH_SEPARATOR = " › "
 
     /**
-     * The items every word of [query] is found in, by label or by the submenus around them: those whose label starts
+     * The items every word of [query] is found in, by label, search text or submenu: those whose label starts
      * with the query first, then those whose label has it, then the rest.
      */
     fun find(items: List<UiDropdownItem>, query: String): List<UiMenuMatch> {
@@ -18,7 +17,7 @@ object UiMenuSearch {
         val whole = query.trim().lowercase()
         return leaves(items, emptyList())
             .filter { (item, path) ->
-                val text = (path + item.label).joinToString(" ").lowercase()
+                val text = (path + item.label + item.searchText.orEmpty()).joinToString(" ").lowercase()
                 words.all { it in text }
             }
             .sortedBy { (item, _) ->
@@ -29,7 +28,6 @@ object UiMenuSearch {
                     else -> 2
                 }
             }
-            .take(LIMIT)
             .map { (item, path) -> UiMenuMatch(item, path.joinToString(PATH_SEPARATOR)) }
     }
 

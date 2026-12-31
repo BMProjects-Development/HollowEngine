@@ -9,6 +9,23 @@
 
 @import "hollowengine:ui/styles/theme.hss";
 
+.insp-point {
+    size: 12px 12px;
+    background: $button;
+    border-radius: 2px;
+}
+
+.insp-section-body .insp-section-body .insp-number-label {
+    size: 46% fit;
+}
+
+.insp-point:hover {
+    background: $button-hover;
+}
+
+.insp-point.active { background: $accent; }
+.insp-point.active:hover { background: $text-strong; }
+
 
 .insp-panel {
     size: 100% 100%;
@@ -37,6 +54,41 @@
     grow: 1;
     foreground: $text-strong;
     font-size: 10px;
+    wrap: false;
+    text-overflow: dots;
+}
+
+.material-editor { size: 100% fit; gap: 4px; }
+.material-icon-space, .material-property .insp-icon-button.insp-inline-icon { size: 18px 18px; }
+.material-property .insp-icon-button.insp-inline-icon .button-icon { tint: $text; size: 13px 13px; }
+.material-property .insp-icon-button.insp-inline-icon:hover { background: $bg-hover; }
+.material-property .insp-icon-button.insp-inline-icon:hover .button-icon { tint: $text-strong; }
+.material-property .number-field.slider .number-field-label { foreground: $text-strong; }
+.material-texture-preview { size: 18px 18px; }
+
+.material-property {
+    size: 100% fit;
+    align-items: start center;
+    gap: 3px;
+}
+
+.material-fields { size: 0px fit; grow: 1; gap: 3px; }
+.material-fields.inactive { opacity: 0.45; }
+
+.dropdown-button.condition, .dropdown-button.socket-picker {
+    height: 21px;
+    padding: 0px 5px;
+    gap: 3px;
+}
+
+.dropdown-button.condition-driver { width: 0px; grow: 1.6; }
+.dropdown-button.condition-operator { width: 42px; }
+.dropdown-button.socket-type { width: 78px; }
+.dropdown-button.condition-add, .dropdown-button.socket-add { width: 100%; background: transparent; }
+.dropdown-button.condition-add:hover, .dropdown-button.socket-add:hover { background: $bg-hover; }
+.dropdown-button.condition .dropdown-button-label, .dropdown-button.socket-picker .dropdown-button-label {
+    size: 0px fit;
+    grow: 1;
     wrap: false;
     text-overflow: dots;
 }
@@ -130,7 +182,9 @@
 
 .insp-section-head:hover { background: $bg-hover; }
 
-.insp-section-head[expanded="true"] { background: $bg-raised; }
+.insp-section-head[expanded="true"] {
+    background: $bg-raised;
+}
 
 .insp-section-head .insp-section-title {
     size: fit fit;
@@ -156,7 +210,39 @@
 }
 
 .insp-section-fold .insp-section-body {
-    padding: 1px 1px 5px 4px;
+    background: alpha($bg-window, 0.55);
+    border-radius: $radius;
+    padding: 5px 6px 6px 6px;
+}
+
+.driver-output, .driver-input {
+    size: 100% fit;
+    gap: 4px;
+    padding: 5px;
+    border-radius: $radius;
+    background: $bg-field;
+}
+
+.driver-input { background: $bg-raised; }
+
+.driver-source {
+    size: 100% fit;
+    font-size: 8px;
+    foreground: $text-muted;
+}
+
+.driver-count {
+    padding: 1px 5px;
+    border-radius: 6px;
+    font-size: 8px;
+    foreground: $accent;
+    background: alpha($accent, 0.13);
+}
+
+.insp-divider {
+    size: 100% 1px;
+    background: $divider;
+    margin: 4px 0px;
 }
 
 /* ---- fields ---- */
@@ -241,11 +327,66 @@
     text-overflow: dots;
 }
 
+.material-state-label {
+    size: 0px fit;
+    grow: 1;
+    foreground: $text;
+    text-wrap: false;
+    text-overflow: dots;
+}
+
+.material-state-count {
+    padding: 1px 5px;
+    foreground: $accent;
+    background: $accent-fill;
+    border-radius: $radius-small;
+    font-size: $font-size-small;
+}
+
+.dropdown-button.material-state-picker,
+.button.material-state-edit {
+    size: 100px 21px;
+    padding: 0px 5px;
+    background: $bg-field;
+}
+
+.dropdown-button.material-state-picker:hover,
+.button.material-state-edit:hover { background: $bg-hover; }
+
+.dropdown-button.material-add {
+    size: 100% 22px;
+    padding: 0px 6px;
+    foreground: $accent;
+}
+
+.dropdown-button.material-state-picker .dropdown-button-label,
+.dropdown-button.material-add .dropdown-button-label {
+    size: 0px fit;
+    grow: 1;
+    text-wrap: false;
+    text-overflow: dots;
+}
+
+.insp-compact-actions .button {
+    padding: 0px 5px;
+    height: 20px;
+}
+
 .insp-input-row {
     size: 100% fit;
     gap: 3px;
     align-items: start center;
 }
+
+.insp-color-chip {
+    size: 54px 17px;
+    border: 1px $divider;
+    border-radius: $radius-small;
+    clip: true;
+    cursor: hand;
+}
+
+.insp-color-chip:hover { border: 1px $accent; }
 
 .insp-input {
     size: 100% fit;
@@ -293,6 +434,25 @@
 .insp-number-label.hinted { hoverable: true; }
 
 .insp-number-label.hinted:hover { foreground: $text; }
+
+.insp-shadow-switch { size: 28px fit; }
+.insp-shadow-switch[keyed="true"] { width: 52px; }
+
+.dropdown-button.insp-range {
+    height: 20px;
+    padding: 0px 4px;
+    gap: 3px;
+    background: $bg-field;
+    border-radius: $radius-small;
+}
+
+.dropdown-button.insp-range:hover { background: $bg-hover; }
+.dropdown-button.insp-range.expanded-label { width: 0px; grow: 1; }
+.dropdown-button.insp-range .dropdown-button-label {
+    size: 0px fit;
+    font-size: $font-size-small;
+    text-overflow: dots;
+}
 
 /* ---- inline fields ---- */
 
@@ -414,6 +574,40 @@
     size: 100% fit;
     gap: 4px;
     align-items: start start;
+}
+
+.insp-list-card {
+    size: 100% fit;
+    background: $bg-raised;
+    border-radius: $radius;
+}
+
+.insp-list-card-head {
+    size: 100% fit;
+    min-height: 18px;
+    gap: 4px;
+    padding: 2px 5px;
+    align-items: start center;
+    hoverable: true;
+    clickable: true;
+}
+
+.insp-list-card-head:hover { background: $bg-hover; }
+
+.insp-list-card-title {
+    size: fit fit;
+    grow: 1;
+    foreground: $text-strong;
+    font-size: $font-size-small;
+    wrap: false;
+}
+
+.insp-list-card-body {
+    size: 100% fit;
+    gap: 4px;
+    padding: 4px 6px 6px 6px;
+    background: $bg-window;
+    border-radius: $radius;
 }
 
 /* ---- pills, buttons ---- */
@@ -538,12 +732,19 @@
 
 .insp-bone.empty .insp-bone-label { foreground: $text-faint; }
 
+.insp-bone.missing { border: 1px $warning; }
+
+.insp-bone.missing .insp-bone-label { foreground: $warning; }
+
 .insp-bone-label {
+    size: 0px fit;
     font-size: $font-size-small;
+    wrap: false;
+    text-overflow: dots;
 }
 
 .insp-bone-popup {
-    size: 190px fit;
+    size: 220px fit;
     max-height: 220px;
     padding: 4px;
     gap: 4px;
@@ -568,3 +769,40 @@
 
 .insp-arrow[expanded="false"] { rotate: 0px 0px 0px; }
 .insp-arrow[expanded="true"] { rotate: 0px 0px 90px; }
+
+.placement-condition {
+    size: 100% fit;
+    gap: 3px;
+    padding: 5px;
+    margin: 0px 0px 3px 0px;
+    background: $bg-field;
+    border-radius: $radius;
+}
+
+.placement-condition .insp-divider {
+    margin: 1px 3px;
+}
+
+.placement-where {
+    margin: 0px 0px 0px 6px;
+    font-size: $font-size-small;
+    foreground: $text-muted;
+}
+
+.dropdown-button.placement-picker {
+    width: 100%;
+    height: 21px;
+    padding: 0px 6px;
+}
+
+.dropdown-button.placement-picker .dropdown-button-label {
+    size: 0px fit;
+    text-overflow: dots;
+}
+
+.placement-member {
+    background: alpha($white, 0.04);
+    border-radius: $radius;
+}
+
+.button.placement-add { width: 100%; }

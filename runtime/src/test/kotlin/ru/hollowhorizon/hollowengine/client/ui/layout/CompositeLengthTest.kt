@@ -11,7 +11,7 @@ class CompositeLengthTest {
         val child = BoxNode(id = "child", modifiers = listOf(Modifier.size(length, 100.percent)))
         val parent = BoxNode(
             id = "parent",
-            measurePolicy = UiMeasurePolicies.box(UiBoxMode.FREE),
+            measurePolicy = UiMeasurePolicies.Box,
             modifiers = listOf(Modifier.size(200.px, 100.px)),
         ).also { it.children.add(child) }
         val root = BoxNode(measurePolicy = UiMeasurePolicies.Column).also { it.children.add(parent) }

@@ -11,11 +11,12 @@ import ru.hollowhorizon.hollowengine.client.ui.layout.UiRect
 import ru.hollowhorizon.hollowengine.client.ui.widgets.ContextMenu
 import ru.hollowhorizon.hollowengine.client.ui.widgets.tooltipOnHover
 import ru.hollowhorizon.hollowengine.client.utils.lang
+import ru.hollowhorizon.hollowengine.common.utils.Color
 
 const val GraphNodesStylesheet = "hollowengine:ui/styles/graph-nodes.hss"
 
-val GraphLinkColor = UiColor.fromArgb(0xFFA5ABC0.toInt())
-val GraphSelectedColor = UiColor(0.43f, 0.61f, 0.86f)
+val GraphLinkColor = Color.fromArgb(0xFFA5ABC0.toInt())
+val GraphSelectedColor = Color(0.43f, 0.61f, 0.86f)
 
 fun graphEditorText(name: String): String = "hollowengine.gui.graph.editor.$name".lang
 
@@ -71,7 +72,7 @@ fun GraphEditorCanvas(
             )
         } + scene.cards.map { GraphMiniMapItem(it.rect, it.color, it.title) }
     }
-    Box(mode = UiBoxMode.STACK, modifier = modifier.onPlaced { controller.canvas = it }) {
+    Box(modifier = modifier.onPlaced { controller.canvas = it }) {
         GraphCanvas(
             id = controller.canvasId,
             view = view,
@@ -82,6 +83,7 @@ fun GraphEditorCanvas(
                     curve = curve,
                     color = each.color,
                     dashed = each.dashed,
+                    style = each.style,
                     selected = selection.link == each.key || controller.insertInto == each.key,
                 )
             },
@@ -94,7 +96,7 @@ fun GraphEditorCanvas(
             },
             onEdgeClick = { link -> controller.select(GraphSelection.ofLink(link)) },
             onEdgeDoubleClick = { link, pointer ->
-                controller.select(
+                if (controller.model.editable) controller.select(
                     controller.model.addReroute(
                         link,
                         pointer.graphX,
@@ -135,14 +137,12 @@ fun GraphEditorCanvas(
 /** What the link being drawn looks like now. */
 private fun GraphEditorController.preview(): GraphLinkPreview? {
     val pending = link ?: return null
-    val pin =
-        model.scene.pins.firstOrNull { it.node == pending.node && it.name == pending.pin && it.output == pending.fromOutput }
-            ?: return null
+    val pin = pending.anchor(model.scene.pins)
     val fromX = view.toCanvasX(pin.x)
     val fromY = view.toCanvasY(pin.y)
     val curve = if (pending.fromOutput) GraphCurves.betweenPins(fromX, fromY, pending.x, pending.y, view.zoom)
     else GraphCurves.betweenPins(pending.x, pending.y, fromX, fromY, view.zoom)
-    return GraphLinkPreview(fromX, fromY, pending.x, pending.y, model.pinColor(pin), curve)
+    return GraphLinkPreview(fromX, fromY, pending.x, pending.y, model.pinColor(pin), curve, model.linkStyle(pin))
 }
 
 /** The title bars of the open groups. */
@@ -196,7 +196,7 @@ fun GraphNodeFrame(
         onDrag = controller::dragNode,
         onRelease = controller::releaseNode,
         onContextMenu = { x, y -> controller.nodeMenu(node, x, y) },
-        content = { Box(mode = UiBoxMode.STACK, modifier = Modifier.size(100.percent, 100.percent)) { content() } },
+        content = { Box(modifier = Modifier.size(100.percent, 100.percent)) { content() } },
     )
 }
 
@@ -255,7 +255,8 @@ fun GraphPinView(
     connected: Boolean,
     tags: List<String> = emptyList(),
     tooltip: String? = null,
-    color: UiColor? = null,
+    color: Color? = null,
+    onContextMenu: ((screenX: Float, screenY: Float) -> Boolean)? = null,
 ) {
     val half = GraphNodeMetrics.PIN / 2f
     val held = remember { booleanArrayOf(false) }
@@ -271,6 +272,10 @@ fun GraphPinView(
             .let { if (color == null) it else it.borderColor(color).let { ring -> if (connected) ring.background(color) else ring } }
             .let { if (tooltip != null) it.tooltipOnHover(tooltip) else it }
             .input(hoverable = true, clickable = true, draggable = true).onPress { event ->
+                if (event.button == GLFW.GLFW_MOUSE_BUTTON_RIGHT && onContextMenu?.invoke(event.x, event.y) == true) {
+                    event.consume()
+                    return@onPress
+                }
                 if (event.button != GLFW.GLFW_MOUSE_BUTTON_LEFT) return@onPress
                 held[0] = true
                 controller.pressPin(pin, event.x, event.y)
@@ -313,7 +318,7 @@ fun GraphNodeHeader(
     width: Float,
     collapsed: Boolean,
     problem: String? = null,
-    color: UiColor? = null,
+    color: Color? = null,
     warning: Boolean = false,
     open: GraphNodeOpen? = null,
     onToggle: () -> Unit,
@@ -405,7 +410,7 @@ fun GraphGroupCard(
         onRelease = controller::releaseNode,
         onContextMenu = { x, y -> controller.groupMenu(card.id, x, y) },
     ) {
-        Box(mode = UiBoxMode.STACK, modifier = Modifier.size(100.percent, 100.percent)) {
+        Box(modifier = Modifier.size(100.percent, 100.percent)) {
             Row(
                 tags = listOf("gn-node-head", "gn-group-head"),
                 modifier = Modifier.position(0.px, 0.px).size(rect.width.px, GraphNodeMetrics.COLLAPSED.px)

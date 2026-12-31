@@ -82,6 +82,8 @@ def mergeSplitLangFiles = { File inputDir, Map merged, Map origins, File project
             }
 }
 
+def moduleDir = project.projectDir
+
 tasks.register("mergeLang") {
     group = "build"
     description = "Merges split and legacy lang files into standard locale json files."
@@ -102,8 +104,8 @@ tasks.register("mergeLang") {
         def merged = [:].withDefault { new LinkedHashMap<String, String>() }
         def origins = [:].withDefault { new LinkedHashMap<String, String>() }
 
-        mergeLegacyLangFiles.call(legacyLangDir, merged, origins, project.projectDir, jsonSlurper)
-        mergeSplitLangFiles.call(splitLangDir, merged, origins, project.projectDir, jsonSlurper)
+        mergeLegacyLangFiles.call(legacyLangDir, merged, origins, moduleDir, jsonSlurper)
+        mergeSplitLangFiles.call(splitLangDir, merged, origins, moduleDir, jsonSlurper)
 
         merged.keySet().sort().each { locale ->
             def outputFile = new File(outputDir, "${locale}.json")

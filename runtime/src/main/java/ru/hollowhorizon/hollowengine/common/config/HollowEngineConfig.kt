@@ -5,7 +5,7 @@ import ru.hollowhorizon.hollowengine.client.editor.GizmoOrientation
 
 @ConfigName("hollowengine")
 object HollowEngineConfig : Config() {
-    val debugMode by property(true)
+    val debugMode by property(false)
 
     @PropertyComment("Enables editor button in top left corner")
     @PropertyName("edit_mode")
@@ -63,6 +63,18 @@ object HollowEngineConfig : Config() {
     @PropertyName("graph_snap_to_grid")
     var graphSnapToGrid by property(false)
 
+    @PropertyComment("Screen-space reflections on models without a shader pack (OFF, LOW, MEDIUM, HIGH)")
+    @PropertyName("screen_space_reflections")
+    var screenSpaceReflections by property(ScreenReflectionQuality.DEFAULT)
+
+    @PropertyComment("Shadows cast by local lights (OFF, FAST, NORMAL, DETAILED)")
+    @PropertyName("local_shadow_quality")
+    var localShadowQuality by property(LocalShadowQuality.DEFAULT)
+
+    @PropertyComment("Resolution of local fog, auras and light shafts (OFF, FAST, NORMAL, DETAILED)")
+    @PropertyName("volume_quality")
+    var volumeQuality by property(VolumeQuality.DEFAULT)
+
     @PropertyComment(
         "Characters kept ready before a TrueType font is first drawn. Anything outside this still " +
                 "renders, it just appears a frame or two after it is first met, so widen it only for " +
@@ -80,4 +92,39 @@ object HollowEngineConfig : Config() {
 
 enum class EditMode {
     DISABLED, ENABLED, CHAT_ONLY
+}
+
+/** Requested screen pixels per column, depth samples and longest mesh distance field axis. */
+enum class VolumeQuality(val tileSize: Int, val slices: Int, val fieldSize: Int) {
+    OFF(0, 0, 0),
+    FAST(12, 48, 24),
+    NORMAL(8, 64, 40),
+    DETAILED(6, 96, 64);
+
+    companion object {
+        val DEFAULT = NORMAL
+    }
+}
+
+enum class ScreenReflectionQuality(val steps: Int, val roughnessLimit: Float) {
+    OFF(0, 0f), LOW(12, 0.45f), MEDIUM(24, 0.65f), HIGH(48, 0.75f);
+
+    companion object {
+        val DEFAULT = MEDIUM
+    }
+}
+
+/** Per-view limits. The scheduler completes all faces of a light before checking the time budget. */
+enum class LocalShadowQuality(val maxResolution: Int, val atlasMiB: Int, budgetMs: Int) {
+    OFF(0, 0, 0),
+    FAST(256, 32, 1),
+    NORMAL(512, 96, 2),
+    DETAILED(1024, 192, 4);
+
+    val budgetNanos = budgetMs * 1_000_000L
+    val pixelBudget = 8 * maxResolution * maxResolution
+
+    companion object {
+        val DEFAULT = NORMAL
+    }
 }

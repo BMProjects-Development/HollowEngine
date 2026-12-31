@@ -7,32 +7,32 @@ import androidx.compose.runtime.setValue
 import com.mojang.blaze3d.systems.RenderSystem
 import net.minecraft.client.Minecraft
 import net.minecraft.network.chat.Component
-import net.minecraft.world.entity.Entity
 import net.minecraft.world.phys.AABB
 import net.minecraft.world.phys.Vec3
 import org.joml.Matrix4f
 import org.lwjgl.glfw.GLFW
 import ru.hollowhorizon.hollowengine.client.handlers.TickHandler
-import ru.hollowhorizon.hollowengine.client.models.internal.v2.modelInstanceOrNull
 import ru.hollowhorizon.hollowengine.client.render.ResolvedNodeTransform
 import ru.hollowhorizon.hollowengine.client.render.buildNodeRenderBounds
 import ru.hollowhorizon.hollowengine.client.render.resolveNodeTransform
-import ru.hollowhorizon.hollowengine.client.render.worldTransformToComponent
+import ru.hollowhorizon.hollowengine.client.render.worldToLocalPose
 import ru.hollowhorizon.hollowengine.client.ui.*
 import ru.hollowhorizon.hollowengine.client.ui.ide.HollowIdeOverlay
 import ru.hollowhorizon.hollowengine.client.ui.ide.WorldObjectParts
+import ru.hollowhorizon.hollowengine.client.ui.ide.WorldSceneComponentEditor
 import ru.hollowhorizon.hollowengine.client.ui.ide.hollowIdeModifierMask
 import ru.hollowhorizon.hollowengine.client.ui.ide.hollowIdeWorldPoint
+import ru.hollowhorizon.hollowengine.client.ui.ide.preview.WorldCameraPreviewRenderer
 import ru.hollowhorizon.hollowengine.client.ui.layout.UiRect
 import ru.hollowhorizon.hollowengine.client.ui.style.UiShadow
 import ru.hollowhorizon.hollowengine.client.ui.widgets.ContextMenu
 import ru.hollowhorizon.hollowengine.client.ui.widgets.UiDropdownItem
 import ru.hollowhorizon.hollowengine.client.ui.widgets.UiMenuParts
-import ru.hollowhorizon.hollowengine.common.attachments.binding.*
-import ru.hollowhorizon.hollowengine.common.attachments.components.Model
-import ru.hollowhorizon.hollowengine.common.attachments.components.TransformComponent
-import ru.hollowhorizon.hollowengine.common.attachments.snapshot.Snapshot
+import ru.hollowhorizon.hollowengine.common.attachments.api.AttachmentRegistry
+import ru.hollowhorizon.hollowengine.common.attachments.api.ENTITY_SCENE_ROOT_ID
+import ru.hollowhorizon.hollowengine.common.attachments.api.sceneObjectOrNull
 import ru.hollowhorizon.hollowengine.common.config.HollowEngineConfig
+import ru.hollowhorizon.hollowengine.common.entities.objects.EditWorldScenePacket
 import ru.hollowhorizon.hollowengine.common.entities.objects.WorldObjectEntity
 import ru.hollowhorizon.hollowengine.common.entities.objects.WorldObjects
 import ru.hollowhorizon.hollowengine.common.events.ClientOnly
@@ -40,6 +40,15 @@ import ru.hollowhorizon.hollowengine.common.events.SubscribeEvent
 import ru.hollowhorizon.hollowengine.common.events.client.render.RenderLevelStageEvent
 import ru.hollowhorizon.hollowengine.common.events.client.render.RenderStage
 import ru.hollowhorizon.hollowengine.common.events.client.render.RenderTickEvent
+import ru.hollowhorizon.hollowengine.common.scene.SceneConstraintSolver
+import ru.hollowhorizon.hollowengine.common.scene.SceneEdit
+import ru.hollowhorizon.hollowengine.common.scene.SceneTransformSerializer
+import ru.hollowhorizon.hollowengine.common.scene.applyTo
+import ru.hollowhorizon.hollowengine.common.scene.copyValidatedPoseTo
+import ru.hollowhorizon.hollowengine.common.scene.editPoseData
+import ru.hollowhorizon.hollowengine.common.scene.hasSamePoseAs
+import ru.hollowhorizon.hollowengine.common.scene.sceneModels
+import ru.hollowhorizon.hollowengine.common.utils.Color
 import ru.hollowhorizon.hollowengine.common.utils.isProduction
 import ru.hollowhorizon.hollowengine.common.utils.math.QuatF
 import ru.hollowhorizon.hollowengine.common.utils.math.TrsTransformF
@@ -75,7 +84,7 @@ object TransformGizmoEditor {
     private var lastPhysX = 0f
     private var lastPhysY = 0f
 
-    private var labelState by mutableStateOf<OverlayLabelState?>(null)
+    private var labelState by mutableStateOf<GizmoReadout?>(null)
 
     /** Where the hint of a transform from the keyboard is shown: where the pointer was when it began. */
     private var contextMenuState by mutableStateOf<ContextMenuState?>(null)
@@ -155,6 +164,7 @@ object TransformGizmoEditor {
 
     @SubscribeEvent
     fun onRenderLevel(event: RenderLevelStageEvent) {
+        if (WorldCameraPreviewRenderer.isRendering) return
         when (event.stage) {
             RenderStage.AFTER_ENTITIES -> captureCamera(event)
             RenderStage.AFTER_LEVEL -> renderGizmo()
@@ -193,7 +203,8 @@ object TransformGizmoEditor {
             UiCursorManager.release(window, this)
             return
         }
-        val hovering = session.hovered != null || hoveredKey != null || overlay.isMouseOver(lastPhysX, lastPhysY)
+        val hovering = session.hovered != null || session.hoveredCustom != null || hoveredKey != null ||
+            overlay.isMouseOver(lastPhysX, lastPhysY)
         UiCursorManager.claim(
             window = window,
             owner = this,
@@ -244,7 +255,7 @@ object TransformGizmoEditor {
             return false
         }
         updateHover(x, y)
-        return session.hovered != null
+        return session.hovered != null || session.hoveredCustom != null
     }
 
     fun handleMouseScroll(physX: Float, physY: Float, scrollX: Double, scrollY: Double): Boolean {
@@ -281,26 +292,20 @@ object TransformGizmoEditor {
             if (overlay.isMouseOver(physX, physY)) return true
         }
         val (x, y) = pointerLogical(physX, physY)
-        return activeEntryHandleAt(x, y) != null || pickBounds(x, y) != null
+        return activeEntryHandleAt(x, y) || pickBounds(x, y) != null
     }
 
     private fun onPress(x: Float, y: Float, button: Int): Boolean {
         if (button == GLFW.GLFW_MOUSE_BUTTON_RIGHT && crosshairMode()) return false
-        val handle = activeEntryHandleAt(x, y)
-        if (handle != null) {
-            val entry = activeKey?.let(entries::get) ?: return false
-            when (button) {
-                GLFW.GLFW_MOUSE_BUTTON_LEFT -> {
-                    if (!session.press(activeTarget(), x, y, button)) return false
-                    contextMenuState = null
-                    return true
-                }
-
-                GLFW.GLFW_MOUSE_BUTTON_RIGHT -> {
-                    openContextMenu(entry.entryId, x, y)
-                    return true
-                }
-            }
+        val sceneHost = activeSceneHost()
+        if (button == GLFW.GLFW_MOUSE_BUTTON_LEFT && session.press(activeTarget(), x, y, button, sceneHost)) {
+            contextMenuState = null
+            return true
+        }
+        val activeEntry = activeKey?.let(entries::get)
+        if (activeEntry != null && button == GLFW.GLFW_MOUSE_BUTTON_RIGHT && activeEntryHandleAt(x, y)) {
+            openContextMenu(activeEntry.entryId, x, y)
+            return true
         }
 
         val hit = pickBounds(x, y)
@@ -336,13 +341,14 @@ object TransformGizmoEditor {
 
     /** A drag or a keyboard transform of [entry] starts: whatever it ends up doing goes back in one step. */
     private fun beginEdit(entry: GizmoEntry) {
-        entry.part?.editing?.beginGesture()
+        entry.lastAppliedValues = null
+        entry.part?.beginGesture()
         entry.worldObject?.let(WorldObjectHistory::beginGizmo)
     }
 
     /** A drag or a keyboard transform of [entry] is over: what shows it reads it again. */
     private fun finishEdit(entry: GizmoEntry) {
-        entry.part?.editing?.endGesture()
+        entry.part?.endGesture()
         refreshFromRuntime(entry)
         entry.worldObject?.let(WorldObjectEditing::finishGizmo)
     }
@@ -355,15 +361,19 @@ object TransformGizmoEditor {
     }
 
     private fun updateHover(x: Float, y: Float) {
-        session.hover(activeTarget(), x, y)
-        hoveredKey = if (session.hovered != null) activeKey else pickBounds(x, y)
+        session.hover(activeTarget(), x, y, activeSceneHost())
+        hoveredKey = if (session.hovered != null || session.hoveredCustom != null) activeKey else pickBounds(x, y)
     }
 
-    private fun activeEntryHandleAt(x: Float, y: Float): GizmoHandle? = session.handleAt(activeTarget(), x, y)
+    private fun activeEntryHandleAt(x: Float, y: Float): Boolean =
+        session.hasHandleAt(activeTarget(), x, y, activeSceneHost())
+
+    private fun activeSceneHost(): SceneGizmoHost? =
+        WorldObjectParts.selected?.let { WorldSceneComponentEditor.gizmoHost(it, TickHandler.partialTick) }
 
     /** The selected node as the gizmo moves it, when it is on screen; made anew for each event. */
     private fun activeTarget(): EntryTarget? =
-        activeKey?.let(entries::get)?.takeIf { it.visible && it.working != null }?.let(::EntryTarget)
+        activeKey?.let(entries::get)?.takeIf { it.visible && it.editable && it.working != null }?.let(::EntryTarget)
 
     /**
      * A node of the world as the gizmo moves it. While a drag or a keyboard transform holds it, it is the node the
@@ -428,14 +438,14 @@ object TransformGizmoEditor {
         ) {
             labelState?.let { label ->
                 Text(
-                    formatLabelValue(label.value),
+                    label.text,
                     modifier = Modifier.position((label.x - 36f).px, (label.y - 18f).px).padding(9.px, 5.px)
-                        .background(UiColor(0.08f, 0.10f, 0.14f, 0.95f))
-                        .border(1.px, UiColor(0.45f, 0.55f, 0.70f, 0.75f), 7f).shadow(
+                        .background(Color(0.08f, 0.10f, 0.14f, 0.95f))
+                        .border(1.px, Color(0.45f, 0.55f, 0.70f, 0.75f), 7f).shadow(
                             UiShadow(
-                                offset = UiVec3(0f, 2f), blur = 7f, spread = 0f, color = UiColor(0f, 0f, 0f, 0.55f)
+                                offset = UiVec3(0f, 2f), blur = 7f, spread = 0f, color = Color(0f, 0f, 0f, 0.55f)
                             )
-                        ).foreground(UiColor(0.94f, 0.96f, 1f)),
+                        ).foreground(Color(0.94f, 0.96f, 1f)),
                 )
             }
 
@@ -452,19 +462,27 @@ object TransformGizmoEditor {
         }
     }
 
-    private fun contextMenuItems(entryId: GizmoEntryId): List<UiDropdownItem> = listOf(
-        UiDropdownItem("Reset Transform", mark = UiMenuParts.icon("hollowengine:textures/gui/icons/general.svg")) {
-            resetTransform(entryId)
-        },
-        UiDropdownItem("Copy Snapshot ID", mark = UiMenuParts.icon("hollowengine:textures/gui/icons/copy.svg")) {
-            Minecraft.getInstance().keyboardHandler.clipboard = entryId.snapshotId.toString()
-            Minecraft.getInstance().player?.displayClientMessage(Component.literal("Snapshot id copied"), true)
-            contextMenuState = null
-        },
-        UiDropdownItem("Clear Selection", mark = UiMenuParts.icon("hollowengine:textures/gui/icons/remove.svg")) {
-            clearSelection()
-        },
-    )
+    private fun contextMenuItems(entryId: GizmoEntryId): List<UiDropdownItem> = buildList {
+        if (entries[entryId]?.editable != false) {
+            add(
+                UiDropdownItem("Reset Transform", mark = UiMenuParts.icon("hollowengine:textures/gui/icons/general.svg")) {
+                    resetTransform(entryId)
+                },
+            )
+        }
+        add(
+            UiDropdownItem("Copy Entity ID", mark = UiMenuParts.icon("hollowengine:textures/gui/icons/copy.svg")) {
+                Minecraft.getInstance().keyboardHandler.clipboard = entryId.entityUuid.toString()
+                Minecraft.getInstance().player?.displayClientMessage(Component.literal("Entity id copied"), true)
+                contextMenuState = null
+            },
+        )
+        add(
+            UiDropdownItem("Clear Selection", mark = UiMenuParts.icon("hollowengine:textures/gui/icons/remove.svg")) {
+                clearSelection()
+            },
+        )
+    }
 
     private fun drawGizmoLayer(scope: UiCanvasDrawScope) {
         if (!isEditorAvailable()) return
@@ -483,9 +501,10 @@ object TransformGizmoEditor {
             }
         }
 
-        val active = activeKey?.let(entries::get)?.takeIf { it.visible } ?: return
-        (active.part as? AttachmentGizmo)?.let { DecalPartOverlay.drawGuide(scope, it) }
-        session.draw(scope, if (active.working != null) EntryTarget(active) else null)
+        val active = activeKey?.let(entries::get)?.takeIf { it.visible }
+        val sceneHost = activeSceneHost()
+        if (active == null && sceneHost == null) return
+        session.draw(scope, active?.takeIf { it.editable }?.working?.let { EntryTarget(active) }, sceneHost)
     }
 
     /** Thinner bounding-box lines when the box is small/distant on screen. */
@@ -505,7 +524,7 @@ object TransformGizmoEditor {
             Vec3(bounds.maxX, bounds.minY, bounds.minZ), Vec3(bounds.minX, bounds.maxY, bounds.maxZ),
         )
         for (corner in corners) {
-            val p = projector.project(corner) ?: return null
+            val p = projector.project(corner)
             if (!p.onScreen) return null
             minX = minOf(minX, p.x); minY = minOf(minY, p.y)
             maxX = maxOf(maxX, p.x); maxY = maxOf(maxY, p.y)
@@ -514,15 +533,19 @@ object TransformGizmoEditor {
     }
 
 
-    /** The value of the drag under way, next to where the dragged node is now. */
+    /** The value of the drag under way, next to where the dragged node or custom handle is now. */
     private fun updateLabel() {
-        val drag = session.drag ?: return
-        val origin = draggingKey?.let(entries::get)?.working?.translation ?: return
-        val screen = WorldToScreenProjector.project(
-            origin.x.toDouble(), origin.y.toDouble(), origin.z.toDouble(),
-        ) ?: return
-        if (!screen.onScreen) return
-        labelState = OverlayLabelState(screen.x, screen.y, drag.labelValue)
+        val activeDrag = session.drag
+        if (activeDrag != null) {
+            val origin = draggingKey?.let(entries::get)?.working?.translation ?: return
+            val screen = WorldToScreenProjector.project(
+                origin.x.toDouble(), origin.y.toDouble(), origin.z.toDouble(),
+            )
+            if (!screen.onScreen) return
+            labelState = GizmoReadout(screen.x, screen.y, formatGizmoNumber(activeDrag.labelValue))
+            return
+        }
+        session.readout()?.let { labelState = it }
     }
 
     private fun crosshairMode(): Boolean = Minecraft.getInstance().screen == null
@@ -538,24 +561,17 @@ object TransformGizmoEditor {
 
     private fun isEditorAvailable(): Boolean = isEnabled && EditorMode.isAvailable()
 
-    internal fun resolveTarget(model: Model?): TransformGizmoTarget =
-        if (model != null) TransformGizmoTarget(TransformGizmoTargetType.MODEL, "Model", MODEL_ICON)
+    internal fun resolveTarget(hasModel: Boolean): TransformGizmoTarget =
+        if (hasModel) TransformGizmoTarget(TransformGizmoTargetType.MODEL, "Model", MODEL_ICON)
         else TransformGizmoTarget(TransformGizmoTargetType.TRANSFORM, "Transform", TRANSFORM_ICON)
 
     private fun computeTargetBounds(
         target: TransformGizmoTarget,
         resolved: ResolvedNodeTransform,
-        localBounds: Pair<Vec3f, Vec3f>?,
+        worldBounds: AABB?,
     ): AABB = when (target.type) {
-        TransformGizmoTargetType.MODEL -> buildNodeRenderBounds(localBounds, resolved.transform)
+        TransformGizmoTargetType.MODEL -> worldBounds ?: buildNodeRenderBounds(null, resolved.transform)
         TransformGizmoTargetType.TRANSFORM -> buildGenericBounds(resolved.transform)
-    }
-
-    /** The local box of what is drawn for a node, or null while nothing has drawn it yet. */
-    private fun localBoundsOf(entity: Entity?, nodeId: UUID, model: Model?): Pair<Vec3f, Vec3f>? {
-        val host = entity ?: return null
-        val name = model?.model ?: return null
-        return host.modelInstanceOrNull(nodeId, name)?.attachment?.calculateBounds()
     }
 
     /**
@@ -577,48 +593,40 @@ object TransformGizmoEditor {
         val minecraft = Minecraft.getInstance()
         val level = minecraft.level ?: run { entries.clear(); return }
         val seen = linkedSetOf<GizmoEntryId>()
-        val service = NodeRuntimeState.service(level)
         val partialTick = TickHandler.partialTick
 
-        service.records.forEach { record ->
-            if (record.hostEntity is WorldObjectEntity) return@forEach
-            val snapshot = service.snapshot(record.snapshotId) ?: return@forEach
-            val hostEntityUuid = snapshot.hostEntityUuidOrNull() ?: record.hostEntityUuid
-            val claimedNodes = hashSetOf<UUID>()
-
-            snapshot.modelNodes().forEach modelNode@{ modelNode ->
-                val resolved =
-                    resolveNodeTransform(level, hostEntityUuid, modelNode.transform, partialTick) ?: return@modelNode
-                val entryId = GizmoEntryId(record.snapshotId, modelNode.nodeId)
-                val entry = entries.getOrPut(entryId) { GizmoEntry(entryId) }
-                val target = resolveTarget(modelNode.model)
-                entry.hostEntityUuid = hostEntityUuid
-                entry.entityId = record.hostEntity?.id
-                entry.snapshot = snapshot
-                entry.target = target
-                entry.visible = true
-                entry.modelComponent = modelNode.model
-                val dragging = draggingKey == entryId
-                val display = displayResolved(entry, resolved, dragging)
-                val bounds = localBoundsOf(record.hostEntity, modelNode.nodeId, modelNode.model)
-                entry.updateFromResolved(display, computeTargetBounds(target, display, bounds), dragging)
-                seen += entryId
-                claimedNodes += modelNode.nodeId
-            }
-
+        AttachmentRegistry.forEachSceneRoot(level) { host, root ->
+            if (host is WorldObjectEntity) return@forEachSceneRoot
+            root.sceneModels().firstOrNull() ?: return@forEachSceneRoot
+            val pose = root.localTransform
+            val resolved = resolveNodeTransform(level, host.uuid, pose, partialTick) ?: return@forEachSceneRoot
+            val entryId = GizmoEntryId(host.uuid, ENTITY_SCENE_ROOT_ID)
+            val entry = entries.getOrPut(entryId) { GizmoEntry(entryId) }
+            val target = resolveTarget(hasModel = true)
+            entry.hostEntityUuid = host.uuid
+            entry.entityId = host.id
+            entry.target = target
+            entry.visible = true
+            entry.editable = !SceneConstraintSolver.hasEffectiveConstraint(root)
+            val dragging = draggingKey == entryId
+            val display = displayResolved(entry, resolved, dragging)
+            val bounds = root.selectionBounds(host, partialTick)
+            entry.updateFromResolved(display, computeTargetBounds(target, display, bounds), dragging)
+            seen += entryId
         }
 
         val camera = WorldToScreenProjector.cameraPosition
         val reach = WorldObjectEditing.GIZMO_REACH * WorldObjectEditing.GIZMO_REACH
         WorldObjects.all(level).forEach { target ->
             if (target.distanceToSqr(camera) > reach) return@forEach
-            val entryId = GizmoEntryId(target.uuid, ROOT_COMPONENT_ID)
+            val entryId = GizmoEntryId(target.uuid, ENTITY_SCENE_ROOT_ID)
             val entry = entries.getOrPut(entryId) { GizmoEntry(entryId) }
             entry.hostEntityUuid = target.uuid
             entry.entityId = target.id
             entry.worldObject = target
             entry.target = TransformGizmoTarget(TransformGizmoTargetType.TRANSFORM, "Object", TRANSFORM_ICON)
             entry.visible = true
+            entry.editable = !target.constrainedPlacement
             val dragging = draggingKey == entryId
             val resolved = ResolvedNodeTransform(WorldObjectEditing.gizmoTransform(target, partialTick), 0)
             val display = displayResolved(entry, resolved, dragging)
@@ -634,6 +642,7 @@ object TransformGizmoEditor {
             entry.part = part
             entry.target = TransformGizmoTarget(TransformGizmoTargetType.TRANSFORM, part.label, TRANSFORM_ICON)
             entry.visible = true
+            entry.editable = part.canEditTransform
             val dragging = draggingKey == entryId
             val display = displayResolved(entry, ResolvedNodeTransform(part.worldTransform(partialTick), 0), dragging)
             entry.updateFromResolved(display, buildGenericBounds(display.transform), dragging)
@@ -670,21 +679,16 @@ object TransformGizmoEditor {
             return
         }
         val level = Minecraft.getInstance().level ?: return
-        val snapshot = NodeRuntimeState.service(level).snapshot(entry.snapshotId) ?: return
-        val nodeSnapshot = snapshot.nodeByIdOrNull(entry.nodeId) ?: return
-        val transform =
-            nodeSnapshot.components.filterIsInstance<TransformComponent>().firstOrNull() ?: TransformComponent()
-        val model = nodeSnapshot.components.filterIsInstance<Model>().firstOrNull()
-        val target = resolveTarget(model)
-        val hostEntityUuid = snapshot.hostEntityUuidOrNull() ?: entry.hostEntityUuid
-        val resolved = resolveNodeTransform(level, hostEntityUuid, transform, TickHandler.partialTick) ?: return
-        entry.hostEntityUuid = hostEntityUuid
-        entry.snapshot = snapshot
+        val host = entry.entityId?.let(level::getEntity) ?: return
+        val root = host.sceneObjectOrNull
+        val primary = root?.sceneModels()?.firstOrNull()
+        val pose = root?.localTransform
+        val target = resolveTarget(hasModel = primary != null)
+        val resolved = resolveNodeTransform(level, host.uuid, pose, TickHandler.partialTick) ?: return
+        entry.hostEntityUuid = host.uuid
         entry.target = target
-        entry.modelComponent = model
-        entry.lastAppliedTransform = transform
-        val host = entry.entityId?.let(level::getEntity)
-        val bounds = localBoundsOf(host, entry.nodeId, model)
+        entry.lastAppliedTransform = pose?.let { TrsTransformF().set(it) }
+        val bounds = root?.selectionBounds(host, TickHandler.partialTick)
         entry.updateFromResolved(resolved, computeTargetBounds(target, resolved, bounds), dragging = false)
     }
 
@@ -719,7 +723,7 @@ object TransformGizmoEditor {
             Vec3(bounds.maxX, bounds.maxY, bounds.maxZ), Vec3(bounds.minX, bounds.maxY, bounds.maxZ),
         )
         for (corner in corners) {
-            val p = projector.project(corner) ?: return null
+            val p = projector.project(corner)
             if (!p.onScreen) return null
             minX = minOf(minX, p.x); minY = minOf(minY, p.y)
             maxX = maxOf(maxX, p.x); maxY = maxOf(maxY, p.y)
@@ -731,6 +735,7 @@ object TransformGizmoEditor {
     }
 
     private fun applyFromGizmo(entry: GizmoEntry, values: GizmoTransformValues) {
+        if (!entry.editable) return
         entry.part?.let { part ->
             if (values == entry.lastAppliedValues) return
             entry.lastAppliedValues = values
@@ -746,7 +751,7 @@ object TransformGizmoEditor {
         val level = Minecraft.getInstance().level ?: return
         val worldPosition =
             Vec3(values.translation.x.toDouble(), values.translation.y.toDouble(), values.translation.z.toDouble())
-        val updatedTransform = worldTransformToComponent(
+        val updatedTransform = worldToLocalPose(
             level = level,
             hostEntityUuid = entry.hostEntityUuid,
             worldPosition = worldPosition,
@@ -754,48 +759,42 @@ object TransformGizmoEditor {
             worldScale = values.scale,
             partialTick = TickHandler.partialTick,
         ) ?: return
-        if (updatedTransform == entry.lastAppliedTransform) return
+        if (updatedTransform.hasSamePoseAs(entry.lastAppliedTransform)) return
         commitLocalTransform(entry, updatedTransform)
     }
 
-    /** Writes [transform] as the node's local transform: updates the snapshot, materializes and syncs. */
-    private fun commitLocalTransform(entry: GizmoEntry, transform: TransformComponent) {
+    /** Applies the node's local pose immediately and sends the edit to its server owner. */
+    private fun commitLocalTransform(entry: GizmoEntry, pose: TrsTransformF) {
         val level = Minecraft.getInstance().level ?: return
-        entry.lastAppliedTransform = transform
-        val service = NodeRuntimeState.service(level)
-        val snapshot = service.snapshot(entry.snapshotId) ?: return
-        val updatedSnapshot = snapshot.withOrReplace(transform, entry.nodeId)
-        entry.snapshot = updatedSnapshot
-        service.materialize(updatedSnapshot)
-        NodeTransformUpdatePacket(entry.snapshotId, entry.nodeId, transform).send()
+        val host = entry.entityId?.let(level::getEntity) ?: return
+        val root = host.sceneObjectOrNull ?: return
+        if (SceneConstraintSolver.hasEffectiveConstraint(root)) return
+        val normalized = pose.copyValidatedPoseTo(TrsTransformF()) ?: return
+        val edit = SceneEdit.Pose(root.address, root.editPoseData(), SceneTransformSerializer.writePose(normalized))
+        if (!runCatching { edit.applyTo(root, syncOnly = true) }.getOrDefault(false)) return
+        entry.lastAppliedTransform = normalized
+        val sequence = AttachmentRegistry.attachments(host).nextSceneEditSequence()
+        EditWorldScenePacket(host.id, host.uuid, edit, sequence = sequence).send()
     }
 
     private fun resetTransform(entryId: GizmoEntryId) {
         val entry = entries[entryId] ?: return
+        if (!entry.editable) {
+            contextMenuState = null
+            return
+        }
         entry.worldObject?.let { target ->
             WorldObjectEditing.resetRotationAndScale(target)
             refreshFromRuntime(entry)
             contextMenuState = null
             return
         }
-        val level = Minecraft.getInstance().level ?: return
-        val snapshot = NodeRuntimeState.service(level).snapshot(entry.snapshotId) ?: return
-        val node = snapshot.nodeByIdOrNull(entry.nodeId) ?: return
-        val current = node.components.filterIsInstance<TransformComponent>().firstOrNull() ?: TransformComponent()
-        val reset = if (entry.hostEntityUuid != null) {
-            TransformComponent()
-        } else {
-            TransformComponent(translation = current.translation, rotation = QuatF.IDENTITY, scale = Vec3f(1f, 1f, 1f))
-        }
-        commitLocalTransform(entry, reset)
+        commitLocalTransform(entry, TrsTransformF())
         refreshFromRuntime(entry)
         contextMenuState = null
     }
 
     private class GizmoEntry(val entryId: GizmoEntryId) {
-        val snapshotId: UUID get() = entryId.snapshotId
-        val nodeId: UUID get() = entryId.nodeId
-
         var hostEntityUuid: UUID? = null
         var entityId: Int? = null
 
@@ -805,13 +804,12 @@ object TransformGizmoEditor {
         /** Set when the entry is a part of a model selected in the scene window: a bone, or something placed on one. */
         var part: PartGizmo? = null
         var lastAppliedValues: GizmoTransformValues? = null
-        var snapshot: Snapshot? = null
         var target: TransformGizmoTarget? = null
-        var modelComponent: Model? = null
         var visible: Boolean = false
+        var editable: Boolean = true
         var lastResolved: ResolvedNodeTransform? = null
         var lastBounds: AABB? = null
-        var lastAppliedTransform: TransformComponent? = null
+        var lastAppliedTransform: TrsTransformF? = null
         var working: GizmoTransformValues? = null
 
         fun updateFromResolved(resolved: ResolvedNodeTransform, bounds: AABB, dragging: Boolean) {
@@ -827,21 +825,8 @@ object TransformGizmoEditor {
         }
     }
 
-    private data class GizmoEntryId(val snapshotId: UUID, val nodeId: UUID)
+    private data class GizmoEntryId(val entityUuid: UUID, val nodeId: UUID)
     private data class ContextMenuState(val entryId: GizmoEntryId, val anchor: UiRect)
-    private data class OverlayLabelState(val x: Float, val y: Float, val value: Double)
-}
-
-private fun formatLabelValue(value: Double): String {
-    val absValue = abs(value)
-    val precision = when {
-        absValue >= 1000.0 -> 0
-        absValue >= 100.0 -> 1
-        absValue >= 1.0 -> 2
-        absValue >= 0.01 -> 3
-        else -> 4
-    }
-    return "%.${precision}f".format(Locale.ROOT, value)
 }
 
 private fun buildGenericBounds(transform: TrsTransformF): AABB {

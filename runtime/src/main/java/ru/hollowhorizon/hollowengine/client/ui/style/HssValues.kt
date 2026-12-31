@@ -5,6 +5,7 @@ import ru.hollowhorizon.hollowengine.client.ui.layout.UiRect
 import ru.hollowhorizon.hollowengine.client.ui.shape.Shape
 import ru.hollowhorizon.hollowengine.client.ui.shape.SvgPathShape
 import ru.hollowhorizon.hollowengine.client.ui.shape.svgResource
+import ru.hollowhorizon.hollowengine.common.utils.Color
 
 internal fun parseAlign(value: String): UiAlign = when (value.lowercase()) {
     "auto" -> UiAlign.AUTO
@@ -98,6 +99,7 @@ internal fun parseBoxDecorationBreak(value: String): UiBoxDecorationBreak = when
 }
 
 internal fun parseWhitespace(value: String): UiWhitespace = when (value.trim().lowercase()) {
+    "trim" -> UiWhitespace.TRIM
     "normal", "collapse" -> UiWhitespace.COLLAPSE
     "pre", "preserve", "pre-wrap" -> UiWhitespace.PRESERVE
     else -> throw IllegalArgumentException("Unknown white-space '$value'")
@@ -168,7 +170,12 @@ internal fun parsePaint(value: String): UiPaint {
     if (value.trim().equals("none", ignoreCase = true)) return UiPaint.None
     parseBoundFunction(value, "image")?.let { return UiPaint.Image(it) }
     parseBoundFunction(value, "url")?.let { return UiPaint.Image(it) }
-    parseBoundFunction(value, "shader")?.let { return UiPaint.Shader(it) }
+    if (value.trim().startsWith("shader(")) {
+        val call = value.trim()
+        val open = call.indexOf('(')
+        require(findFunctionClose(call, open) == call.lastIndex) { "Expected a single background shader" }
+        return UiPaint.Shader(parseMaterial(call.substring(open + 1, call.lastIndex)))
+    }
     parseLinearGradient(value)?.let { return it }
     parseRadialGradient(value)?.let { return it }
     if (looksLikeImageSource(value)) return UiPaint.Image(parseImageSource(value))
@@ -232,7 +239,7 @@ private fun parseRadialGradient(value: String): UiPaint.RadialGradient? {
     if (!cleaned.startsWith("radial-gradient(")) return null
     val args = functionArgs(cleaned, "radial-gradient")
     val first = args.firstOrNull()?.trim().orEmpty()
-    val descriptor = first.takeIf { it.isNotEmpty() && !looksLikeColor(it) }
+    val descriptor = first.takeIf { it.isNotEmpty() && !looksLikeColor(splitTopLevelWhitespace(it).first()) }
     val colorArgs = if (descriptor == null) args else args.drop(1)
     require(colorArgs.size >= 2) { "radial-gradient requires at least two colors" }
     val gradient = parseRadialGradientDescriptor(descriptor).copy(stops = parseGradientStops(colorArgs))
@@ -266,14 +273,14 @@ private fun parseGradientStops(args: List<String>): List<UiGradientStop> {
     }.sortedBy { it.offset }
 }
 
-fun parseColor(value: String): UiColor {
+fun parseColor(value: String): Color {
     val cleaned = value.trim()
     if (cleaned.startsWith("alpha(")) {
         val args = functionArgs(cleaned, "alpha")
         require(args.size == 2) { "Expected alpha(color, opacity), got '$value'" }
         val base = parseColor(args[0])
         val opacity = args[1].trim().let { if (it.endsWith("%")) it.dropLast(1).toFloat() / 100f else it.toFloat() }
-        return UiColor(base.red, base.green, base.blue, base.alpha * opacity)
+        return base.mulAlpha(opacity)
     }
     if (cleaned.startsWith("over(")) {
         val args = functionArgs(cleaned, "over")
@@ -282,25 +289,22 @@ fun parseColor(value: String): UiColor {
     }
     if (cleaned.startsWith("rgba(")) {
         val args = functionArgs(cleaned, "rgba").map { it.trim().toFloat() }
-        return UiColor(args[0] / 255f, args[1] / 255f, args[2] / 255f, args.getOrElse(3) { 1f })
+        return Color(args[0] / 255f, args[1] / 255f, args[2] / 255f, args.getOrElse(3) { 1f })
     }
     if (cleaned.startsWith("rgb(")) {
         val args = functionArgs(cleaned, "rgb").map { it.trim().toFloat() }
-        return UiColor(args[0] / 255f, args[1] / 255f, args[2] / 255f)
+        return Color(args[0] / 255f, args[1] / 255f, args[2] / 255f)
     }
     if (cleaned.startsWith("#")) {
-        val hex = cleaned.removePrefix("#")
-        require(hex.length >= 6) { "Expected #RRGGBB or #RRGGBBAA, got '$value'" }
-        val red = hex.substring(0, 2).toInt(16) / 255f
-        val green = hex.substring(2, 4).toInt(16) / 255f
-        val blue = hex.substring(4, 6).toInt(16) / 255f
-        val alpha = if (hex.length >= 8) hex.substring(6, 8).toInt(16) / 255f else 1f
-        return UiColor(red, green, blue, alpha)
+        return when (cleaned.length - 1) {
+            3, 4, 6, 8 -> Color.fromHex(cleaned)
+            else -> throw IllegalArgumentException("Expected #RGB, #RGBA, #RRGGBB or #RRGGBBAA, got '$value'")
+        }
     }
     return when (cleaned.lowercase()) {
-        "transparent" -> UiColor.Transparent
-        "white" -> UiColor.White
-        "black" -> UiColor.Black
+        "transparent" -> Color.TRANSPARENT
+        "white" -> Color.WHITE
+        "black" -> Color.BLACK
         else -> throw IllegalArgumentException("Unknown color '$value'")
     }
 }
@@ -336,16 +340,21 @@ internal fun parseShadows(value: String): List<UiShadow> {
 
 internal fun parseFilterChain(value: String): UiFilterChain {
     if (value.equals("none", ignoreCase = true)) return UiFilterChain.Empty
+    val masks = mutableListOf<UiFilterMask?>()
     val effects = parseValueFunctions(value).map { (name, args) ->
-        when (name) {
-            "grayscale" -> UiFilterEffect.Grayscale(parseFilterAmount(args))
-            "blur" -> UiFilterEffect.Blur(parseScalar(args).coerceAtLeast(0f))
-            "shader" -> UiFilterEffect.Shader(unquote(args))
-            "linear-gradient" -> parseLinearMask(args)
-            else -> UiFilterEffect.Shader(name)
+        if (name == "masked") {
+            val parts = splitTopLevel(args, ',').map { it.trim() }
+            require(parts.size >= 2) { "masked() needs a filter and a mask" }
+            val (effect, parameters) = parseValueFunctions(parts.first()).single()
+            require(effect != "masked") { "Use one application mask per filter" }
+            masks.add(parseApplicationMask(parts.drop(1)))
+            UiFilterPresets.parse(effect, parameters)
+        } else {
+            masks.add(null)
+            UiFilterPresets.parse(name, args)
         }
     }
-    return UiFilterChain(effects)
+    return UiFilterChain(effects, masks.takeIf { list -> list.any { it != null } }.orEmpty())
 }
 
 /** `mask: none` clears it; anything else is a gradient the node is seen through. */
@@ -364,7 +373,7 @@ internal fun parseMask(value: String): UiFilterEffect.LinearMask? {
  *
  * Only the alpha of a stop is used, so `transparent` hides and any opaque color shows.
  */
-private fun parseLinearMask(args: String): UiFilterEffect.LinearMask {
+internal fun parseLinearMask(args: String): UiFilterEffect.LinearMask {
     val parts = splitTopLevel(args, ',').map { it.trim() }.filter { it.isNotEmpty() }
     require(parts.isNotEmpty()) { "linear-gradient() needs at least one color stop" }
 
@@ -372,13 +381,16 @@ private fun parseLinearMask(args: String): UiFilterEffect.LinearMask {
     val stopParts = if (angle != null) parts.drop(1) else parts
     require(stopParts.isNotEmpty()) { "linear-gradient() needs at least one color stop" }
 
+    require(stopParts.size <= UiFilterEffect.LinearMask.MAX_STOPS) {
+        "A gradient mask supports at most ${UiFilterEffect.LinearMask.MAX_STOPS} stops"
+    }
     val positions = arrayOfNulls<Float>(stopParts.size)
     val alphas = FloatArray(stopParts.size)
     stopParts.forEachIndexed { index, part ->
         val pieces = splitTopLevelWhitespace(part)
         val position = pieces.lastOrNull()?.takeIf { it.endsWith("%") || it.toFloatOrNull() != null }
         val colorText = if (position != null && pieces.size > 1) pieces.dropLast(1).joinToString(" ") else part
-        alphas[index] = parseColor(colorText).alpha
+        alphas[index] = parseColor(colorText).a
         positions[index] = position?.let { text ->
             if (text.endsWith("%")) text.dropLast(1).trim().toFloat() / 100f else text.toFloat()
         }
@@ -575,7 +587,7 @@ internal fun parseValueFunctions(value: String): List<Pair<String, String>> {
     return result
 }
 
-private fun findFunctionClose(value: String, open: Int): Int {
+internal fun findFunctionClose(value: String, open: Int): Int {
     var depth = 0
     var inString = false
     var quote = '\u0000'
@@ -617,7 +629,7 @@ private fun parseStopOffset(value: String): Float {
     return parseScalar(cleaned).coerceIn(0f, 1f)
 }
 
-private fun parseFilterAmount(value: String): Float {
+internal fun parseFilterAmount(value: String): Float {
     val cleaned = value.trim()
     if (cleaned.endsWith("%")) return cleaned.dropLast(1).toFloat() / 100f
     return cleaned.toFloat()
@@ -628,6 +640,7 @@ internal fun looksLikeColor(value: String): Boolean {
     return cleaned.startsWith("rgba(") ||
             cleaned.startsWith("rgb(") ||
             cleaned.startsWith("alpha(") ||
+            cleaned.startsWith("over(") ||
             cleaned.startsWith("#") ||
             cleaned == "transparent" ||
             cleaned == "white" ||

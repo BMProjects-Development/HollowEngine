@@ -4,29 +4,40 @@ import ru.hollowhorizon.hollowengine.client.vfx.VfxParticleLook.Companion.STRIDE
 import ru.hollowhorizon.hollowengine.common.utils.MutableColor
 import ru.hollowhorizon.hollowengine.common.utils.math.MutableVec3f
 import ru.hollowhorizon.hollowengine.common.vfx.VfxAppearance
-import ru.hollowhorizon.hollowengine.common.vfx.VfxProperty
 import ru.hollowhorizon.hollowengine.common.vfx.VfxVec3Value
 
 /**
  * The size, turn and color one renderer gives the particles of the emitter it sits under.
  */
-class VfxParticleLook(spec: VfxAppearance, node: VfxNodeRuntime, particles: VfxParticles) {
+class VfxParticleLook(spec: VfxAppearance, node: VfxBehaviorComponent<*>, particles: VfxParticles) : AutoCloseable {
     /** [STRIDE] floats per particle: size, rotation in degrees, then color. */
-    val data: FloatArray = particles.channel("look:${node.spec.id}", STRIDE)
+    private val channel = particles.allocateChannel(STRIDE)
+    val data = channel.data
 
-    private val uniformSize = spec.uniformSize
-    private val size = vector(node, VfxProperty.SIZE, spec.size, 1f)
-    private val spin = vector(node, VfxProperty.SPIN, spec.rotation, 0f)
-    private val color = VfxSamplers.color(
-        spec.color,
-        node.expressions,
-        salt = VfxProperty.COLOR.hashCode(),
-        drive = node.drive(VfxProperty.COLOR),
-    )
+    override fun close() = channel.close()
 
-    private val liveSize = isLive(node, VfxProperty.SIZE, spec.size)
-    private val liveSpin = isLive(node, VfxProperty.SPIN, spec.rotation)
-    private val liveColor = !VfxSamplers.isFixedPerParticle(spec.color) || node.drive(VfxProperty.COLOR) != null
+    private var uniformSize = spec.uniformSize
+    private var size = vector(node, "appearance.size", spec.size, 1f)
+    private var spin = rotation(node, spec.rotation)
+    private var color = VfxSamplers.color(spec.color, node.expressions, salt = "appearance.color".hashCode())
+
+    private var liveSize = !VfxSamplers.isFixedPerParticle(spec.size)
+    private var liveSpin = !VfxSamplers.isFixedPerParticle(spec.rotation)
+    private var liveColor = !VfxSamplers.isFixedPerParticle(spec.color)
+    private var dirtyStatic = particles.count > 0
+    internal val needsRefresh get() = dirtyStatic
+
+    /** Refreshes appearance samplers in-place while preserving existing particle channel data. */
+    fun updateSpec(spec: VfxAppearance, node: VfxBehaviorComponent<*>) {
+        uniformSize = spec.uniformSize
+        size = vector(node, "appearance.size", spec.size, 1f)
+        spin = rotation(node, spec.rotation)
+        color = VfxSamplers.color(spec.color, node.expressions, salt = "appearance.color".hashCode())
+        liveSize = !VfxSamplers.isFixedPerParticle(spec.size)
+        liveSpin = !VfxSamplers.isFixedPerParticle(spec.rotation)
+        liveColor = !VfxSamplers.isFixedPerParticle(spec.color)
+        dirtyStatic = true
+    }
 
     private val scratchVector = MutableVec3f()
     private val scratchColor = MutableColor(1f, 1f, 1f, 1f)
@@ -38,8 +49,15 @@ class VfxParticleLook(spec: VfxAppearance, node: VfxNodeRuntime, particles: VfxP
         readColor(slot, context)
     }
 
-    /** What can change over the life of a particle. */
+    /** What can change over the life of a particle (plus one-shot refresh after parametric spec changes). */
     fun step(slot: Int, context: VfxEvalContext) {
+        if (dirtyStatic) {
+            readSize(slot, context)
+            readSpin(slot, context)
+            readColor(slot, context)
+            if (slot + 1 >= context.emitterCount.toInt()) dirtyStatic = false
+            return
+        }
         if (liveSize) readSize(slot, context)
         if (liveSpin) readSpin(slot, context)
         if (liveColor) readColor(slot, context)
@@ -76,20 +94,10 @@ class VfxParticleLook(spec: VfxAppearance, node: VfxNodeRuntime, particles: VfxP
         const val COLOR = 6
         const val STRIDE = 10
 
-        /** The look of the one particle a renderer draws when it is not under an emitter. */
-        fun unit(): FloatArray = floatArrayOf(1f, 1f, 1f, 0f, 0f, 0f, 1f, 1f, 1f, 1f)
+        private fun rotation(node: VfxBehaviorComponent<*>, value: VfxVec3Value) =
+            vector(node, "appearance.rotation", value, 0f)
 
-        private fun vector(node: VfxNodeRuntime, property: VfxProperty, value: VfxVec3Value, default: Float) =
-            VfxSamplers.vec3(
-                value,
-                node.expressions,
-                default,
-                VfxRangeMode.PER_PARTICLE,
-                property.hashCode(),
-                node.drive(property),
-            )
-
-        private fun isLive(node: VfxNodeRuntime, property: VfxProperty, value: VfxVec3Value): Boolean =
-            !VfxSamplers.isFixedPerParticle(value) || node.drive(property) != null
+        private fun vector(node: VfxBehaviorComponent<*>, saltKey: String, value: VfxVec3Value, default: Float) =
+            VfxSamplers.vec3(value, node.expressions, default, VfxRangeMode.PER_PARTICLE, saltKey.hashCode())
     }
 }

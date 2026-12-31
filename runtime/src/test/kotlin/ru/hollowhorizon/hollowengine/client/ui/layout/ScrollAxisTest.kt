@@ -13,7 +13,7 @@ class ScrollAxisTest {
     private fun scrollRange(scrollModifier: Modifier): UiScrollOffset {
         val viewport = BoxNode(
             id = "viewport",
-            measurePolicy = UiMeasurePolicies.box(),
+            measurePolicy = UiMeasurePolicies.Box,
             modifiers = listOf(Modifier.size(100.px, 100.px) then scrollModifier),
         )
         viewport.children.add(BoxNode(modifiers = listOf(Modifier.size(200.px, 300.px))))
@@ -49,7 +49,7 @@ class ScrollAxisTest {
     fun `a stylesheet cannot make a node scrollable`() {
         val sheet = compileHss(".sc { scrollbar: 6px; }")
         val viewport = BoxNode(
-            id = "viewport", tags = listOf("sc"), measurePolicy = UiMeasurePolicies.box(),
+            id = "viewport", tags = listOf("sc"), measurePolicy = UiMeasurePolicies.Box,
             modifiers = listOf(Modifier.size(100.px, 100.px)),
         )
         viewport.children.add(BoxNode(modifiers = listOf(Modifier.size(200.px, 300.px))))

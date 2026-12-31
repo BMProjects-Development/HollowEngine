@@ -1,0 +1,26 @@
+{
+    "target": "POST",
+    "filterLabel": "hollowengine.gui.shadergraph.filter.tint",
+    "nodes": [
+        {"id": "source", "type": "hollowengine:input/source", "x": -520, "y": -260},
+        {"id": "tint", "type": "hollowengine:input/property", "x": -520, "y": 104, "options": {"property": "Tint"}},
+        {"id": "multiply", "type": "hollowengine:math/multiply", "x": -260, "y": 0},
+        {"id": "amount", "type": "hollowengine:input/property", "x": -260, "y": 390, "options": {"property": "Amount"}},
+        {"id": "limit", "type": "hollowengine:math/saturate", "x": 0, "y": 390},
+        {"id": "blend", "type": "hollowengine:math/lerp", "x": 260, "y": 0},
+        {"id": "output", "type": "hollowengine:output/post", "x": 520, "y": 0}
+    ],
+    "links": [
+        {"from": "source", "output": "RGB", "to": "multiply", "input": "A"},
+        {"from": "tint", "output": "Out", "to": "multiply", "input": "B"},
+        {"from": "amount", "output": "Out", "to": "limit", "input": "In"},
+        {"from": "source", "output": "RGB", "to": "blend", "input": "A"},
+        {"from": "multiply", "output": "Out", "to": "blend", "input": "B"},
+        {"from": "limit", "output": "Out", "to": "blend", "input": "T"},
+        {"from": "blend", "output": "Out", "to": "output", "input": "Color"}
+    ],
+    "properties": [
+        {"name": "Tint", "type": "VEC3", "default": [1, 0.74, 0.5]},
+        {"name": "Amount", "default": [1]}
+    ]
+}

@@ -183,6 +183,18 @@ internal object ShaderMathNodes {
     private fun procedural() = listOf(
         noise("value_noise", ShaderLibrary.VALUE_NOISE, ShaderLibrary.VALUE_NOISE3, "sg_value_noise"),
         noise("gradient_noise", ShaderLibrary.GRADIENT_NOISE, ShaderLibrary.GRADIENT_NOISE3, "sg_gradient_noise"),
+        shaderNode("hollowengine:procedural/filtered_noise", PROCEDURAL) {
+            group("noise")
+            uses(ShaderLibrary.FILTERED_NOISE3)
+            val point = input("Position", type = VEC3, fallback = ShaderInput.OBJECT_POSITION)
+            val footprint = input("Footprint", 0f, 0f, 0f, type = VEC3)
+            val scale = input("Scale", 4f, type = FLOAT)
+            val octaves = input("Octaves", 3f, type = FLOAT)
+            val roughness = input("Roughness", 0.5f, type = FLOAT)
+            output("Out", FLOAT) {
+                "sg_filtered_noise3(${point.code} * ${scale.code}, ${footprint.code} * ${scale.code}, ${octaves.code}, ${roughness.code})"
+            }
+        },
         shaderNode("hollowengine:procedural/fbm", PROCEDURAL) {
             group("noise")
             uses(ShaderLibrary.FBM, ShaderLibrary.FBM3)

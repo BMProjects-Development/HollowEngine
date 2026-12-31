@@ -1,13 +1,10 @@
 package ru.hollowhorizon.hollowengine.common.ide.session.completion
 
 import org.jetbrains.kotlin.analysis.api.KaSession
-import org.jetbrains.kotlin.analysis.api.renderer.types.impl.KaTypeRendererForSource
 import org.jetbrains.kotlin.analysis.api.signatures.KaCallableSignature
-import org.jetbrains.kotlin.analysis.api.signatures.KaFunctionSignature
-import org.jetbrains.kotlin.analysis.api.signatures.KaVariableSignature
 import org.jetbrains.kotlin.analysis.api.symbols.*
 import org.jetbrains.kotlin.builtins.functions.FunctionTypeKind
-import org.jetbrains.kotlin.types.Variance
+import ru.hollowhorizon.hollowengine.common.ide.session.KotlinDeclarationRendering
 import ru.hollowhorizon.hollowengine.common.ide.session.completion.util.TailTextProvider
 import ru.hollowhorizon.hollowengine.common.scripting.ide.CompletionItem
 import ru.hollowhorizon.hollowengine.common.scripting.ide.CompletionItemTag
@@ -104,39 +101,11 @@ internal object CompletionItemFactory {
     }
 
     context(kaSession: KaSession)
-    private fun renderSymbolMiddle(symbol: KaSymbol): String? = with(kaSession) {
-        when (symbol) {
-            is KaFunctionSymbol -> renderSignatureMiddle(symbol.asSignature())
-            is KaVariableSymbol -> renderSignatureMiddle(symbol.asSignature())
-
-            else -> null
-        }
+    private fun renderSymbolMiddle(symbol: KaDeclarationSymbol): String? = with(kaSession) {
+        (symbol as? KaCallableSymbol)?.let { renderSignatureMiddle(it.asSignature()) }
     }
 
-
-    context(kaSession: KaSession)
-    private fun renderSignatureMiddle(symbol: KaCallableSignature<*>): String? = with(kaSession) {
-        when (symbol) {
-            is KaFunctionSignature<*> ->
-                buildString {
-                    append("(")
-                    symbol.valueParameters.forEachIndexed { i, p ->
-                        append(p.name.asString())
-                        append(": ")
-                        append(p.returnType.render(KaTypeRendererForSource.WITH_SHORT_NAMES, Variance.IN_VARIANCE))
-                        if (i != symbol.valueParameters.lastIndex) {
-                            append(", ")
-                        }
-                    }
-                    append("): ")
-                    append(symbol.returnType.render(KaTypeRendererForSource.WITH_SHORT_NAMES, Variance.OUT_VARIANCE))
-                }
-
-            is KaVariableSignature<*> ->
-                buildString {
-                    append(": ")
-                    append(symbol.returnType.render(KaTypeRendererForSource.WITH_SHORT_NAMES, Variance.OUT_VARIANCE))
-                }
-        }
-    }
+    context(_: KaSession)
+    private fun renderSignatureMiddle(signature: KaCallableSignature<*>): String? =
+        KotlinDeclarationRendering.renderCompletion(signature).takeIf { it.isNotBlank() }
 }

@@ -2,11 +2,27 @@
 
 package ru.hollowhorizon.hollowengine.client.ui.inspector
 
+import androidx.compose.runtime.Composable
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.descriptors.SerialDescriptor
 import net.minecraft.locale.Language
 import net.minecraft.resources.ResourceLocation
+import ru.hollowhorizon.hollowengine.client.ui.Text
+import ru.hollowhorizon.hollowengine.client.ui.ide.PartIcons
+import ru.hollowhorizon.hollowengine.client.ui.widgets.rememberVideoApi
+import ru.hollowhorizon.hollowengine.client.utils.lang
 import ru.hollowhorizon.hollowengine.common.attachments.editor.*
+import ru.hollowhorizon.hollowengine.common.media.VideoPlayerComponent
+import ru.hollowhorizon.hollowengine.common.scene.ComponentRegistry
+import ru.hollowhorizon.hollowengine.common.scene.hasComponentType
+import ru.hollowhorizon.hollowengine.common.scripting.nodes.NodeFactory
+
+@Composable
+internal fun ComponentAvailabilityHint(component: Any) {
+    if (component.hasComponentType<VideoPlayerComponent>() && rememberVideoApi() == null) {
+        Text("hollowengine.gui.video.missing_addon".lang, tags = listOf("insp-hint", "warning"))
+    }
+}
 
 /**
  * What a field or a component is called, and how it wants to be edited.
@@ -15,9 +31,11 @@ internal object ComponentLabels {
     fun componentKey(id: ResourceLocation): String =
         "hollowengine.component.${id.namespace}.${id.path.replace('/', '.')}"
 
-    fun componentName(id: ResourceLocation, descriptor: SerialDescriptor): String {
+    fun componentName(id: ResourceLocation, descriptor: SerialDescriptor, fallbackKey: String? = null): String {
         descriptor.annotations.filterIsInstance<EditorName>().firstOrNull()?.let { return translate(it.name) }
-        return translateOrNull(componentKey(id)) ?: prettify(id.path.substringAfterLast('/'))
+        (ComponentRegistry.ofOrNull(id)?.factory as? NodeFactory)?.let { return it.path }
+        return translateOrNull(componentKey(id)) ?: fallbackKey?.let(::translateOrNull)
+            ?: prettify(id.path.substringAfterLast('/'))
     }
 
     fun componentDescription(descriptor: SerialDescriptor): String? =
@@ -26,10 +44,14 @@ internal object ComponentLabels {
     fun componentIcon(descriptor: SerialDescriptor): String? =
         descriptor.annotations.filterIsInstance<EditorIcon>().firstOrNull()?.icon
 
-    fun fieldName(owner: ResourceLocation?, descriptor: SerialDescriptor, index: Int): String {
-        val annotations = descriptor.getElementAnnotations(index)
+    fun category(descriptor: SerialDescriptor): String? =
+        descriptor.annotations.filterIsInstance<EditorCategory>().firstOrNull()?.category?.takeIf { it.isNotBlank() }
+
+    fun fieldName(owner: ResourceLocation?, descriptor: SerialDescriptor, index: Int): String =
+        fieldName(owner, descriptor.getElementName(index), descriptor.getElementAnnotations(index))
+
+    fun fieldName(owner: ResourceLocation?, name: String, annotations: List<Annotation>): String {
         annotations.filterIsInstance<EditorName>().firstOrNull()?.let { return translate(it.name) }
-        val name = descriptor.getElementName(index)
         val key = owner?.let { "${componentKey(it)}.${name}" }
         return key?.let(::translateOrNull) ?: prettify(name)
     }
@@ -40,8 +62,9 @@ internal object ComponentLabels {
             ?: fieldKey?.let { translateOrNull("$it.${descriptor.getElementName(index).lowercase()}") }
             ?: prettify(descriptor.getElementName(index))
 
-    fun typeName(descriptor: SerialDescriptor): String =
+    fun typeName(descriptor: SerialDescriptor, fieldKey: String? = null): String =
         descriptor.annotations.filterIsInstance<EditorName>().firstOrNull()?.let { translate(it.name) }
+            ?: fieldKey?.let { translateOrNull("$it.${descriptor.serialName.lowercase()}") }
             ?: prettify(descriptor.serialName.substringAfterLast('/').substringAfterLast('.'))
 
     fun fieldKey(owner: ResourceLocation?, descriptor: SerialDescriptor, index: Int): String? =

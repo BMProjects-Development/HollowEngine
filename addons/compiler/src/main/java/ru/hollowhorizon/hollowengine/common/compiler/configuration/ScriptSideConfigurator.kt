@@ -1,5 +1,6 @@
 package ru.hollowhorizon.hollowengine.common.compiler.configuration
 
+import ru.hollowhorizon.hollowengine.common.scripting.ScriptContext
 import ru.hollowhorizon.hollowengine.common.scripting.annotations.ClientSide
 import ru.hollowhorizon.hollowengine.common.scripting.annotations.ServerSide
 import ru.hollowhorizon.hollowengine.common.scripting.compiling.isClientSideScript
@@ -27,14 +28,18 @@ class ScriptSideConfigurator : RefineScriptCompilationConfigurationHandler {
 
         val clientReceivers =
             context.compilationConfiguration[ScriptCompilationConfiguration.clientSideImplicitReceivers]
-                ?: return makeFailureResult("@file:ClientSide and @file:ServerSide only apply to .reload.kts and .mixin.kts; a .startup.kts runs on both sides and checks isClientSide instead")
+                ?: return makeFailureResult("@file:ClientSide and @file:ServerSide require a .node.kts, .reload.kts or .mixin.kts file")
         if (clientSide && serverSide) {
             return makeFailureResult("A script runs on one side only: keep either @file:ClientSide or @file:ServerSide")
         }
         if (!clientSide) return context.compilationConfiguration.asSuccess()
 
+        val contextReceiver = context.compilationConfiguration[ScriptCompilationConfiguration.implicitReceivers]
+            ?.firstOrNull()?.takeIf { it.typeName == ScriptContext::class.qualifiedName }
         return ScriptCompilationConfiguration(context.compilationConfiguration) {
-            implicitReceivers.put(clientReceivers)
+            if (clientReceivers.isNotEmpty()) {
+                implicitReceivers.put(listOfNotNull(contextReceiver) + clientReceivers)
+            }
             isClientSideScript(true)
         }.asSuccess()
     }

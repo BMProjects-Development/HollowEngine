@@ -1,52 +1,48 @@
 package ru.hollowhorizon.hollowengine.client.models.internal.animator
 
-import ru.hollowhorizon.hollowengine.client.models.internal.animations.AnimationClip
-import ru.hollowhorizon.hollowengine.client.models.bedrock.BedrockContext
-import ru.hollowhorizon.hollowengine.client.models.bedrock.Query
 import ru.hollowhorizon.hollowengine.client.models.internal.animator.AnimationPose.Companion.mix
-import ru.hollowhorizon.hollowengine.client.models.internal.v2.RuntimeNode
+import ru.hollowhorizon.hollowengine.common.animation.SceneMotion
 import ru.hollowhorizon.hollowengine.common.models.LayerBlendMode
+import ru.hollowhorizon.hollowengine.common.scene.SceneConstraintSolver
+import ru.hollowhorizon.hollowengine.common.scene.pose.ScenePoseModel
 import ru.hollowhorizon.hollowengine.common.utils.math.*
 
 class AnimationPose {
+    internal var motion = SceneMotion.NONE
     private val bones = linkedMapOf<Int, BonePose>()
+    private var nested: MutableMap<ScenePoseModel, AnimationPose>? = null
 
     val entries: Collection<Map.Entry<Int, BonePose>> get() = bones.entries
-    val isEmpty: Boolean get() = bones.isEmpty()
+    internal val nestedPoses: Map<ScenePoseModel, AnimationPose> get() = nested ?: emptyMap()
+    val isEmpty: Boolean get() = bones.isEmpty() && (nested?.values?.all(AnimationPose::isEmpty) ?: true)
 
     fun bone(index: Int): BonePose = bones.getOrPut(index) { BonePose(index) }
 
     operator fun get(index: Int): BonePose? = bones[index]
 
+    internal fun nestedPose(model: ScenePoseModel): AnimationPose =
+        (nested ?: LinkedHashMap<ScenePoseModel, AnimationPose>().also { nested = it })
+            .getOrPut(model, ::AnimationPose)
+
+    internal fun nestedPoseOrNull(model: ScenePoseModel): AnimationPose? = nested?.get(model)
+
     fun clear() {
+        motion = SceneMotion.NONE
         bones.clear()
+        nested?.clear()
+    }
+
+    internal fun retainNodes(allowedNodes: Set<Int>) {
+        bones.keys.retainAll(allowedNodes)
     }
 
     companion object {
-        fun sample(
-            animation: AnimationClip,
-            time: Float,
-            allowedNodes: Set<Int>? = null,
-            context: BedrockContext = BedrockContext(Query.EMPTY),
-        ): AnimationPose {
-            val pose = AnimationPose()
-            val timed = context.atAnimationTime(time)
-            animation.nodes.forEach { (node, channels) ->
-                if (allowedNodes != null && node !in allowedNodes && animation.poseTransform == null) return@forEach
-                val bone = pose.bone(node)
-                channels.translation?.let { bone.translation = Vec3f(it.compute(time, timed)) }
-                channels.rotation?.let { bone.rotation = QuatF(it.compute(time, timed)) }
-                channels.scale?.let { bone.scale = Vec3f(it.compute(time, timed)) }
-                channels.weights?.let { bone.weights = it.compute(time, timed).copyOf() }
-            }
-            animation.poseTransform?.invoke(pose)
-            if (allowedNodes != null) pose.bones.keys.retainAll(allowedNodes)
-            return pose
-        }
+        private val EMPTY = AnimationPose()
 
         fun mix(first: AnimationPose, second: AnimationPose, factor: Float): AnimationPose {
             val result = AnimationPose()
             val clamped = factor.coerceIn(0f, 1f)
+            result.motion = first.motion.blend(second.motion, clamped, crossfade = true)
             val nodeIds = first.entries.map { it.key }.toMutableSet().also { ids ->
                 ids += second.entries.map { it.key }
             }
@@ -78,7 +74,23 @@ class AnimationPose {
                     a?.scale != null -> Vec3f(a.scale!!).mix(Vec3f.ONES, clamped)
                     else -> null
                 }
+                if (a?.scaleOffset != null || b?.scaleOffset != null) {
+                    mixed.scaleOffset = (a?.scaleOffset ?: Vec3f.ZERO).mix(b?.scaleOffset ?: Vec3f.ZERO, clamped)
+                }
                 mixed.weights = mixWeights(a?.weights, b?.weights, clamped)
+            }
+
+            if (first.nestedPoses.isNotEmpty() || second.nestedPoses.isNotEmpty()) {
+                val models = LinkedHashSet<ScenePoseModel>(first.nestedPoses.size + second.nestedPoses.size)
+                models.addAll(first.nestedPoses.keys)
+                models.addAll(second.nestedPoses.keys)
+                for (model in models) {
+                    val mixedNested = mix(first.nestedPoseOrNull(model) ?: EMPTY, second.nestedPoseOrNull(model) ?: EMPTY, clamped)
+                    if (!mixedNested.isEmpty) {
+                        val map = result.nested ?: LinkedHashMap<ScenePoseModel, AnimationPose>().also { result.nested = it }
+                        map[model] = mixedNested
+                    }
+                }
             }
 
             return result
@@ -93,6 +105,12 @@ class AnimationPose {
             val result = AnimationPose()
             val total = weights.sum()
             if (total <= 0f) return result
+            var accumulated = 0f
+            for ((i, pose) in poses.withIndex()) {
+                if (weights[i] <= 0f) continue
+                accumulated += weights[i]
+                result.motion = result.motion.blend(pose.motion, weights[i] / accumulated, crossfade = true)
+            }
 
             val nodes = LinkedHashSet<Int>()
             poses.forEach { pose -> pose.entries.forEach { nodes += it.key } }
@@ -118,6 +136,11 @@ class AnimationPose {
                     val sum = MutableVec3f()
                     bones.forEachIndexed { i, bone -> sum += (bone?.scale ?: Vec3f.ONES) * (weights[i] / total) }
                     blended.scale = sum
+                    if (bones.any { it?.scaleOffset != null }) {
+                        val offset = MutableVec3f()
+                        bones.forEachIndexed { i, bone -> bone?.scaleOffset?.let { offset += it * (weights[i] / total) } }
+                        blended.scaleOffset = offset
+                    }
                 }
                 if (bones.any { it?.weights != null }) {
                     val size = bones.maxOf { it?.weights?.size ?: 0 }
@@ -128,6 +151,20 @@ class AnimationPose {
                     }
                 }
             }
+
+            if (poses.any { it.nestedPoses.isNotEmpty() }) {
+                val models = LinkedHashSet<ScenePoseModel>()
+                poses.forEach { models.addAll(it.nestedPoses.keys) }
+                for (model in models) {
+                    val subPoses = poses.map { it.nestedPoseOrNull(model) ?: EMPTY }
+                    val blendedNested = blend(subPoses, weights)
+                    if (!blendedNested.isEmpty) {
+                        val map = result.nested ?: LinkedHashMap<ScenePoseModel, AnimationPose>().also { result.nested = it }
+                        map[model] = blendedNested
+                    }
+                }
+            }
+
             return result
         }
     }
@@ -137,25 +174,29 @@ class BonePose(val node: Int) {
     var translation: Vec3f? = null
     var rotation: QuatF? = null
     var scale: Vec3f? = null
+    var scaleOffset: Vec3f? = null
     var weights: FloatArray? = null
     var cover: Float = 1f
 }
 
 fun applyAnimationPose(
     pose: AnimationPose,
-    nodes: Map<Int, RuntimeNode>,
+    target: PoseTarget,
     blendMode: LayerBlendMode,
     weight: Float,
     referencePose: AnimationPose? = null,
 ) {
     if (pose.isEmpty || weight <= 0f) return
     val clampedWeight = weight.coerceIn(0f, 1f)
+    val nodes = target.poseNodesByIndex
 
     pose.entries.forEach { (nodeIndex, bonePose) ->
         val runtimeNode = nodes[nodeIndex] ?: return@forEach
-        runtimeNode.isAnimated = true
-        val transform = runtimeNode.transform
-        val base = runtimeNode.definition.baseTransform
+        if (!target.acceptsPose(runtimeNode)) return@forEach
+        SceneConstraintSolver.restore(runtimeNode)
+        target.markNodeAnimated(nodeIndex)
+        val base = target.restTransformOf(runtimeNode)
+        val transform = runtimeNode.localTransform
         val reference = referencePose?.get(nodeIndex)
         val boneWeight = clampedWeight * bonePose.cover.coerceIn(0f, 1f)
 
@@ -166,13 +207,22 @@ fun applyAnimationPose(
         transform.markDirty()
 
         bonePose.weights?.let { weights ->
-            blendWeights(
-                current = runtimeNode.morphWeights,
-                sampled = weights,
-                reference = reference?.weights ?: runtimeNode.baseMorphWeights,
+            target.applyMorphWeights(nodeIndex, weights, reference?.weights, blendMode, boneWeight)
+        }
+    }
+
+    if (pose.nestedPoses.isNotEmpty()) {
+        for ((nestedModel, nestedPose) in pose.nestedPoses) {
+            if (nestedPose.isEmpty || !nestedModel.isMounted) continue
+            val subTarget = nestedModel.prepareInstance()?.poseTarget() ?: continue
+            applyAnimationPose(
+                pose = nestedPose,
+                target = subTarget,
                 blendMode = blendMode,
-                weight = boneWeight,
+                weight = clampedWeight,
+                referencePose = referencePose?.nestedPoseOrNull(nestedModel),
             )
+            nestedModel.onPosed()
         }
     }
 }
@@ -190,6 +240,7 @@ private fun TrsTransformF.applyOverride(pose: BonePose, base: TrsTransformF, wei
 
     pose.scale?.let { sampled ->
         val target = Vec3f(base.scale).mul(sampled, MutableVec3f())
+        pose.scaleOffset?.let { target += it }
         scale.set(Vec3f(scale).mix(target, weight))
     }
 }
@@ -215,10 +266,13 @@ private fun TrsTransformF.applyAdditive(
         val referenceScale = reference?.scale ?: Vec3f.ONES
         val delta = Vec3f.ONES.mix(sampled / referenceScale, weight)
         scale.set(Vec3f(scale).mul(delta, MutableVec3f()))
+        if (pose.scaleOffset != null || reference?.scaleOffset != null) {
+            scale += ((pose.scaleOffset ?: Vec3f.ZERO) - (reference?.scaleOffset ?: Vec3f.ZERO)) * weight
+        }
     }
 }
 
-private fun blendWeights(
+internal fun blendWeights(
     current: FloatArray,
     sampled: FloatArray,
     reference: FloatArray,

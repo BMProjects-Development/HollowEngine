@@ -2,6 +2,7 @@ package ru.hollowhorizon.hollowengine.addons.physics.collider
 
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import ru.hollowhorizon.hollowengine.api.SchemaType
 import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorDescription
 import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorName
 import ru.hollowhorizon.hollowengine.common.colliders.ColliderShapeSpec
@@ -27,12 +28,15 @@ enum class ShapeAxis {
 @Serializable
 @SerialName(SphereColliderShape.TYPE_ID)
 data object SphereColliderShape : ColliderShapeSpec() {
+    override fun copyForSchema() = this
+
     const val TYPE_ID = "hollowengine:physics/collider/sphere"
 }
 
 /** A rod with round ends, as long as the box along [axis] and as thick as its thinner side across. */
 @Serializable
 @SerialName(CapsuleColliderShape.TYPE_ID)
+@SchemaType
 data class CapsuleColliderShape(
     @EditorName("$LANG.axis")
     @EditorDescription("$LANG.axis.hint")
@@ -46,6 +50,7 @@ data class CapsuleColliderShape(
 /** A drum, as long as the box along [axis] and as thick as its thinner side across. */
 @Serializable
 @SerialName(CylinderColliderShape.TYPE_ID)
+@SchemaType
 data class CylinderColliderShape(
     @EditorName("$LANG.axis")
     @EditorDescription("$LANG.axis.hint")
@@ -61,6 +66,7 @@ data class CylinderColliderShape(
  */
 @Serializable
 @SerialName(HullColliderShape.TYPE_ID)
+@SchemaType
 data class HullColliderShape(
     @EditorName("$LANG.points")
     @EditorDescription("$LANG.points.hint")

@@ -12,6 +12,7 @@ import ru.hollowhorizon.hollowengine.client.ui.style.UiCaretBlinkPeriodMillis
 import ru.hollowhorizon.hollowengine.client.ui.style.UiComputedStyle
 import ru.hollowhorizon.hollowengine.client.ui.style.margin
 import ru.hollowhorizon.hollowengine.client.ui.text.*
+import ru.hollowhorizon.hollowengine.common.utils.Color
 import kotlin.math.abs
 
 /** One logical line of the field's text: its offset in the document and its text (no newline). */
@@ -75,6 +76,15 @@ internal class EditableFieldLayout(
         }
         while (result in hiddenLines && result > 0) result--
         return result.coerceIn(0, lines.size - 1)
+    }
+
+    internal fun documentOffsetAtY(y: Float): Int = lines.getOrNull(lineAtY(y))?.start ?: 0
+
+    internal fun documentYAtOffset(offset: Int): Float {
+        if (lines.isEmpty()) return 0f
+        var index = lines.lineIndex(offset).coerceIn(0, lines.lastIndex)
+        while (index in hiddenLines && index > 0) index--
+        return offsets[index]
     }
 
     /**
@@ -572,6 +582,7 @@ fun EditableTextField(
     DisposableEffect(state) {
         onDispose {
             state.offsetAtPoint = null
+            state.scrollLayout = null
             state.clearDropPreview()
             pointerState.cancelDrag()
         }
@@ -579,6 +590,7 @@ fun EditableTextField(
     SideEffect {
         completion.contributor = insight.completions
         completion.onFrame(insight.completionRevision)
+        state.scrollLayout = layout
         state.offsetAtPoint = { rootX, rootY ->
             val viewport = scrollState.viewport
             layout.offsetAt(
@@ -595,7 +607,6 @@ fun EditableTextField(
     Box(
         id = id,
         tags = listOf("text-field", "editable-text-field") + tags,
-        mode = UiBoxMode.STACK,
         attributes = attributes,
         modifier = Modifier.focus().input(hoverable = true, clickable = true, draggable = true)
             .cursor(UiCursorShape.TEXT).whitespace(UiWhitespace.PRESERVE).fontSize(fontSize)
@@ -691,7 +702,6 @@ fun EditableTextField(
             if (multiline) base.position(gutterWidth.px, 0.px) else base.align(UiAlign.START, UiAlign.CENTER)
         }
         Box(
-            mode = UiBoxMode.STACK,
             modifier = contentModifier,
         ) {
             if (text.isEmpty() && placeholder.isNotEmpty()) {
@@ -750,6 +760,7 @@ fun EditableTextField(
             hoverTarget = codeHoverTarget,
             signatureProvider = insight.signatureHelp,
             hoverProvider = insight.hover,
+            onDocumentationLink = insight.onDocumentationLink,
             revision = insight.revision,
             layout = layout,
             scrollState = scrollState,
@@ -773,7 +784,7 @@ private fun EditableFieldRow(
     rowDiagnostics: List<UiTextDiagnostic> = emptyList(),
     rowSearchMatches: List<EditableFieldSearchMatch> = emptyList(),
     indentGuides: Boolean = false,
-    indentGuideColor: UiColor = EditableFieldIndentGuideColor,
+    indentGuideColor: Color = EditableFieldIndentGuideColor,
     inlayMetrics: EditableFieldInlayMetrics,
     onInlayAction: ((UiInlayAction) -> Unit)? = null,
 ) {
@@ -984,12 +995,11 @@ private fun InlayHint(
                     is UiInlayContent.Label -> Text(part.text, tags = InlayLabelTags)
                     is UiInlayContent.Icon -> Image(part.source, tags = InlayIconTags)
                     is UiInlayContent.Swatch -> Box(
-                        mode = UiBoxMode.STACK,
                         tags = InlaySwatchTags,
                         modifier = Modifier.checkerboard(3f).clip(true),
                     ) {
                         Box(
-                            modifier = Modifier.size(100.percent, 100.percent).background(UiColor.fromArgb(part.argb)),
+                            modifier = Modifier.size(100.percent, 100.percent).background(Color.fromArgb(part.argb)),
                         )
                     }
                 }
@@ -1120,7 +1130,15 @@ internal fun handleEditableFieldKey(
                 return true
             }
 
-            GLFW.GLFW_KEY_TAB, GLFW.GLFW_KEY_ENTER, GLFW.GLFW_KEY_KP_ENTER -> if (completion.accept()) return true
+            GLFW.GLFW_KEY_TAB -> if (completion.accept()) return true
+
+            GLFW.GLFW_KEY_ENTER, GLFW.GLFW_KEY_KP_ENTER -> {
+                if (completion.shouldAcceptOnEnter()) {
+                    if (completion.accept()) return true
+                } else {
+                    completion.close()
+                }
+            }
 
             GLFW.GLFW_KEY_ESCAPE -> {
                 completion.close()
@@ -1334,12 +1352,12 @@ internal fun bucketSearchMatchesByLine(
 private const val SearchMatchPadding = 1f
 private const val ActiveSearchMatchPadding = 1.5f
 private const val SearchMatchRadius = 2f
-private val SearchMatchColor = UiColor(0.42f, 0.36f, 0.12f, 0.45f)
-private val SearchMatchBorderColor = UiColor(0.78f, 0.68f, 0.32f, 0.65f)
-private val ActiveSearchMatchColor = UiColor(0.86f, 0.60f, 0.16f, 0.42f)
-private val ActiveSearchMatchBorderColor = UiColor(1f, 0.78f, 0.35f, 1f)
+private val SearchMatchColor = Color(0.42f, 0.36f, 0.12f, 0.45f)
+private val SearchMatchBorderColor = Color(0.78f, 0.68f, 0.32f, 0.65f)
+private val ActiveSearchMatchColor = Color(0.86f, 0.60f, 0.16f, 0.42f)
+private val ActiveSearchMatchBorderColor = Color(1f, 0.78f, 0.35f, 1f)
 
-internal val EditableFieldLineNumberColor = UiColor(0.56f, 0.6f, 0.66f, 0.78f)
-internal val EditableFieldIndentGuideColor = UiColor(0.56f, 0.6f, 0.66f, 0.22f)
-internal val EditableFieldPlaceholderColor = UiColor(0.56f, 0.6f, 0.66f, 0.65f)
+internal val EditableFieldLineNumberColor = Color(0.56f, 0.6f, 0.66f, 0.78f)
+internal val EditableFieldIndentGuideColor = Color(0.56f, 0.6f, 0.66f, 0.22f)
+internal val EditableFieldPlaceholderColor = Color(0.56f, 0.6f, 0.66f, 0.65f)
 

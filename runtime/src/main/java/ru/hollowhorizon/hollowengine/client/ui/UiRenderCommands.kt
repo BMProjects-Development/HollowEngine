@@ -5,6 +5,7 @@ import ru.hollowhorizon.hollowengine.client.ui.layout.InlineGroupDecoration
 import ru.hollowhorizon.hollowengine.client.ui.layout.UiLayoutNode
 import ru.hollowhorizon.hollowengine.client.ui.layout.UiLayoutResult
 import ru.hollowhorizon.hollowengine.client.ui.layout.UiRect
+import ru.hollowhorizon.hollowengine.client.ui.layout.shownRect
 import ru.hollowhorizon.hollowengine.client.ui.scroll.ScrollbarNode
 import ru.hollowhorizon.hollowengine.client.ui.scroll.ScrollbarThumbNode
 import ru.hollowhorizon.hollowengine.client.ui.scroll.UiScrollOffset
@@ -12,6 +13,7 @@ import ru.hollowhorizon.hollowengine.client.ui.shape.*
 import ru.hollowhorizon.hollowengine.client.ui.style.*
 import ru.hollowhorizon.hollowengine.client.ui.text.*
 import ru.hollowhorizon.hollowengine.client.ui.widgets.UiInlineStyle
+import ru.hollowhorizon.hollowengine.common.utils.Color as EngineColor
 import java.util.*
 
 sealed interface UiRenderCommand {
@@ -64,7 +66,6 @@ data class DrawShadowCommand(
     val shadows: List<UiShadow>,
     val opacity: Float,
     val transform: UiMatrix4,
-    val filter: UiFilterChain,
     val backfaceVisibility: UiBackfaceVisibility,
     val image: UiImageShadow? = null,
     val borderWidth: Float = 0f,
@@ -92,12 +93,11 @@ data class DrawBoxCommand(
     val border: UiBorder,
     val shadows: List<UiShadow>,
     val opacity: Float,
-    val tint: UiColor,
+    val tint: EngineColor,
     val transform: UiMatrix4,
     val renderToFramebuffer: Boolean,
     val fit: UiImageFit,
     val slice: UiInsets,
-    val filter: UiFilterChain,
     val backfaceVisibility: UiBackfaceVisibility,
     val phase: UiRenderPhase = UiRenderPhase.CONTENT,
     val uv: UiImageUv = UiImageUv.Full,
@@ -112,7 +112,6 @@ data class DrawShapeCommand(
     val strokeWidth: Float,
     val opacity: Float,
     val transform: UiMatrix4,
-    val filter: UiFilterChain,
     val backfaceVisibility: UiBackfaceVisibility,
     val phase: UiRenderPhase = UiRenderPhase.CONTENT,
     val strokeLineCap: UiPathStrokeLineCap = UiPathStrokeLineCap.Round,
@@ -125,10 +124,9 @@ data class DrawTextCommand(
     override val node: UiNode,
     val rect: UiRect,
     val text: String,
-    val color: UiColor,
+    val color: EngineColor,
     val opacity: Float,
     val transform: UiMatrix4,
-    val filter: UiFilterChain,
     val wrap: Boolean,
     val overflow: UiTextOverflow,
     val align: UiTextAlign,
@@ -146,12 +144,11 @@ data class DrawImageCommand(
     val rect: UiRect,
     val source: String,
     val opacity: Float,
-    val tint: UiColor,
+    val tint: EngineColor,
     val transform: UiMatrix4,
     val renderToFramebuffer: Boolean,
     val fit: UiImageFit,
     val slice: UiInsets,
-    val filter: UiFilterChain,
     val backfaceVisibility: UiBackfaceVisibility,
     val phase: UiRenderPhase = UiRenderPhase.CONTENT,
     val uv: UiImageUv = UiImageUv.Full,
@@ -165,12 +162,12 @@ data class DrawRawTextureCommand(
     val texture: (() -> Int)? = null,
     val opacity: Float,
     val flipY: Boolean,
-    val opaque: Boolean,
+    val alpha: UiTextureAlpha,
     val radius: Float = 0f,
     val transform: UiMatrix4,
-    val filter: UiFilterChain,
     val backfaceVisibility: UiBackfaceVisibility,
     val phase: UiRenderPhase = UiRenderPhase.CONTENT,
+    val svgBitmap: UiSvgBitmap? = null,
 ) : UiRenderCommand
 
 /**
@@ -181,7 +178,6 @@ data class DrawCanvasGlCommand(
     val rect: UiRect,
     val opacity: Float,
     val transform: UiMatrix4,
-    val filter: UiFilterChain,
     val backfaceVisibility: UiBackfaceVisibility,
     val block: UiGlDrawScope.() -> Unit,
     val phase: UiRenderPhase = UiRenderPhase.CONTENT,
@@ -193,7 +189,6 @@ data class DrawItemCommand(
     val item: UiItem,
     val opacity: Float,
     val transform: UiMatrix4,
-    val filter: UiFilterChain,
     val backfaceVisibility: UiBackfaceVisibility,
 ) : UiRenderCommand
 
@@ -204,7 +199,6 @@ data class DrawEntityCommand(
     val opacity: Float,
     val transform: UiMatrix4,
     val renderToFramebuffer: Boolean,
-    val filter: UiFilterChain,
     val backfaceVisibility: UiBackfaceVisibility,
 ) : UiRenderCommand
 
@@ -381,19 +375,18 @@ class UiCommandRenderer {
         if (style.opacity <= 0f) return
         val layoutNode = layout[node]
         val isFramebuffer = layoutNode.needsFramebuffer
-        val baseFilter = if (isFramebuffer) UiFilterChain.Empty else style.filter
         val localOpacity = if (isFramebuffer) 1f else style.opacity
         val visibleShadows = style.shadows.outer()
         val nodeLayoutBoundsMatchVisualBounds =
-            layoutBoundsMatchVisualBounds && style.transform == DirectLayoutTransform
-        val canCullNode =
-            activeClip != null && nodeLayoutBoundsMatchVisualBounds && !isFramebuffer && visibleShadows.isEmpty() && style.backdropFilter.effects.isEmpty() && style.filter == UiFilterChain.Empty
-        val cullNodeCommands = activeClip?.let { canCullNode && !layoutNode.rect.touches(it) } == true
+            layoutBoundsMatchVisualBounds && layoutNode.anchor == null &&
+                style[UiProps.ScenePose] == null && style.transform == DirectLayoutTransform
         val pushedClip = (style.clip && style.clipShape == null) || style.scrollable
+        val canCullNode = nodeLayoutBoundsMatchVisualBounds && !isFramebuffer && visibleShadows.isEmpty() &&
+                style.backdropFilter.effects.isEmpty() && style.filter == UiFilterChain.Empty
+        val cullNodeCommands = activeClip != null && canCullNode && !layoutNode.rect.touches(activeClip)
+        if (cullNodeCommands && (pushedClip || node !in layout.anchorAncestors)) return
 
-        if (cullNodeCommands && pushedClip) return
-
-        if (!cullNodeCommands && style.backdropFilter.effects.isNotEmpty()) {
+        if (!cullNodeCommands && style.backdropFilter.requiresLayer) {
             commands += DrawBackdropFilterCommand(
                 node = node,
                 rect = layoutNode.rect,
@@ -414,7 +407,6 @@ class UiCommandRenderer {
                 shadows = visibleShadows,
                 opacity = style.opacity,
                 transform = layoutNode.worldTransform,
-                filter = baseFilter,
                 backfaceVisibility = style.backfaceVisibility,
                 image = imageShadow(style, layoutNode),
             )
@@ -430,22 +422,19 @@ class UiCommandRenderer {
             )
         }
 
-        if (!cullNodeCommands) {
-            drawNodeBody(
-                node,
-                resolved,
-                style,
-                layoutNode,
-                layout,
-                commands,
-                activeClip,
-                localOpacity,
-                baseFilter,
-                pushedClip,
-                nodeLayoutBoundsMatchVisualBounds,
-            )
-            if (isFramebuffer) commands += EndLayerCommand(node)
-        }
+        drawNodeBody(
+            node,
+            resolved,
+            style,
+            layoutNode,
+            layout,
+            commands,
+            activeClip,
+            localOpacity,
+            pushedClip,
+            nodeLayoutBoundsMatchVisualBounds,
+        )
+        if (isFramebuffer) commands += EndLayerCommand(node)
     }
 
     private fun drawNodeBody(
@@ -457,17 +446,15 @@ class UiCommandRenderer {
         commands: UiRenderSink,
         activeClip: UiRect?,
         localOpacity: Float,
-        baseFilter: UiFilterChain,
         pushedClip: Boolean,
         layoutBoundsMatchVisualBounds: Boolean,
     ) {
-        appendBackgroundCommand(node, style, layoutNode, localOpacity, baseFilter, commands)
-        appendInsetShadows(node, style, layoutNode, localOpacity, baseFilter, commands)
+        appendBackgroundCommand(node, style, layoutNode, localOpacity, commands)
+        appendInsetShadows(node, style, layoutNode, localOpacity, commands)
         appendCanvasModifiers(
             node,
             layoutNode,
             localOpacity,
-            baseFilter,
             style.border.radius,
             UiCanvasDrawLayer.BEHIND,
             UiRenderPhase.BACKGROUND,
@@ -487,7 +474,6 @@ class UiCommandRenderer {
             style,
             localOpacity,
             layoutNode,
-            baseFilter,
             commands,
         )
 
@@ -504,14 +490,15 @@ class UiCommandRenderer {
                 var end = if (sorted[sorted.size - 1].resolvedSnapshot.layer == groupLayer) sorted.size else start + 1
                 while (end < sorted.size && sorted[end].resolvedSnapshot.layer == groupLayer) end++
                 if (start > 0) commands += FlushBarrierCommand(node)
-                val groupSink = if (end - start > 1 && node.childrenCanOverlap()) {
+                val anchored = node in layout.anchorAncestors
+                val groupSink = if (end - start > 1 && (anchored || node.childrenCanOverlap())) {
                     OverlapOrderingSink(commands, node)
                 } else {
                     null
                 }
                 for (index in start until end) {
                     val child = sorted[index]
-                    groupSink?.beginChild(layout[child].rect)
+                    groupSink?.beginChild(if (anchored) layout[child].shownRect() else layout[child].rect)
                     collectNode(
                         child,
                         resolved,
@@ -529,7 +516,6 @@ class UiCommandRenderer {
             node,
             layoutNode,
             localOpacity,
-            baseFilter,
             style.border.radius,
             UiCanvasDrawLayer.OVERLAY,
             UiRenderPhase.OVERLAY,
@@ -558,7 +544,6 @@ class UiCommandRenderer {
         node: UiNode,
         layoutNode: UiLayoutNode,
         opacity: Float,
-        filter: UiFilterChain,
         cornerRadius: Float,
         layer: UiCanvasDrawLayer,
         phase: UiRenderPhase,
@@ -569,7 +554,7 @@ class UiCommandRenderer {
         for (index in canvases.indices) {
             val modifier = canvases[index]
             if (modifier.layer != layer) continue
-            val activeScope = scope ?: canvasScope(node, layoutNode, opacity, filter, phase, commands, cornerRadius).also {
+            val activeScope = scope ?: canvasScope(node, layoutNode, opacity, phase, commands, cornerRadius).also {
                 scope = it
             }
             activeScope.run(modifier.block)
@@ -594,7 +579,6 @@ class UiCommandRenderer {
         style: UiComputedStyle,
         opacity: Float,
         layoutNode: UiLayoutNode,
-        filter: UiFilterChain,
         commands: UiRenderSink,
     ) {
         val backface = style.backfaceVisibility
@@ -609,7 +593,6 @@ class UiCommandRenderer {
                     style.foreground,
                     opacity,
                     layoutNode.contentTransform(),
-                    filter,
                     wrap = false,
                     style.textOverflow,
                     style.textAlign,
@@ -632,7 +615,7 @@ class UiCommandRenderer {
                             layoutNode.content.width,
                             layoutNode.content.height,
                         )
-                        canvasScope(node, layoutNode, opacity, filter, UiRenderPhase.CONTENT, commands).drawSvg(
+                        canvasScope(node, layoutNode, opacity, UiRenderPhase.CONTENT, commands).drawSvg(
                                 svg,
                                 contentLocal,
                                 style.tint
@@ -640,19 +623,19 @@ class UiCommandRenderer {
                     } else {
                         commands += DrawImageCommand(
                             node, layoutNode.content, source, opacity, style.tint, layoutNode.contentTransform(),
-                            false, style.imageFit, style.imageSlice, filter, backface,
+                            false, style.imageFit, style.imageSlice, backface,
                             uv = style.imageUv,
                         )
                     }
                 }
                 style.item?.let {
                     commands += DrawItemCommand(
-                        node, layoutNode.content, it, opacity, layoutNode.contentTransform(), filter, backface,
+                        node, layoutNode.content, it, opacity, layoutNode.contentTransform(), backface,
                     )
                 }
                 style.entity?.let {
                     commands += DrawEntityCommand(
-                        node, layoutNode.content, it, opacity, layoutNode.contentTransform(), false, filter, backface,
+                        node, layoutNode.content, it, opacity, layoutNode.contentTransform(), false, backface,
                     )
                 }
             }
@@ -675,11 +658,10 @@ class UiCommandRenderer {
         style: UiComputedStyle,
         layoutNode: UiLayoutNode,
         opacity: Float,
-        filter: UiFilterChain,
         commands: UiRenderSink,
     ) {
         layoutNode.inlineDecoration?.let { decoration ->
-            appendInlineDecoration(node, style, layoutNode, decoration, opacity, filter, commands)
+            appendInlineDecoration(node, style, layoutNode, decoration, opacity, commands)
             return
         }
         val rect = layoutNode.rect
@@ -703,7 +685,6 @@ class UiCommandRenderer {
                 strokeWidth = strokeWidth.takeIf { hasStroke } ?: 0f,
                 opacity = opacity,
                 transform = layoutNode.worldTransform,
-                filter = filter,
                 backfaceVisibility = node.resolvedSnapshot.backfaceVisibility,
                 phase = UiRenderPhase.BACKGROUND,
             )
@@ -725,7 +706,6 @@ class UiCommandRenderer {
             renderToFramebuffer = false,
             fit = style.imageFit,
             slice = style.imageSlice,
-            filter = filter,
             backfaceVisibility = node.resolvedSnapshot.backfaceVisibility,
             phase = UiRenderPhase.BACKGROUND,
             uv = style.imageUv,
@@ -738,7 +718,6 @@ class UiCommandRenderer {
         style: UiComputedStyle,
         layoutNode: UiLayoutNode,
         opacity: Float,
-        filter: UiFilterChain,
         commands: UiRenderSink,
     ) {
         if (style.shadows.isEmpty() || style.shape != null || layoutNode.inlineDecoration != null) return
@@ -753,7 +732,6 @@ class UiCommandRenderer {
             shadows = shadows,
             opacity = opacity,
             transform = layoutNode.worldTransform,
-            filter = filter,
             backfaceVisibility = style.backfaceVisibility,
             borderWidth = style.border.width.left.resolve(rect.width),
         )
@@ -763,7 +741,6 @@ class UiCommandRenderer {
         node: UiNode,
         layoutNode: UiLayoutNode,
         opacity: Float,
-        filter: UiFilterChain,
         phase: UiRenderPhase,
         commands: UiRenderSink,
         cornerRadius: Float = 0f,
@@ -771,7 +748,6 @@ class UiCommandRenderer {
         node = node,
         layoutNode = layoutNode,
         opacity = opacity,
-        filter = filter,
         backfaceVisibility = node.resolvedSnapshot.backfaceVisibility,
         phase = phase,
         sink = commands,
@@ -791,7 +767,6 @@ class UiCommandRenderer {
         layoutNode: UiLayoutNode,
         decoration: InlineGroupDecoration,
         opacity: Float,
-        filter: UiFilterChain,
         commands: UiRenderSink,
     ) {
         val hasBorder = style.border.width != UiInsets.Zero
@@ -829,7 +804,6 @@ class UiCommandRenderer {
                 renderToFramebuffer = false,
                 fit = style.imageFit,
                 slice = style.imageSlice,
-                filter = filter,
                 backfaceVisibility = node.resolvedSnapshot.backfaceVisibility,
                 phase = UiRenderPhase.BACKGROUND,
                 uv = style.imageUv,
@@ -861,18 +835,18 @@ class UiCommandRenderer {
 
 sealed interface UiResolvedPaint {
     data object None : UiResolvedPaint
-    data class Color(val color: UiColor) : UiResolvedPaint
+    data class Color(val color: EngineColor) : UiResolvedPaint
     data class LinearGradient(val angleDegrees: Float, val stops: List<UiGradientStop>) : UiResolvedPaint
     data class RadialGradient(val gradient: UiRadialGradient) : UiResolvedPaint
     data class Image(val source: String) : UiResolvedPaint
-    data class Shader(val name: String) : UiResolvedPaint
+    data class Shader(val material: UiFilterEffect.Shader) : UiResolvedPaint
 }
 
 internal fun UiResolvedPaint.hasVisiblePixels(): Boolean = when (this) {
     UiResolvedPaint.None -> false
-    is UiResolvedPaint.Color -> color.alpha > 0f
-    is UiResolvedPaint.LinearGradient -> stops.any { it.color.alpha > 0f }
-    is UiResolvedPaint.RadialGradient -> gradient.stops.any { it.color.alpha > 0f }
+    is UiResolvedPaint.Color -> color.a > 0f
+    is UiResolvedPaint.LinearGradient -> stops.any { it.color.a > 0f }
+    is UiResolvedPaint.RadialGradient -> gradient.stops.any { it.color.a > 0f }
     is UiResolvedPaint.Image,
     is UiResolvedPaint.Shader,
         -> true
@@ -885,8 +859,8 @@ internal fun UiPaint.resolve(): UiResolvedPaint = when (this) {
     is UiPaint.None -> UiResolvedPaint.None
     is UiPaint.LinearGradient -> UiResolvedPaint.LinearGradient(angleDegrees, stops)
     is UiPaint.RadialGradient -> UiResolvedPaint.RadialGradient(gradient)
-    is UiPaint.Image -> UiResolvedPaint.Image(source)
-    is UiPaint.Shader -> UiResolvedPaint.Shader(name)
+    is UiPaint.Image -> if (source.isBlank()) UiResolvedPaint.None else UiResolvedPaint.Image(source)
+    is UiPaint.Shader -> if (material.name.isBlank()) UiResolvedPaint.None else UiResolvedPaint.Shader(material)
 }
 
 data class UiHit(
@@ -928,29 +902,30 @@ class UiHitTester {
     }
 
     /** First answer of [probe] from the top of the draw order down; a clip the point is outside of hides its subtree. */
-    private fun <T : Any> findTopmost(
+    internal fun <T : Any> findTopmost(
         node: UiNode,
         ancestorClip: UiRect?,
         layout: UiLayoutResult,
         x: Float,
         y: Float,
         skipSubtree: ((UiNode) -> Boolean)? = null,
+        includePassive: Boolean = false,
         probe: (UiNode, UiLayoutNode) -> T?,
     ): T? {
-        if (skipSubtree?.invoke(node) == true) return null
+        if (skipSubtree?.invoke(node) == true || !includePassive && PassiveSubtree in node.resolvedModifiers) return null
         val layoutNode = layout.nodes[node] ?: return null
         layout.scrollbars[node]?.let { scrollbars ->
             for (index in scrollbars.indices.reversed()) {
                 val scrollbar = scrollbars[index]
                 if (scrollbar !in layout.nodes) continue
-                findTopmost(scrollbar, ancestorClip, layout, x, y, skipSubtree, probe)?.let { return it }
+                findTopmost(scrollbar, ancestorClip, layout, x, y, skipSubtree, includePassive, probe)?.let { return it }
             }
         }
         val clip = ancestorClip.intersect(layoutNode.clip)
         if (clip == null || clip.contains(x, y)) {
             val children = layout.childrenOf(node)
             for (index in children.indices.reversed()) {
-                findTopmost(children[index], clip, layout, x, y, skipSubtree, probe)?.let { return it }
+                findTopmost(children[index], clip, layout, x, y, skipSubtree, includePassive, probe)?.let { return it }
             }
         }
         if (ancestorClip != null && !ancestorClip.contains(x, y)) return null

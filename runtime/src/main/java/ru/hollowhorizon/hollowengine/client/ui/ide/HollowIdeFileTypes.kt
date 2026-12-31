@@ -15,6 +15,9 @@ typealias HollowIdeFileEditor = @Composable (HollowIdeOpenFile) -> Unit
 interface HollowIdeFileDocument : AutoCloseable {
     val readOnly: Boolean
 
+    /** Cancel a document-wide gesture even when the inspector or hierarchy has focus. */
+    fun cancelInteraction(): Boolean = false
+
     /** Live modification state for documents that track their own edits. */
     val isModified: Boolean get() = false
 
@@ -25,7 +28,17 @@ interface HollowIdeFileDocument : AutoCloseable {
 
     fun markSaved() = Unit
 
+    /** An immutable copy of persisted data. Equality identifies edits for background saving. */
+    fun autosaveSnapshot(): HollowIdeFileSnapshot? = null
+
+    /** Marks the snapshot written to disk as saved, even if editing has continued since it was captured. */
+    fun markSaved(snapshot: HollowIdeFileSnapshot, bytes: ByteArray) = markSaved()
+
     override fun close() = Unit
+}
+
+interface HollowIdeFileSnapshot {
+    fun encode(): ByteArray
 }
 
 /**
@@ -41,6 +54,10 @@ class HollowIdeFileType(
     private val pathMatcher: ((path: String) -> Boolean)? = null,
     internal val requiresContent: Boolean = true,
     val actions: List<HollowIdeFileAction> = emptyList(),
+    val icon: String? = null,
+    val openBesideGame: Boolean = false,
+    val onOpened: ((HollowIdeContext) -> Unit)? = null,
+    val tracksDocumentChanges: Boolean = false,
 ) {
     init {
         require(id.isNotBlank()) { "File type ID cannot be blank" }
@@ -133,6 +150,10 @@ class HollowIdeFileTypeRegistry {
     @Synchronized
     fun find(path: String, bytes: ByteArray): HollowIdeFileType? =
         entries.firstOrNull { it.type.matches(path, bytes) }?.type
+
+    @Synchronized
+    internal fun iconForPath(path: String): String? =
+        entries.firstNotNullOfOrNull { entry -> entry.type.icon?.takeIf { entry.type.matchesPath(path) == true } }
 
     @Synchronized
     fun find(id: String): HollowIdeFileType? {

@@ -2,8 +2,8 @@ package ru.hollowhorizon.hollowengine.client.editor
 
 import net.minecraft.world.phys.AABB
 import net.minecraft.world.phys.Vec3
-import ru.hollowhorizon.hollowengine.client.ui.UiColor
 import ru.hollowhorizon.hollowengine.client.utils.math.rotateBy
+import ru.hollowhorizon.hollowengine.common.utils.Color
 import ru.hollowhorizon.hollowengine.common.utils.math.QuatF
 import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
 import kotlin.math.abs
@@ -38,7 +38,7 @@ data class GizmoHandle(
     val worldAxis: Vec3?,
     val renderLines: List<GizmoStroke>,
     val fillPolygon: List<Pt>?,
-    val color: UiColor,
+    val color: Color,
     val width: Float,
     val depth: Float,
     val pick: PickPrimitive,
@@ -49,20 +49,20 @@ data class GizmoHandle(
 data class GizmoStroke(val points: List<Pt>, val closed: Boolean = false, val emphasis: Float = 1f)
 
 object GizmoColors {
-    val AXIS_X = UiColor(0.96f, 0.30f, 0.28f)
-    val AXIS_Y = UiColor(0.52f, 0.80f, 0.32f)
-    val AXIS_Z = UiColor(0.28f, 0.58f, 0.98f)
-    val CENTER = UiColor(0.95f, 0.96f, 0.98f)
+    val AXIS_X = Color(0.96f, 0.30f, 0.28f)
+    val AXIS_Y = Color(0.52f, 0.80f, 0.32f)
+    val AXIS_Z = Color(0.28f, 0.58f, 0.98f)
+    val CENTER = Color(0.95f, 0.96f, 0.98f)
 
-    val BOUNDS = UiColor(0.68f, 0.70f, 0.74f, 0.55f)
-    val BOUNDS_HOVER = UiColor(0.40f, 0.90f, 1f, 0.85f)
-    val BOUNDS_ACTIVE = UiColor(1f, 0.80f, 0.25f, 0.95f)
+    val BOUNDS = Color(0.68f, 0.70f, 0.74f, 0.55f)
+    val BOUNDS_HOVER = Color(0.40f, 0.90f, 1f, 0.85f)
+    val BOUNDS_ACTIVE = Color(1f, 0.80f, 0.25f, 0.95f)
 
-    fun highlighted(base: UiColor): UiColor = UiColor(
-        (base.red + 0.28f).coerceAtMost(1f),
-        (base.green + 0.28f).coerceAtMost(1f),
-        (base.blue + 0.28f).coerceAtMost(1f),
-        base.alpha,
+    fun highlighted(base: Color): Color = Color(
+        (base.r + 0.28f).coerceAtMost(1f),
+        (base.g + 0.28f).coerceAtMost(1f),
+        (base.b + 0.28f).coerceAtMost(1f),
+        base.a,
     )
 }
 
@@ -136,9 +136,7 @@ class GizmoGeometry(private val projector: GizmoProjector) {
 
     /** The three axes [orientation] gives an object turned by [rotation], or null while the camera is unknown. */
     fun axes(orientation: GizmoOrientation, rotation: QuatF): Triple<Vec3f, Vec3f, Vec3f>? = when (orientation) {
-        GizmoOrientation.GLOBAL -> projector.axesFrame.let { frame ->
-            Triple(Vec3f.X_AXIS.rotateBy(frame), Vec3f.Y_AXIS.rotateBy(frame), Vec3f.Z_AXIS.rotateBy(frame))
-        }
+        GizmoOrientation.GLOBAL -> Triple(Vec3f.X_AXIS, Vec3f.Y_AXIS, Vec3f.Z_AXIS)
 
         GizmoOrientation.LOCAL -> Triple(
             Vec3f.X_AXIS.rotateBy(rotation),
@@ -152,7 +150,7 @@ class GizmoGeometry(private val projector: GizmoProjector) {
 
     private fun Vec3.toVec3f() = Vec3f(x.toFloat(), y.toFloat(), z.toFloat())
 
-    private fun axisArrow(id: GizmoHandleId, origin: Vec3, axis: Vec3f, perPixel: Float, color: UiColor): GizmoHandle? {
+    private fun axisArrow(id: GizmoHandleId, origin: Vec3, axis: Vec3f, perPixel: Float, color: Color): GizmoHandle? {
         val direction = worldVec(axis)
         val length = (perPixel * AXIS_LENGTH_PX).toDouble()
         val tip = origin.add(direction.scale(length))
@@ -196,7 +194,7 @@ class GizmoGeometry(private val projector: GizmoProjector) {
         spanA: Vec3f,
         spanB: Vec3f,
         perPixel: Float,
-        color: UiColor,
+        color: Color,
     ): GizmoHandle? {
         val length = perPixel * AXIS_LENGTH_PX
         val offset = length * PLANE_OFFSET
@@ -238,7 +236,7 @@ class GizmoGeometry(private val projector: GizmoProjector) {
         v: Vec3f,
         perPixel: Float,
         radiusPx: Float,
-        color: UiColor,
+        color: Color,
     ): GizmoHandle? {
         val radius = perPixel * radiusPx
         val worldPts = ArrayList<Vec3>(RING_SEGMENTS + 1)
@@ -303,7 +301,7 @@ class GizmoGeometry(private val projector: GizmoProjector) {
         basis: Triple<Vec3f, Vec3f, Vec3f>,
         perPixel: Float,
         besideArrows: Boolean,
-        color: UiColor,
+        color: Color,
     ): GizmoHandle? {
         val direction = worldVec(axis)
         val length = perPixel * if (besideArrows) COMBINED_SCALE_LENGTH_PX else AXIS_LENGTH_PX
@@ -360,7 +358,7 @@ class GizmoGeometry(private val projector: GizmoProjector) {
         origin: Vec3,
         center: Pt,
         radiusPx: Float,
-        color: UiColor,
+        color: Color,
         depth: Float,
     ): GizmoHandle {
         return GizmoHandle(
@@ -454,7 +452,7 @@ class GizmoGeometry(private val projector: GizmoProjector) {
     private fun worldVec(v: Vec3f): Vec3 = Vec3(v.x.toDouble(), v.y.toDouble(), v.z.toDouble())
 
     /** The 12 edges of [bounds] projected into screen space, or empty when any corner is off-screen. */
-    fun buildBoundsEdges(bounds: AABB): List<List<Pt>> {
+    fun buildBoundsEdges(bounds: AABB, toLocal: (Vec3) -> Vec3 = { it }): List<List<Pt>> {
         val corners = arrayOf(
             Vec3(bounds.minX, bounds.minY, bounds.minZ), Vec3(bounds.maxX, bounds.minY, bounds.minZ),
             Vec3(bounds.maxX, bounds.minY, bounds.maxZ), Vec3(bounds.minX, bounds.minY, bounds.maxZ),
@@ -463,7 +461,7 @@ class GizmoGeometry(private val projector: GizmoProjector) {
         )
         val screen = arrayOfNulls<Pt>(8)
         for (i in corners.indices) {
-            val p = projector.project(corners[i]) ?: return emptyList()
+            val p = projector.project(toLocal(corners[i])) ?: return emptyList()
             if (!p.onScreen) return emptyList()
             screen[i] = Pt(p.x, p.y)
         }

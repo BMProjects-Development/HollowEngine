@@ -26,7 +26,7 @@ class BlendState(private var spec: BlendStateSpec) : AnimationState {
     }
 
     override fun sample(target: PoseTarget, allowed: Set<Int>, context: AnimatorEvaluationContext): AnimationPose? {
-        val clips = spec.motions.map { target.animations[it.animation] }
+        val clips = spec.motions.map { target.resolveAnimation(it.animation, context.isClientSide) }
         val x = evaluator.float(spec.x, context, 0f)
         val y = spec.y?.let { evaluator.float(it, context, 0f) } ?: 0f
         val weights = BlendWeights.of(spec, x, y)
@@ -48,7 +48,14 @@ class BlendState(private var spec: BlendStateSpec) : AnimationState {
         clips.forEachIndexed { i, clip ->
             if (clip == null || weights[i] < MIN_WEIGHT) return@forEachIndexed
             val along = if (spec.motions[i].speed < 0f) 1f - phase else phase
-            poses += AnimationPose.sample(clip, along * clip.duration, allowed, context.molang)
+            val sampleTime = along * clip.duration
+            val pose = clip.sampleAt(target, context, sampleTime, allowed, weights[i] / total,
+                this to i, if (cycle > 0f) speed * clip.duration / cycle else 0f, playback.loops, elapsed = playback.elapsed * clip.duration)
+            context.playedMotion(clip.asset, target)?.let { motion ->
+                if (cycle > 0f) playback.collect(motion, clip.duration, spec.motions[i].speed < 0f)
+                pose.motion = motion.delta
+            }
+            poses += pose
             used += weights[i]
         }
         return AnimationPose.blend(poses, used)

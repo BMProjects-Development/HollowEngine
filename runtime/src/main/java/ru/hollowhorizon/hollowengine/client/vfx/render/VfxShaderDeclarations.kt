@@ -6,6 +6,13 @@ import net.minecraft.client.Minecraft
 import net.minecraft.resources.ResourceLocation
 import ru.hollowhorizon.hollowengine.HollowEngine
 import ru.hollowhorizon.hollowengine.client.shadergraph.ShaderTarget
+import ru.hollowhorizon.hollowengine.client.shadergraph.ShaderMaterials
+import ru.hollowhorizon.hollowengine.client.shadergraph.canonical
+import ru.hollowhorizon.hollowengine.client.shadergraph.ShaderGraph
+import ru.hollowhorizon.hollowengine.client.shadergraph.ShaderGraphProperty
+import ru.hollowhorizon.hollowengine.client.shadergraph.ShaderType
+import ru.hollowhorizon.hollowengine.common.models.MaterialSpec
+import ru.hollowhorizon.hollowengine.common.utils.Color
 import ru.hollowhorizon.hollowengine.common.vfx.*
 
 /** A uniform as a shader json declares it. */
@@ -14,13 +21,13 @@ class VfxShaderUniform(val name: String, val type: String, val count: Int, val d
 
     /** The authored value the json default stands for: a number, a vector up to three, a color of four. */
     fun defaultValue(): VfxUniformValue = when {
-        count >= 4 -> VfxUniformValue.Color(VfxColorValue.Solid(VfxRgba(at(0), at(1), at(2), at(3))))
+        count >= 4 -> VfxUniformValue.Color(VfxColorValue.Solid(Color(at(0), at(1), at(2), at(3))))
         count >= 2 -> VfxUniformValue.Vector(VfxVec3Value.of(at(0), at(1), at(2)))
         else -> VfxUniformValue.Scalar(VfxValue.of(at(0)))
     }
 
     /** Whether [value] has the shape this uniform takes. */
-    fun accepts(value: VfxUniformValue): Boolean = value.kind == defaultValue().kind
+    fun accepts(value: VfxUniformValue): Boolean = value::class == defaultValue()::class
 
     private fun at(index: Int) = defaults.getOrElse(index) { 0f }
 }
@@ -40,7 +47,26 @@ class VfxShaderDeclaration(
     val samplerDefaults: Map<String, String> = emptyMap(),
     /** What a material graph shades; null for a core shader, which says nothing about it. */
     val target: ShaderTarget? = null,
+    /** Attachments declared by a core shader before engine samplers are hidden from the editor. */
+    internal val sceneMask: Int = 0,
+    /** No discard or destination reads. Every pixel is replaced at full weight. */
+    internal val fullScreenOverwrite: Boolean = false,
 ) {
+    internal fun materialDefinition() = ShaderGraph(properties = buildList {
+        add(ShaderGraphProperty(MaterialSpec.ALBEDO, ShaderType.TEXTURE))
+        for (uniform in uniforms) {
+            val type = when (uniform.count) {
+                1 -> ShaderType.FLOAT
+                2 -> ShaderType.VEC2
+                3 -> ShaderType.VEC3
+                4 -> ShaderType.COLOR
+                else -> continue
+            }
+            add(ShaderGraphProperty(uniform.name, type, uniform.defaults.toList()))
+        }
+        for (name in samplers) add(ShaderGraphProperty(name, ShaderType.TEXTURE))
+    })
+
     fun uniform(name: String): VfxShaderUniform? = uniforms.firstOrNull { it.name == name }
 
     /** What [name] is called in the GLSL: a material graph names its properties `p_<name>` there. */
@@ -61,7 +87,7 @@ class VfxShaderDeclaration(
             "ModelViewMat", "ProjMat", "IViewRotMat", "TextureMat", "ColorModulator", "Light0_Direction",
             "Light1_Direction", "FogStart", "FogEnd", "FogColor", "FogShape", "LineWidth", "GameTime",
             "ScreenSize", "GlintAlpha", "ChunkOffset", "Shaded", "BlendMode", "SkyCenter", "NodeOffset", "EffectTime",
-            "Softness", "Glow", "GlowPass", "ShaderTime",
+            "Softness", "GlowPass", "ShaderTime",
         )
 
         /** The material texture, the light map and the scene copies. */
@@ -77,10 +103,14 @@ class VfxShaderDeclaration(
                 VfxShaderUniform(name, type, uniform.get("count")?.asInt ?: values.size.coerceAtLeast(1), values)
             }.orEmpty()
             val samplers = json.getAsJsonArray("samplers")?.mapNotNull { element ->
-                element.asJsonObject.get("name")?.asString?.takeIf { it !in ENGINE_SAMPLERS }
+                element.asJsonObject.get("name")?.asString
             }.orEmpty()
             val drawsGlow = json.getAsJsonArray("uniforms")?.any { it.asJsonObject.get("name")?.asString == "GlowPass" } == true
-            return VfxShaderDeclaration(uniforms, samplers, drawsGlow)
+            return VfxShaderDeclaration(
+                uniforms, samplers.filterNot { it in ENGINE_SAMPLERS }, drawsGlow,
+                sceneMask = sceneSamplerMask(samplers),
+                fullScreenOverwrite = json.get("fullScreenOverwrite")?.asBoolean == true,
+            )
         }
     }
 }
@@ -95,7 +125,11 @@ object VfxShaderDeclarations {
 
     /** The declaration of `namespace:path`, or null when there is no such shader json. */
     @Synchronized
-    fun of(location: String): VfxShaderDeclaration? = read.getOrPut(location) { load(location) }
+    fun of(location: String): VfxShaderDeclaration? {
+        val path = canonical(location)
+        if (!read.containsKey(path)) read[path] = load(path)
+        return read[path]
+    }
 
     @Synchronized
     fun clear() = read.clear()
@@ -107,7 +141,9 @@ object VfxShaderDeclarations {
     }
 
     private fun load(location: String): VfxShaderDeclaration? {
-        if (VfxGraphMaterials.isGraph(location)) return VfxGraphMaterials.read(location)?.let(VfxGraphMaterials::declaration)
+        if (VfxGraphMaterials.isGraph(location)) return ShaderMaterials.read(location)
+            ?.takeIf { VfxGraphMaterials.accepts(location, it.target) }
+            ?.let { VfxGraphMaterials.declaration(it, ShaderMaterials.inspect(location)) }
         val id = ResourceLocation.tryParse(location) ?: return null
         val file = ResourceLocation.fromNamespaceAndPath(id.namespace, "shaders/core/${id.path}.json")
         val resource = Minecraft.getInstance().resourceManager.getResource(file).orElse(null) ?: return null

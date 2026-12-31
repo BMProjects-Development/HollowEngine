@@ -1,6 +1,7 @@
 {
   "timeline": "Timeline",
   "scene": "Scene",
+  "scene_read_only": "Scene (read-only)",
   "scene_empty": "Open something with a hierarchy to see it here.",
   "inspector": "Inspector",
   "game_viewport": "Game View",

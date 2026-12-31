@@ -5,6 +5,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import org.lwjgl.glfw.GLFW
 import ru.hollowhorizon.hollowengine.client.keymap.HollowKeys
+import ru.hollowhorizon.hollowengine.client.ui.ChangeSignal
 import ru.hollowhorizon.hollowengine.client.ui.UiCanvasDrawScope
 
 interface GizmoTarget {
@@ -32,24 +33,41 @@ interface GizmoTarget {
 }
 
 /**
- * One gizmo over one view, the world's or a preview's: the handles, a drag of one of them, a transform from the
- * keyboard and the resets.
+ * One gizmo over one view (the world's or an offscreen viewport preview's): standard transform handles,
+ * extensible custom [tools], component-level handles via [SceneGizmoHost] / [ComponentGizmoRegistry],
+ * pointer dragging, keyboard transforms, and transform resets.
  */
 class GizmoSession(val projector: GizmoProjector, snapping: GizmoSnapping = GizmoSnapping.WORLD) {
     val geometry = GizmoGeometry(projector)
     val manipulator = GizmoManipulator(projector, snapping)
 
-    /** The handle under the pointer, for the view to redraw by. */
+    /** Custom viewport or editor tools rendered and hit-tested alongside transform handles. */
+    val tools: MutableList<GizmoTool> = ArrayList()
+
+    /** The standard transform handle under the pointer, for the view to redraw by. */
     var hovered by mutableStateOf<GizmoHandleId?>(null)
         private set
 
-    /** The handle being dragged, if one is. */
+    /** The custom/component handle ID under the pointer, for the view to redraw by. */
+    var hoveredCustom by mutableStateOf<String?>(null)
+        private set
+
+    /** The standard handle being dragged, if one is. */
     var drag by mutableStateOf<GizmoDrag?>(null)
+        private set
+
+    /** The custom handle being dragged, if one is. */
+    var customDrag by mutableStateOf<CustomGizmoDrag?>(null)
         private set
 
     /** The transform from the keyboard under way, if one is. */
     var keyboard by mutableStateOf<GizmoKeyboardTransform?>(null)
         private set
+
+    private val interactionChanges = ChangeSignal()
+
+    /** Combined revision of pointer/keyboard interaction and shared [GizmoSettings], for draw keys. */
+    val drawRevision: Long get() = ChangeSignal.combine(interactionChanges, GizmoSettings.changes)
 
     private var held: GizmoTarget? = null
 
@@ -57,8 +75,8 @@ class GizmoSession(val projector: GizmoProjector, snapping: GizmoSnapping = Gizm
     private var shiftX = 0f
     private var shiftY = 0f
 
-    /** Whether a drag or a keyboard transform holds the target. */
-    val isBusy: Boolean get() = drag != null || keyboard != null
+    /** Whether any drag or keyboard transform holds the target. */
+    val isBusy: Boolean get() = drag != null || customDrag != null || keyboard != null
 
     fun handles(target: GizmoTarget?): List<GizmoHandle> {
         if (target == null) return emptyList()
@@ -68,43 +86,103 @@ class GizmoSession(val projector: GizmoProjector, snapping: GizmoSnapping = Gizm
         return geometry.buildHandles(values.translation, values.rotation, modes)
     }
 
+    /** Builds all custom guides and interactive handles from [tools] and optional [sceneHost]. */
+    fun customFrame(sceneHost: SceneGizmoHost? = null): CustomGizmoFrame {
+        val hasComponentHost = sceneHost != null && sceneHost.showComponentHandles && sceneHost.selectedNode != null
+        if (tools.isEmpty() && !hasComponentHost) return CustomGizmoFrame.EMPTY
+        val builder = GizmoBuilder(projector, manipulator.snapping)
+        for (tool in tools) tool.build(builder)
+        if (hasComponentHost) ComponentGizmoRegistry.build(builder, checkNotNull(sceneHost))
+        return builder.build()
+    }
+
     fun handleAt(target: GizmoTarget?, x: Float, y: Float): GizmoHandle? = GizmoPicker.pick(handles(target), x, y)
 
-    fun hover(target: GizmoTarget?, x: Float, y: Float) {
-        if (!isBusy) hovered = handleAt(target, x, y)?.id
+    /** Returns true if either a custom/component handle or a standard transform handle sits under ([x], [y]). */
+    fun hasHandleAt(target: GizmoTarget?, x: Float, y: Float, sceneHost: SceneGizmoHost? = null): Boolean =
+        GizmoPicker.pickCustom(customFrame(sceneHost).handles, x, y) != null || handleAt(target, x, y) != null
+
+    fun hover(target: GizmoTarget?, x: Float, y: Float, sceneHost: SceneGizmoHost? = null) {
+        if (isBusy) return
+        val prevHovered = hovered
+        val prevCustom = hoveredCustom
+        val custom = GizmoPicker.pickCustom(customFrame(sceneHost).handles, x, y)
+        if (custom != null) {
+            hoveredCustom = custom.id
+            hovered = null
+        } else {
+            hoveredCustom = null
+            hovered = handleAt(target, x, y)?.id
+        }
+        if (hovered != prevHovered || hoveredCustom != prevCustom) interactionChanges.markChanged()
     }
 
     fun clearHover() {
+        if (hovered == null && hoveredCustom == null) return
         hovered = null
+        hoveredCustom = null
+        interactionChanges.markChanged()
     }
 
     /**
      * A button pressed at ([x], [y]). During a keyboard transform it ends it (the right button puts things back);
-     * otherwise the left one grabs the handle under it. True when the press was the gizmo's.
+     * otherwise the left one grabs the custom/component or transform handle under it. True when the press was taken.
      */
-    fun press(target: GizmoTarget?, x: Float, y: Float, button: Int): Boolean {
+    fun press(
+        target: GizmoTarget?,
+        x: Float,
+        y: Float,
+        button: Int,
+        sceneHost: SceneGizmoHost? = null,
+    ): Boolean {
         keyboard?.let { return finish(it.click(button)) }
-        if (button != GLFW.GLFW_MOUSE_BUTTON_LEFT || target == null) return false
+        if (button != GLFW.GLFW_MOUSE_BUTTON_LEFT) return false
+        val customHandle = GizmoPicker.pickCustom(customFrame(sceneHost).handles, x, y)
+        if (customHandle != null) {
+            val started = customHandle.beginDrag(projector, x, y)
+            if (started != null) {
+                customDrag = started
+                interactionChanges.markChanged()
+                return true
+            }
+        }
+        if (target == null) return false
         val handle = handleAt(target, x, y) ?: return false
         held = target
         target.beginEdit()
         drag = manipulator.begin(handle, target.values, x, y)
+        interactionChanges.markChanged()
         return true
     }
 
     /** The dragged handle follows the pointer; false when nothing is dragged. */
     fun dragTo(x: Float, y: Float, modifiers: Int): Boolean {
-        val drag = drag ?: return false
+        customDrag?.let { active ->
+            val moved = active.update(projector, manipulator.snapping, x, y, modifiers)
+            if (moved) interactionChanges.markChanged()
+            return moved
+        }
+        val activeDrag = drag ?: return false
         val target = held ?: return false
-        manipulator.update(drag, x, y, modifiers)?.let { target.place(it, drag.handleId.editMode) }
+        manipulator.update(activeDrag, x, y, modifiers)?.let {
+            target.place(it, activeDrag.handleId.editMode)
+            interactionChanges.markChanged()
+        }
         return true
     }
 
     fun release(): Boolean {
+        customDrag?.let { active ->
+            customDrag = null
+            active.end()
+            interactionChanges.markChanged()
+            return true
+        }
         if (drag == null) return false
         drag = null
         held?.endEdit()
         held = null
+        interactionChanges.markChanged()
         return true
     }
 
@@ -112,6 +190,7 @@ class GizmoSession(val projector: GizmoProjector, snapping: GizmoSnapping = Gizm
     fun moveTo(x: Float, y: Float, modifiers: Int): Boolean {
         val transform = keyboard ?: return false
         transform.update(x + shiftX, y + shiftY, modifiers)?.let { held?.place(it, transform.mode) }
+        interactionChanges.markChanged()
         return true
     }
 
@@ -120,13 +199,23 @@ class GizmoSession(val projector: GizmoProjector, snapping: GizmoSnapping = Gizm
         if (keyboard == null) return
         shiftX += dx
         shiftY += dy
+        interactionChanges.markChanged()
     }
 
     /**
-     * A key with the pointer at ([x], [y]): the keys of a transform under way, or one that starts a transform or a
-     * reset on [target]. True when the gizmo took it.
+     * A key with the pointer at ([x], [y]): cancels a custom drag on Escape, updates a keyboard transform,
+     * or starts a transform/reset on [target]. True when the gizmo took it.
      */
     fun key(target: GizmoTarget?, key: Int, modifiers: Int, x: Float, y: Float): Boolean {
+        customDrag?.let { active ->
+            if (key == GLFW.GLFW_KEY_ESCAPE) {
+                customDrag = null
+                active.cancel()
+                interactionChanges.markChanged()
+                return true
+            }
+            return false
+        }
         keyboard?.let { transform ->
             val mode = GizmoKeyboardTransform.modeFor(key, modifiers)
             if (mode != null && mode != transform.mode) {
@@ -136,6 +225,7 @@ class GizmoSession(val projector: GizmoProjector, snapping: GizmoSnapping = Gizm
                 shiftX = 0f
                 shiftY = 0f
                 keyboard = GizmoKeyboardTransform(mode, transform.start, x, y, projector, geometry, manipulator)
+                interactionChanges.markChanged()
                 return true
             }
             val result = transform.key(key, modifiers)
@@ -145,7 +235,11 @@ class GizmoSession(val projector: GizmoProjector, snapping: GizmoSnapping = Gizm
             }
             return finish(result) || result == GizmoKeyResult.CHANGED
         }
-        if (drag != null) return false
+        if (drag != null) {
+            if (key != GLFW.GLFW_KEY_ESCAPE) return false
+            cancel()
+            return true
+        }
         if (HollowKeys.ORIENTATION.matches(key, modifiers)) {
             GizmoSettings.nextOrientation()
             return true
@@ -159,6 +253,7 @@ class GizmoSession(val projector: GizmoProjector, snapping: GizmoSnapping = Gizm
         shiftY = 0f
         target.beginEdit()
         keyboard = GizmoKeyboardTransform(mode, target.values, x, y, projector, geometry, manipulator)
+        interactionChanges.markChanged()
         return true
     }
 
@@ -166,31 +261,41 @@ class GizmoSession(val projector: GizmoProjector, snapping: GizmoSnapping = Gizm
     fun settle() {
         if (keyboard != null) finish(GizmoKeyResult.CONFIRMED)
         release()
-        hovered = null
+        clearHover()
     }
 
-    /** Ends whatever is under way, putting a keyboard transform's target back; for when the view loses it. */
+    /** Cancels the current gesture, including ordinary pointer drags. */
     fun cancel() {
         if (keyboard != null) finish(GizmoKeyResult.CANCELLED)
+        customDrag?.let { active ->
+            customDrag = null
+            active.cancel()
+            interactionChanges.markChanged()
+        }
+        if (drag != null) held?.restore()
         release()
-        hovered = null
+        clearHover()
     }
 
-    fun draw(scope: UiCanvasDrawScope, target: GizmoTarget?) {
+    /** Renders custom guides, transform handles (or active keyboard guide), and custom/component handles. */
+    fun draw(scope: UiCanvasDrawScope, target: GizmoTarget?, sceneHost: SceneGizmoHost? = null) {
+        val custom = customFrame(sceneHost)
+        GizmoRenderer.drawGuides(scope, custom.guides)
         keyboard?.let { transform ->
             transform.draw(scope)
             return
         }
-        val drag = drag
         drag?.let { GizmoRenderer.drawRotationSector(scope, geometry, projector, it) }
         GizmoRenderer.drawHandles(scope, handles(target), hovered, drag?.handleId)
+        GizmoRenderer.drawCustomHandles(scope, custom.handles, hoveredCustom, customDrag?.handleId)
     }
 
-    /** Where the value of the drag is shown, next to the dragged object, and the value; null while nothing is dragged. */
-    fun readout(): Triple<Float, Float, Double>? {
-        val drag = drag ?: return null
-        val screen = projector.project(drag.origin)?.takeIf { it.onScreen } ?: return null
-        return Triple(screen.x, screen.y, drag.labelValue)
+    /** Screen-space readout for the currently dragged custom or standard handle, or null when idle. */
+    fun readout(): GizmoReadout? {
+        customDrag?.let { return it.readout(projector) }
+        val activeDrag = drag ?: return null
+        val screen = projector.project(activeDrag.origin).takeIf { it.onScreen } ?: return null
+        return GizmoReadout(screen.x, screen.y, formatGizmoNumber(activeDrag.labelValue))
     }
 
     private fun reset(target: GizmoTarget, mode: GizmoEditMode): Boolean {
@@ -199,6 +304,7 @@ class GizmoSession(val projector: GizmoProjector, snapping: GizmoSnapping = Gizm
         target.beginEdit()
         val done = target.reset(mode)
         target.endEdit()
+        if (done) interactionChanges.markChanged()
         return done
     }
 
@@ -212,6 +318,7 @@ class GizmoSession(val projector: GizmoProjector, snapping: GizmoSnapping = Gizm
         keyboard = null
         held?.endEdit()
         held = null
+        interactionChanges.markChanged()
         return true
     }
 

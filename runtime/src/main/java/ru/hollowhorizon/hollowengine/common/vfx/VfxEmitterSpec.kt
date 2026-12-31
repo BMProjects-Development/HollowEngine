@@ -1,24 +1,34 @@
 package ru.hollowhorizon.hollowengine.common.vfx
 
+import ru.hollowhorizon.hollowengine.api.SchemaType
+import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorCategory
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import ru.hollowhorizon.hollowengine.api.Registerable
+import ru.hollowhorizon.hollowengine.api.Syncable
+import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorIcon
+import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorName
+import ru.hollowhorizon.hollowengine.common.models.Mesh
+import ru.hollowhorizon.hollowengine.common.scene.AllowsChildren
+import ru.hollowhorizon.hollowengine.common.scene.LightSource
+import ru.hollowhorizon.hollowengine.common.scene.TemplateChildrenOwner
+import ru.hollowhorizon.hollowengine.common.scene.SharedTemplateComponent
 import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
-import ru.hollowhorizon.hollowengine.common.vfx.VfxAnimatables.scalar
-import ru.hollowhorizon.hollowengine.common.vfx.VfxAnimatables.vector
 import ru.hollowhorizon.hollowengine.common.vfx.modules.VfxModuleSpec
 
 /** Where an emitter keeps the positions and velocities of its particles. */
 @Serializable
 enum class VfxSimulationSpace {
-    /** The emitter space, that particles follows. */
+    /** Particles follow the emitter after birth. */
     LOCAL,
 
-    /** The world space. Particles stay where they were born. */
+    /** Particles move independently of the emitter after birth. */
     WORLD,
 }
 
 /** How many particles appear and when the emitter stops. */
 @Serializable
+@SchemaType
 data class VfxEmission(
     /** Particles per second. */
     val rate: VfxValue = VfxValue.Const(20f),
@@ -58,6 +68,7 @@ enum class VfxDirectionMode {
  * Where particles are born.
  */
 @Serializable
+@SchemaType
 data class VfxShape(
     val kind: VfxShapeKind = VfxShapeKind.POINT,
     val radius: VfxValue = VfxValue.Const(0.5f),
@@ -79,6 +90,7 @@ data class VfxShape(
  * What a particle is given at spawn and never changes afterward.
  */
 @Serializable
+@SchemaType
 data class VfxSpawn(
     /** Seconds the particle lives. */
     val lifetime: VfxValue = VfxValue.Const(1f),
@@ -97,6 +109,7 @@ data class VfxSpawn(
  * The forces every emitter has, as opposed to the ones that come from modules.
  */
 @Serializable
+@SchemaType
 data class VfxMotion(
     /** Blocks per second squared, pulling down. */
     val gravity: VfxValue = VfxValue.ZERO,
@@ -122,6 +135,7 @@ enum class VfxParticleEvent {
 }
 
 @Serializable
+@SchemaType
 data class VfxSubEmission(
     val event: VfxParticleEvent = VfxParticleEvent.DEATH,
     val count: VfxValue = VfxValue.Const(12f),
@@ -134,36 +148,27 @@ data class VfxSubEmission(
  * Makes particles and moves them. It draws nothing itself: the renderers directly under it do, one
  * each per particle.
  */
-@Serializable
+@Registerable
+@Syncable
+@EditorName("hollowengine.gui.vfx.node_emitter")
+@EditorIcon("hollowengine:textures/gui/icons/vfx/node_emitter.svg")
 @SerialName("hollowengine:vfx/emitter")
-data class VfxEmitterSpec(
-    override val id: String = newVfxNodeId("emitter"),
-    override val name: String = "Emitter",
-    override val enabled: Boolean = true,
-    override val transform: VfxTransform = VfxTransform.IDENTITY,
-    override val children: List<VfxNodeSpec> = emptyList(),
-    val emission: VfxEmission = VfxEmission(),
-    val space: VfxSimulationSpace = VfxSimulationSpace.WORLD,
-    val inheritRotation: Boolean = true,
-    val inheritScale: Boolean = false,
-    val shape: VfxShape = VfxShape(),
-    val spawn: VfxSpawn = VfxSpawn(),
-    val motion: VfxMotion = VfxMotion(),
-    val modules: List<VfxModuleSpec> = emptyList(),
-    val subEmission: VfxSubEmission? = null,
+@AllowsChildren(VfxNodeSpec::class, Mesh::class, LightSource::class, SharedTemplateComponent::class)
+@EditorCategory("hollowengine.gui.component_categories.effects")
+class VfxEmitterSpec(
+    var emission: VfxEmission = VfxEmission(),
+    var space: VfxSimulationSpace = VfxSimulationSpace.WORLD,
+    /** In world space, inherit the parent's rotation at birth. In local space, follow rotation after birth. */
+    var inheritRotation: Boolean = true,
+    var inheritScale: Boolean = false,
+    var shape: VfxShape = VfxShape(),
+    var spawn: VfxSpawn = VfxSpawn(),
+    var motion: VfxMotion = VfxMotion(),
+    var modules: List<VfxModuleSpec> = emptyList(),
+    var subEmission: VfxSubEmission? = null,
     /** The longest step the simulation may take for this emitter, in seconds. */
-    val maxStep: Float = DEFAULT_MAX_STEP,
-) : VfxNodeSpec() {
-    override fun withCommon(
-        id: String,
-        name: String,
-        enabled: Boolean,
-        transform: VfxTransform,
-        children: List<VfxNodeSpec>,
-    ) = copy(id = id, name = name, enabled = enabled, transform = transform, children = children)
-
-    fun module(id: String): VfxModuleSpec? = modules.firstOrNull { it.id == id }
-
+    var maxStep: Float = DEFAULT_MAX_STEP,
+) : VfxNodeSpec(), TemplateChildrenOwner {
     override fun expressions(): List<String> = buildList {
         addAll(emission.rate.sources())
         addAll(shape.expressions())
@@ -171,34 +176,6 @@ data class VfxEmitterSpec(
         addAll(motion.expressions())
         modules.forEach { addAll(it.expressions()) }
         subEmission?.let { addAll(it.expressions()) }
-    }
-
-    override fun animatables(): List<VfxAnimatable> = buildList {
-        add(scalar(VfxProperty.RATE, "rate", emission.rate))
-        add(scalar(VfxProperty.SHAPE_RADIUS, "radius", shape.radius))
-        add(vector(VfxProperty.SHAPE_EXTENTS, "extents", shape.extents))
-        add(scalar(VfxProperty.SHAPE_ANGLE, "angle", shape.angle))
-        add(scalar(VfxProperty.SHAPE_THICKNESS, "thickness", shape.thickness))
-        add(scalar(VfxProperty.LIFETIME, "lifetime", spawn.lifetime))
-        add(scalar(VfxProperty.SPEED, "speed", spawn.speed))
-        add(vector(VfxProperty.OFFSET, "spawn_offset", spawn.offset))
-        add(scalar(VfxProperty.INHERIT_VELOCITY, "inherit_velocity", spawn.inheritVelocity))
-        add(scalar(VfxProperty.GRAVITY, "gravity", motion.gravity))
-        add(scalar(VfxProperty.DRAG, "drag", motion.drag))
-
-        modules.forEach { module ->
-            val owner = VfxModuleTypes.of(module)?.titleKey
-            module.animatables().forEach { field ->
-                add(
-                    VfxAnimatable(
-                        property = VfxProperty.module(module.id, field.field),
-                        titleKey = field.titleKey,
-                        kind = field.kind,
-                        ownerTitleKey = owner,
-                    ) { field.read(module) }
-                )
-            }
-        }
     }
 }
 

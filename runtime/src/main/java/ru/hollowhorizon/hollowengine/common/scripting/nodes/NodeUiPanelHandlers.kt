@@ -1,6 +1,5 @@
 package ru.hollowhorizon.hollowengine.common.scripting.nodes
 
-import kotlinx.coroutines.launch
 import net.minecraft.world.entity.Entity
 import ru.hollowhorizon.hollowengine.common.ui.panels.UiPanelEvent
 
@@ -16,7 +15,7 @@ import ru.hollowhorizon.hollowengine.common.ui.panels.UiPanelEvent
  */
 context(entity: Entity, script: NodeScript)
 fun onPanelEvent(panel: String? = null, block: suspend (UiPanelEvent) -> Unit) {
-    UiPanelEvent.subscribe(script) { event ->
-        if (event.entity === entity && (panel == null || event.panel == panel)) script.launch { block(event) }
-    }
+    script.events.create(UiPanelEvent, filter = {
+        it.entity === entity && (panel == null || it.panel == panel)
+    }) { block(it) }
 }

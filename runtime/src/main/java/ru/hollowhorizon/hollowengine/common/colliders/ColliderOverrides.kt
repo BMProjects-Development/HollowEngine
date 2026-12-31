@@ -1,19 +1,25 @@
 package ru.hollowhorizon.hollowengine.common.colliders
 
 import kotlinx.serialization.SerialName
+import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorCategory
+import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorIcon
 import kotlinx.serialization.Serializable
 import net.minecraft.world.damagesource.DamageSource
 import net.minecraft.world.entity.Entity
 import net.minecraft.world.phys.HitResult
+import ru.hollowhorizon.hollowengine.api.Persistent
 import ru.hollowhorizon.hollowengine.api.Registerable
+import ru.hollowhorizon.hollowengine.api.SchemaType
 import ru.hollowhorizon.hollowengine.api.Syncable
-import ru.hollowhorizon.hollowengine.common.attachments.api.AttachmentRegistry
+import ru.hollowhorizon.hollowengine.common.attachments.api.componentOrNull
+import ru.hollowhorizon.hollowengine.common.attachments.api.removeComponent
 import ru.hollowhorizon.hollowengine.common.attachments.api.set
-import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDescriptorRegistry
 import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorDescription
 import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorName
 import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorRange
-import ru.hollowhorizon.hollowengine.common.models.ModelRig
+import ru.hollowhorizon.hollowengine.common.scene.Component
+import ru.hollowhorizon.hollowengine.common.scene.RequiresExtension
+import ru.hollowhorizon.hollowengine.common.scene.RootOnly
 
 private const val LANG = "hollowengine.component.hollowengine.entity.colliders"
 private const val RIG_LANG = "hollowengine.gui.rig_editor.collider"
@@ -23,16 +29,20 @@ private const val RIG_LANG = "hollowengine.gui.rig_editor.collider"
  * and sent to the clients, which aim at the colliders and bump into them themselves.
  */
 @Registerable
+@RootOnly
+@RequiresExtension(Entity::class)
 @Syncable
-@Serializable
 @SerialName("hollowengine:entity/colliders")
-data class CollidersComponent(
+@EditorCategory("hollowengine.gui.component_categories.physics")
+@EditorIcon("hollowengine:textures/gui/icons/rig/colliders.svg")
+class CollidersComponent(
     @EditorDescription("$LANG.overrides.hint")
-    val overrides: Map<String, ColliderOverride> = emptyMap(),
-)
+    @Persistent var overrides: Map<String, ColliderOverride> = emptyMap(),
+) : Component()
 
 /** One collider's changes; what is left null stays as the rig has it. */
 @Serializable
+@SchemaType
 data class ColliderOverride(
     @EditorName("$LANG.enabled")
     @EditorDescription("$LANG.enabled.hint")
@@ -58,7 +68,7 @@ data class ColliderOverride(
 }
 
 val Entity.collidersComponent: CollidersComponent?
-    get() = AttachmentRegistry.attachmentsOrNull(this)?.components?.readOnly?.values?.firstNotNullOfOrNull { it as? CollidersComponent }
+    get() = componentOrNull()
 
 /** [placed], the colliders of [entity] as its rig places them, with what scripts changed about them. */
 internal fun applyOverrides(entity: Entity, placed: List<EntityCollider>): List<EntityCollider> {
@@ -66,16 +76,16 @@ internal fun applyOverrides(entity: Entity, placed: List<EntityCollider>): List<
     return placed.mapNotNull { collider ->
         val override = overrides[collider.name] ?: return@mapNotNull collider
         if (override.enabled == false) return@mapNotNull null
-        EntityCollider(collider.name, collider.bone, collider.spec.copy(modes = override.applyTo(collider.spec.modes)), collider.volume)
+        EntityCollider(collider.name, collider.bone, collider.spec.withModes(override.applyTo(collider.spec.modes)), collider.volume)
     }
 }
 
-/** The colliders [rig] gives [entity], as they are with what scripts changed about them. */
-internal fun effectiveSpecs(entity: Entity, rig: ModelRig): List<ColliderAttachmentSpec> {
+/** The colliders [specs] gives [entity], as they are with what scripts changed about them. */
+internal fun effectiveSpecs(entity: Entity, specs: List<Pair<String?, Collider>>): List<Collider> {
     val overrides = entity.collidersComponent?.overrides.orEmpty()
-    return rig.colliders.mapNotNull { (_, spec) ->
+    return specs.mapNotNull { (_, spec) ->
         val override = overrides[spec.id] ?: return@mapNotNull spec
-        if (override.enabled == false) null else spec.copy(modes = override.applyTo(spec.modes))
+        if (override.enabled == false) null else spec.withModes(override.applyTo(spec.modes))
     }
 }
 
@@ -88,8 +98,8 @@ fun Entity.collider(name: String): ColliderHandle = ColliderHandle(this, name)
  * sends them to the clients.
  */
 class ColliderHandle internal constructor(val entity: Entity, val name: String) {
-    /** The collider as the rig has it, or null when the entity's rig has no collider of that name. */
-    val spec: ColliderAttachmentSpec? get() = EntityColliders.rig(entity)?.colliders?.firstOrNull { it.second.id == name }?.second
+    /** The collider as the rig or scene has it, or null when the entity has no collider of that name. */
+    val spec: Collider? get() = EntityColliders.specs(entity).firstOrNull { it.second.id == name }?.second
 
     val exists: Boolean get() = spec != null
 
@@ -134,8 +144,7 @@ class ColliderHandle internal constructor(val entity: Entity, val name: String) 
         if (overrides.isNotEmpty()) {
             entity set CollidersComponent(overrides)
         } else {
-            ComponentDescriptorRegistry.idFor(CollidersComponent::class)
-                ?.let { AttachmentRegistry.attachmentsOrNull(entity)?.components?.asMutableMap()?.remove(it) }
+            entity.removeComponent<CollidersComponent>()
         }
         EntityColliders.forget(entity)
     }
@@ -146,7 +155,7 @@ class ColliderHandle internal constructor(val entity: Entity, val name: String) 
  * `DamageSource.colliderHit` see it like any other hit there, a scripted attack on a weak spot, say.
  */
 fun Entity.hurtCollider(name: String, source: DamageSource, amount: Float): Boolean {
-    val (bone, _) = EntityColliders.rig(this)?.colliders?.firstOrNull { it.second.id == name }
+    val (bone, _) = EntityColliders.specs(this).firstOrNull { it.second.id == name }
         ?: throw IllegalArgumentException("${this.name.string} has no collider named \"$name\"")
     val location = colliders.firstOrNull { it.name == name }?.volume?.center ?: boundingBox.center
     return hurt(ColliderDamageSource(source, ColliderHit(this, name, bone, location)), amount)

@@ -84,9 +84,7 @@ class HollowIdeFileTypeRegistryTest {
                 videoEditor = {},
                 audioEditor = {},
                 animatorEditor = {},
-                rigEditor = {},
-                vfxEditor = {},
-                montageEditor = {},
+                animationEditor = {},
                 shaderGraphEditor = {},
                 textEditor = {},
             )
@@ -97,10 +95,11 @@ class HollowIdeFileTypeRegistryTest {
         assertEquals("image", registry.find("assets/demo/textures/icon.PNG", byteArrayOf(0, 1, 2))?.id)
         assertEquals("text", registry.find("assets/demo/sounds.json", "{}".toByteArray())?.id)
         assertEquals("animator", registry.find("assets/demo/models/player.animator", byteArrayOf())?.id)
-        assertEquals("rig", registry.find("assets/demo/models/player.glb.rig", byteArrayOf())?.id)
         assertEquals("vfx", registry.find("assets/demo/vfx/flame.vfx", byteArrayOf())?.id)
-        assertEquals("montage", registry.find("assets/demo/montages/laser.montage", byteArrayOf())?.id)
+        assertEquals("anim", registry.find("assets/demo/animations/laser.anim", byteArrayOf())?.id)
         assertEquals("material", registry.find("assets/demo/materials/fire.material", byteArrayOf())?.id)
+        assertEquals("post", registry.find("assets/demo/materials/wipe.post", byteArrayOf())?.id)
+        assertEquals("shaderfunc", registry.find("assets/demo/materials/flow.shaderfunc", byteArrayOf())?.id)
         assertEquals("text", registry.find("assets/demo/other.json", "{}".toByteArray())?.id)
         assertEquals("text", registry.find("scripts/example.kts", "println(1)".toByteArray())?.id)
         assertNull(registry.find("unknown.bin", ByteArray(64) { 0 }))

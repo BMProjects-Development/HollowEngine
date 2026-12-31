@@ -3,15 +3,13 @@ package ru.hollowhorizon.hollowengine.client.ui.widgets
 import androidx.compose.runtime.*
 import org.lwjgl.glfw.GLFW
 import ru.hollowhorizon.hollowengine.client.editor.GizmoColors
-import ru.hollowhorizon.hollowengine.client.editor.ModelPreviewAxes
 import ru.hollowhorizon.hollowengine.client.keymap.HollowKeyAction
 import ru.hollowhorizon.hollowengine.client.keymap.HollowKeys
 import ru.hollowhorizon.hollowengine.client.ui.*
 import ru.hollowhorizon.hollowengine.client.ui.layout.UiRect
 import ru.hollowhorizon.hollowengine.client.ui.shape.GenericShape
 import ru.hollowhorizon.hollowengine.client.ui.style.UiPaint
-import ru.hollowhorizon.hollowengine.client.utils.math.rotateBy
-import ru.hollowhorizon.hollowengine.common.utils.math.QuatF
+import ru.hollowhorizon.hollowengine.common.utils.Color
 import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
 import kotlin.math.*
 
@@ -25,9 +23,6 @@ interface OrbitCamera {
 
     /** How far [pitch] goes either way. */
     val pitchLimit: Float get() = 90f
-
-    /** How the view names the world's axes, turned from the plain X, Y and Z; see [ModelPreviewAxes]. */
-    val axesFrame: QuatF get() = QuatF.IDENTITY
 
     /** [world] in the camera's frame: x to the right of the view, y up it, z toward the viewer. */
     fun toView(world: Vec3f): Vec3f
@@ -63,6 +58,10 @@ fun OrbitCamera.anglesAround(back: Vec3f, yawSign: Float, yawOffset: Float): Pai
 class OrbitCameraTurn(val camera: OrbitCamera) {
     private var target by mutableStateOf<Pair<Float, Float>?>(null)
 
+    internal fun cancel() {
+        target = null
+    }
+
     /** Looks at the target from [back]; from the opposite side when it already does. */
     fun lookFrom(back: Vec3f) {
         val view = camera.toView(back)
@@ -78,7 +77,7 @@ class OrbitCameraTurn(val camera: OrbitCamera) {
     /** The views and orbits of the numpad; true when [key] was one of them. */
     fun handleKey(key: Int, modifiers: Int): Boolean {
         Views.firstOrNull { (action, _) -> action.matches(key, modifiers) }?.let { (_, back) ->
-            lookFrom(back.rotateBy(camera.axesFrame))
+            lookFrom(back)
             return true
         }
         when {
@@ -128,15 +127,12 @@ class OrbitCameraTurn(val camera: OrbitCamera) {
         const val GlideRate = 14f
         const val SnapDegrees = 0.05f
 
-        /**
-         * In the axes the view shows: front is the model's face, which looks along +Z there, and its right side is
-         * then toward -X, the way it is for an entity in the world.
-         */
+        /** Camera positions in model space, where the model faces -Z. */
         val Views: List<Pair<HollowKeyAction, Vec3f>> = listOf(
-            HollowKeys.VIEW_FRONT to Vec3f(0f, 0f, 1f),
-            HollowKeys.VIEW_BACK to Vec3f(0f, 0f, -1f),
-            HollowKeys.VIEW_RIGHT to Vec3f(-1f, 0f, 0f),
-            HollowKeys.VIEW_LEFT to Vec3f(1f, 0f, 0f),
+            HollowKeys.VIEW_FRONT to Vec3f(0f, 0f, -1f),
+            HollowKeys.VIEW_BACK to Vec3f(0f, 0f, 1f),
+            HollowKeys.VIEW_RIGHT to Vec3f(1f, 0f, 0f),
+            HollowKeys.VIEW_LEFT to Vec3f(-1f, 0f, 0f),
             HollowKeys.VIEW_TOP to Vec3f(0f, 1f, 0f),
             HollowKeys.VIEW_BOTTOM to Vec3f(0f, -1f, 0f),
         )
@@ -145,7 +141,7 @@ class OrbitCameraTurn(val camera: OrbitCamera) {
 
 private class AxisEnd(
     val axis: Vec3f,
-    val color: UiColor,
+    val color: Color,
     val label: String?,
     val x: Float,
     val y: Float,
@@ -165,7 +161,6 @@ fun ViewAxes(turn: OrbitCameraTurn, modifier: Modifier = Modifier) {
     val ends = axisEnds(camera)
     Box(
         id = "view-axes",
-        mode = UiBoxMode.STACK,
         modifier = modifier.size(Size.px, Size.px).input(hoverable = true, clickable = true).cursor(UiCursorShape.HAND)
             .tooltipOnHover(viewHint).onHover { event -> hovered = endAt(ends, event.localX, event.localY)?.axis }
             .onExit { hovered = null }.onClick { event ->
@@ -184,7 +179,7 @@ fun ViewAxes(turn: OrbitCameraTurn, modifier: Modifier = Modifier) {
                         drawRect(rect, UiPaint.Color(color), radius = radius)
                     } else {
                         val ring = UiBorder(UiInsets.all(RingWidth.px), color, radius)
-                        drawRect(rect, UiPaint.Color(color.darkened()), radius = radius, border = ring)
+                        drawRect(rect, UiPaint.Color(color.mulRgb(0.35f)), radius = radius, border = ring)
                     }
                 }
             },
@@ -192,7 +187,6 @@ fun ViewAxes(turn: OrbitCameraTurn, modifier: Modifier = Modifier) {
         ends.forEach { end ->
             val label = end.label ?: return@forEach
             Box(
-                mode = UiBoxMode.STACK,
                 modifier = Modifier.position((end.x - LabelHalf).px, (end.y - LabelHalf).px)
                     .size((LabelHalf * 2f).px, (LabelHalf * 2f).px).inputTransparent(),
             ) {
@@ -209,7 +203,7 @@ private val viewHint: String
 
 private fun axisEnds(camera: OrbitCamera): List<AxisEnd> = Axes.flatMap { (axis, color, label) ->
     listOf(1f, -1f).map { sign ->
-        val world = Vec3f(axis.x * sign, axis.y * sign, axis.z * sign).rotateBy(camera.axesFrame)
+        val world = Vec3f(axis.x * sign, axis.y * sign, axis.z * sign)
         val view = camera.toView(world)
         AxisEnd(
             axis = world,
@@ -241,9 +235,6 @@ private fun dashedLine(x: Float, y: Float) = GenericShape {
     }
 }
 
-/** The color of a hollow end's middle: the axis color sunk most of the way toward the backdrop. */
-private fun UiColor.darkened() = UiColor(red * 0.35f, green * 0.35f, blue * 0.35f, alpha)
-
 /** The end under ([x], [y]), the one nearest the viewer where two overlap. */
 private fun endAt(ends: List<AxisEnd>, x: Float, y: Float): AxisEnd? =
     ends.filter { hypot(it.x - x, it.y - y) <= PickRadius }.maxByOrNull { it.depth }
@@ -265,4 +256,4 @@ private const val Dash = 3f
 private const val Gap = 2f
 private const val PickRadius = 8f
 private const val LabelHalf = 6.5f
-private val Backdrop = UiColor(0f, 0f, 0f, 0.18f)
+private val Backdrop = Color(0f, 0f, 0f, 0.18f)

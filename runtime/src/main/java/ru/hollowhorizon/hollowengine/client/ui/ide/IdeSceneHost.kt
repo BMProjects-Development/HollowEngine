@@ -34,6 +34,11 @@ class SceneTarget(
     val toolbar: (@Composable () -> Unit)? = null,
     /** Where edits made through this hierarchy go back, for keys and history window. */
     val history: UndoHistory? = null,
+    val onAssetDrop: ((target: String, file: HollowIdeFileDrag) -> Boolean)? = null,
+    val canDropAsset: (target: String, file: HollowIdeFileDrag) -> Boolean = { _, _ -> false },
+    val rowTail: (@Composable (UiTreeItem<Any?>) -> Unit)? = null,
+    val addMenu: (() -> List<UiDropdownItem>)? = null,
+    val readOnly: Boolean = false,
 )
 
 /**
@@ -104,6 +109,27 @@ internal fun SceneHeaderActions() {
         else -> return
     }
     PanelActions {
+        published?.addMenu?.let { provideAddMenu ->
+            var addOpen by remember(sceneId) { mutableStateOf(false) }
+            var addAnchor by remember { mutableStateOf(UiRect.Zero) }
+            Box(modifier = Modifier.onPlaced { addAnchor = it }) {
+                PanelActionButton(
+                    id = "scene-add-button",
+                    icon = PartIcons.ADD,
+                    tooltip = "hollowengine.gui.ide.objects.add_to_scene".lang,
+                    active = addOpen,
+                ) { addOpen = !addOpen }
+            }
+            if (addOpen) {
+                ContextMenu(
+                    id = "scene-add-menu",
+                    anchorBounds = addAnchor,
+                    items = provideAddMenu(),
+                    search = "hollowengine.gui.ide.objects.search_add".lang,
+                    onExpandedChange = { if (!it) addOpen = false },
+                )
+            }
+        }
         toolbar?.invoke()
         if (searchable) {
             val filter = SceneFilters.of(sceneId)
@@ -119,6 +145,24 @@ internal fun SceneHeaderActions() {
     }
 }
 
+/** Search expands matching paths independently of the hierarchy's regular expansion state. */
+internal fun List<UiTreeItem<Any?>>.collapseSearchBranches(collapsed: Set<String>): List<UiTreeItem<Any?>> {
+    if (collapsed.isEmpty()) return this
+    return buildList {
+        var hiddenBelow = Int.MAX_VALUE
+        for (row in this@collapseSearchBranches) {
+            if (row.depth > hiddenBelow) continue
+            if (row.hasChildren && row.id in collapsed) {
+                hiddenBelow = row.depth
+                add(row.copy(expanded = false))
+            } else {
+                hiddenBelow = Int.MAX_VALUE
+                add(row)
+            }
+        }
+    }
+}
+
 /** An item of a scene tree being dragged: which hierarchy it came from, so another cannot take it. */
 private data class SceneDrag(val scene: String, val item: String)
 
@@ -129,8 +173,16 @@ private data class SceneDrag(val scene: String, val item: String)
  */
 @Composable
 internal fun SceneDock(onFilterOpened: (String) -> Unit) {
-    val target = IdeScenes.current ?: WorldObjectScene.target()
+    val context = LocalHollowIdeContext.current
+    val target = IdeScenes.current ?: WorldObjectScene.target(context)
+    SceneTreePanel(target, onFilterOpened)
+}
+
+@Composable
+internal fun SceneTreePanel(target: SceneTarget?, onFilterOpened: (String) -> Unit = {}, surface: String = "scene-dock") {
     var menu by remember { mutableStateOf<SceneMenu?>(null) }
+    var lastClickId by remember(target?.id) { mutableStateOf("") }
+    var lastClickAt by remember(target?.id) { mutableStateOf(0L) }
 
     Column(tags = listOf("ide-panel", "scene-panel"), modifier = Modifier.size(100.percent, 100.percent)) {
         if (target == null) {
@@ -146,16 +198,23 @@ internal fun SceneDock(onFilterOpened: (String) -> Unit) {
         val search = target.search
         val filter = SceneFilters.of(target.id)
         val query = filter.query.trim()
-        val items = if (search != null && query.isNotEmpty()) search(query) else target.items
+        val matches = if (query.isNotEmpty()) search?.invoke(query) else null
+        val collapsed = remember(target.id, query) { mutableStateMapOf<String, Unit>() }
+        val items = matches?.collapseSearchBranches(collapsed.keys) ?: target.items
+        fun toggle(id: String) {
+            if (matches == null) target.onToggle(id)
+            else if (collapsed.remove(id) == null) collapsed[id] = Unit
+        }
         val empty = target.items.isEmpty()
 
-        Box(mode = UiBoxMode.STACK, modifier = Modifier.size(100.percent, 0.px).grow(1f)) {
+        Box(modifier = Modifier.size(100.percent, 0.px).grow(1f)) {
             UiTreeView(
                 items = items,
+                rowIdPrefix = "$surface-row",
                 filterState = filter.takeIf { search != null },
                 filterPlaceholder = "hollowengine.message.filter".lang,
                 onFilterOpened = onFilterOpened,
-                onToggle = { item -> target.onToggle(item.id) },
+                onToggle = { item -> toggle(item.id) },
                 onSelect = { item, event ->
                     if (event.button == GLFW.GLFW_MOUSE_BUTTON_RIGHT) {
                         if (!item.selected) target.onSelect(item.id)
@@ -163,7 +222,19 @@ internal fun SceneDock(onFilterOpened: (String) -> Unit) {
                         return@UiTreeView
                     }
                     menu = null
-                    target.onSelect(item.id.takeUnless { item.selected && event.isCtrlDown() })
+                    val ctrl = event.isCtrlDown()
+                    target.onSelect(item.id.takeUnless { item.selected && ctrl })
+                    if (event.button == GLFW.GLFW_MOUSE_BUTTON_LEFT && !ctrl && item.hasChildren) {
+                        val now = System.currentTimeMillis()
+                        if (lastClickId == item.id && now - lastClickAt <= SceneDoubleClickMillis) {
+                            lastClickId = ""
+                            lastClickAt = 0L
+                            toggle(item.id)
+                        } else {
+                            lastClickId = item.id
+                            lastClickAt = now
+                        }
+                    }
                 },
                 onBackgroundClick = {
                     menu = null
@@ -171,19 +242,25 @@ internal fun SceneDock(onFilterOpened: (String) -> Unit) {
                 },
                 onBackgroundContextMenu = { event -> openMenu(null, event) },
                 onIconClick = target.onIconClick?.let { click -> { item -> click(item.id) } },
-                fillRowWidth = true,
+                rowTail = target.rowTail,
+                fillRowWidth = false,
                 dragItem = if (move == null) null else { item ->
                     UiDragItem(payload = SceneDrag(target.id, item.id), icon = item.icon, label = item.label)
                 },
-                onDrop = if (move == null) null else { item, dragged ->
-                    val drag = dragged.payload as? SceneDrag
-                    drag != null && move(drag.item, item.id)
+                onDrop = if (move == null && target.onAssetDrop == null) null else { item, dragged ->
+                    when (val payload = dragged.payload) {
+                        is SceneDrag -> move?.invoke(payload.item, item.id) == true
+                        is HollowIdeFileDrag -> target.onAssetDrop?.invoke(item.id, payload) == true
+                        else -> false
+                    }
                 },
                 canDrop = { item, dragged ->
-                    val drag = dragged.payload as? SceneDrag
-                    drag != null && drag.scene == target.id && drag.item != item.id && target.canMove(
-                        drag.item, item.id
-                    )
+                    when (val payload = dragged.payload) {
+                        is SceneDrag -> move != null && payload.scene == target.id &&
+                                payload.item != item.id && target.canMove(payload.item, item.id)
+                        is HollowIdeFileDrag -> target.onAssetDrop != null && target.canDropAsset(item.id, payload)
+                        else -> false
+                    }
                 },
                 modifier = Modifier.size(100.percent, 100.percent).onKeyInput { input ->
                     if (input.key == GLFW.GLFW_KEY_ESCAPE && target.items.any { it.selected }) {
@@ -200,16 +277,20 @@ internal fun SceneDock(onFilterOpened: (String) -> Unit) {
         if (!empty) target.hint?.let { Text(it, tags = listOf("scene-hint")) }
 
         menu?.let { open ->
+            val searchableMenu = open.items.size >= 5 || open.items.any { !it.children.isNullOrEmpty() }
             ContextMenu(
-                id = "scene-context-menu",
+                id = "$surface-context-menu",
                 anchorBounds = UiRect(open.x, open.y, 0f, 0f),
                 alignment = UiPopupAlignment.Cursor,
                 items = open.items,
+                search = if (searchableMenu) "hollowengine.gui.ide.objects.search_actions".lang else null,
                 onExpandedChange = { if (!it) menu = null },
             )
         }
     }
 }
+
+private const val SceneDoubleClickMillis = 350L
 
 private class SceneMenu(val x: Float, val y: Float, val items: List<UiDropdownItem>)
 

@@ -9,6 +9,7 @@ import net.minecraft.world.item.ItemStack
 import net.minecraft.world.item.TooltipFlag
 import ru.hollowhorizon.hollowengine.client.ui.*
 import ru.hollowhorizon.hollowengine.client.ui.text.*
+import ru.hollowhorizon.hollowengine.common.utils.Color
 import java.util.*
 
 /**
@@ -54,8 +55,8 @@ private fun Component.segments(): List<Pair<Style, String>> {
 }
 
 private fun Style.toModifier(): Modifier? {
-    val effects = buildList {
-        color?.let { add(TextColor(UiColor.fromArgb(OpaqueAlpha or it.value))) }
+    val effects = buildList<UiTextEffect> {
+        color?.let { add(TextColor(Color.fromArgb(OpaqueAlpha or it.value))) }
         if (isBold) add(Bold())
         if (isItalic) add(Italic())
         if (isUnderlined) add(Underline())

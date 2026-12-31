@@ -1,0 +1,52 @@
+---
+title: Jumping to a stage
+order: 3
+---
+
+# Jumping to a stage
+
+A normal stage call, a checkpoint rewind, and an author-directed `jump` are different operations. A jump does not run unknown intermediate Kotlin functions in accelerated mode. The author describes the required preconditions, which actions to finish through their fast-forward blocks, and how to prepare the destination stage.
+
+```kotlin
+var trust by saved(0)
+
+@PrepareStage("arrival")
+fun prepareArrival(plan: StoryJumpScope) {
+    plan.requireBefore("village-open") { trust >= 2 }
+    // Select @Action functions that explicitly declare fastForward here.
+    // plan.fastForward { openGate() }
+    plan.prepare { trust = 3 }
+    plan.requireAfter("trust") { trust == 3 }
+}
+
+@State
+suspend fun arrival() {
+    println("Arrival")
+}
+```
+
+`@PrepareStage` names a destination `@State`, using its explicit name if it has one. Declare one ordinary function accepting `StoryJumpScope` and returning `Unit`. The destination takes no arguments. The preparation function declares the plan; a normal call of that stage does not execute it.
+
+`StoryHandle.jumpTargets` lists the available targets of a root run. `handle.jump(target).await()` returns a `StoryJumpResult` with `succeeded` and `failure`. This is a command controlling the run from outside rather than a nested invocation within the interrupted story.
+
+After halting the source run, the engine checks the preconditions, removes its temporary effects, applies the selected fast-forward actions, prepares the destination, and checks its required facts. An absent fast-forward block of a selected action, a thrown error, or a failed fact prevents target entry. For custom actions, use requireAfter to check the actual outcome: a normal Kotlin return alone does not establish a world change. A partially applied transition remains journaled and pauses the run. The next normal world save records that guard; it is not a transaction against a server crash before the save. Rewind explicitly to recover it or stop the run; another jump without recovery could repeat effects.
+
+Ordinary rewind restores only the things described in the journal and checkpoint labels. Arbitrary Kotlin mutations, other mods, and actions without undo are not guaranteed reversible. `handle.rewindWarnings(...)` lists known unavailable or irreversible records, not all outside changes.
+
+## Shared saved variables
+
+Declare `var trust by saved(0)` at script level. Each story run has its own value, shared by its branches, and preparation plans read and write it in the current run. A normal world save includes these values. Named whole-tree rewind restores them from its checkpoint; a branch-only rewind leaves them shared and unchanged.
+
+## Recovering an interrupted action
+
+An effect may already be present in the world when its journal record is still incomplete. Before `perform`, declare an optional `reconcile { ... }` check that reads the actual world without mutating it. Return `ActionRecovery.Completed(result)` if the intended specific effect is already present, or `ActionRecovery.Repeat` to finish performing it under the same record. Without the check, the existing repeat behavior remains. This is not a transaction over arbitrary world modifications.
+
+## Arena snapshot
+
+```kotlin
+checkpoint("arena") {
+    arena(context.player.serverLevel(), blockPos(0, 64, 0), blockPos(15, 79, 15))
+}
+```
+
+This author-controlled label uses a `StructureTemplate` to snapshot blocks and block entities between the two inclusive corners. The limit is 262,144 blocks and 256 blocks per side. The region must be within the dimension's build height and fully loaded along with immediately adjacent chunks both when capturing and restoring. The journal warns if restoration is unavailable. Use it for a reserved arena: entities, item drops, pending ticks, unrelated state, and conflicts with other players' edits are not part of this snapshot.

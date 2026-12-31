@@ -1,11 +1,11 @@
 package ru.hollowhorizon.hollowengine.common.entities.objects
 
 import net.minecraft.nbt.CompoundTag
-import net.minecraft.nbt.ListTag
 import net.minecraft.nbt.Tag
-import net.minecraft.network.syncher.EntityDataAccessor
 import net.minecraft.network.syncher.EntityDataSerializers
+import net.minecraft.network.syncher.EntityDataAccessor
 import net.minecraft.network.syncher.SynchedEntityData
+import net.minecraft.server.level.ServerLevel
 import net.minecraft.util.Mth
 import net.minecraft.world.entity.Entity
 import net.minecraft.world.entity.EntityType
@@ -16,185 +16,173 @@ import net.minecraft.world.level.entity.EntityInLevelCallback
 import net.minecraft.world.phys.Vec3
 import org.joml.Quaternionf
 import org.joml.Vector3d
-import org.joml.Vector3f
+import ru.hollowhorizon.hollowengine.common.attachments.api.AttachmentRegistry
 import ru.hollowhorizon.hollowengine.common.attachments.components.bodyComponent
 import ru.hollowhorizon.hollowengine.common.colliders.EntityColliders
+import ru.hollowhorizon.hollowengine.common.entities.objects.registry.worldObjectsOrNull
+import ru.hollowhorizon.hollowengine.common.network.sendTrackingEntity
 import ru.hollowhorizon.hollowengine.common.registry.ModEntities
+import ru.hollowhorizon.hollowengine.common.scene.SceneConstraintSolver
+import ru.hollowhorizon.hollowengine.common.scene.freePlacement
+import ru.hollowhorizon.hollowengine.common.scene.TickSceneMovement
+import ru.hollowhorizon.hollowengine.common.scene.hasStagedMotion
+import ru.hollowhorizon.hollowengine.common.scene.keepPlacement
+import ru.hollowhorizon.hollowengine.common.scene.SceneObject
+import ru.hollowhorizon.hollowengine.common.scene.extractPlacementRotation
+import ru.hollowhorizon.hollowengine.common.utils.math.*
 import java.util.Optional
 import java.util.UUID
-import kotlin.collections.ArrayDeque
-import kotlin.collections.LinkedHashSet
-import kotlin.collections.List
-import kotlin.collections.filter
-import kotlin.collections.isNotEmpty
-import kotlin.collections.listOf
-import kotlin.collections.toList
 
 /**
  * A thing placed in the world: a decoration, a lamp, a lever. It has no health, AI, gravity or physics and
- * never despawns; what it looks like and does comes from its components and node scripts.
+ * never despawns. Its local transforms, hierarchy, and behaviors live on its [SceneObject] tree.
  */
 class WorldObjectEntity(type: EntityType<WorldObjectEntity>, level: Level) : Entity(type, level) {
     constructor(level: Level) : this(ModEntities.OBJECT, level)
 
-    /** The local pose as it is drawn: on the client it eases toward what the server sent. */
-    private var shown = ObjectPose()
-    private var shownBefore = ObjectPose()
-    private var shownSteps = 0
-
-    /** Where a root is moving to on the client, after a position update from the server. */
+    /** Where the entity is moving to on the client, after a position update from the server. */
     private var positionTarget: Vector3d? = null
     private var positionSteps = 0
 
-    /** Set while a change must show at once rather than ease in, like one the editor predicts. */
-    private var snapping = false
+    private val savedPlacement get() = if (hasStagedMotion) null else AttachmentRegistry.attachmentsOrNull(this)?.sceneOrNull?.freePlacement
+    internal val placementPosition: Vec3
+        get() = savedPlacement?.position?.let { Vec3(it.x, it.y, it.z) } ?: position()
+
+    internal val constrainedPlacement: Boolean
+        get() {
+            val scene = AttachmentRegistry.attachmentsOrNull(this)?.sceneOrNull ?: return false
+            return SceneConstraintSolver.hasEffectiveConstraint(scene) ||
+                    sceneObjectOrNull?.let(SceneConstraintSolver::hasEffectiveConstraint) == true
+        }
+
+    internal fun placementChanged() {
+        updateFollowLink(null)
+        server?.worldObjectsOrNull?.onUpdated(this)
+        WorldObjectFavorites.refresh(this)
+    }
 
     /**
-     * Until this tick the client shows the pose its own editor set and lets the server's answers to it go by:
+     * Until this tick the client shows the position its own editor set and lets the server's answers to it go by:
      * they are older than what is shown, and easing toward them would pull the object back mid-drag.
      */
     private var predictedUntil = -1
 
-    /** The tick the parent last changed in: the new local pose that comes with it shows at once, not eased from the old one. */
-    private var parentChangedTick = -1
+    /** Only an unobstructed full-weight constraint can replace network interpolation on screen. */
+    internal val acceptedLink: UUID?
+        get() = if (tickCount < predictedUntil) null else entityData.get(ACCEPTED_LINK).orElse(null)
+
+    /** Resume network motion at the accepted position, without replaying the last few ticks of the hand. */
+    internal fun updateFollowLink(link: UUID?) {
+        val previous = entityData.get(ACCEPTED_LINK).orElse(null)
+        if (previous == link) return
+        entityData.set(ACCEPTED_LINK, Optional.ofNullable(link))
+        if (previous != null && !isRemoved) syncPosition()
+    }
+
+    private fun syncPosition() = WorldObjectSnapPositionPacket(id, x, y, z).sendTrackingEntity(this)
+
+    private var previousRotation = QuatF.IDENTITY
+    internal var placementRotation: QuatF
+        get() = entityData.get(ROTATION).let { QuatF(it.x, it.y, it.z, it.w) }
+        set(value) {
+            entityData.set(ROTATION, Quaternionf(value.x, value.y, value.z, value.w))
+        }
+
+    internal fun rotationAt(partialTick: Float): QuatF {
+        val rotation = placementRotation
+        return if (firstTick || partialTick >= 1f || tickCount < predictedUntil) rotation
+            else previousRotation.mix(rotation, partialTick)
+    }
 
     private var shownName: String? = null
+
+    val sceneObjectOrNull: SceneObject?
+        get() = AttachmentRegistry.attachmentsOrNull(this)?.sceneObjectOrNull
+
+    val sceneObject: SceneObject
+        get() = AttachmentRegistry.attachments(this).sceneObject
 
     init {
         noPhysics = true
     }
 
-    val parentId: UUID? get() = entityData.get(PARENT).orElse(null)
-
-    /** The parent, when it is loaded on this side. */
-    val parent: WorldObjectEntity?
-        get() = parentId?.let { WorldObjects.find(level(), it) }
-
-    /** The pose relative to the parent, or to the world without one. */
-    val localPose: ObjectPose
-        get() = ObjectPose(
-            position = if (parentId == null) Vector3d(x, y, z) else Vector3d(entityData.get(OFFSET)),
-            rotation = Quaternionf(entityData.get(ROTATION)),
-            scale = Vector3f(entityData.get(SCALE)),
-        )
-
-    /** The pose in the world, [partialTick] of the way into the current tick. */
-    fun pose(partialTick: Float): ObjectPose = pose(partialTick, 0)
-
-    private fun pose(partialTick: Float, depth: Int): ObjectPose {
-        val local = if (partialTick >= 1f) shown else shown.interpolated(shownBefore, partialTick)
-        if (parentId == null) return ObjectPose(positionAt(partialTick), local.rotation, local.scale)
-        val parent = parent?.takeIf { depth < MAX_DEPTH } ?: return ObjectPose(
-            positionAt(partialTick),
-            Quaternionf(entityData.get(WORLD_ROTATION)),
-            Vector3f(entityData.get(WORLD_SCALE)),
-        )
-        return parent.pose(partialTick, depth + 1).compose(local)
+    /** Convert a standalone placement once, leaving authored model transforms alone. */
+    internal fun restorePlacement(tag: CompoundTag, root: SceneObject?) {
+        if (tag.contains(ORIENTATION) || root == null || root.scene.children.singleOrNull() !== root) return
+        root.extractPlacementRotation()?.let { placementRotation = it }
     }
 
-    /** The entity's own position: a root's, or where a child was left while its parent is not loaded. */
-    private fun positionAt(partialTick: Float) = Vector3d(
+    internal fun placeExtracted(transform: TrsTransformF) {
+        placementRotation = transform.rotation
+        sceneObject.localTransform.setCompositionOf(transform.translation, QuatF.IDENTITY, transform.scale)
+    }
+
+    /** World-space position interpolated [partialTick] of the way into the current tick. */
+    fun positionAt(partialTick: Float): Vector3d = Vector3d(
         Mth.lerp(partialTick.toDouble(), xOld, x),
         Mth.lerp(partialTick.toDouble(), yOld, y),
         Mth.lerp(partialTick.toDouble(), zOld, z),
     )
 
-    /** Places this object so that it ends up at [world], keeping its parent. */
-    fun setWorldPose(world: ObjectPose, snap: Boolean = false) {
-        if (parentId == null) {
-            setLocalPose(world, snap)
-            return
+    /** Places this entity directly at ([x], [y], [z]) without client position interpolation. */
+    fun snapPosition(x: Double, y: Double, z: Double) {
+        if (!level().isClientSide) entityData.set(ACCEPTED_LINK, Optional.empty())
+        AttachmentRegistry.attachmentsOrNull(this)?.sceneOrNull?.let { scene ->
+            scene.keepPlacement()
+            (scene.context.movement as? TickSceneMovement)?.pending = null
         }
-        val parent = parent ?: return
-        setLocalPose(parent.pose(1f).relativize(world), snap)
+        setImmediatePosition(x, y, z)
+        if (level().isClientSide) predictedUntil = tickCount + PREDICTION_TICKS
+        else server?.worldObjectsOrNull?.onUpdated(this)
     }
 
-    /** Places this object relative to its parent, or in the world without one. */
-    fun setLocalPose(local: ObjectPose, snap: Boolean = false) {
-        snapping = snap
-        if (parentId == null) {
-            setPos(local.position.x, local.position.y, local.position.z)
-            positionSteps = 0
+    /** Skips interpolation without changing the placement or predicting an editor gesture. */
+    internal fun setImmediatePosition(x: Double, y: Double, z: Double) {
+        setPos(x, y, z)
+        positionSteps = 0
+        positionTarget = null
+        setOldPosAndRot()
+    }
+
+    /** Reset both interpolation histories at a discontinuity in server-authored motion. */
+    fun applyPlacementCut(x: Double, y: Double, z: Double, rotation: QuatF) {
+        check(level().isClientSide)
+        setImmediatePosition(x, y, z)
+        previousRotation = rotation
+        placementRotation = rotation
+        predictedUntil = -1
+    }
+
+    fun relocateAndSync(position: Vec3) {
+        if (level().isClientSide || !position.x.isFinite() || !position.y.isFinite() || !position.z.isFinite()) return
+        val serverLevel = level() as? ServerLevel
+        val registry = server?.worldObjectsOrNull
+        if (serverLevel != null && registry != null && registry[uuid] != null) {
+            val live = registry.teleport(uuid, serverLevel, position) ?: return
+            if (!registry.isLoaded(uuid)) return
+            live.syncPosition()
         } else {
-            entityData.set(OFFSET, Vector3f().set(local.position))
+            snapPosition(position.x, position.y, position.z)
+            if (serverLevel != null) syncPosition()
         }
-        entityData.set(ROTATION, Quaternionf(local.rotation).normalize())
-        entityData.set(SCALE, Vector3f(local.scale))
-        snapping = false
-        if (snap) {
-            shownBefore = shown
-            setOldPosAndRot()
-            if (level().isClientSide) predictedUntil = tickCount + PREDICTION_TICKS
-        }
-        updateWorldCache()
-    }
-
-    /**
-     * Moves this object under [newParent], or out to the world, without moving it. False when that would
-     * put it under itself.
-     */
-    fun setParent(newParent: WorldObjectEntity?): Boolean {
-        if (newParent != null && (newParent === this || newParent.isDescendantOf(this))) return false
-        val world = pose(1f)
-        entityData.set(PARENT, Optional.ofNullable(newParent?.uuid))
-        setWorldPose(world, snap = true)
-        return true
-    }
-
-    /**
-     * Hangs this object under [newParent] keeping its local pose as it is: for a copy of a child, whose
-     * pose was taken relative to a parent standing exactly where [newParent] stands.
-     */
-    internal fun attachKeepingLocalPose(newParent: WorldObjectEntity) {
-        entityData.set(PARENT, Optional.of(newParent.uuid))
-    }
-
-    /** Whether [ancestor] is above this object, however far up. */
-    fun isDescendantOf(ancestor: WorldObjectEntity): Boolean {
-        var current = parent
-        var depth = 0
-        while (current != null && depth++ < MAX_DEPTH) {
-            if (current === ancestor) return true
-            current = current.parent
-        }
-        return false
-    }
-
-    /** The loaded objects directly under this one. */
-    fun children(): List<WorldObjectEntity> = WorldObjects.all(level()).filter { it.parentId == uuid }
-
-    /**
-     * This object and every loaded one under it, parents before children. Parents are checked for loops only
-     * among loaded objects, so one may still close through an object that was not loaded; it is listed once.
-     */
-    fun subtree(): List<WorldObjectEntity> {
-        val seen = LinkedHashSet<WorldObjectEntity>()
-        val queue = ArrayDeque(listOf(this))
-        while (queue.isNotEmpty()) {
-            val next = queue.removeFirst()
-            if (seen.add(next)) queue.addAll(next.children())
-        }
-        return seen.toList()
     }
 
     override fun tick() {
-        shownBefore = shown
-        if (level().isClientSide) ease()
-        drift()
-        followParent()
-        if (parent != null) updateWorldCache()
+        previousRotation = placementRotation
+        if (level().isClientSide) easePosition()
+        if (hasStagedMotion) deltaMovement = Vec3.ZERO else drift()
         firstTick = false
     }
 
     /**
-     * What is left of a push: a root object whose body lets others move it slides along the ground with the
+     * What is left of a push: an object whose body lets others move it slides along the ground with the
      * world in the way, and slows to a stop. The server moves it; both sides let the speed die out, so the
      * animator, which reads it, stops walking when the object does.
      */
     private fun drift() {
         val motion = deltaMovement
         if (motion == Vec3.ZERO) return
-        if (motion.horizontalDistanceSqr() < MIN_DRIFT * MIN_DRIFT || parentId != null) {
+        if (motion.horizontalDistanceSqr() < MIN_DRIFT * MIN_DRIFT) {
             deltaMovement = Vec3.ZERO
             return
         }
@@ -206,93 +194,51 @@ class WorldObjectEntity(type: EntityType<WorldObjectEntity>, level: Level) : Ent
         deltaMovement = Vec3(motion.x * DRIFT_FRICTION, 0.0, motion.z * DRIFT_FRICTION)
     }
 
-    /** Moves the drawn pose a step toward the one the server sent, the way living entities ease. */
-    private fun ease() {
-        if (shownSteps > 0) {
-            shown = localData().interpolated(shown, 1f / shownSteps)
-            shownSteps--
-        }
+    /** Moves the drawn position a step toward the one the server sent, the way living entities ease. */
+    private fun easePosition() {
         val target = positionTarget
-        if (positionSteps > 0 && target != null && parentId == null) {
+        if (positionSteps > 0 && target != null) {
             val weight = 1.0 / positionSteps
             setPos(x + (target.x - x) * weight, y + (target.y - y) * weight, z + (target.z - z) * weight)
             positionSteps--
         }
     }
 
-    private fun followParent() {
-        val parent = parent ?: return
-        val world = parent.pose(1f).compose(shown)
-        if (world.position.distanceSquared(x, y, z) > MOVE_EPSILON) {
-            setPos(world.position.x, world.position.y, world.position.z)
-        }
-    }
-
-    /** Keeps the world rotation and scale, which a child shows while its parent is not loaded. */
-    private fun updateWorldCache() {
-        if (level().isClientSide || parentId != null && parent == null) return
-        val world = pose(1f)
-        entityData.set(WORLD_ROTATION, world.rotation)
-        entityData.set(WORLD_SCALE, world.scale)
-    }
-
-    /** The local pose as the synced data has it, offset included. */
-    private fun localData() = ObjectPose(
-        position = Vector3d(entityData.get(OFFSET)),
-        rotation = Quaternionf(entityData.get(ROTATION)),
-        scale = Vector3f(entityData.get(SCALE)),
-    )
-
     override fun lerpTo(x: Double, y: Double, z: Double, yRot: Float, xRot: Float, steps: Int) {
-        if (parentId != null || tickCount < predictedUntil) return
+        if (tickCount < predictedUntil) return
         positionTarget = Vector3d(x, y, z)
         positionSteps = steps
     }
 
     override fun onSyncedDataUpdated(accessor: EntityDataAccessor<*>) {
         super.onSyncedDataUpdated(accessor)
-        when (accessor) {
-            OFFSET, ROTATION, SCALE -> when {
-                !level().isClientSide || snapping || firstTick || tickCount == parentChangedTick -> {
-                    shown = localData()
-                    shownBefore = shown
-                }
-
-                tickCount < predictedUntil -> Unit
-                else -> shownSteps = LERP_STEPS
-            }
-
-            PARENT -> {
-                parentChangedTick = tickCount
-                shown = localData()
-                shownBefore = shown
-                WorldObjects.changed(level())
-            }
-        }
         val name = customName?.string
         if (name != shownName) {
             shownName = name
             WorldObjects.changed(level())
+            if (!level().isClientSide) server?.worldObjectsOrNull?.onUpdated(this)
         }
     }
 
     /** The components changed, and with them what the scene window shows for this object. */
     fun onComponentsChanged() {
+        AttachmentRegistry.attachmentsOrNull(this)?.pruneInvalidRuntime()
         WorldObjects.changed(level())
     }
 
     override fun setLevelCallback(callback: EntityInLevelCallback) {
         super.setLevelCallback(callback)
-        if (callback === EntityInLevelCallback.NULL) WorldObjects.remove(this) else WorldObjects.add(this)
+        if (callback === EntityInLevelCallback.NULL) {
+            WorldObjects.remove(this)
+        } else {
+            AttachmentRegistry.attachmentsOrNull(this)
+            WorldObjects.add(this)
+        }
     }
 
     override fun defineSynchedData(builder: SynchedEntityData.Builder) {
-        builder.define(PARENT, Optional.empty())
-        builder.define(OFFSET, Vector3f())
         builder.define(ROTATION, Quaternionf())
-        builder.define(SCALE, Vector3f(1f))
-        builder.define(WORLD_ROTATION, Quaternionf())
-        builder.define(WORLD_SCALE, Vector3f(1f))
+        builder.define(ACCEPTED_LINK, Optional.empty())
     }
 
     /** Met by its colliders, or by its box when the body gives it a size; otherwise the crosshair passes through. */
@@ -310,76 +256,42 @@ class WorldObjectEntity(type: EntityType<WorldObjectEntity>, level: Level) : Ent
     override fun canChangeDimensions(from: Level, to: Level): Boolean = false
 
     override fun readAdditionalSaveData(tag: CompoundTag) {
-        val data = tag.getCompound(SAVE_KEY)
-        entityData.set(PARENT, Optional.ofNullable(if (data.hasUUID("Parent")) data.getUUID("Parent") else null))
-        data.readVector("Offset")?.let { entityData.set(OFFSET, it) }
-        data.readRotation("Rotation")?.let { entityData.set(ROTATION, it) }
-        data.readVector("Scale")?.let { entityData.set(SCALE, it) }
-        data.readRotation("WorldRotation")?.let { entityData.set(WORLD_ROTATION, it) }
-        data.readVector("WorldScale")?.let { entityData.set(WORLD_SCALE, it) }
-        shown = localData()
-        shownBefore = shown
+        val values = tag.getList(ORIENTATION, Tag.TAG_FLOAT.toInt())
+        if (values.size != 4) return
+        val q = QuatF(values.getFloat(0), values.getFloat(1), values.getFloat(2), values.getFloat(3))
+        if (q.sqrLength().isFinite() && q.sqrLength() > 1e-12f) placementRotation = q.normed()
     }
 
     override fun addAdditionalSaveData(tag: CompoundTag) {
-        val data = CompoundTag()
-        parentId?.let { data.putUUID("Parent", it) }
-        data.put("Offset", entityData.get(OFFSET).let { newFloatList(it.x, it.y, it.z) })
-        data.put("Rotation", entityData.get(ROTATION).let { newFloatList(it.x, it.y, it.z, it.w) })
-        data.put("Scale", entityData.get(SCALE).let { newFloatList(it.x, it.y, it.z) })
-        data.put("WorldRotation", entityData.get(WORLD_ROTATION).let { newFloatList(it.x, it.y, it.z, it.w) })
-        data.put("WorldScale", entityData.get(WORLD_SCALE).let { newFloatList(it.x, it.y, it.z) })
-        tag.put(SAVE_KEY, data)
-        if (!level().isClientSide) WorldObjectFavorites.refresh(this)
+        val saved = savedPlacement
+        val q = saved?.rotation ?: placementRotation
+        tag.put(ORIENTATION, newFloatList(q.x, q.y, q.z, q.w))
+        if (!level().isClientSide) {
+            saved?.position?.let { tag.put("Pos", newDoubleList(it.x, it.y, it.z)) }
+            WorldObjectFavorites.refresh(this)
+        }
     }
 
     override fun remove(reason: RemovalReason) {
         super.remove(reason)
+        closeScene()
         if (!level().isClientSide && reason.shouldDestroy()) WorldObjectFavorites.forget(this)
     }
 
-    private fun CompoundTag.readVector(key: String): Vector3f? {
-        val list = floats(key, 3) ?: return null
-        return Vector3f(list.getFloat(0), list.getFloat(1), list.getFloat(2))
+    internal fun closeScene() {
+        AttachmentRegistry.attachmentsOrNull(this)?.closeScene()
     }
-
-    private fun CompoundTag.readRotation(key: String): Quaternionf? {
-        val list = floats(key, 4) ?: return null
-        return Quaternionf(list.getFloat(0), list.getFloat(1), list.getFloat(2), list.getFloat(3)).normalize()
-    }
-
-    private fun CompoundTag.floats(key: String, size: Int): ListTag? =
-        getList(key, Tag.TAG_FLOAT.toInt()).takeIf { it.size == size }
 
     companion object {
-        private val PARENT: EntityDataAccessor<Optional<UUID>> =
-            SynchedEntityData.defineId(WorldObjectEntity::class.java, EntityDataSerializers.OPTIONAL_UUID)
-        private val OFFSET: EntityDataAccessor<Vector3f> =
-            SynchedEntityData.defineId(WorldObjectEntity::class.java, EntityDataSerializers.VECTOR3)
-        private val ROTATION: EntityDataAccessor<Quaternionf> =
-            SynchedEntityData.defineId(WorldObjectEntity::class.java, EntityDataSerializers.QUATERNION)
-        private val SCALE: EntityDataAccessor<Vector3f> =
-            SynchedEntityData.defineId(WorldObjectEntity::class.java, EntityDataSerializers.VECTOR3)
-        private val WORLD_ROTATION: EntityDataAccessor<Quaternionf> =
-            SynchedEntityData.defineId(WorldObjectEntity::class.java, EntityDataSerializers.QUATERNION)
-        private val WORLD_SCALE: EntityDataAccessor<Vector3f> =
-            SynchedEntityData.defineId(WorldObjectEntity::class.java, EntityDataSerializers.VECTOR3)
-
-        private const val SAVE_KEY = "HollowObject"
-
-        /** How deep a hierarchy is followed; deeper parents are treated as missing. */
-        private const val MAX_DEPTH = 64
-
-        /** Ticks a change from the server takes to ease in on the client. */
-        private const val LERP_STEPS = 3
+        private const val ORIENTATION = "SceneOrientation"
+        private val ROTATION = SynchedEntityData.defineId(WorldObjectEntity::class.java, EntityDataSerializers.QUATERNION)
+        private val ACCEPTED_LINK = SynchedEntityData.defineId(WorldObjectEntity::class.java, EntityDataSerializers.OPTIONAL_UUID)
 
         /** How long the client trusts its own editor over the server: a second covers the answer even on a slow connection. */
         private const val PREDICTION_TICKS = 20
 
         /** In blocks; far enough for a decoration to stay in view across its tracking range. */
         private const val RENDER_DISTANCE = 160.0
-
-        private const val MOVE_EPSILON = 1.0e-8
 
         /** Share of a push kept from one tick to the next, about what ground friction leaves a walking mob. */
         private const val DRIFT_FRICTION = 0.6

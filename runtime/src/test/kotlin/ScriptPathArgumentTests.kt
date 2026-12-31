@@ -1,20 +1,40 @@
 import com.mojang.brigadier.StringReader
 import com.mojang.brigadier.exceptions.CommandSyntaxException
+import org.junit.jupiter.api.io.TempDir
 import ru.hollowhorizon.hollowengine.common.commands.arguments.ScriptPathArgument
+import ru.hollowhorizon.hollowengine.common.scripting.source.ProjectScriptSource
 import ru.hollowhorizon.hollowengine.common.scripting.source.ScriptRegistry
+import java.io.File
+import kotlin.test.AfterTest
+import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 
 class ScriptPathArgumentTests {
     private val argument = ScriptPathArgument.scriptPath()
+    private var previousProject: ProjectScriptSource? = null
+
+    @BeforeTest
+    fun setup(@TempDir root: File) {
+        previousProject = ScriptRegistry.project
+        root.resolve("META-INF").mkdirs()
+        root.resolve("META-INF/plugin.properties").writeText("id=test-project\n")
+        root.resolve("scripts").mkdirs()
+        ScriptRegistry.reloadProject(ProjectScriptSource.load(root))
+    }
+
+    @AfterTest
+    fun teardown() {
+        ScriptRegistry.reloadProject(previousProject)
+    }
 
     @Test
     fun `a local path needs no quotes`() {
         val reader = StringReader("scripts/nodes/example.node.kts")
         val id = argument.parse(reader)
 
-        assertEquals(ScriptRegistry.sandboxNamespace, id.namespace)
+        assertEquals("test-project", id.namespace)
         assertEquals("nodes/example.node.kts", id.path)
         assertEquals(reader.totalLength, reader.cursor)
     }

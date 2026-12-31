@@ -8,8 +8,8 @@ import com.mojang.brigadier.suggestion.Suggestions
 import com.mojang.brigadier.tree.LiteralCommandNode
 import net.minecraft.client.Minecraft
 import net.minecraft.commands.Commands
-import ru.hollowhorizon.hollowengine.client.ui.UiColor
 import ru.hollowhorizon.hollowengine.client.ui.widgets.*
+import ru.hollowhorizon.hollowengine.common.utils.Color
 
 /**
  * Completions and parse errors for the console's command input, taken from the client's command tree
@@ -161,8 +161,8 @@ internal class ConsoleCommandAssist(private val onUpdated: () -> Unit) {
     private class HighlightSnapshot(val text: String, val items: List<UiTextHighlight>)
 
     private companion object {
-        val LiteralStyle = UiInlineStyle().withColor(UiColor.fromArgb(0xFF82D99B.toInt()))
-        val ArgumentStyle = UiInlineStyle().withColor(UiColor.fromArgb(0xFFDCBE8C.toInt()))
+        val LiteralStyle = UiInlineStyle().withColor(Color.fromArgb(0xFF82D99B.toInt()))
+        val ArgumentStyle = UiInlineStyle().withColor(Color.fromArgb(0xFFDCBE8C.toInt()))
 
         const val TriggerCharacters = " :@=[,/#~^"
 

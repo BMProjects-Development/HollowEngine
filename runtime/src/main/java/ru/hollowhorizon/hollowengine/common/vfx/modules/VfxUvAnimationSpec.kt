@@ -1,5 +1,6 @@
 package ru.hollowhorizon.hollowengine.common.vfx.modules
 
+import ru.hollowhorizon.hollowengine.api.SchemaType
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
@@ -8,8 +9,8 @@ import kotlinx.serialization.Serializable
  */
 @Serializable
 @SerialName("hollowengine:vfx/uv_animation")
+@SchemaType
 data class VfxUvAnimationSpec(
-    override val id: String = "uv_animation",
     override val enabled: Boolean = true,
     val columns: Int = 4,
     val rows: Int = 4,

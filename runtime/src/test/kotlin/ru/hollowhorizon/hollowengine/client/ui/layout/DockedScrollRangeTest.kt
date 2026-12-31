@@ -8,7 +8,7 @@ import ru.hollowhorizon.hollowengine.client.ui.style.UiModifierResolver
 class DockedScrollRangeTest {
     private fun box(
         vararg mods: Modifier,
-        policy: UiMeasurePolicy = UiMeasurePolicies.box(),
+        policy: UiMeasurePolicy = UiMeasurePolicies.Box,
         id: String? = null,
     ): BoxNode = BoxNode(id = id, measurePolicy = policy, modifiers = mods.toList())
 
@@ -18,7 +18,7 @@ class DockedScrollRangeTest {
         val scrollable =
             box(Modifier.size(100.percent, 100.percent).then(scrollModifier(horizontal = false)), id = "editor")
         scrollable.children.add(box(Modifier.size(100.percent, 600.px)))
-        val editorStack = box(Modifier.grow(1f), policy = UiMeasurePolicies.box(UiBoxMode.STACK))
+        val editorStack = box(Modifier.grow(1f), policy = UiMeasurePolicies.Box)
         editorStack.children.add(scrollable)
         val shell = if (shellHeight == null) col(id = "shell")
         else col(Modifier.size(UiLength.Fill, shellHeight), id = "shell")
@@ -28,7 +28,7 @@ class DockedScrollRangeTest {
         val tabBar = box(Modifier.size(100.percent, 20.px))
         val stackCol = col(Modifier.size(100.percent, 100.percent), id = "stack")
         stackCol.children.add(tabBar); stackCol.children.add(contentBox)
-        val dockRoot = box(Modifier.size(100.percent, 100.percent), policy = UiMeasurePolicies.box(UiBoxMode.STACK))
+        val dockRoot = box(Modifier.size(100.percent, 100.percent), policy = UiMeasurePolicies.Box)
         dockRoot.children.add(stackCol)
         val space = box(Modifier.size(100.percent, 100.percent).clip(), id = "space")
         space.children.add(dockRoot)
@@ -43,7 +43,7 @@ class DockedScrollRangeTest {
         )
         scrollable.children.add(box(Modifier.size(100.percent, 600.px))) // tall content
 
-        val editorStack = box(Modifier.grow(1f), policy = UiMeasurePolicies.box(UiBoxMode.STACK))
+        val editorStack = box(Modifier.grow(1f), policy = UiMeasurePolicies.Box)
         editorStack.children.add(scrollable)
 
         val shellMods = if (shellFills) arrayOf(Modifier.size(100.percent, 100.percent)) else arrayOf<Modifier>()
@@ -58,7 +58,7 @@ class DockedScrollRangeTest {
         stackCol.children.add(tabBar)
         stackCol.children.add(contentBox)
 
-        val dockRoot = box(Modifier.size(100.percent, 100.percent), policy = UiMeasurePolicies.box(UiBoxMode.STACK))
+        val dockRoot = box(Modifier.size(100.percent, 100.percent), policy = UiMeasurePolicies.Box)
         dockRoot.children.add(stackCol)
 
         val space = box(Modifier.size(100.percent, 100.percent).clip(), id = "space")
@@ -73,7 +73,7 @@ class DockedScrollRangeTest {
         val scrollable =
             box(Modifier.size(100.percent, 100.percent).then(scrollModifier(horizontal = false)), id = "editor")
         scrollable.children.add(box(Modifier.size(100.percent, 600.px)))
-        val editorStack = box(Modifier.grow(1f), policy = UiMeasurePolicies.box(UiBoxMode.STACK))
+        val editorStack = box(Modifier.grow(1f), policy = UiMeasurePolicies.Box)
         editorStack.children.add(scrollable)
         val shell = col(id = "shell").apply {
             tags.add("ide-editor-shell")
@@ -95,7 +95,7 @@ class DockedScrollRangeTest {
         val scrollable =
             box(Modifier.size(100.percent, 100.percent).then(scrollModifier(horizontal = false)), id = "editor")
         scrollable.children.add(box(Modifier.size(100.percent, 600.px)))
-        val editorStack = box(Modifier.grow(1f), policy = UiMeasurePolicies.box(UiBoxMode.STACK))
+        val editorStack = box(Modifier.grow(1f), policy = UiMeasurePolicies.Box)
         editorStack.children.add(scrollable)
         val shell = col(id = "shell").also { it.tags.add("ide-editor-shell") }
         shell.children.add(editorStack)

@@ -1,4 +1,5 @@
 import org.junit.jupiter.api.AfterAll
+import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeAll
 import org.junit.jupiter.api.TestInstance
 import ru.hollowhorizon.hollowengine.common.ScriptingEnvironmentImpl
@@ -41,6 +42,9 @@ class EditorStructureTest {
     @BeforeAll
     fun start() = fixture.start()
 
+    @AfterEach
+    fun resetEnvironment() = fixture.reset()
+
     @AfterAll
     fun close() = fixture.close()
 
@@ -77,6 +81,18 @@ class EditorStructureTest {
             assertTrue(folds.any { it.start == text.indexOf(start) }, "$start: $folds")
         }
         assertTrue(folds.all { it.end <= text.length && '\n' in text.substring(it.start, it.end) })
+    }
+
+    @Test
+    fun `PSI fold identities distinguish adjacent overloads and survive declaration offset changes`() {
+        val source = "fun call(i: Int) {\n println(i)\n}\nfun call(s: String) {\n println(s)\n}"
+        val before = analyzer.structure("Overloads.kt", source).folds
+        val after = analyzer.structure("Overloads.kt", "// header\n$source").folds
+        assertEquals(2, before.size)
+        assertEquals(2, before.map { assertNotNull(it.identity) }.distinct().size)
+        assertEquals(before.map { it.identity }, after.map { it.identity })
+        val swapped = source.substringAfter("}\n") + "\n" + source.substringBefore("}\n") + "}"
+        assertEquals(before.map { it.identity }.reversed(), analyzer.structure("Overloads.kt", swapped).folds.map { it.identity })
     }
 
     @Test

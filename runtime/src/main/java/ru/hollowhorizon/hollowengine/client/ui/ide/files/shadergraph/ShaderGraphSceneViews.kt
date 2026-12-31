@@ -46,8 +46,8 @@ internal fun ShaderGraphSceneView(
         key("card-${card.id}") {
             GraphGroupCard(
                 controller, card,
-                pinName = { it.name },
-                ownerName = { pin -> graph.node(pin.node)?.let { ShaderNodeTypes.of(it.type) }?.title() ?: pin.node },
+                pinName = { graph.node(it.node)?.pinLabel(it.name, it.output) ?: it.name },
+                ownerName = { pin -> graph.node(pin.node)?.title() ?: pin.node },
                 pinTags = { pin -> listOfNotNull(model.typeOf(pin)?.tag()) },
             )
         }

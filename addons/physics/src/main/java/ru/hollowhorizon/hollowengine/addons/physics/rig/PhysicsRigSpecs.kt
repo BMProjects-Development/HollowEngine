@@ -2,21 +2,19 @@ package ru.hollowhorizon.hollowengine.addons.physics.rig
 
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
-import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorBone
-import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorWidget
-import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorWidgets
-import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorDescription
-import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorHidden
-import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorName
-import ru.hollowhorizon.hollowengine.common.colliders.ColliderAttachmentSpec
-import ru.hollowhorizon.hollowengine.common.models.RigAttachmentSpec
-import ru.hollowhorizon.hollowengine.common.models.RigAttachmentType
+import ru.hollowhorizon.hollowengine.api.SchemaType
+import ru.hollowhorizon.hollowengine.api.Registerable
+import ru.hollowhorizon.hollowengine.api.Syncable
+import ru.hollowhorizon.hollowengine.common.attachments.editor.*
+import ru.hollowhorizon.hollowengine.common.colliders.Collider
+import ru.hollowhorizon.hollowengine.common.scene.*
 import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
 import kotlin.math.abs
 
 private const val LANG = "hollowengine.gui.rig_editor.physics"
 
 @Serializable
+@SchemaType
 data class RigVector(val x: Float = 0f, val y: Float = 0f, val z: Float = 0f) {
     fun toVec3f(): Vec3f = Vec3f(x, y, z)
 
@@ -31,6 +29,7 @@ data class RigVector(val x: Float = 0f, val y: Float = 0f, val z: Float = 0f) {
  * How a body gets on with the other bodies of the same rig.
  */
 @Serializable
+@SchemaType
 data class BodyCollision(
     @EditorName("$LANG.collision.with_rig")
     @EditorDescription("$LANG.collision.with_rig.hint")
@@ -51,52 +50,44 @@ data class BodyCollision(
 /**
  * Physics body on a bone.
  */
-@Serializable
-@SerialName(RigidBodyAttachmentSpec.TYPE_ID)
-data class RigidBodyAttachmentSpec(
-    @EditorHidden override val id: String = "body",
-
+@Registerable
+@Syncable
+@SerialName(RigidBody.TYPE_ID)
+@EditorCategory("hollowengine.gui.component_categories.physics")
+@EditorIcon("hollowengine:textures/gui/icons/box.svg")
+@RequiresExtension(SceneWorldSpace::class)
+class RigidBody(
     @EditorWidget(EditorWidgets.COLLIDERS)
     @EditorName("$LANG.body.colliders")
     @EditorDescription("$LANG.body.colliders.hint")
-    val colliders: List<String> = emptyList(),
+    var colliders: List<String> = emptyList(),
     @EditorName("$LANG.body.density")
     @EditorDescription("$LANG.body.density.hint")
-    val density: Float = 1050f,
+    var density: Float = 1050f,
     @EditorName("$LANG.body.linear_damping")
     @EditorDescription("$LANG.body.linear_damping.hint")
-    val linearDamping: Float = 0.05f,
+    var linearDamping: Float = 0.05f,
     @EditorName("$LANG.body.angular_damping")
     @EditorDescription("$LANG.body.angular_damping.hint")
-    val angularDamping: Float = 0.15f,
+    var angularDamping: Float = 0.15f,
     @EditorName("$LANG.body.gravity")
     @EditorDescription("$LANG.body.gravity.hint")
-    val gravityFactor: Float = 1f,
+    var gravityFactor: Float = 1f,
     @EditorName("$LANG.body.friction")
     @EditorDescription("$LANG.body.friction.hint")
-    val friction: Float = 0.6f,
+    var friction: Float = 0.6f,
     @EditorName("$LANG.body.restitution")
     @EditorDescription("$LANG.body.restitution.hint")
-    val restitution: Float = 0f,
+    var restitution: Float = 0f,
     @EditorName("$LANG.body.collision")
-    val collision: BodyCollision = BodyCollision(),
-) : RigAttachmentSpec() {
-    override fun withId(id: String) = copy(id = id)
-
+    var collision: BodyCollision = BodyCollision(),
+) : Component() {
     /** The colliders of [bone] this body is made of: those it names, or every one when it names none. */
-    fun partsOn(bone: List<RigAttachmentSpec>): List<ColliderAttachmentSpec> =
-        bone.filterIsInstance<ColliderAttachmentSpec>().filter { colliders.isEmpty() || it.id in colliders }
+    fun partsOn(bone: List<Any>): List<Collider> =
+        bone.filterIsInstance<Collider>().filter { colliders.isEmpty() || it.id in colliders }
 
     companion object {
         const val TYPE_ID = "hollowengine:physics/rigid_body"
-
-        val TYPE = RigAttachmentType(
-            id = TYPE_ID,
-            specClass = RigidBodyAttachmentSpec::class,
-            serializer = serializer(),
-            titleKey = "hollowengine.gui.rig_editor.kind_rigid_body",
-            createDefault = { id -> RigidBodyAttachmentSpec(id = id) },
-        )
     }
 }
 
@@ -104,6 +95,7 @@ data class RigidBodyAttachmentSpec(
  * How far a bone may turn around one of its own axes, in degrees.
  */
 @Serializable
+@SchemaType
 data class AxisLimit(
     @EditorName("$LANG.axis.min") @EditorDescription("$LANG.axis.min.hint") val min: Float = 0f,
 
@@ -127,6 +119,7 @@ data class AxisLimit(
  * How far a joint lets a bone turn, one axis at a time.
  */
 @Serializable
+@SchemaType
 data class JointLimits(
     @EditorName("$LANG.limits.x")
     @EditorDescription("$LANG.limits.x.hint")
@@ -156,32 +149,30 @@ data class JointLimits(
 /**
  * What holds a bone's body to another one. Physical skeleton, which is not always the model's.
  */
-@Serializable
-@SerialName(JointAttachmentSpec.TYPE_ID)
-data class JointAttachmentSpec(
-    @EditorHidden
-    override val id: String = "joint",
-    @EditorBone
-    @EditorName("$LANG.joint.parent")
-    @EditorDescription("$LANG.joint.parent.hint")
-    val parent: String = "",
+@Registerable
+@Syncable
+@RequiresComponent(RigidBody::class)
+@SerialName(Joint.TYPE_ID)
+@EditorCategory("hollowengine.gui.component_categories.physics")
+@EditorIcon("hollowengine:textures/gui/icons/link.svg")
+@RequiresExtension(SceneWorldSpace::class)
+class Joint(
+    parent: SceneObject? = null,
     @EditorName("$LANG.joint.limits")
-    val limits: JointLimits = JointLimits(),
+    var limits: JointLimits = JointLimits(),
     @EditorName("$LANG.joint.pivot")
     @EditorDescription("$LANG.joint.pivot.hint")
-    val pivot: RigVector = RigVector.ZERO,
-) : RigAttachmentSpec() {
-    override fun withId(id: String) = copy(id = id)
+    var pivot: RigVector = RigVector.ZERO,
+) : Component() {
+    @EditorName("$LANG.joint.parent")
+    @EditorDescription("$LANG.joint.parent.hint")
+    var parent: SceneObject? by nodeRef()
+
+    init {
+        this.parent = parent
+    }
 
     companion object {
         const val TYPE_ID = "hollowengine:physics/joint"
-
-        val TYPE = RigAttachmentType(
-            id = TYPE_ID,
-            specClass = JointAttachmentSpec::class,
-            serializer = serializer(),
-            titleKey = "hollowengine.gui.rig_editor.kind_joint",
-            createDefault = { id -> JointAttachmentSpec(id = id) },
-        )
     }
 }

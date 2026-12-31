@@ -6,6 +6,7 @@ import net.minecraft.world.level.Level
 import ru.hollowhorizon.hollowengine.client.editor.WorldInspector
 import ru.hollowhorizon.hollowengine.client.editor.WorldObjectEditing
 import ru.hollowhorizon.hollowengine.client.editor.WorldToScreenProjector
+import ru.hollowhorizon.hollowengine.client.ui.ide.files.scene.SceneNodeEyeButton
 import ru.hollowhorizon.hollowengine.client.ui.widgets.UiDropdown
 import ru.hollowhorizon.hollowengine.client.ui.widgets.UiDropdownItem
 import ru.hollowhorizon.hollowengine.client.ui.widgets.UiMenuParts
@@ -13,32 +14,97 @@ import ru.hollowhorizon.hollowengine.client.ui.widgets.UiKeyInput
 import ru.hollowhorizon.hollowengine.client.ui.widgets.UiTreeItem
 import ru.hollowhorizon.hollowengine.client.utils.lang
 import ru.hollowhorizon.hollowengine.common.attachments.api.AttachmentRegistry
-import ru.hollowhorizon.hollowengine.common.attachments.binding.modelOrNull
+import ru.hollowhorizon.hollowengine.common.attachments.api.sceneOrNull
+import ru.hollowhorizon.hollowengine.common.entities.objects.LookupWorldObjectPacket
 import ru.hollowhorizon.hollowengine.common.entities.objects.WorldObjectEntity
 import ru.hollowhorizon.hollowengine.common.entities.objects.WorldObjectFavorite
 import ru.hollowhorizon.hollowengine.common.entities.objects.WorldObjects
 import ru.hollowhorizon.hollowengine.common.events.ClientOnly
 import ru.hollowhorizon.hollowengine.common.events.SubscribeEvent
 import ru.hollowhorizon.hollowengine.common.events.tick.TickEvent
+import ru.hollowhorizon.hollowengine.common.scene.sceneModels
 import ru.hollowhorizon.hollowengine.common.utils.PlayerPermissions
-import ru.hollowhorizon.hollowengine.common.vfx.VfxBoneAttachmentSpec
 import java.util.*
 
 /** One loaded object as scene window lists it, read off entity on game thread. */
 private data class WorldObjectRow(
     val entityId: Int,
     val uuid: UUID,
-    val parent: UUID?,
     val label: String,
     val icon: String,
-    val parts: ObjectParts?,
+    val hasParts: Boolean,
     /** Whether the object itself falls within the chosen [WorldSceneScope]. */
     val inScope: Boolean,
+    val sceneRevision: Int,
 )
 
 /** How much of the level, that scene window lists. Search always looks through every loaded object. */
 internal enum class WorldSceneScope(val key: String) {
     NEARBY("scope.nearby"), IN_VIEW("scope.in_view"), LOADED("scope.loaded"),
+}
+
+internal sealed interface WorldObjectUuidLookupState {
+    data object Pending : WorldObjectUuidLookupState
+    data class Found(val name: String, val dimension: String) : WorldObjectUuidLookupState
+    data object NotFound : WorldObjectUuidLookupState
+}
+
+/**
+ * Pure generation-tracked cache for pasted-UUID lookups in the world scene search box:
+ * invalidates on query change/clear, ignores stale/late replies, and supports explicit retry on misses.
+ */
+internal class WorldObjectUuidLookupCache(
+    private val onStateChanged: () -> Unit = {},
+) {
+    var activeUuid: UUID? = null
+        private set
+    var requestId: Int = 0
+        private set
+    var state: WorldObjectUuidLookupState? = null
+        private set
+
+    fun query(directUuid: UUID?, sendRequest: (UUID, Int) -> Unit): WorldObjectUuidLookupState? {
+        if (directUuid == null) {
+            invalidate()
+            return null
+        }
+        if (activeUuid == directUuid && state != null) {
+            return state
+        }
+        val nextId = ++requestId
+        activeUuid = directUuid
+        state = WorldObjectUuidLookupState.Pending
+        sendRequest(directUuid, nextId)
+        return state
+    }
+
+    fun accept(uuid: UUID, replyRequestId: Int, found: Boolean, name: String, dimension: String): Boolean {
+        if (uuid != activeUuid || replyRequestId != requestId) return false
+        state = if (found) WorldObjectUuidLookupState.Found(name, dimension) else WorldObjectUuidLookupState.NotFound
+        onStateChanged()
+        return true
+    }
+
+    fun retry(uuid: UUID, sendRequest: (UUID, Int) -> Unit): Boolean {
+        if (activeUuid != uuid || state !is WorldObjectUuidLookupState.NotFound) return false
+        val nextId = ++requestId
+        state = WorldObjectUuidLookupState.Pending
+        onStateChanged()
+        sendRequest(uuid, nextId)
+        return true
+    }
+
+    fun clear() {
+        if (invalidate()) onStateChanged()
+    }
+
+    private fun invalidate(): Boolean {
+        if (activeUuid == null && state == null) return false
+        activeUuid = null
+        state = null
+        requestId++
+        return true
+    }
 }
 
 /**
@@ -51,8 +117,10 @@ internal object WorldObjectScene {
     private const val ROOT = "world"
     private const val FAVORITES = "favorites"
     private const val FAVORITE_ROW = "fav:"
+    private const val UNLOADED_ROW = "unloaded:"
+    private const val LOOKUP_PENDING_ROW = "lookup-pending:"
+    private const val LOOKUP_MISSING_ROW = "lookup-missing:"
     private const val LANG = WorldObjectEditing.LANG
-    private const val MAX_DEPTH = 64
 
     /** In blocks from the camera: what "nearby" means, and how far "in view" still looks. */
     private const val NEARBY_DISTANCE = 64.0
@@ -62,7 +130,6 @@ internal object WorldObjectScene {
     private const val SCOPE_REFRESH_TICKS = 10
 
     private const val MODEL_ICON = "hollowengine:textures/gui/icons/files/model.svg"
-    private const val EFFECT_ICON = "hollowengine:textures/gui/icons/files/effect.svg"
 
     /** Rebuilt on the game thread after a change, read by the scene window's composition. */
     private var rows by mutableStateOf<List<WorldObjectRow>>(emptyList())
@@ -78,6 +145,13 @@ internal object WorldObjectScene {
     /** The level favorites were last asked for, while the player may edit it. */
     private var favoritesAskedFor: Level? = null
 
+    private var uuidLookupRevision by mutableStateOf(0)
+    private val uuidLookup = WorldObjectUuidLookupCache { uuidLookupRevision++ }
+
+    internal fun acceptLookup(uuid: UUID, requestId: Int, found: Boolean, name: String, dimension: String) {
+        uuidLookup.accept(uuid, requestId, found, name, dimension)
+    }
+
     init {
         WorldObjects.onChanged { level -> if (level.isClientSide) dirty = true }
     }
@@ -89,6 +163,7 @@ internal object WorldObjectScene {
         val asking = level?.takeIf { permitted }
         if (asking !== favoritesAskedFor) {
             favoritesAskedFor = asking
+            uuidLookup.clear()
             if (asking != null) WorldObjectEditing.requestFavorites() else WorldObjectEditing.acceptFavorites(emptyList())
         }
 
@@ -103,21 +178,27 @@ internal object WorldObjectScene {
     }
 
     private fun rowOf(entity: WorldObjectEntity): WorldObjectRow {
-        val model = AttachmentRegistry.entitySnapshot(entity.level(), entity.uuid)?.modelOrNull()
-        val icon = when {
-            model == null -> WorldObjectEditing.EMPTY_ICON
-            !model.isEmpty -> MODEL_ICON
-            model.rig.allAttachments().any { it.second is VfxBoneAttachmentSpec } -> EFFECT_ICON
-            else -> WorldObjectEditing.EMPTY_ICON
-        }
-        val parts = if (entity.uuid.toString() in expanded) WorldObjectParts.of(entity) else null
-        if (parts?.loading == true) dirty = true
-        return WorldObjectRow(entity.id, entity.uuid, entity.parentId, entity.name.string, icon, parts, inScope(entity))
+        val root = entity.sceneObjectOrNull
+        val models = entity.sceneModels()
+        val model = models.firstOrNull { !it.isEmpty } ?: models.firstOrNull()
+        val components = root?.components.orEmpty()
+        val icon = if (model?.isEmpty == false) MODEL_ICON else
+            components.values.firstOrNull()?.let(::componentIcon)
+                ?: WorldObjectEditing.EMPTY_ICON
+        if (entity.uuid.toString() in expanded && root != null && WorldObjectParts.isModelLoading(root)) dirty = true
+        val hasParts = model != null || (root != null && WorldObjectParts.hasVisibleParts(root)) ||
+            entity.sceneOrNull?.let { scene ->
+                scene.children.any { it !== root } || WorldObjectParts.visibleComponents(scene).isNotEmpty()
+            } == true
+        return WorldObjectRow(
+            entity.id, entity.uuid, entity.name.string, icon, hasParts,
+            inScope(entity), AttachmentRegistry.attachmentsOrNull(entity)?.sceneRevision ?: 0,
+        )
     }
 
     private fun inScope(entity: WorldObjectEntity): Boolean {
         val camera = WorldToScreenProjector.cameraPosition
-        val position = entity.pose(1f).position
+        val position = entity.positionAt(1f)
         val distance = camera.distanceToSqr(position.x, position.y, position.z)
         return when (scope) {
             WorldSceneScope.LOADED -> true
@@ -137,7 +218,7 @@ internal object WorldObjectScene {
     val toolbar: @Composable () -> Unit = { ScopeToolbar() }
 
     /** The hierarchy for the scene window, or null for a player who may not edit the world. */
-    fun target(): SceneTarget? {
+    fun target(context: HollowIdeContext? = null): SceneTarget? {
         if (!isAvailable()) return null
         val all = rows
         val favorites = WorldObjectEditing.favorites
@@ -146,34 +227,79 @@ internal object WorldObjectScene {
 
         return SceneTarget(
             id = SCENE_ID,
-            items = tree(withAncestors(all.filter { it.inScope }, byId), favorites, byId, selected, expandAll = false),
+            items = tree(all.filter { it.inScope }, favorites, byId, selected, expandAll = false),
             onSelect = ::select,
             onToggle = ::toggle,
             hint = "$LANG.empty".lang.takeIf { all.isEmpty() },
-            menu = { id -> menu(id, byId) },
+            menu = { id -> menu(id, byId, context) },
             onKey = ::handleKey,
             onMove = ::move,
             canMove = { dragged, target -> canMove(dragged, target, byId) },
+            canDropAsset = { target, file ->
+                val owner = objectOf(target)?.sceneObjectOrNull ?: selectionOf(target)?.takeIf { it.isNode }?.let { row ->
+                    WorldSceneComponentEditor.entity(row)?.let { WorldSceneComponentEditor.owner(it, row.address) }
+                }
+                owner != null && SceneAssetDrop.accepts(file, owner)
+            },
+            onAssetDrop = { target, file ->
+                val selection = selectionOf(target)
+                val entity = objectOf(target) ?: selection?.let { objectOf(it.uuid.toString()) }
+                entity != null && WorldSceneComponentEditor.placeAsset(file, entity, selection?.address)
+            },
             search = { query ->
-                val matches = all.filter { it.label.contains(query, ignoreCase = true) }
-                val favoriteMatches = favorites.filter { it.name.contains(query, ignoreCase = true) }
-                tree(withAncestors(matches, byId), favoriteMatches, byId, selected, expandAll = true)
+                val matches = all.filter {
+                    it.label.contains(query, ignoreCase = true) ||
+                        it.uuid.toString().contains(query, ignoreCase = true)
+                }
+                val favoriteMatches = favorites.filter {
+                    it.name.contains(query, ignoreCase = true) ||
+                        it.uuid.toString().contains(query, ignoreCase = true)
+                }
+                val items = tree(matches, favoriteMatches, byId, selected, expandAll = true).toMutableList()
+                uuidLookupRevision
+                val directUuid = parseUuid(query.trim())
+                    ?.takeIf { it !in byId && favorites.none { favorite -> favorite.uuid == it } }
+                val state = uuidLookup.query(directUuid) { id, reqId ->
+                    LookupWorldObjectPacket(id, reqId).send()
+                }
+                if (directUuid != null && state != null) {
+                    items += when (state) {
+                        WorldObjectUuidLookupState.Pending -> UiTreeItem(
+                            id = LOOKUP_PENDING_ROW + directUuid,
+                            label = "$LANG.lookup_searching".lang(directUuid.toString()),
+                            depth = 1,
+                            payload = null,
+                            icon = WorldObjectEditing.WORLD_ICON,
+                        )
+
+                        is WorldObjectUuidLookupState.Found -> UiTreeItem(
+                            id = UNLOADED_ROW + directUuid,
+                            label = "$LANG.not_loaded".lang(state.name.ifBlank { directUuid.toString() }),
+                            depth = 1,
+                            payload = null,
+                            icon = WorldObjectEditing.WORLD_ICON,
+                        )
+
+                        WorldObjectUuidLookupState.NotFound -> UiTreeItem(
+                            id = LOOKUP_MISSING_ROW + directUuid,
+                            label = "$LANG.lookup_not_found".lang(directUuid.toString()),
+                            depth = 1,
+                            payload = null,
+                            icon = WorldObjectEditing.EMPTY_ICON,
+                        )
+                    }
+                }
+                items
             },
             toolbar = toolbar,
+            rowTail = { item ->
+                val selection = selectionOf(item.id)?.takeIf { it.isNode } ?: return@SceneTarget
+                val enabled = WorldSceneComponentEditor.isNodeEnabled(selection) ?: return@SceneTarget
+                SceneNodeEyeButton("world-scene-eye-${item.id}", enabled) {
+                    WorldSceneComponentEditor.toggleNodeEnabled(selection)
+                }
+            },
         )
-    }
-
-    /** [rows] together with every row above them, so a match never loses its place in the hierarchy. */
-    private fun withAncestors(rows: List<WorldObjectRow>, byId: Map<UUID, WorldObjectRow>): List<WorldObjectRow> {
-        val kept = HashSet<UUID>()
-        rows.forEach { row ->
-            var current: WorldObjectRow? = row
-            var depth = 0
-            while (current != null && depth++ < MAX_DEPTH && kept.add(current.uuid)) {
-                current = current.parent?.let(byId::get)
-            }
-        }
-        return byId.values.filter { it.uuid in kept }
     }
 
     private fun tree(
@@ -209,8 +335,6 @@ internal object WorldObjectScene {
             }
         }
 
-        val visible = shown.associateBy { it.uuid }
-        val children = shown.groupBy { row -> row.parent?.takeIf(visible::containsKey) }
         items += UiTreeItem(
             id = ROOT,
             label = "$LANG.world".lang,
@@ -221,26 +345,27 @@ internal object WorldObjectScene {
             expanded = open(ROOT),
         )
 
-        fun addChildren(parent: UUID?, depth: Int) {
-            if (depth > MAX_DEPTH) return
-            children[parent].orEmpty().forEach { row ->
+        if (open(ROOT)) {
+            shown.forEach { row ->
                 val id = row.uuid.toString()
                 items += UiTreeItem(
                     id = id,
                     label = row.label,
-                    depth = depth,
+                    depth = 1,
                     payload = row.entityId,
                     icon = row.icon,
-                    hasChildren = true,
+                    hasChildren = row.hasParts,
                     expanded = open(id),
                     selected = row.entityId == selected && WorldObjectParts.selected == null,
                 )
                 if (!open(id)) return@forEach
-                row.parts?.let { parts -> WorldObjectParts.appendRows(items, row.uuid, row.entityId, parts, depth + 1, ::open) }
-                addChildren(row.uuid, depth + 1)
+                val entity = objectOf(id) ?: return@forEach
+                val scene = entity.sceneOrNull ?: return@forEach
+                val model = entity.sceneObjectOrNull
+                val owner = if (model != null && scene.children.size == 1) model else scene
+                WorldObjectParts.appendRows(items, row.uuid, row.entityId, owner, 2, ::open)
             }
         }
-        if (open(ROOT)) addChildren(null, 1)
         return items
     }
 
@@ -271,8 +396,8 @@ internal object WorldObjectScene {
     }
 
     private fun select(id: String?) {
-        partOf(id)?.let { (ref, parts) ->
-            WorldObjectParts.select(ref, parts)
+        selectionOf(id)?.let { selection ->
+            WorldObjectParts.select(selection)
             return
         }
         WorldObjectParts.clear()
@@ -285,9 +410,6 @@ internal object WorldObjectScene {
         WorldObjectEditing.select(target.id)
     }
 
-    /** The parts of the object with [uuid], as last read; null while its row is closed. */
-    fun partsOf(uuid: UUID): ObjectParts? = rows.firstOrNull { it.uuid == uuid }?.parts
-
     /** Opens the row [id], so what was just put under it shows. */
     fun expand(id: String) {
         if (id in expanded) return
@@ -295,24 +417,45 @@ internal object WorldObjectScene {
         dirty = true
     }
 
-    /** The part a row stands for, with the parts of its object as last read. */
-    private fun partOf(id: String?): Pair<PartRef, ObjectParts>? {
-        val (uuid, path) = id?.let(WorldObjectParts::parse) ?: return null
-        val row = rows.firstOrNull { it.uuid == uuid } ?: return null
-        return PartRef(row.entityId, uuid, path) to (row.parts ?: return null)
+    fun revisionOf(uuid: UUID): Int = rows.firstOrNull { it.uuid == uuid }?.sceneRevision ?: 0
+
+    /** The scene node or component a tree row stands for. */
+    private fun selectionOf(id: String?): WorldSceneSelection? {
+        val (uuid, address, componentId) = id?.let(WorldObjectParts::parse) ?: return null
+        val entityId = rows.firstOrNull { it.uuid == uuid }?.entityId ?: objectOf(uuid.toString())?.id ?: return null
+        return WorldSceneSelection(entityId, uuid, address, componentId)
     }
 
-    private fun menu(id: String?, byId: Map<UUID, WorldObjectRow>): List<UiDropdownItem> {
-        partOf(id)?.let { (ref, parts) -> return WorldObjectParts.menu(ref, parts) }
+    private fun menu(id: String?, byId: Map<UUID, WorldObjectRow>, context: HollowIdeContext?): List<UiDropdownItem> {
+        selectionOf(id)?.let { return WorldObjectParts.menu(it) }
         if (id == null || id == ROOT) {
             return listOf(
                 UiDropdownItem(
                     "$LANG.create_empty".lang,
                     mark = UiMenuParts.icon(WorldObjectEditing.EMPTY_ICON)
-                ) { WorldObjectEditing.spawnEmpty(null) },
-            )
+                ) { WorldObjectEditing.spawnEmpty() },
+            ) + context?.let { ide -> HollowIdeExtensionPoints.WORLD_SCENE_ACTIONS.extensions.map { it.item(ide) } }.orEmpty()
         }
         objectOf(id)?.let { return WorldObjectEditing.menu(it, inScene = true) }
+        val unloadedUuid = unloadedUuid(id)?.takeIf { it !in byId }
+        if (unloadedUuid != null) {
+            return listOf(
+                UiDropdownItem("$LANG.go_to".lang, mark = UiMenuParts.icon(WorldObjectEditing.WORLD_ICON)) {
+                    WorldObjectEditing.goTo(unloadedUuid)
+                },
+                UiDropdownItem("$LANG.favorite_add".lang, mark = UiMenuParts.icon(WorldObjectEditing.FAVORITE_ICON)) {
+                    WorldObjectEditing.setFavorite(unloadedUuid, true)
+                },
+            )
+        }
+        val missingUuid = missingLookupUuid(id)?.takeIf { it !in byId }
+        if (missingUuid != null) {
+            return listOf(
+                UiDropdownItem("$LANG.lookup_retry".lang, mark = UiMenuParts.icon(WorldObjectEditing.WORLD_ICON)) {
+                    uuidLookup.retry(missingUuid) { uuid, reqId -> LookupWorldObjectPacket(uuid, reqId).send() }
+                },
+            )
+        }
         val bookmarked = favoriteUuid(id)?.takeIf { it !in byId } ?: return emptyList()
         return listOf(
             UiDropdownItem("$LANG.go_to".lang, mark = UiMenuParts.icon(WorldObjectEditing.WORLD_ICON)) {
@@ -328,31 +471,49 @@ internal object WorldObjectScene {
 
     private fun handleKey(input: UiKeyInput): Boolean {
         if (input.repeat) return false
-        if (WorldObjectParts.handleKey(input.key, input.modifiers) { uuid -> rows.firstOrNull { it.uuid == uuid }?.parts }) return true
+        if (WorldObjectParts.handleKey(input.key, input.modifiers)) return true
         return WorldObjectEditing.handleShortcut(input.key, input.modifiers)
     }
 
     private fun move(dragged: String, target: String): Boolean {
+        selectionOf(dragged)?.let { source ->
+            if (target == ROOT) return WorldSceneComponentEditor.extractBranch(source)
+            val targetSelection = selectionOf(target)
+            if (targetSelection != null) {
+                return if (targetSelection.uuid == source.uuid) WorldSceneComponentEditor.move(source, targetSelection)
+                else objectOf(targetSelection.uuid.toString())?.let {
+                    WorldSceneComponentEditor.transferBranch(source, it, targetSelection)
+                } == true
+            }
+            val targetEntity = objectOf(target) ?: return false
+            return if (targetEntity.uuid == source.uuid) WorldSceneComponentEditor.move(source, null)
+            else WorldSceneComponentEditor.transferBranch(source, targetEntity, null)
+        }
         val moved = objectOf(dragged) ?: return false
         if (target == FAVORITES) {
             WorldObjectEditing.setFavorite(moved.uuid, true)
             return true
         }
-        WorldObjectEditing.setParent(moved, objectOf(target))
-        return true
+        return false
     }
 
-    /** Whether [dragged] may go under [target]: not under itself or anything below it, and only loaded objects. */
+    /** Whether [dragged] can move to [target] (reparent within scene, transfer to another object, extract to world, or favorite). */
     private fun canMove(dragged: String, target: String, byId: Map<UUID, WorldObjectRow>): Boolean {
-        val uuid = parseUuid(dragged)?.takeIf(byId::containsKey) ?: return false
-        if (target == FAVORITES || target == ROOT) return true
-        var current = byId[parseUuid(target) ?: favoriteUuid(target) ?: return false] ?: return false
-        var depth = 0
-        while (depth++ < MAX_DEPTH) {
-            if (current.uuid == uuid) return false
-            current = current.parent?.let(byId::get) ?: return true
+        selectionOf(dragged)?.let { source ->
+            if (target == ROOT) return WorldSceneComponentEditor.canExtractBranch(source)
+            val targetSelection = selectionOf(target)
+            if (targetSelection != null) {
+                return if (targetSelection.uuid == source.uuid) WorldSceneComponentEditor.canMove(source, targetSelection)
+                else objectOf(targetSelection.uuid.toString())?.let {
+                    WorldSceneComponentEditor.canTransferBranch(source, it, targetSelection)
+                } == true
+            }
+            val targetEntity = objectOf(target) ?: return false
+            return if (targetEntity.uuid == source.uuid) WorldSceneComponentEditor.canMove(source, null)
+            else WorldSceneComponentEditor.canTransferBranch(source, targetEntity, null)
         }
-        return true
+        parseUuid(dragged)?.takeIf(byId::containsKey) ?: return false
+        return target == FAVORITES
     }
 
     /** The loaded object a row stands for, whether it is listed in the hierarchy or among the bookmarks. */
@@ -364,6 +525,12 @@ internal object WorldObjectScene {
 
     private fun favoriteUuid(id: String): UUID? =
         id.takeIf { it.startsWith(FAVORITE_ROW) }?.removePrefix(FAVORITE_ROW)?.let(::parseUuid)
+
+    private fun unloadedUuid(id: String): UUID? =
+        id.takeIf { it.startsWith(UNLOADED_ROW) }?.removePrefix(UNLOADED_ROW)?.let(::parseUuid)
+
+    private fun missingLookupUuid(id: String): UUID? =
+        id.takeIf { it.startsWith(LOOKUP_MISSING_ROW) }?.removePrefix(LOOKUP_MISSING_ROW)?.let(::parseUuid)
 
     private fun parseUuid(id: String): UUID? = runCatching { UUID.fromString(id) }.getOrNull()
 }

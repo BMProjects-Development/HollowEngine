@@ -1,0 +1,31 @@
+{
+    "target": "POST",
+    "filterLabel": "hollowengine.gui.shadergraph.filter.transition_black",
+    "nodes": [
+        {"id":"Progress","type":"hollowengine:input/property","x":-1150,"y":30,"options":{"property":"Progress"}},
+        {"id":"ImageA","type":"hollowengine:input/property","x":-760,"y":-550,"options":{"property":"ImageA"}},
+        {"id":"viewA","type":"hollowengine:texture/sample","x":-380,"y":-550},
+        {"id":"ImageB","type":"hollowengine:input/property","x":-760,"y":550,"options":{"property":"ImageB"}},
+        {"id":"viewB","type":"hollowengine:texture/sample","x":-380,"y":550},
+        {"id":"weight","type":"hollowengine:math/expression","x":-380,"y":0,"options":{"type":"float","expression":"clamp(progress, 0.0, 1.0)"}},
+        {"id":"blend","type":"hollowengine:math/expression","x":0,"y":0,"options":{"type":"vec4","expression":"mix(vec4(0.0, 0.0, 0.0, 1.0), mix(leftImage, rightImage, step(0.5, phase)), abs(2.0 * phase - 1.0))"}},
+        {"id":"alpha","type":"hollowengine:vector/split","x":280,"y":180},
+        {"id":"output","type":"hollowengine:output/post","x":540,"y":0}
+    ],
+    "links": [
+        {"from":"ImageA","output":"Out","to":"viewA","input":"Texture"},
+        {"from":"ImageB","output":"Out","to":"viewB","input":"Texture"},
+        {"from":"Progress","output":"Out","to":"weight","input":"progress"},
+        {"from":"viewA","output":"RGBA","to":"blend","input":"leftImage"},
+        {"from":"viewB","output":"RGBA","to":"blend","input":"rightImage"},
+        {"from":"weight","output":"Out","to":"blend","input":"phase"},
+        {"from":"blend","output":"Out","to":"alpha","input":"In"},
+        {"from":"blend","output":"Out","to":"output","input":"Color"},
+        {"from":"alpha","output":"A","to":"output","input":"Alpha"}
+    ],
+    "properties": [
+        {"name":"Progress","type":"FLOAT","default":[0.5]},
+        {"name":"ImageA","type":"TEXTURE","texture":"minecraft:textures/gui/title/background/panorama_0.png","conditions":[{"property":"Progress","operator":"LESS","value":0.5}]},
+        {"name":"ImageB","type":"TEXTURE","texture":"minecraft:textures/gui/title/background/panorama_1.png","conditions":[{"property":"Progress","operator":"GREATER","value":0.5}]}
+    ]
+}

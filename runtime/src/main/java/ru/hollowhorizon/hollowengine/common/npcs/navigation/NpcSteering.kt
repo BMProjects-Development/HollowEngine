@@ -19,6 +19,7 @@ fun LivingEntity.faceTowards(
     maxAngularSpeed: Float = 360f,
     updateIntervalMs: Long = 50L,
 ): Boolean {
+    if (this is NpcEntity && isControlled) return false
     if (this is NpcEntity && npcNavigation.isInProgress) {
         return npcNavigation.faceWhileWalking(target, maxAngularSpeed * (updateIntervalMs / 1000f))
     }

@@ -2,9 +2,21 @@ import net.minecraft.core.Direction
 import net.minecraft.world.phys.AABB
 import net.minecraft.world.phys.Vec3
 import org.junit.jupiter.api.Test
+import ru.hollowhorizon.hollowengine.client.models.internal.Model
+import ru.hollowhorizon.hollowengine.client.models.internal.NodeDefinition
+import ru.hollowhorizon.hollowengine.client.models.internal.Scene
+import ru.hollowhorizon.hollowengine.common.scene.ComponentRegistry
 import ru.hollowhorizon.hollowengine.common.colliders.*
+import ru.hollowhorizon.hollowengine.common.models.ModelArmature
+import ru.hollowhorizon.hollowengine.common.models.ModelAssetProvider
+import ru.hollowhorizon.hollowengine.common.models.ModelPrefabImporter
+import ru.hollowhorizon.hollowengine.common.scene.SceneAddress
+import ru.hollowhorizon.hollowengine.common.scene.SceneContext
+import ru.hollowhorizon.hollowengine.common.scene.SceneSource
+import ru.hollowhorizon.hollowengine.common.scene.Scene as EngineScene
 import ru.hollowhorizon.hollowengine.common.utils.math.Mat4f
 import ru.hollowhorizon.hollowengine.common.utils.math.MutableMat4f
+import ru.hollowhorizon.hollowengine.common.utils.math.TrsTransformF
 import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
 import ru.hollowhorizon.hollowengine.common.utils.math.deg
 import kotlin.math.abs
@@ -12,8 +24,45 @@ import kotlin.math.sqrt
 import kotlin.test.*
 
 class ColliderBoxTest {
+    private var registeredArmature = false
+
+    @BeforeTest
+    fun setUp() {
+        if (ComponentRegistry.ofOrNull(ModelArmature::class) == null) {
+            ComponentRegistry.register(ModelArmature.TYPE_ID, ModelArmature::class, synced = true)
+            registeredArmature = true
+        }
+    }
+
+    @AfterTest
+    fun tearDown() {
+        ModelPrefabImporter.invalidate()
+        if (registeredArmature) ComponentRegistry.unregister(ModelArmature.TYPE_ID)
+    }
+
     /** A unit cube turned 45 degrees about Y: its corner, not its face, faces the ray. */
     private val diamond = ColliderBox.of(MutableMat4f().rotate(45f.deg, Vec3f.Y_AXIS), Vec3.ZERO)
+
+    @Test
+    fun `scene fitEntityBox measures enabled SceneObject colliders beneath synthetic transforms`() {
+        val bone = NodeDefinition(1, "bone", mutableListOf(), TrsTransformF().translate(0f, 2f, 0f))
+        val pivot = NodeDefinition(0, null, mutableListOf(bone), TrsTransformF().translate(1f, 0f, 0f)).also {
+            it.isSynthetic = true
+            bone.parent = it
+        }
+        val model = Model(0, listOf(Scene(listOf(pivot))), emptySet())
+        ModelPrefabImporter.setProvider(ModelAssetProvider { model }).use {
+            EngineScene(SceneContext.SERVER).use { scene ->
+                val root = scene.create("owner")
+                root.setSceneSource(SceneSource("test:box_fit.glb"))
+                root.resolveAddress(SceneAddress.self("bone"))!!.attachLocal(
+                    Collider(size = Vec3f(1f, 1f, 1f)))
+                val (width, height) = assertNotNull(fitEntityBox(root, MutableMat4f()))
+                assertEquals(sqrt(10f), width, 1e-4f)
+                assertEquals(2.5f, height, 1e-4f)
+            }
+        }
+    }
 
     @Test
     fun `ray meets a turned box at its corner`() {
@@ -183,11 +232,11 @@ class ColliderBoxTest {
         assertNull(fitEntityBox(listOf(collider(pit))))
     }
 
-    private fun collider(box: ColliderBox) = EntityCollider("box", null, ColliderAttachmentSpec(), box)
+    private fun collider(box: ColliderBox) = EntityCollider("box", null, Collider(), box)
 
     @Test
     fun `world-aligned collider keeps its size whatever its bone turns to`() {
-        val spec = ColliderAttachmentSpec(alignment = ColliderAlignment.WORLD, size = Vec3f(1f, 2f, 1f))
+        val spec = Collider(alignment = ColliderAlignment.WORLD, size = Vec3f(1f, 2f, 1f))
         val bone: Mat4f = MutableMat4f().translate(0f, 1f, 0f).rotate(30f.deg, Vec3f.Z_AXIS)
 
         val box = spec.place(bone, MutableMat4f(), Vec3(10.0, 0.0, 0.0))

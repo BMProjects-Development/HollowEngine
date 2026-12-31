@@ -74,7 +74,6 @@ internal class CurveTransform private constructor(
             GizmoEditMode.TRANSLATE -> {
                 val dx = if (axis == 1) 0f else x - startX
                 val dy = if (axis == 0) 0f else y - startY
-                // Keys carry their handles along as they are; a handle picked alone moves with the pointer.
                 place(
                     { px, py -> (px + dx) to (py + dy) },
                     keyHandles = { ox, oy -> ox to oy },
@@ -275,7 +274,7 @@ internal class CurveTransform private constructor(
             return CurveTransform(controller, mode, view, x, y, keys, handles)
         }
 
-        /** The transform a key starts (G, R or S unless rebound), or null for any other key. */
+        /** The transform a key starts (G/T, R or S unless rebound), or null for any other key. */
         fun modeFor(key: Int, modifiers: Int): GizmoEditMode? = when {
             HollowKeys.GRAB.matches(key, modifiers) -> GizmoEditMode.TRANSLATE
             HollowKeys.ROTATE.matches(key, modifiers) -> GizmoEditMode.ROTATE
@@ -343,6 +342,12 @@ internal class CurveTransformHost {
     fun click(button: Int) {
         val transform = active ?: return
         transform.click(button)
+        active = null
+    }
+
+    fun cancel() {
+        val transform = active ?: return
+        transform.click(GLFW.GLFW_MOUSE_BUTTON_RIGHT)
         active = null
     }
 }

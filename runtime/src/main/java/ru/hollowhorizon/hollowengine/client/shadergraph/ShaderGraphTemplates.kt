@@ -1,5 +1,8 @@
 package ru.hollowhorizon.hollowengine.client.shadergraph
 
+import ru.hollowhorizon.hollowengine.client.render.shaderpatch.shaderSource
+import ru.hollowhorizon.hollowengine.client.render.shaderpatch.pbr.EffectSurface
+
 /** The two stages of a compiled graph, ready for a shader program. */
 class ShaderGraphSources(val vertex: String, val fragment: String)
 
@@ -13,8 +16,8 @@ class ShaderGraphTemplate(
     private val fragmentPath: String,
     val available: Set<ShaderInput>,
 ) {
-    val vertexSource: String? by lazy { vertexPath?.let(::readTemplate) }
-    val fragmentSource: String by lazy { readTemplate(fragmentPath) }
+    val vertexSource: String? get() = vertexPath?.let(::shaderSource)
+    val fragmentSource: String get() = shaderSource(fragmentPath)
 }
 
 /**
@@ -25,30 +28,14 @@ class ShaderGraphTemplate(
  * `sg_out_*`, and `//#preview` for the preview program.
  */
 object ShaderGraphTemplates {
-    private const val ROOT = "/assets/hollowengine/shaders/graph/"
+    private const val ROOT = "graph/"
 
-    /** Particle quads, drawn with the instance attributes of the engine particle program. */
-    val PARTICLE = ShaderGraphTemplate(
-        name = "particle",
-        vertexPath = ROOT + "particle.vsh",
-        fragmentPath = ROOT + "particle.fsh",
-        available = ShaderInput.entries.toSet(),
-    )
-
-    /** The built-in meshes, drawn with the instance attributes of the engine mesh program. */
-    val MESH = ShaderGraphTemplate(
-        name = "mesh",
-        vertexPath = ROOT + "mesh.vsh",
-        fragmentPath = ROOT + "surface.fsh",
-        available = ShaderInput.entries.toSet(),
-    )
-
-    /** Trails and beams, built on the CPU in the vanilla particle format. */
+    /** Particle strips with per-point color and light. */
     val RIBBON = ShaderGraphTemplate(
         name = "ribbon",
         vertexPath = ROOT + "ribbon.vsh",
         fragmentPath = ROOT + "surface.fsh",
-        available = ShaderInput.entries.toSet(),
+        available = ShaderTarget.SURFACE.inputs,
     )
 
     /** Post effects: a quad over the whole frame, reading the frame and its depth. */
@@ -59,6 +46,9 @@ object ShaderGraphTemplates {
         available = ShaderTarget.POST.inputs,
     )
 
+    internal val filterMaskFragment: String get() =
+        shaderSource(ROOT + "filter_mask.fsh").replace("//#profile", ShaderLibrary.LINEAR_PROFILE.code.trimIndent())
+
     /** The previews of the editor: a quad over a small target per node. */
     val PREVIEW = ShaderGraphTemplate(
         name = "preview",
@@ -68,7 +58,10 @@ object ShaderGraphTemplates {
     )
 
     /** [code] of a surface graph put into [template]. */
-    fun surface(code: ShaderGraphCode, template: ShaderGraphTemplate): ShaderGraphSources {
+    fun surface(
+        code: ShaderGraphCode, template: ShaderGraphTemplate, properties: List<ShaderGraphProperty> = code.properties,
+    ): ShaderGraphSources {
+        require(code.shading != null && code.shading != ShaderNodeLibrary.PRINCIPLED_VOLUME) { "Expected a material surface" }
         val vertexSource = requireNotNull(template.vertexSource) { "${template.name} has no vertex stage" }
         val vertex = buildString {
             appendLine(code.vertex.text)
@@ -76,19 +69,12 @@ object ShaderGraphTemplates {
                 append("sg_out_vertex_offset = ${code.outputs.getValue(SurfaceOutputs.VERTEX_OFFSET)};")
             }
         }
-        val fragment = buildString {
-            appendLine(code.fragment.text)
-            appendLine("sg_out_color = ${code.outputs.getValue(SurfaceOutputs.COLOR)};")
-            appendLine("sg_out_alpha = ${code.outputs.getValue(SurfaceOutputs.ALPHA)};")
-            appendLine("sg_out_alpha_clip = ${code.outputs.getValue(SurfaceOutputs.ALPHA_CLIP)};")
-            if (SurfaceOutputs.EMISSION in code.linkedOutputs) {
-                appendLine("sg_out_emission = ${code.outputs.getValue(SurfaceOutputs.EMISSION)};")
-                append("sg_has_emission = true;")
-            }
-        }
+        val lit = code.shading == ShaderNodeLibrary.PRINCIPLED
+        val vertexTemplate = vertexSource.replace("//#lighting", if (lit) "effectLight = light.rgb;" else "")
         return ShaderGraphSources(
-            vertex = fill(vertexSource, code.properties, code.vertexLibraries, "//#vertex" to vertex),
-            fragment = fill(template.fragmentSource, code.properties, code.fragmentLibraries, "//#fragment" to fragment),
+            vertex = fill(vertexTemplate, properties, code.vertexLibraries, "//#vertex" to vertex),
+            fragment = fill(template.fragmentSource, properties, code.fragmentLibraries,
+                "//#fragment" to EffectSurface.fragment(code, properties), module = EffectSurface.module(lit)),
         )
     }
 
@@ -101,17 +87,21 @@ object ShaderGraphTemplates {
         }
         return ShaderGraphSources(
             vertex = requireNotNull(POST.vertexSource),
-            fragment = fill(POST.fragmentSource, code.properties, code.fragmentLibraries, "//#fragment" to fragment),
+            fragment = fill(postTemplate(POST.fragmentSource, code.inputs), code.properties, code.fragmentLibraries, "//#fragment" to fragment),
         )
     }
 
     /** The fragment stage of the preview program of a graph. */
     fun preview(code: ShaderPreviewCode): String = fill(
-        PREVIEW.fragmentSource,
+        PREVIEW.fragmentSource.replace("//#baseColor", if (code.shading?.linear == true) {
+            "vec3 sg_baseColor = pow(sg_sample.rgb, vec3(2.2));"
+        } else "vec3 sg_baseColor = sg_sample.rgb;"),
         code.properties,
         code.libraries,
         "//#preview" to code.statements.text + "\n" + code.selection,
         extraUniforms = previewValues(code),
+        module = code.shading?.module?.invoke().orEmpty(),
+        afterLibraries = code.volume?.let { it + "\n" + shaderSource(ROOT + "preview_volume.glsl") }.orEmpty(),
     )
 
     /** The vertex stage of the preview program of a graph: the offsets of the previews that move the mesh. */
@@ -146,6 +136,8 @@ object ShaderGraphTemplates {
         libraries: List<ShaderLibrary>,
         body: Pair<String, String>,
         extraUniforms: String = "",
+        module: String = "",
+        afterLibraries: String = "",
     ): String = source
         .replace(
             "//#uniforms",
@@ -153,10 +145,6 @@ object ShaderGraphTemplates {
                 .filter { it.isNotEmpty() }
                 .joinToString("\n"),
         )
-        .replace("//#functions", libraries.joinToString("\n") { it.code.trimIndent() })
+        .replace("//#functions", module + "\n" + libraries.joinToString("\n") { it.code.trimIndent() } + "\n" + afterLibraries)
         .replace(body.first, body.second.prependIndent("    "))
 }
-
-private fun readTemplate(path: String): String =
-    ShaderGraphTemplates::class.java.getResourceAsStream(path)?.use { it.reader().readText() }
-        ?: error("The shader graph template is missing: $path")

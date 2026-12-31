@@ -3,25 +3,32 @@ package ru.hollowhorizon.hollowengine.client.ui.ide.files.vfx
 import androidx.compose.runtime.mutableStateMapOf
 import ru.hollowhorizon.hollowengine.client.history.UndoLabel
 import ru.hollowhorizon.hollowengine.client.history.UndoOwner
-import ru.hollowhorizon.hollowengine.common.vfx.VfxEffect
+import ru.hollowhorizon.hollowengine.common.scene.SceneAddress
+import ru.hollowhorizon.hollowengine.common.scene.SceneObject
+import ru.hollowhorizon.hollowengine.common.scene.ComponentConfig
 
 /**
- * An effect being edited, wherever it lives: a `.vfx` file, or the copy of it one entity plays. The inspector
- * and the node tree edit both the same way.
+ * Edits a [ComponentConfig] component attached to a [ru.hollowhorizon.hollowengine.common.scene.SceneObject],
+ * whether inside a standalone `.vfx` file, a prefab, or a live entity scene.
  */
-interface VfxEditing : UndoOwner {
-    val effect: VfxEffect
+internal interface VfxNodeEditing : UndoOwner {
+    val fieldKey: String
+    val owner: SceneObject? get() = null
 
-    /**
-     * Replaces the effect with what [change] makes of it, as a step called [label] in the history.
-     */
-    fun edit(mergeKey: String? = null, recorded: Boolean = true, label: UndoLabel? = null, change: (VfxEffect) -> VfxEffect)
+    /** Replaces the component spec as one history step. */
+    fun editSpec(spec: ComponentConfig, mergeKey: String? = null, label: UndoLabel? = null)
 
-    /** Starts a gesture, such as dragging a handle, that should go back in one step. */
+    /** Available target nodes as `(address, label)` for [ru.hollowhorizon.hollowengine.common.vfx.VfxBeamSpec]. */
+    fun beamTargets(): List<Pair<SceneAddress, String>> = emptyList()
+
+    /** Starts a gesture, such as dragging a handle, that should undo in one step. */
     fun beginGesture()
 
     fun endGesture()
 }
+
+internal fun VfxNodeEditing.replace(spec: ComponentConfig) =
+    editSpec(spec, mergeKey = "node:$fieldKey", label = UndoLabel("${UndoLabel.LANG}.vfx.node", fieldKey))
 
 /** What the inspector of an effect keeps from one node to the next: which sections are open, and the material it previews. */
 internal open class VfxInspectorState {
@@ -30,19 +37,9 @@ internal open class VfxInspectorState {
     /** The material of the selected surface on its own, in the material section of the inspector. */
     val materialPreview = materialPreviewState()
 
-    fun isSectionOpen(key: String): Boolean = sections[key] ?: false
+    fun isSectionOpen(key: String): Boolean = sections[key] ?: (key == "material")
 
     fun toggleSection(key: String) {
         sections[key] = !isSectionOpen(key)
     }
-}
-
-/** Which node of an effect is selected, wherever its tree is shown. */
-internal interface VfxNodeSelection {
-    val selected: String?
-
-    fun select(id: String?)
-
-    /** Opens [parent] in the tree, so a node just put under it shows; null is the effect itself. */
-    fun reveal(parent: String?)
 }

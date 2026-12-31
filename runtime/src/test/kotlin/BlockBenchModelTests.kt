@@ -6,7 +6,7 @@ import org.junit.jupiter.api.Test
 import ru.hollowhorizon.hollowengine.client.models.bbmodel.*
 import ru.hollowhorizon.hollowengine.client.models.internal.Model
 import ru.hollowhorizon.hollowengine.client.models.internal.animator.AnimationPose
-import ru.hollowhorizon.hollowengine.client.models.internal.manager.ModelSide
+import ru.hollowhorizon.hollowengine.common.events.LogicalSide
 import ru.hollowhorizon.hollowengine.common.utils.math.MutableMat4f
 import ru.hollowhorizon.hollowengine.common.utils.math.QuatF
 import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
@@ -18,7 +18,7 @@ import kotlin.test.assertTrue
 
 class BlockBenchModelTests {
     private fun convert(file: BlockBenchModel): Model =
-        BlockBenchModelLoader.convert(file, "test:models/example.bbmodel".rl, ModelSide.SERVER)
+        BlockBenchModelLoader.convert(file, "test:models/example.bbmodel".rl, LogicalSide.SERVER)
 
     private fun key(
         time: Float,

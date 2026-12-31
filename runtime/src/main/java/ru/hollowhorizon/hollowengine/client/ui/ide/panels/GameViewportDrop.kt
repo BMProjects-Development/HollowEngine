@@ -15,13 +15,21 @@ import ru.hollowhorizon.hollowengine.client.models.internal.manager.HollowModelM
 import ru.hollowhorizon.hollowengine.client.ui.UiCanvasDrawScope
 import ru.hollowhorizon.hollowengine.client.ui.UiDragItem
 import ru.hollowhorizon.hollowengine.client.ui.ide.HollowIdeFileDrag
+import ru.hollowhorizon.hollowengine.client.ui.ide.SceneAssetDrop
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.sounds.AudioFileExtensions
 import ru.hollowhorizon.hollowengine.client.ui.ide.projectPathReference
+import ru.hollowhorizon.hollowengine.client.ui.inspector.EditorAssetRegistry
 import ru.hollowhorizon.hollowengine.client.ui.layout.UiRect
+import ru.hollowhorizon.hollowengine.client.ui.notification.HollowNotifications
+import ru.hollowhorizon.hollowengine.client.utils.lang
 import ru.hollowhorizon.hollowengine.common.colliders.EntityColliders
-import ru.hollowhorizon.hollowengine.common.decals.DecalSpec
-import ru.hollowhorizon.hollowengine.common.entities.objects.WorldObjectKind
+import ru.hollowhorizon.hollowengine.common.media.VideoPlayerComponent
+import ru.hollowhorizon.hollowengine.common.scene.PrefabOwner
+import ru.hollowhorizon.hollowengine.common.scene.ScenePrefab
+import ru.hollowhorizon.hollowengine.common.scene.ScenePrefabs
+import ru.hollowhorizon.hollowengine.common.sounds.*
 import ru.hollowhorizon.hollowengine.common.utils.PlayerPermissions
+import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
 import ru.hollowhorizon.hollowengine.common.vfx.VfxFormat
 import kotlin.math.PI
 import kotlin.math.cos
@@ -37,9 +45,6 @@ internal object GameViewportDrop {
     /** Where the object goes when the ray meets nothing: in the air, this far along it. */
     private const val MISS_DISTANCE = 8.0
 
-    /** What becomes a decal: pictures, and videos when the Media addon plays them. */
-    private val DecalExtensions = listOf(".png") + DecalSpec.VideoExtensions
-
     private const val MARKER_RADIUS = 0.4
     private const val MARKER_SEGMENTS = 32
 
@@ -47,22 +52,20 @@ internal object GameViewportDrop {
     var preview by mutableStateOf<Vec3?>(null)
         private set
 
-    /** What [item] would place, with the resource it shows; null when it is nothing a world object can show. */
-    fun placement(item: UiDragItem): Pair<WorldObjectKind, String>? {
+    private fun placeableFile(item: UiDragItem): HollowIdeFileDrag? {
         val file = item.payload as? HollowIdeFileDrag ?: return null
         if (file.isDirectory || !file.path.startsWith("assets/")) return null
+        if (file.path.endsWith(ScenePrefab.EXTENSION, ignoreCase = true)) return file
         val reference = projectPathReference(file.path)
-        return when {
-            reference.endsWith(VfxFormat.EXTENSION) -> WorldObjectKind.VFX to reference
-            HollowModelManager.supports(reference) -> WorldObjectKind.MODEL to reference
-            AudioFileExtensions.any { reference.endsWith(it, ignoreCase = true) } -> WorldObjectKind.SOUND to reference
-            DecalExtensions.any { reference.endsWith(it, ignoreCase = true) } -> WorldObjectKind.DECAL to reference
-            else -> null
+        return file.takeIf {
+            reference.endsWith(VfxFormat.EXTENSION, ignoreCase = true) || HollowModelManager.supports(reference) ||
+                    AudioFileExtensions.any { reference.endsWith(it, ignoreCase = true) } ||
+                    EditorAssetRegistry.matchesType("texture", reference) || VideoPlayerComponent.isVideoAsset(reference)
         }
     }
 
     fun accepts(item: UiDragItem): Boolean =
-        placement(item) != null && Minecraft.getInstance().player?.hasPermissions(PlayerPermissions.GAMEMASTER) == true
+        placeableFile(item) != null && Minecraft.getInstance().player?.hasPermissions(PlayerPermissions.GAMEMASTER) == true
 
     fun hover(panel: UiRect?, x: Float, y: Float) {
         preview = panel?.let { hitAt(it, x, y) }?.point
@@ -70,12 +73,39 @@ internal object GameViewportDrop {
 
     fun drop(item: UiDragItem, panel: UiRect?, x: Float, y: Float): Boolean {
         preview = null
-        val (kind, asset) = placement(item) ?: return false
-
+        val file = placeableFile(item) ?: return false
         val hit = panel?.let { hitAt(it, x, y) } ?: return false
-        val at = hit.point
-        WorldObjectEditing.spawn(kind, asset, at.x, at.y, at.z, face = hit.face)
+        val prefab = runCatching { prefabFor(file.path, hit.face) }.getOrElse { error ->
+            HollowNotifications.info("hollowengine.gui.ide.objects.prefab_read_failed".lang(error.message.orEmpty()))
+            return false
+        }
+        WorldObjectEditing.spawn(prefab, hit.point, file.path.substringAfterLast('/').substringBeforeLast('.'))
         return true
+    }
+
+    private fun prefabFor(path: String, face: Direction): ScenePrefab {
+        if (path.endsWith(VfxFormat.EXTENSION, ignoreCase = true)) {
+            val id = requireNotNull(SceneAssetDrop.effectReference(path)) { "hollowengine.gui.ide.objects.effect_needs_asset_path".lang }
+            return ScenePrefab.of(base = id.toString())
+        }
+        SceneAssetDrop.read(path)?.let { prefab ->
+            val linked = ScenePrefabs.resourceLocationOf(path)
+            if (linked != null && prefab.ownerType == PrefabOwner.SCENE)
+                return ScenePrefab.of(base = linked.toString(), ownerType = PrefabOwner.SCENE)
+            return prefab
+        }
+        val asset = projectPathReference(path)
+        if (HollowModelManager.supports(asset)) return ScenePrefab.of(base = asset)
+        if (AudioFileExtensions.none { asset.endsWith(it, ignoreCase = true) }) return projectedAssetPrefab(asset, face)
+        return worldObjectPrefab {
+            attach(
+                Sound(
+                    source = asset,
+                    playback = SoundPlayback(repeat = SoundRepeat.Forever, falloff = SoundFalloff(distance = 4f)),
+                    areas = listOf(SoundArea.Box(offset = Vec3f(0f, 2f, 0f), size = Vec3f(8f, 4f, 8f))),
+                ),
+            )
+        }
     }
 
     fun clear() {

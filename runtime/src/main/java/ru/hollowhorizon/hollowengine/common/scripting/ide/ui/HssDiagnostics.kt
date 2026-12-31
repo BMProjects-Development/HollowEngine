@@ -28,7 +28,8 @@ internal fun hssDiagnostics(text: String): List<Diagnostic> {
         if (import.start >= 0) diagnostics += offsets.diagnostic(import.start, import.end, Severity.ERROR, reason)
     }
     for (variable in model.variables) {
-        diagnostics += unknownVariables(variable.value, variable.valueStart, model, offsets)
+        val unknown = unknownVariables(variable.value, variable.valueStart, model, offsets)
+        diagnostics += unknown.ifEmpty { materialDiagnostics(variable.value, variable.valueStart, model, offsets) }
     }
     for (declaration in model.declarations) {
         diagnostics += declarationDiagnostics(declaration, model, offsets)
@@ -56,6 +57,8 @@ private fun declarationDiagnostics(
     val valueRange = declaration.valueRange ?: return emptyList()
     val unknown = unknownVariables(declaration.value, declaration.valueStart, model, offsets)
     if (unknown.isNotEmpty()) return unknown
+    val materials = materialDiagnostics(declaration.value, declaration.valueStart, model, offsets)
+    if (materials.isNotEmpty()) return materials
     val diagnostics = ArrayList<Diagnostic>()
     try {
         // Most properties parse their value lazily inside the patch writer, so the value is
@@ -145,7 +148,7 @@ private fun unknownPropertyMessage(property: String): String {
 }
 
 /** Offset-to-position mapping computed once per diagnostics pass. */
-private class LineOffsets(text: String) {
+internal class LineOffsets(text: String) {
     private val starts = buildList {
         add(0)
         text.forEachIndexed { index, char -> if (char == '\n') add(index + 1) }

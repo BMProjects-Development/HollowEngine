@@ -6,8 +6,13 @@ import ru.hollowhorizon.hollowengine.common.addons.HollowAddonManager
 import ru.hollowhorizon.hollowengine.common.addons.project.HollowProject.root
 import ru.hollowhorizon.hollowengine.common.coroutines.ServerRuntimeState
 import ru.hollowhorizon.hollowengine.common.files.DirectoryManager
+import ru.hollowhorizon.hollowengine.common.events.LogicalSide
+import ru.hollowhorizon.hollowengine.common.scene.Scene
+import ru.hollowhorizon.hollowengine.common.scene.ScenePrefab
+import ru.hollowhorizon.hollowengine.common.scene.ScenePrefabs
 import ru.hollowhorizon.hollowengine.common.scripting.source.ScriptRegistry
 import ru.hollowhorizon.hollowengine.common.utils.isPhysicalClient
+import ru.hollowhorizon.hollowengine.common.vfx.VfxFormat
 import java.io.File
 
 /**
@@ -20,6 +25,12 @@ object HollowProject {
 
     /** Folders that make up the project, relative to [root]. */
     val contentDirectories = listOf("scripts", "assets", "data", "META-INF")
+
+    internal val sceneAssetDirectories = listOf("assets", "data")
+
+    internal fun isSceneAsset(path: String): Boolean =
+        path.substringBefore('/') in sceneAssetDirectories &&
+            (path.endsWith(ScenePrefab.EXTENSION, ignoreCase = true) || path.endsWith(VfxFormat.EXTENSION, ignoreCase = true))
 
     val propertiesFile: File get() = root.resolve(ProjectProperties.PATH)
 
@@ -39,12 +50,15 @@ object HollowProject {
         properties.write(propertiesFile)
         val scriptsAffected = previous.id != properties.id || previous.version != properties.version ||
             previous.dependsOn != properties.dependsOn
-        if (scriptsAffected) ScriptRegistry.reloadSandbox()
+        if (scriptsAffected) ScriptRegistry.reloadProject()
+        if (previous.id != properties.id) ScenePrefabs.invalidateAll()
     }
 
     /** Every regular file under the project folder [directory], with its path relative to [root]. */
-    fun files(directory: String): Sequence<Pair<String, File>> {
-        val base = root.resolve(directory)
+    fun files(directory: String): Sequence<Pair<String, File>> = files(directory, root)
+
+    internal fun files(directory: String, projectRoot: File): Sequence<Pair<String, File>> {
+        val base = projectRoot.resolve(directory)
         if (!base.isDirectory) return emptySequence()
         return base.walkTopDown()
             .onEnter { !java.nio.file.Files.isSymbolicLink(it.toPath()) }
@@ -54,9 +68,11 @@ object HollowProject {
 
     /** Makes the running game see what is now in the folder: its scripts, assets and data. */
     fun reloadGame() {
-        ScriptRegistry.reloadSandbox()
+        ScriptRegistry.reloadProject()
+        ScenePrefabs.invalidateAll()
         ServerRuntimeState.servers().forEach { server ->
             server.execute {
+                Scene.reloadAll(LogicalSide.SERVER)
                 server.packRepository.reload()
                 server.reloadResources(server.packRepository.selectedIds).exceptionally { error ->
                     HollowEngine.LOGGER.error("Failed to reload datapacks after the project changed", error)

@@ -9,8 +9,7 @@ import net.minecraft.world.level.block.DoorBlock
 import net.minecraft.world.level.pathfinder.Path
 import net.minecraft.world.level.pathfinder.PathFinder
 import net.minecraft.world.phys.Vec3
-import ru.hollowhorizon.hollowengine.common.network.sendTrackingEntity
-import ru.hollowhorizon.hollowengine.common.utils.isProduction
+import ru.hollowhorizon.hollowengine.common.entities.NpcEntity
 import kotlin.math.abs
 import net.minecraft.world.level.pathfinder.PathType as BlockPathTypes
 
@@ -26,7 +25,6 @@ class NpcPathNavigation(level: Level, mob: Mob) : GroundPathNavigation(mob, leve
     /** The last point the path turned the head to. */
     private var pathLook: Vec3? = null
     private var backstepPath: Path? = null
-
 
     private var aimedTarget: Vec3? = null
     private var aimedVia: List<Vec3> = emptyList()
@@ -59,6 +57,21 @@ class NpcPathNavigation(level: Level, mob: Mob) : GroundPathNavigation(mob, leve
 
     private fun isAimFresh(): Boolean = level.gameTime - aimedAt <= AIM_TICKS
 
+    /** Drop the route and the steering command already issued for this tick. */
+    internal fun interrupt() {
+        stop()
+        hasDelayedRecomputation = false
+        aim(null)
+        moveZones = emptyList()
+        steeringTarget = null
+        lookTarget = null
+        pathLook = null
+        onPathChanged(null)
+        facing.reset()
+        locomotion.pause()
+        (mob.moveControl as? NpcMoveControl)?.interrupt()
+    }
+
     /** Zones the NPC keeps out of on every way it walks, until a script lets it in again. */
     val avoidedZones = mutableListOf<Zone>()
 
@@ -78,7 +91,16 @@ class NpcPathNavigation(level: Level, mob: Mob) : GroundPathNavigation(mob, leve
         return NpcPathFinder(evaluator, maxVisitedNodes) { settings }
     }
 
+    private val controlled get() = (mob as? NpcEntity)?.isControlled == true
+
+    override fun moveTo(path: Path?, speed: Double) = !controlled && super.moveTo(path, speed)
+
+    override fun recomputePath() {
+        if (!controlled) super.recomputePath()
+    }
+
     override fun tick() {
+        if (controlled) return
         steeringTarget = null
         lookTarget = null
         val flight = settings.flight
@@ -97,7 +119,7 @@ class NpcPathNavigation(level: Level, mob: Mob) : GroundPathNavigation(mob, leve
             moveControl?.gapJump = null
             moveControl?.stride = null
             locomotion.pause()
-            currentPath?.let { sendDebugPath(it, pilot.share) }
+            currentPath?.let { sendDebugPath(mob, it, pilot.share, steeringTarget, lookTarget) }
             return
         }
         val jump = currentPath?.let(::gapJumpOf)
@@ -115,7 +137,7 @@ class NpcPathNavigation(level: Level, mob: Mob) : GroundPathNavigation(mob, leve
         } else {
             walk(currentPath, moveControl)
         }
-        sendDebugPath(currentPath, locomotion.share)
+        sendDebugPath(mob, currentPath, locomotion.share, steeringTarget, lookTarget)
     }
 
     private fun fly(currentPath: NpcPath?, flight: FlightSettings): FlightCommand? {
@@ -404,32 +426,6 @@ class NpcPathNavigation(level: Level, mob: Mob) : GroundPathNavigation(mob, leve
         openedDoors.putIfAbsent(node.asBlockPos(), false)
     }
 
-    private fun sendDebugPath(currentPath: Path, share: Double) {
-        if (isProduction || level.isClientSide || mob.tickCount % DEBUG_SYNC_INTERVAL != 0) return
-        val steeringTarget = steeringTarget ?: return
-        val target = currentPath.target
-        val npcPath = currentPath as? NpcPath
-        NpcPathDebugPacket(
-            mob.id,
-            List(currentPath.nodeCount) { index ->
-                val node = currentPath.getNode(index)
-                NpcPathDebugNode(
-                    node.x, node.y, node.z, node.type.name, node.costMalus,
-                    jump = npcPath?.isJumpTo(index) == true,
-                    flown = npcPath?.isFlownTo(index) == true,
-                )
-            },
-            currentPath.nextNodeIndex,
-            target.x,
-            target.y,
-            target.z,
-            currentPath.canReach(),
-            NpcPathDebugPoint(steeringTarget.x, steeringTarget.y, steeringTarget.z),
-            lookTarget?.let { NpcPathDebugPoint(it.x, it.y, it.z) },
-            share.toFloat(),
-        ).sendTrackingEntity(mob)
-    }
-
     private fun closePassedDoors() {
         val iterator = openedDoors.iterator()
         while (iterator.hasNext()) {
@@ -452,7 +448,6 @@ class NpcPathNavigation(level: Level, mob: Mob) : GroundPathNavigation(mob, leve
 
     companion object {
         private val DEFAULT_SETTINGS = NavigationComponent()
-        private const val DEBUG_SYNC_INTERVAL = 10
         private const val DOOR_NEAR_DISTANCE_SQ = 2.25
 
         /** How far along the path, in blocks, the pace is planned. */

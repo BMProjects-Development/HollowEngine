@@ -1,9 +1,12 @@
 package ru.hollowhorizon.hollowengine.client.ui.ide
 
 import androidx.compose.runtime.*
+import androidx.compose.runtime.snapshots.Snapshot
 import kotlinx.coroutines.delay
 import net.minecraft.client.Minecraft
 import net.minecraft.client.gui.screens.ChatScreen
+import net.minecraft.client.gui.screens.Screen
+import net.minecraft.resources.ResourceLocation
 import org.lwjgl.glfw.GLFW
 import org.lwjgl.opengl.GL11
 import org.lwjgl.opengl.GL30
@@ -15,12 +18,10 @@ import ru.hollowhorizon.hollowengine.client.ui.docking.*
 import ru.hollowhorizon.hollowengine.client.ui.ide.asset.*
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.HollowIdeImageEditor
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.HollowIdeMediaFile
+import ru.hollowhorizon.hollowengine.client.ui.ide.files.animation.AnimationEditorPanel
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.animator.HollowIdeAnimatorEditor
-import ru.hollowhorizon.hollowengine.client.ui.ide.files.montage.MontageEditorPanel
-import ru.hollowhorizon.hollowengine.client.ui.ide.files.rig.RigEditorPanel
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.shadergraph.ShaderGraphEditor
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.sounds.AudioFilePanel
-import ru.hollowhorizon.hollowengine.client.ui.ide.files.vfx.VfxEditorPanel
 import ru.hollowhorizon.hollowengine.client.ui.ide.history.HistoryDock
 import ru.hollowhorizon.hollowengine.client.ui.ide.history.IdeHistories
 import ru.hollowhorizon.hollowengine.client.ui.ide.panels.*
@@ -32,6 +33,8 @@ import ru.hollowhorizon.hollowengine.client.ui.ide.remote.RemoteProjectTokenDial
 import ru.hollowhorizon.hollowengine.client.ui.ide.remote.RemoteProjectWorkspace
 import ru.hollowhorizon.hollowengine.client.ui.ide.timeline.ui.TimelineDock
 import ru.hollowhorizon.hollowengine.client.ui.inspector.AssetPickerDialog
+import ru.hollowhorizon.hollowengine.client.ui.inspector.EditorAssetRegistry
+import ru.hollowhorizon.hollowengine.client.ui.inspector.InspectorAssetRequest
 import ru.hollowhorizon.hollowengine.client.ui.inspector.LocalInspectorHost
 import ru.hollowhorizon.hollowengine.client.ui.notification.HollowNotifications
 import ru.hollowhorizon.hollowengine.client.ui.layout.UiRect
@@ -47,10 +50,12 @@ import ru.hollowhorizon.hollowengine.common.config.HollowEngineConfig
 import ru.hollowhorizon.hollowengine.common.events.ClientOnly
 import ru.hollowhorizon.hollowengine.common.events.SubscribeEvent
 import ru.hollowhorizon.hollowengine.common.events.client.render.RenderTickEvent
+import ru.hollowhorizon.hollowengine.common.files.DirectoryManager
 import ru.hollowhorizon.hollowengine.common.files.DirectoryManager.fromReadablePath
 import ru.hollowhorizon.hollowengine.common.scripting.ide.*
 import ru.hollowhorizon.hollowengine.common.scripting.ide.ui.hssColorLiteralText
-import ru.hollowhorizon.hollowengine.common.scripting.source.SandboxScriptSource
+import ru.hollowhorizon.hollowengine.common.scripting.source.ProjectScriptSource
+import ru.hollowhorizon.hollowengine.common.utils.Color
 import ru.hollowhorizon.hollowengine.common.utils.DesktopUtil
 import ru.hollowhorizon.hollowengine.common.utils.isProduction
 import ru.hollowhorizon.hollowengine.common.utils.nbt.TagModuleRevision
@@ -77,7 +82,7 @@ internal const val AssetManagerId = "ide-asset-manager"
 
 internal const val ProjectFilterInputId = "ide-project-filter"
 internal const val ConsoleId = "ide-console"
-internal const val TimelineId = "ide-cutscene-timeline"
+const val TimelineId = "ide-cutscene-timeline"
 internal const val SceneId = "ide-scene"
 internal const val InspectorId = "ide-inspector"
 internal const val GameViewportId = "ide-game-viewport"
@@ -94,6 +99,13 @@ internal const val ConsoleIcon = "hollowengine:textures/gui/icons/console.svg"
 internal const val SearchIcon = "hollowengine:textures/gui/icons/search.svg"
 internal const val CutsceneIcon = "hollowengine:textures/gui/icons/film.svg"
 internal const val OptionsIcon = "hollowengine:textures/gui/icons/options.svg"
+
+private val reservedCorners = mutableSetOf<Class<out Screen>>()
+
+/** Client integrations with controls in the upper left can keep the collapsed launcher out of their way. */
+internal fun reserveIdeLauncherCorner(screen: Class<out Screen>) {
+    reservedCorners.add(screen)
+}
 
 @ClientOnly
 object HollowIdeOverlay {
@@ -113,9 +125,7 @@ object HollowIdeOverlay {
             },
             audioEditor = { file -> HollowIdeMediaFile(file) { AudioFilePanel(it) } },
             animatorEditor = { file -> HollowIdeAnimatorEditor(file) },
-            rigEditor = { file -> RigEditorPanel(file) },
-            vfxEditor = { file -> VfxEditorPanel(file) },
-            montageEditor = { file -> MontageEditorPanel(file) },
+            animationEditor = { file -> AnimationEditorPanel(file) },
             shaderGraphEditor = { file -> ShaderGraphEditor(file) },
             textEditor = { file -> FileEditor(file) },
         )
@@ -131,6 +141,7 @@ object HollowIdeOverlay {
     private val assetManagerState = AssetManagerState()
     private val dock = DockingState()
     private val surface = HollowUiSurface()
+    private var mainSurfaceWindow: Long? = null
     private val renderer = MinecraftUiRenderer()
     private val pipeline = PipelinedUiFrameBuilder()
     private val closeFiles = HollowIdeCloseFiles(model, dock)
@@ -143,6 +154,7 @@ object HollowIdeOverlay {
             surface.runtime.unfocus()
         },
         onUnhandledKey = ::historyKey,
+        cancelInteraction = ::cancelDocumentInteraction,
         onFailure = { HollowNotifications.error(it) },
         mainRuntime = surface.runtime,
         revealMainDock = {
@@ -233,8 +245,21 @@ object HollowIdeOverlay {
     private var colorPicker by mutableStateOf<EditorColorPicker?>(null)
     private val ideContext = object : HollowIdeContext {
         override val focusedFile: HollowIdeOpenFile? get() = this@HollowIdeOverlay.focusedFile()
+        override val activeFile: HollowIdeOpenFile?
+            get() = focusedFile ?: lastFocusedFilePath?.let { model.files[it] }?.takeIf { dock.contains(it.id) }
 
         override fun openFile(path: String): Boolean = openPath(path)
+
+        override fun createFile(
+            directory: String,
+            title: String,
+            suggestedName: String,
+            extension: String,
+            content: (String) -> ByteArray,
+        ) {
+            require(extension.startsWith('.'))
+            project.openCreateFileDialog(directory, IdeFileCreation(title, suggestedName, extension, content))
+        }
 
         override fun openPanel(id: String): Boolean {
             val window = toolWindow(id) ?: return false
@@ -255,6 +280,8 @@ object HollowIdeOverlay {
             if (message.isNotBlank()) HollowNotifications.info(message)
         }
     }
+
+    private var lastFocusedFilePath by mutableStateOf<String?>(null)
     private val contributions = HollowIdeContributions(
         fileTypes,
         model,
@@ -277,6 +304,10 @@ object HollowIdeOverlay {
             multiline = true,
             pasteTransformer = KotlinStringPasteTransformer.takeIf { (file.remoteLanguagePath ?: file.path).isKotlinSource() },
         ).also { state ->
+            if (!file.virtual && !file.isRemote && file.remoteLanguagePath == null) {
+                state.folding.restoreChoices(HollowIdeFoldingStore.load(file.path))
+                state.folding.onChoicesChanged = { HollowIdeFoldingStore.save(file.path, it) }
+            }
             // An undo made away from the text editor, from a preview or the history window, still reaches the file.
             state.onHistoryRestored = { text ->
                 model.updateText(file.path, text)
@@ -318,23 +349,94 @@ object HollowIdeOverlay {
         fileTypes.register(type)
     }
 
-    fun isVisible(): Boolean = useHollowUiOverlay && isAvailable()
+    fun isVisible(): Boolean {
+        if (!useHollowUiOverlay || !isAvailable()) return false
+        if (!collapsed) return true
+        val screen = Minecraft.getInstance()?.screen ?: return true
+        return reservedCorners.none { it.isInstance(screen) }
+    }
 
     fun isExpanded(): Boolean = isVisible() && !collapsed
 
+    private var probePointer: UiPointer? = null
+
+    /** Main window only. The caller must finish reading the tree before yielding the render thread. */
+    internal fun probeRuntime(): HollowUiRuntime {
+        check(isVisible() && !isGameCaptured) { "The IDE must be visible and the game must not own the pointer" }
+        check(activeButton == null) { "The IDE is handling a mouse gesture" }
+        pipeline.await()
+        return surface.runtime
+    }
+
+    internal fun setProbePointer(pointer: UiPointer?) {
+        probePointer = pointer
+    }
+
+    fun collapse() {
+        collapsed = true
+        openDropdown = null
+    }
+
+    internal fun showsEditorSurfaces(): Boolean =
+        expanded || (detachedWindows.active && useHollowUiOverlay && HollowEngineConfig.editMode != EditMode.DISABLED)
+
     fun hasFocusedInput(): Boolean = isVisible() && surface.runtime.isAnyFocused
 
-    fun openPath(path: String): Boolean {
+    fun closeFile(file: HollowIdeOpenFile) {
+        if (model.files[file.path] === file) closeFiles.close(listOf(file.id))
+    }
+
+    fun openPath(path: String, onOpen: (HollowIdeOpenFile) -> Unit): Boolean {
         val result = model.openFile(path)
+        if (result !is HollowIdeOpenResult.File) return false
+        onOpen(result.file)
+        collapsed = false
+        openFileDockItem(result.file)
+        return true
+    }
+
+    fun openPath(path: String): Boolean = openPath(path) {}
+
+    /** Opens [path], starting it from [initial] when there is no such file yet. */
+    fun openOrCreate(path: String, initial: () -> ByteArray): Boolean =
+        model.createIfMissing(path, initial()) && openPath(path)
+
+    /** Refreshes the IDE project tree (e.g. after companion `.hemeta` files are created on disk). */
+    fun refreshProject() = model.tree.refresh()
+
+    internal fun localProjectFiles() = model.files.values.filter { !it.virtual && !it.isRemote }
+
+    internal fun activeProjectPath(): String? = ideContext.activeFile?.projectPath
+
+    internal fun reloadOpenFile(path: String) {
+        val opened = model.files.values.firstOrNull { !it.virtual && it.projectPath == path } ?: return
+        val diskFile = DirectoryManager.HOLLOW_ENGINE.resolve(path)
+        if (!diskFile.toFile().isFile) return
+        runCatching { diskFile.toFile().readBytes() }.onSuccess { bytes ->
+            opened.refresh(bytes)
+        }
+    }
+
+    internal fun openVirtualAsset(virtualPath: String, typeId: String, bytes: ByteArray): Boolean {
+        val result = model.openVirtual(virtualPath, typeId, bytes)
         if (result !is HollowIdeOpenResult.File) return false
         collapsed = false
         openFileDockItem(result.file)
         return true
     }
 
-    /** Opens [path], starting it from [initial] when there is no such file yet. */
-    fun openOrCreate(path: String, initial: () -> ByteArray): Boolean =
-        model.createIfMissing(path, initial()) && openPath(path)
+    internal fun openResourceAsset(location: ResourceLocation): Boolean {
+        val manager = Minecraft.getInstance()?.resourceManager ?: return false
+        val resource = manager.getResource(location).orElse(null) ?: return false
+        val bytes = runCatching { resource.open().use { it.readAllBytes() } }.getOrNull() ?: return false
+        val typeId = fileTypes.find(location.path, bytes)
+            ?.takeIf { EditorAssetRegistry.supportsVirtualResourceOpen(location.path) }
+            ?.id
+            ?: assetFileTypeId(AssetResourceScope.CLIENT, location.path, bytes)
+            ?: return false
+        val virtualPath = "resource://client/assets/${location.namespace}/${location.path}"
+        return openVirtualAsset(virtualPath, typeId, bytes)
+    }
 
     /** While Windows owns the gesture the IDE must not act on the input it keeps receiving. */
     private val nativeFileDragActive: Boolean
@@ -346,8 +448,11 @@ object HollowIdeOverlay {
 
     private enum class PointerOwner { EDITOR, GAME }
 
+    private val hasModalDialog: Boolean
+        get() = surface.hasModalOverlay || packaging.hasOpenDialog
+
     val isGameViewportActive: Boolean
-        get() = expanded && dock.focusedItemId == GameViewportId && HollowIdeGameViewport.isEmbedded()
+        get() = expanded && !hasModalDialog && dock.focusedItemId == GameViewportId && HollowIdeGameViewport.isEmbedded()
 
     val isGameCaptured: Boolean
         get() = isGameViewportActive && gameCaptureRequested && Minecraft.getInstance().screen == null
@@ -379,6 +484,7 @@ object HollowIdeOverlay {
     }
 
     private fun pointerOwnerAt(point: HollowIdeOverlayPoint): PointerOwner = when {
+        hasModalDialog -> PointerOwner.EDITOR
         isGameCaptured -> PointerOwner.GAME
         viewportFraction(point) != null && gamePanelHit(point) -> PointerOwner.GAME
         else -> PointerOwner.EDITOR
@@ -539,9 +645,15 @@ object HollowIdeOverlay {
         ) || expanded
     }
 
+    private fun cancelDocumentInteraction() = ideContext.activeFile?.document?.cancelInteraction() == true
+
     fun handleKey(key: Int, scanCode: Int, action: Int, modifiers: Int): Boolean {
         if (nativeFileDragActive) return true
         if (!expanded) return false
+        if (key == GLFW.GLFW_KEY_ESCAPE && action == GLFW.GLFW_PRESS) {
+            pipeline.await()
+            if (cancelDocumentInteraction()) return true
+        }
         if (isGameViewportActive) {
             if (key == GLFW.GLFW_KEY_ESCAPE && action == GLFW.GLFW_PRESS) {
                 pipeline.await()
@@ -642,6 +754,7 @@ object HollowIdeOverlay {
 
     @SubscribeEvent
     fun render(event: RenderTickEvent.Blit) {
+        val windowHandle = event.minecraft.window.window
         syncMouseGrab(event.minecraft)
         if (closeFiles.needsUpdate) {
             pipeline.await()
@@ -649,9 +762,9 @@ object HollowIdeOverlay {
         }
         if (WindowsFileDragSource.active) {
             pipeline.await()
-            WindowsFileDragSource.runPending(event.minecraft.window.window)
+            WindowsFileDragSource.runPending(windowHandle)
         }
-        externalFiles.update(event.minecraft.window.window, isVisible() && !collapsed)
+        externalFiles.update(windowHandle, isVisible() && !collapsed)
         if (detachedWindows.active) {
             pipeline.await()
             if (!useHollowUiOverlay || HollowEngineConfig.editMode == EditMode.DISABLED) {
@@ -661,21 +774,30 @@ object HollowIdeOverlay {
                 pipeline.reset()
             }
         }
-        if (!isVisible() && !detachedWindows.active) return
+        val renderMain = isVisible()
+        if (!renderMain && !detachedWindows.active) {
+            Snapshot.sendApplyNotifications()
+            return
+        }
         if (!externalFiles.active && refreshFilesRequested.getAndSet(false)) {
             pipeline.await()
             model.refreshExternalFiles()
         }
         AssetManagerLifecycle.observe(event.minecraft)
-        if (isVisible()) renderOverlay(currentBlitTarget())
+        if (renderMain) renderOverlay(currentBlitTarget(), windowHandle)
         detachedWindows.render()
-        if (isVisible() && PIPELINE_FRAMES) scheduleOverlayFrame()
+        if (renderMain && PIPELINE_FRAMES) scheduleOverlayFrame()
     }
 
     internal fun closeDetachedWindows() {
         if (!detachedWindows.active) return
         pipeline.await()
         detachedWindows.close()
+    }
+
+    internal fun flushDocumentAutosaves() {
+        pipeline.await()
+        model.flushDocumentAutosaves()
     }
 
     private fun initialize() {
@@ -690,10 +812,10 @@ object HollowIdeOverlay {
         dock.onDetachItem = detachedWindows::detach
         dock.onDetachedFocus = detachedWindows::requestFocus
         model.onFileRemoved = ::forgetFile
+        registerBuiltinProjectActions()
         contributions.start()
         restoreLayout()
         surface.pointerWrap = HollowIdePointerWrap
-        surface.setContent { Content() }
         TagModuleRevision.observe(::rereadFilesSoon)
     }
 
@@ -882,16 +1004,20 @@ object HollowIdeOverlay {
         }
 
     @Composable
-    private fun Content() {
+    private fun Content(windowHandle: Long) {
         RememberLayout()
         TrackActiveEditor()
-        WatchTextFiles()
         SynchronizeFileTabs()
+        WatchSyncedFiles()
         Box(
             id = "ide-root",
             modifier = workspaceModifier(),
         ) {
-            CompositionLocalProvider(LocalDragAndDrop provides dragAndDrop) {
+            CompositionLocalProvider(
+                LocalDragAndDrop provides dragAndDrop,
+                LocalHollowIdeContext provides ideContext,
+                LocalHollowIdeWindow provides windowHandle,
+            ) {
                 if (collapsed) {
                     GearButton()
                 } else {
@@ -923,7 +1049,11 @@ object HollowIdeOverlay {
     private fun DetachedContent(id: String, window: HollowIdeNativeWindow) {
         val panel = dock.floatingWindows.firstOrNull { it.id == id && it.detached } ?: return
         Box(id = "ide-root", modifier = workspaceModifier()) {
-            CompositionLocalProvider(LocalDragAndDrop provides window.dragAndDrop) {
+            CompositionLocalProvider(
+                LocalDragAndDrop provides window.dragAndDrop,
+                LocalHollowIdeContext provides ideContext,
+                LocalHollowIdeWindow provides window.handle,
+            ) {
                 DetachedDockSpace(
                     panel,
                     dock,
@@ -997,6 +1127,9 @@ object HollowIdeOverlay {
         IdeInspectorHost.pending?.let { request -> AssetPickerDialog(request) { IdeInspectorHost.pending = null } }
         codeRename.Dialog()
         if (!expanded) return
+        LaunchedEffect(expanded, remoteProject.selected) {
+            if (!remoteProject.selected) packaging.promptSetupIfMissing()
+        }
         if (remoteTokenDialog) {
             RemoteProjectTokenDialog(
                 onUnlocked = {
@@ -1009,6 +1142,12 @@ object HollowIdeOverlay {
         HollowIdeFileContextMenu(fileContextMenu, ::runFileAction, onDismiss = { fileContextMenu = null })
         HollowIdeSearchDialog(search, ::openSearchResult)
         HollowIdeProjectDialogs(packaging)
+        HollowIdeProjectNameDialog(
+            dialog = project.nameDialog,
+            onNameChange = project::updateNameDialog,
+            onConfirm = project::applyNameDialog,
+            onCancel = project::cancelNameDialog,
+        )
         EditorColorPickerPopup()
         gutterNavigation?.let { menu ->
             ContextMenu(
@@ -1031,9 +1170,9 @@ object HollowIdeOverlay {
     }
 
     @Composable
-    private fun WatchTextFiles() {
+    private fun WatchSyncedFiles() {
         val paths =
-            model.files.values.filter { it.textFileSync != null }.map { it.path.fromReadablePath().toPath() }.sorted()
+            model.files.values.filter { it.fileSync != null }.map { it.path.fromReadablePath().toPath() }.sorted()
         LaunchedEffect(paths) {
             if (paths.isNotEmpty()) watchIdeFiles(paths) { refreshFilesRequested.set(true) }
         }
@@ -1050,9 +1189,13 @@ object HollowIdeOverlay {
 
     @Composable
     private fun TrackActiveEditor() {
-        val focused = focusedFile()?.takeIf { it.textOrNull != null }?.path
+        val focusedFile = focusedFile()
+        val focused = focusedFile?.takeIf { it.textOrNull != null }?.path
         LaunchedEffect(focused) {
             if (focused != null) activeEditorPath = focused
+        }
+        LaunchedEffect(focusedFile) {
+            if (focusedFile != null) lastFocusedFilePath = focusedFile.path
         }
         val focusedItem = dock.focusedItemId
         LaunchedEffect(focusedItem) { histories.follow(focusedItem) }
@@ -1203,13 +1346,16 @@ object HollowIdeOverlay {
                 model, dock, contributions.windowMenu(), ::applyDefaultLayout
             ) + contributions.menuItems(HollowIdeMenu.WINDOW),
         )
-        UiDropdown(
-            id = "ide-tools-menu",
-            label = "hollowengine.gui.ide.tools".lang,
-            expanded = openDropdown == "tools",
-            onExpandedChange = { openDropdown = if (it) "tools" else null },
-            items = hollowIdeToolMenuItems(model, dock, operator) + contributions.menuItems(HollowIdeMenu.TOOLS),
-        )
+        val tools = hollowIdeToolMenuItems(model, dock, operator) + contributions.menuItems(HollowIdeMenu.TOOLS)
+        if (tools.isNotEmpty()) {
+            UiDropdown(
+                id = "ide-tools-menu",
+                label = "hollowengine.gui.ide.tools".lang,
+                expanded = openDropdown == "tools",
+                onExpandedChange = { openDropdown = if (it) "tools" else null },
+                items = tools,
+            )
+        }
         if (operator) {
             UiDropdown(
                 id = "ide-world-menu",
@@ -1222,6 +1368,13 @@ object HollowIdeOverlay {
                 items = hollowIdeWorldMenuItems(),
             )
         }
+        UiDropdown(
+            id = "ide-settings-menu",
+            label = "hollowengine.gui.ide.settings".lang,
+            expanded = openDropdown == "settings",
+            onExpandedChange = { openDropdown = if (it) "settings" else null },
+            items = hollowIdeSettingsMenuItems() + contributions.menuItems(HollowIdeMenu.SETTINGS),
+        )
         UiDropdown(
             id = "ide-help-menu",
             label = "hollowengine.gui.ide.help".lang,
@@ -1260,7 +1413,7 @@ object HollowIdeOverlay {
                 attached = !dock.isFloating(GameViewportId),
             )
 
-            UiProfilerId -> HollowIdeUiProfilerPanel(surface.runtime.profiler)
+            UiProfilerId -> HollowIdeUiProfilerPanel(surface.runtime.profiler) { dock.close(UiProfilerId) }
             in contributions -> contributions.PanelContent(item.id)
             else -> model.files.values.firstOrNull { it.id == item.id }?.let { file ->
                 FileTabBody(file)
@@ -1306,23 +1459,31 @@ object HollowIdeOverlay {
                             payload = HollowIdeFileDrag(node.path, node.isDirectory),
                             icon = IconHelper.forPath(node.path, node.isDirectory).toString(),
                             label = node.name,
-                            externalFiles = model.exportFiles(model.selectedOr(node.path)),
+                            externalFiles = if (node.isVirtual) emptyList() else model.exportFiles(model.selectedOr(node.path)),
                         )
                     }
                 },
                 onDrop = { item, dragged ->
                     when (val file = dragged.payload) {
-                        is HollowIdeFileDrag -> project.moveInto(file.path, item.payload.path)
-                        is HollowIdeExternalFileDrag -> project.importFiles(file.files, item.payload.dropDirectoryPath)
+                        is HollowIdeFileDrag -> project.moveInto(
+                            file.path,
+                            if (item.payload.canAcceptCompanionDrop) item.payload.companionDropDirectoryPath else item.payload.path,
+                        )
+                        is HollowIdeExternalFileDrag -> project.importFiles(file.files, item.payload.companionDropDirectoryPath)
                         else -> false
                     }
                 },
                 canDrop = { item, dragged ->
                     when (val payload = dragged.payload) {
-                        is HollowIdeExternalFileDrag -> payload.canImportInto(item.payload.dropDirectoryPath.fromReadablePath())
-                        is HollowIdeFileDrag -> item.payload.isDirectory && payload.path != item.payload.path && !item.payload.path.startsWith(
-                            payload.path + "/"
-                        )
+                        is HollowIdeExternalFileDrag -> payload.canImportInto(item.payload.companionDropDirectoryPath.fromReadablePath())
+                        is HollowIdeFileDrag -> {
+                            val target = item.payload
+                            val validDir = target.isDirectory && payload.path != target.path && !target.path.startsWith(payload.path + "/")
+                            val validCompanion = target.canAcceptCompanionDrop && !payload.isDirectory &&
+                                payload.path != target.path &&
+                                payload.path.substringBeforeLast('/', "") != target.companionDropDirectoryPath
+                            validDir || validCompanion
+                        }
 
                         else -> false
                     }
@@ -1342,21 +1503,30 @@ object HollowIdeOverlay {
                 onShowInExplorer = project::showInExplorer,
                 onDelete = project::delete,
                 onDismiss = { project.closePopups() },
-                contributedActions = { menu ->
-                    contributions.projectActions(
-                        menu.path, menu.path.fromReadablePath().isDirectory
-                    )
-                },
-            )
-            val dialog = project.nameDialog
-            HollowIdeProjectNameDialog(
-                dialog = dialog,
-                onNameChange = project::updateNameDialog,
-                onConfirm = project::applyNameDialog,
-                onCancel = project::cancelNameDialog,
+                contributedActions = ::projectContextActions,
             )
         }
     }
+
+    private fun projectContextActions(menu: ProjectContextMenu): List<HollowIdeProjectActionEntry> = buildList {
+        for (rule in builtInProjectActionRules) {
+            rule(menu)?.let(::add)
+        }
+        if (!menu.path.isVirtualIdePath()) {
+            addAll(contributions.projectActions(menu.path, menu.path.fromReadablePath().isDirectory))
+        }
+    }
+
+    private val builtInProjectActionRules: List<(ProjectContextMenu) -> HollowIdeProjectActionEntry?> = listOf(
+        { menu ->
+            if (!menu.isVirtual || !HollowIdeVirtualSubfiles.isVirtualSubfilePath(menu.path)) null
+            else HollowIdeProjectActionEntry(
+                label = "hollowengine.gui.ide.project.override_animation".lang,
+                icon = ProjectMenuIcons.NEW_FILE,
+                id = "override-animation",
+            ) { project.overrideVirtualAnimation(menu.path) }
+        },
+    )
 
     @Composable
     private fun ProjectSourceDropdown() {
@@ -1381,6 +1551,8 @@ object HollowIdeOverlay {
         val analysisRevision = editorAnalysisRevision.toLong() + editorSession.revision
         val diagnostics = editorSession.diagnostics(file.text)
         val structure = editorSession.structure(file.text)
+        val folds = if ((remotePath ?: file.path).isMarkdownFile()) remember(file.text) { markdownFolds(file.text) }
+            else structure.folds
         val preserveGutterCapacity = editorSession.isAnalysisPending(file.text)
         val gutterMarkers = ideGutterMarkers(file, structure, { model.save(file.path) }) { offset ->
             editorSession.resolveGutterTargets(file.text, offset) { targets ->
@@ -1407,7 +1579,6 @@ object HollowIdeOverlay {
             }
             Box(
                 id = "editor-stack-${file.id}",
-                mode = UiBoxMode.STACK,
                 tags = listOf("ide-editor-stack"),
                 modifier = Modifier.grow(1f).dropTarget(
                     accepts = { local && !file.readOnly && it.payload is HollowIdeFileDrag },
@@ -1429,11 +1600,12 @@ object HollowIdeOverlay {
                         dock.updateItem(file.dockItem())
                     },
                     insight = UiCodeInsight(
-                        highlighter = editorSession.highlighter,
+                        highlighter = if ((remotePath ?: file.path).isMarkdownFile()) MarkdownSyntaxHighlighter else editorSession.highlighter,
                         highlightRevision = analysisRevision,
                         completions = editorSession.completions.takeUnless { file.readOnly },
                         signatureHelp = editorSession.signatures,
                         hover = editorSession.hover,
+                        onDocumentationLink = { openDefinition(it, file) },
                         diagnostics = diagnostics,
                         inlayHints = editorSession.inlayHints(file.text),
                         onInlayAction = { action -> runInlayAction(file, action) },
@@ -1441,7 +1613,7 @@ object HollowIdeOverlay {
                         inlayRevision = analysisRevision,
                     ),
                     view = UiCodeView(
-                        folds = structure.folds,
+                        folds = folds,
                         markers = gutterMarkers,
                         preserveGutterCapacity = preserveGutterCapacity,
                     ),
@@ -1454,6 +1626,8 @@ object HollowIdeOverlay {
                     attributes = mapOf("analysis-revision" to analysisRevision.toString()),
                     modifier = Modifier.size(100.percent, 100.percent).onFocus {
                         dock.focus(file.id)
+                    }.onKeyInput { input ->
+                        if ((remotePath ?: file.path).isMarkdownFile() && editorState.markdownFormat(input)) input.consume()
                     }.onScroll { event ->
                         if (!event.isCtrlDown()) return@onScroll
                         HollowIdeFontSize.zoom(event.rawScrollY)
@@ -1491,9 +1665,9 @@ object HollowIdeOverlay {
         val preview = view.preview
         val editor = editorState(file)
         val context = remember(file, view, preview) {
-            HollowIdePreviewContext(file, view, preview, editor.history, previewDocuments)
+            HollowIdePreviewContext(file, view, preview, editor.history, previewDocuments, sourceEditor = editor)
         }
-        Box(mode = UiBoxMode.STACK, modifier = Modifier.size(100.percent, 100.percent)) {
+        Box(modifier = Modifier.size(100.percent, 100.percent)) {
             Column(modifier = Modifier.size(100.percent, 100.percent)) {
                 HollowIdePreviewNavigation(view, file.id)
                 Box(modifier = Modifier.size(100.percent, 0.px).grow(1f)) {
@@ -1542,12 +1716,15 @@ object HollowIdeOverlay {
             if (focus) dock.focus(file.id)
             return
         }
-        val previous = dock.focusedItemId
-        val target = editorTarget()
+        val target = editorTarget(file)
+        if (file.type.openBesideGame) dock.focus(GameViewportId)
         dock.open(file.dockItem(), target)
-        if (!focus && previous != null) dock.focus(previous)
-        if (target.placement == DockPlacement.RIGHT) {
+        if (target.placement == DockPlacement.RIGHT && !file.type.openBesideGame) {
             dock.setSplitFractionForItem(ProjectTreeId, file.id, 0.28f)
+        }
+        file.type.onOpened?.let { onOpened ->
+            onOpened(ideContext)
+            dock.focus(file.id)
         }
     }
 
@@ -1568,8 +1745,10 @@ object HollowIdeOverlay {
         val bytes = if (modelTypeId != null) {
             ByteArray(0)
         } else {
-            remoteBytes ?: runCatching {
-                requireNotNull(manager).getResource(asset.location).orElseThrow().open().use { it.readAllBytes() }
+            runCatching {
+                val content = remoteBytes ?: requireNotNull(manager)
+                    .getResource(asset.location).orElseThrow().open().use { it.readAllBytes() }
+                asset.decodeScene(content)
             }.getOrElse { failure ->
                 HollowNotifications.error(AssetManagerLang.CANNOT_READ.lang(asset.location, failure.message.orEmpty()))
                 return
@@ -1601,7 +1780,7 @@ object HollowIdeOverlay {
             return
         }
         val bytes = runCatching {
-            manager.readAsset(scope, asset, original = asset.state == AssetResourceState.HIDDEN)
+            asset.decodeScene(manager.readAsset(scope, asset, original = asset.state == AssetResourceState.HIDDEN))
         }.getOrElse { failure ->
             HollowNotifications.error(AssetManagerLang.CANNOT_OVERRIDE.lang(asset.location, failure.message.orEmpty()))
             return
@@ -1610,20 +1789,27 @@ object HollowIdeOverlay {
             HollowNotifications.error(AssetManagerLang.CANNOT_OVERRIDE.lang(asset.location, path))
             return
         }
+        if (scope == AssetResourceScope.CLIENT) SceneAssetDrop.onLocalFileSaved(path)
         openProjectAsset(path, asset)
     }
 
     private fun hideAssetFile(scope: AssetResourceScope, asset: AssetFile) {
-        val result = model.replaceFile(asset.projectPath(scope), ByteArray(0))
+        val path = asset.projectPath(scope)
+        val result = model.replaceFile(path, ByteArray(0))
         if (result != HollowIdeFileOperationResult.Success) {
             HollowNotifications.error(AssetManagerLang.CANNOT_HIDE.lang(asset.location, result.name))
+        } else if (scope == AssetResourceScope.CLIENT) {
+            SceneAssetDrop.onLocalFileSaved(path)
         }
     }
 
     private fun restoreAssetFile(scope: AssetResourceScope, asset: AssetFile) {
-        val result = model.delete(listOf(asset.projectPath(scope)))
+        val path = asset.projectPath(scope)
+        val result = model.delete(listOf(path))
         if (result != HollowIdeFileOperationResult.Success) {
             HollowNotifications.error(AssetManagerLang.CANNOT_RESTORE.lang(asset.location, result.name))
+        } else if (scope == AssetResourceScope.CLIENT) {
+            SceneAssetDrop.onLocalFileSaved(path)
         }
     }
 
@@ -1836,10 +2022,17 @@ object HollowIdeOverlay {
      * Where a newly opened file goes: in with the files that are already open, else into the main
      * panel the game view sits in, and only failing both of those into a split off the project tree.
      */
-    private fun editorTarget(): DockTarget {
-        model.files.values.firstOrNull { dock.contains(it.id) }?.let { dock.stackIdOf(it.id) }
+    private fun editorTarget(file: HollowIdeOpenFile): DockTarget {
+        val game = dock.stackIdOf(GameViewportId)
+        if (file.type.openBesideGame && game != null) {
+            val sibling = model.files.values.firstNotNullOfOrNull {
+                dock.stackIdOf(it.id)?.takeIf { stack -> it.type == file.type && stack != game && !dock.isFloating(it.id) }
+            }
+            return if (sibling != null) DockTarget(sibling) else DockTarget(game, DockPlacement.RIGHT)
+        }
+        model.files.values.firstOrNull { dock.contains(it.id) && !it.type.openBesideGame }?.let { dock.stackIdOf(it.id) }
             ?.let { return DockTarget(it) }
-        dock.stackIdOf(GameViewportId)?.let { return DockTarget(it) }
+        game?.let { return DockTarget(it) }
         dock.stackIdOf(ProjectTreeId)?.let { return DockTarget(it, DockPlacement.RIGHT) }
         return DockTarget.Root
     }
@@ -1886,6 +2079,20 @@ object HollowIdeOverlay {
                 val definition = ResourceLocationTargets.definition(decoded.location)
                 if (definition == null) HollowNotifications.error(EditorLang.RESOURCE_NOT_FOUND.lang(decoded.location))
                 else openDefinition(definition)
+            }
+
+            is InlayAction.PickTexture -> {
+                if (file.readOnly) return
+                val range = action.range ?: (decoded.start until decoded.end)
+                val text = file.text
+                if (range.first < 0 || range.last >= text.length || text.substring(range) != decoded.literal) return
+                val candidates = IdeInspectorHost.assets(EditorAssetRegistry.textureExtensions)
+                IdeInspectorHost.pickAsset(InspectorAssetRequest("hollowengine.gui.scene_ui.texture".lang, candidates, decoded.literal.drop(1).dropLast(1)) { path ->
+                    if (model.files[file.path] === file && file.text == text && !file.readOnly) {
+                        val literal = "\"$path\""
+                        applyEditorText(file, text.replaceRange(range, literal), range.first + literal.length)
+                    }
+                })
             }
 
             is InlayAction.PickColor -> openColorPicker(file, action.range?.let {
@@ -1938,7 +2145,7 @@ object HollowIdeOverlay {
         }
     }
 
-    private fun applyPickedColor(color: UiColor) {
+    private fun applyPickedColor(color: Color) {
         val picker = colorPicker ?: return
         val file = model.files[picker.path] ?: return
         val text = file.text
@@ -1966,7 +2173,7 @@ object HollowIdeOverlay {
             return
         }
         val file = if (definition.text != null || definition.readOnly) {
-            if (remote != null && definition.path.startsWith("${SandboxScriptSource.SCRIPTS_DIRECTORY}/")) {
+            if (remote != null && definition.path.startsWith("${ProjectScriptSource.SCRIPTS_DIRECTORY}/")) {
                 model.openReadOnly(
                     "remote-project://${remote.session}/generated/${definition.path}",
                     definition.text.orEmpty(),
@@ -2001,12 +2208,16 @@ object HollowIdeOverlay {
         }
     }
 
-    private fun renderOverlay(target: UiRenderTarget) {
-        val window = Minecraft.getInstance().window
+    private fun renderOverlay(target: UiRenderTarget, windowHandle: Long) {
+        if (mainSurfaceWindow != windowHandle) {
+            pipeline.reset()
+            surface.setContent { Content(windowHandle) }
+            mainSurfaceWindow = windowHandle
+        }
         val frameWidth = HollowIdeScale.scaledWidth()
         val frameHeight = HollowIdeScale.scaledHeight()
         val frame = (if (PIPELINE_FRAMES) pipeline.take(frameWidth, frameHeight) else null) ?: surface.frame(
-            frameWidth, frameHeight, lastMouseX, lastMouseY, System.nanoTime()
+            frameWidth, frameHeight, probePointer?.x ?: lastMouseX, probePointer?.y ?: lastMouseY, System.nanoTime()
         )
         renderer.render(frame, target)
         // Only ask for the cursor while the pointer is actually over the IDE; anywhere else the
@@ -2015,7 +2226,7 @@ object HollowIdeOverlay {
             lastMouseX, lastMouseY
         ) == true
         UiCursorManager.claim(
-            window = window.window,
+            window = windowHandle,
             owner = this,
             shape = surface.runtime.cursor.takeIf { overIde },
         )
@@ -2024,8 +2235,8 @@ object HollowIdeOverlay {
     private fun scheduleOverlayFrame() {
         val frameWidth = HollowIdeScale.scaledWidth()
         val frameHeight = HollowIdeScale.scaledHeight()
-        val mouseX = lastMouseX
-        val mouseY = lastMouseY
+        val mouseX = probePointer?.x ?: lastMouseX
+        val mouseY = probePointer?.y ?: lastMouseY
         pipeline.schedule(frameWidth, frameHeight) {
             surface.frame(frameWidth, frameHeight, mouseX, mouseY, System.nanoTime())
         }
@@ -2048,10 +2259,10 @@ object HollowIdeOverlay {
         )
     }
 
-    private fun isAvailable(): Boolean {
+    internal fun isAvailable(): Boolean {
         return when (HollowEngineConfig.editMode) {
             EditMode.DISABLED -> false
-            EditMode.CHAT_ONLY -> Minecraft.getInstance().screen is ChatScreen
+            EditMode.CHAT_ONLY -> Minecraft.getInstance()?.screen is ChatScreen
             else -> true
         }
     }
@@ -2081,7 +2292,7 @@ private data class EditorColorPicker(
     val text: String,
     val start: Int,
     val end: Int,
-    val color: UiColor,
+    val color: Color,
     val x: Float,
     val y: Float,
 )

@@ -12,10 +12,12 @@ import net.minecraft.network.chat.Component
 import net.minecraft.world.entity.player.Player
 import ru.hollowhorizon.hollowengine.HollowEngine
 import ru.hollowhorizon.hollowengine.addons.media.api.HollowVideo
+import ru.hollowhorizon.hollowengine.addons.media.capture.ClipRecorder
 import ru.hollowhorizon.hollowengine.addons.media.decode.FFmpegMedia
 import ru.hollowhorizon.hollowengine.addons.media.decode.FFmpegSoundDecoder
 import ru.hollowhorizon.hollowengine.client.sounds.SoundDecoder
 import ru.hollowhorizon.hollowengine.api.VideoApi
+import ru.hollowhorizon.hollowengine.api.ClipRecorderApi
 import ru.hollowhorizon.hollowengine.common.addons.HollowAddonContext
 import ru.hollowhorizon.hollowengine.common.addons.HollowAddonEntrypoint
 import ru.hollowhorizon.hollowengine.common.addons.publish
@@ -38,6 +40,7 @@ class HollowMediaAddon : HollowAddonEntrypoint {
             context.hostServices.publish<VideoApi>(it)
         }
         decoder = FFmpegSoundDecoder().also { context.hostServices.publish<SoundDecoder>(it) }
+        context.hostServices.publish<ClipRecorderApi>(ClipRecorder())
     }
 
     override suspend fun unload(context: HollowAddonContext) {

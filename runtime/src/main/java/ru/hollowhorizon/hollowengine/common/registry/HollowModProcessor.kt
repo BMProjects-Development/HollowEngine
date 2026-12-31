@@ -1,16 +1,9 @@
 package ru.hollowhorizon.hollowengine.common.registry
 
-import kotlinx.serialization.InternalSerializationApi
-import kotlinx.serialization.SerialName
-import kotlinx.serialization.serializerOrNull
 import net.minecraft.server.packs.resources.ResourceManagerReloadListener
 import ru.hollowhorizon.hollowengine.HollowEngine
 import ru.hollowhorizon.hollowengine.api.*
 import ru.hollowhorizon.hollowengine.api.utils.Polymorphic
-import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDescriptor
-import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDescriptorRegistry
-import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentPersistencePolicy
-import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentSyncPolicy
 import ru.hollowhorizon.hollowengine.common.config.Config
 import ru.hollowhorizon.hollowengine.common.config.ConfigName
 import ru.hollowhorizon.hollowengine.common.events.*
@@ -19,23 +12,38 @@ import ru.hollowhorizon.hollowengine.common.events.registry.RegisterReloadListen
 import ru.hollowhorizon.hollowengine.common.network.HollowPacket
 import ru.hollowhorizon.hollowengine.common.network.HollowPacketHandler
 import ru.hollowhorizon.hollowengine.common.registry.system.RegistryManager
-import ru.hollowhorizon.hollowengine.common.utils.JavaHacks
+import ru.hollowhorizon.hollowengine.common.scene.ComponentRegistry
 import ru.hollowhorizon.hollowengine.common.utils.Side
 import ru.hollowhorizon.hollowengine.common.utils.isPhysicalClient
 import ru.hollowhorizon.hollowengine.common.utils.nbt.NBT_TAGS
-import ru.hollowhorizon.hollowengine.common.utils.rl
 import ru.hollowhorizon.hollowengine.network.CommonNetworkManager.registerPacket
 import java.lang.invoke.MethodHandles
 import java.lang.reflect.Method
 import java.lang.reflect.Modifier
 import kotlin.reflect.KClass
-import kotlin.reflect.full.findAnnotation
 
-@OptIn(InternalSerializationApi::class)
 object HollowModProcessor {
     init {
         val handles = MethodHandles.lookup()
         Config.startObserver()
+
+        registerClassHandler<ConfigName> { type, _ ->
+            (type.kotlin.objectInstance as Config).initialize()
+        }
+
+        registerClassHandler<Polymorphic> { type, annotation ->
+            NBT_TAGS.computeIfAbsent(annotation.baseClass) { ArrayList() }.add(type.kotlin)
+        }
+
+        registerClassHandler<Registerable> { type, _ ->
+            ComponentRegistry.registerAnnotated(type)
+        }
+
+        registerClassHandler<HollowPacketHandler> { type, _ ->
+            @Suppress("UNCHECKED_CAST")
+            if (HollowPacket::class.java.isAssignableFrom(type)) registerPacket(type as Class<HollowPacket>)
+            else HollowEngine.LOGGER.warn("Unsupported packet: ${type.simpleName}")
+        }
 
         registerMethodHandler<SubscribeEvent> { method, _ ->
             val listener = if (method.isStatic()) {
@@ -56,20 +64,6 @@ object HollowModProcessor {
         }
 
         AnnotationProcessorEvent.post(AnnotationProcessorEvent(getAnnotatedClasses, getSubTypes, getAnnotatedMethods))
-
-        registerClassHandler<ConfigName> { type, _ ->
-            (type.kotlin.objectInstance as Config).initialize()
-        }
-
-        registerClassHandler<HollowPacketHandler> { type, _ ->
-            @Suppress("UNCHECKED_CAST")
-            if (HollowPacket::class.java.isAssignableFrom(type)) registerPacket(type as Class<HollowPacket>)
-            else HollowEngine.LOGGER.warn("Unsupported packet: ${type.simpleName}")
-        }
-
-        registerClassHandler<Polymorphic> { type, annotation ->
-            NBT_TAGS.computeIfAbsent(annotation.baseClass) { ArrayList() }.add(type.kotlin)
-        }
 
         registerClassHandler<Init> { type, _ ->
             type.kotlin.objectInstance ?: throw IllegalArgumentException("${type.simpleName} must be an object!")
@@ -103,30 +97,6 @@ object HollowModProcessor {
                 }
             }
         }
-        registerClassHandler<Registerable> { type, _ ->
-            val component = type.kotlin
-            val serializer = component.serializerOrNull() ?: error("${type.simpleName} must be serializable!")
-            val key = component.findAnnotation<SerialName>()?.value?.rl
-                ?: error("@SerialName not found for class ${type.simpleName}")
-
-            ComponentDescriptorRegistry.register(
-                ComponentDescriptor(
-                    id = key,
-                    value = component,
-                    serializer = JavaHacks.forceCast(serializer),
-                    persistencePolicy = if (type.hasAnnotationNamed(LooseOnDeath::class)) {
-                        ComponentPersistencePolicy.LOOSE_ON_DEATH
-                    } else {
-                        ComponentPersistencePolicy.PERSIST
-                    },
-                    syncPolicy = if (type.hasAnnotationNamed(Syncable::class)) {
-                        ComponentSyncPolicy.SYNC
-                    } else {
-                        ComponentSyncPolicy.NONE
-                    },
-                )
-            )
-        }
         registerMethodHandler<Init> { method, _ ->
             if (method.isStatic()) {
                 method.invoke(null)
@@ -144,9 +114,14 @@ object HollowModProcessor {
     }
 
     private inline fun <reified T : Annotation> registerClassHandler(noinline task: (Class<*>, T) -> Unit) {
-        getAnnotatedClasses(T::class.java).forEach {
-            val annotation = it.getAnnotation(T::class.java)
-            task(it, annotation)
+        getAnnotatedClasses(T::class.java).forEach { type ->
+            try {
+                for (annotation in type.getAnnotationsByType(T::class.java)) {
+                    task(type, annotation)
+                }
+            } catch (e: Exception) {
+                HollowEngine.LOGGER.error("Error while handling $type (${T::class.simpleName})", e)
+            }
         }
     }
 
@@ -159,9 +134,10 @@ object HollowModProcessor {
     }
 
     private inline fun <reified T : Annotation> registerMethodHandler(noinline task: (Method, T) -> Unit) {
-        getAnnotatedMethods(T::class.java).forEach {
-            val annotation = it.getAnnotation(T::class.java)
-            task(it, annotation)
+        getAnnotatedMethods(T::class.java).forEach { method ->
+            for (annotation in method.getAnnotationsByType(T::class.java)) {
+                task(method, annotation)
+            }
         }
     }
 }

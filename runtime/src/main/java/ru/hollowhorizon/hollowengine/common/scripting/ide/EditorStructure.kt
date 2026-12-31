@@ -14,6 +14,7 @@ data class CodeFold(
     val placeholder: String = "{ … }",
     val prefixLength: Int = 0,
     val collapsedByDefault: Boolean = false,
+    val identity: String? = null,
 )
 
 /**

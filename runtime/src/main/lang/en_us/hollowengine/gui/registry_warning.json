@@ -1,0 +1,16 @@
+{
+  "title": "Missing Addon Types Detected",
+  "summary": "%s registered type(s) across %s registry(ies) were present in this world before and are now missing.",
+  "description": "Saved data stays in the world. Restore the corresponding addons to use the missing types again.",
+  "preserved_note": "An administrator can accept these changes with /he registry accept.",
+  "accept_note": "Continue keeps this warning for the next visit. Accept Changes updates the world’s list of types.",
+  "accept": "Accept Changes",
+  "back": "Back",
+  "continue": "Continue",
+  "registry.components": "Scene Components",
+  "registry.animator_layers": "Animator Layers",
+  "registry.animator_states": "Animator States",
+  "registry.collider_shapes": "Collider Shapes",
+  "registry.vfx_modules": "VFX Modules",
+  "registry.sound_filters": "Sound Filters"
+}

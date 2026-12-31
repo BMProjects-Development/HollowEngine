@@ -3,6 +3,8 @@ package ru.hollowhorizon.hollowengine.common.entities
 import com.mojang.authlib.GameProfile
 import net.minecraft.core.registries.BuiltInRegistries
 import net.minecraft.nbt.CompoundTag
+import net.minecraft.network.syncher.EntityDataSerializers
+import net.minecraft.network.syncher.SynchedEntityData
 import net.minecraft.resources.ResourceLocation
 import net.minecraft.server.level.ServerLevel
 import net.minecraft.server.level.ServerPlayer
@@ -16,6 +18,9 @@ import net.minecraft.world.entity.ai.goal.MeleeAttackGoal
 import net.minecraft.world.item.ItemStack
 import net.minecraft.world.level.GameType
 import net.minecraft.world.level.Level
+import net.minecraft.world.phys.Vec3
+import ru.hollowhorizon.hollowengine.common.animation.AnimationPlayback
+import ru.hollowhorizon.hollowengine.common.scene.hasStagedMotion
 import ru.hollowhorizon.hollowengine.common.coroutines.coroutineScope
 import ru.hollowhorizon.hollowengine.common.npcs.actions.NpcActionController
 import ru.hollowhorizon.hollowengine.common.npcs.inventory.NpcInventory
@@ -35,9 +40,61 @@ class NpcEntity : PathfinderMob {
         moveControl = NpcMoveControl(this)
     }
 
+    private var sceneTurnTick = -1
+
+    override fun defineSynchedData(builder: SynchedEntityData.Builder) {
+        super.defineSynchedData(builder)
+        builder.define(SCENE_TURN, false)
+    }
+
+    /** Vanilla synchronizes body yaw through yRot and head yaw separately. */
+    internal fun applySceneTurn(yaw: Float) {
+        yRot = yaw
+        yBodyRot = yaw
+        sceneTurnTick = tickCount
+        entityData.set(SCENE_TURN, true)
+    }
+
+    val sceneTurn: Float? get() = yRot.takeIf { entityData.get(SCENE_TURN) }
+
+    /** A cut can arrive before vanilla sends the new body rotation mode. */
+    fun applyPlacementCut(x: Double, y: Double, z: Double, turn: Float?) {
+        check(level().isClientSide)
+        lerpTo(x, y, z, turn ?: yRot, xRot, 0)
+        setPos(x, y, z)
+        if (turn != null) {
+            applySceneTurn(turn)
+            yBodyRotO = turn
+        } else entityData.set(SCENE_TURN, false)
+        setOldPosAndRot()
+    }
+
+    override fun tickHeadTurn(bodyRotation: Float, distance: Float): Float {
+        if (entityData.get(SCENE_TURN)) {
+            if (level().isClientSide || tickCount - sceneTurnTick <= 1) {
+                yBodyRot = yRot
+                return distance
+            }
+            entityData.set(SCENE_TURN, false)
+        }
+        return super.tickHeadTurn(bodyRotation, distance)
+    }
+
     val goals: GoalSelector get() = goalSelector
 
-    val actions by lazy { NpcActionController(coroutineScope) }
+    private val actionController = lazy { NpcActionController(coroutineScope, ::interruptActions) }
+    val actions by actionController
+    val isControlled: Boolean get() = actionController.isInitialized() && actions.isControlled
+
+    private fun interruptActions() {
+        goalSelector.availableGoals.filter { it.isRunning }.forEach { it.stop() }
+        targetSelector.availableGoals.filter { it.isRunning }.forEach { it.stop() }
+        npcNavigation.interrupt()
+        AnimationPlayback.interrupt(this)
+    }
+
+    override fun isEffectiveAi(): Boolean = super.isEffectiveAi() && !isControlled
+
     val inventory = NpcInventory()
 
     private var cachedFakePlayer: ServerPlayer? = null
@@ -100,6 +157,9 @@ class NpcEntity : PathfinderMob {
     override fun canPickUpLoot() = true
     override fun wantsToPickUp(pStack: ItemStack) = false
 
+    override fun travel(input: Vec3) {
+        if (hasStagedMotion) deltaMovement = Vec3.ZERO else super.travel(input)
+    }
 
     override fun aiStep() {
         updateSwingTime()
@@ -166,6 +226,7 @@ class NpcEntity : PathfinderMob {
 
 
     companion object {
+        private val SCENE_TURN = SynchedEntityData.defineId(NpcEntity::class.java, EntityDataSerializers.BOOLEAN)
         private const val INVENTORY_KEY = "NpcInventory"
         private const val FLYING_KEY = "NpcFlying"
         private const val FORCE_LOADED_KEY = "NpcForceLoaded"

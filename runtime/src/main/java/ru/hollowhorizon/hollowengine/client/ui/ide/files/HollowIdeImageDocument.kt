@@ -4,15 +4,15 @@ import com.mojang.blaze3d.platform.NativeImage
 import net.minecraft.client.Minecraft
 import net.minecraft.client.renderer.texture.DynamicTexture
 import net.minecraft.resources.ResourceLocation
+import net.minecraft.util.FastColor
 import ru.hollowhorizon.hollowengine.client.history.UndoOwner
-import ru.hollowhorizon.hollowengine.client.ui.UiColor
 import ru.hollowhorizon.hollowengine.client.ui.ide.HollowIdeFileDocument
+import ru.hollowhorizon.hollowengine.common.utils.Color
 import java.awt.image.BufferedImage
 import java.io.ByteArrayOutputStream
 import java.util.concurrent.atomic.AtomicLong
 import javax.imageio.ImageIO
 import kotlin.math.abs
-import kotlin.math.roundToInt
 
 internal class HollowIdeImageDocument(
     path: String,
@@ -35,9 +35,9 @@ internal class HollowIdeImageDocument(
     override val isModified: Boolean get() = !history.isAtSaved
     fun beginEdit() = HollowIdeImageEdit()
 
-    fun colorAt(x: Int, y: Int): UiColor? {
+    fun colorAt(x: Int, y: Int): Color? {
         if (x !in 0 until width || y !in 0 until height) return null
-        return image.getPixelRGBA(x, y).toUiColor()
+        return Color.fromArgb(image.getPixelRGBA(x, y).swapRedBlue())
     }
 
     fun paintLine(
@@ -46,7 +46,7 @@ internal class HollowIdeImageDocument(
         toX: Int,
         toY: Int,
         radius: Int,
-        color: UiColor,
+        color: Color,
         erase: Boolean,
         edit: HollowIdeImageEdit,
     ): Boolean {
@@ -58,7 +58,7 @@ internal class HollowIdeImageDocument(
         val stepX = if (fromX < toX) 1 else -1
         val stepY = if (fromY < toY) 1 else -1
         var error = deltaX + deltaY
-        val packedColor = if (erase) 0 else color.toNativeRgba()
+        val packedColor = if (erase) 0 else color.toArgb().swapRedBlue()
 
         while (true) {
             changed = stamp(x, y, radius.coerceAtLeast(0), packedColor, edit) || changed
@@ -176,20 +176,8 @@ private enum class ImageFileFormat {
     }
 }
 
-private fun Int.toUiColor(): UiColor = UiColor(
-    red = (this and 0xFF) / 255f,
-    green = (this ushr 8 and 0xFF) / 255f,
-    blue = (this ushr 16 and 0xFF) / 255f,
-    alpha = (this ushr 24 and 0xFF) / 255f,
-)
-
-private fun UiColor.toNativeRgba(): Int {
-    val red = (red.coerceIn(0f, 1f) * 255f).roundToInt()
-    val green = (green.coerceIn(0f, 1f) * 255f).roundToInt()
-    val blue = (blue.coerceIn(0f, 1f) * 255f).roundToInt()
-    val alpha = (alpha.coerceIn(0f, 1f) * 255f).roundToInt()
-    return alpha shl 24 or (blue shl 16) or (green shl 8) or red
-}
+/** NativeImage packs ABGR. Swapping red and blue converts in either direction. */
+private fun Int.swapRedBlue() = FastColor.ABGR32.fromArgb32(this)
 
 private fun Int.toOpaqueArgb(): Int {
     val red = this and 0xFF

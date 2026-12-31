@@ -149,14 +149,30 @@ class TextFieldCompletionState(
         return true
     }
 
-    /** Inserts the chosen item over the replacement range (adding its import when it carries one). */
+    /**
+     * Whether pressing Enter should accept the currently highlighted completion item.
+     */
+    fun shouldAcceptOnEnter(): Boolean {
+        if (!active) return false
+        if (intentionMode || selectionPinned) return true
+        val text = state.text
+        val caret = state.caret.coerceIn(0, text.length)
+        val line = completionLineRange(text, caret)
+        val onlyWhitespaceBefore = (line.first until caret).all { text[it] == ' ' || text[it] == '\t' }
+        val hasTextAfter = caret < line.last && !text[caret].isWhitespace()
+        return !(onlyWhitespaceBefore && hasTextAfter)
+    }
+
+    /**
+     * Inserts the chosen item over the replacement range (adding its import when it carries one).
+     */
     fun accept(index: Int = selectedIndex): Boolean {
         if (state.readOnly) return false
         val item = items.getOrNull(index) ?: return false
         if (item.edits.isNotEmpty()) {
-            val changed = state.applyTextEdits(item.edits)
+            state.applyTextEdits(item.edits)
             close()
-            return changed
+            return true
         }
         val insertText = item.insertText.ifEmpty { item.label }
 
@@ -175,9 +191,11 @@ class TextFieldCompletionState(
         val next = imported.substring(0, start) + insertText + imported.substring(end)
         val caret = start + (item.caretOffset ?: insertText.length).coerceIn(0, insertText.length)
         val changed = state.applyEdit(next, listOf(UiTextCaret(caret)))
+        val accepted = changed || next.normalizeEditorLineEndings() == state.text
+        if (!accepted) return false
         item.onAccept?.invoke()
         close()
-        return changed
+        return true
     }
 
     /**

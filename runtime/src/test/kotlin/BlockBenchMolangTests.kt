@@ -7,16 +7,18 @@ import ru.hollowhorizon.hollowengine.client.models.bedrock.BedrockExpressions
 import ru.hollowhorizon.hollowengine.client.models.bedrock.Query
 import ru.hollowhorizon.hollowengine.client.models.internal.animations.AnimationClip
 import ru.hollowhorizon.hollowengine.client.models.internal.animator.*
-import ru.hollowhorizon.hollowengine.client.models.internal.manager.ModelSide
-import ru.hollowhorizon.hollowengine.client.models.internal.v2.RuntimeNode
+import ru.hollowhorizon.hollowengine.common.events.LogicalSide
+import ru.hollowhorizon.hollowengine.client.models.internal.v2.definition
+import ru.hollowhorizon.hollowengine.client.models.renderModelNode
 import ru.hollowhorizon.hollowengine.common.models.*
+import ru.hollowhorizon.hollowengine.common.scene.SceneObject
 import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
 import ru.hollowhorizon.hollowengine.common.utils.rl
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 class BlockBenchMolangTests {
-    private data class Fixture(val clip: AnimationClip, val node: RuntimeNode) {
+    private data class Fixture(val clip: AnimationClip, val node: SceneObject) {
         val target = PoseTarget(mapOf(node.definition.index to node), mapOf(clip.name to clip))
         val allowed = setOf(node.definition.index)
     }
@@ -41,8 +43,8 @@ class BlockBenchMolangTests {
                 )
             )
         )
-        val model = BlockBenchModelLoader.convert(file, "test:models/molang.bbmodel".rl, ModelSide.SERVER)
-        return Fixture(model.animations.single(), RuntimeNode(model.findNodeByName("bone")!!, null))
+        val model = BlockBenchModelLoader.convert(file, "test:models/molang.bbmodel".rl, LogicalSide.SERVER)
+        return Fixture(model.animations.single(), renderModelNode(model.findNodeByName("bone")!!, null))
     }
 
     private fun context(ticks: Float = 100f) = AnimatorEvaluationContext().also {
@@ -82,16 +84,6 @@ class BlockBenchMolangTests {
     }
 
     @Test
-    fun `montage clips use the offset inside the imported clip instead of montage time`() {
-        val fixture = fixture()
-        val montage = Montage(clips = listOf(MontageClip("clip", fixture.clip.name, from = 0.25f)))
-        assertExpression(
-            fixture,
-            MontageSampler.sample(montage, 0.25f, fixture.target, fixture.allowed, context().molang)
-        )
-    }
-
-    @Test
     fun `an additive reference pose receives the same query state at its own time`() {
         val fixture = fixture()
         val layer = ClipLayer(
@@ -115,14 +107,14 @@ class BlockBenchMolangTests {
                             animation = fixture.clip.name, playMode = AnimationPlayMode.Loop
                         )
                     )
-                ), null
+                )
             )
         }
 
         fun sample(animator: ModelAnimator, ticks: Float): Vec3f {
-            fixture.node.resetPose()
+            fixture.target.resetPose()
             animator.applyTo(fixture.target, context(ticks))
-            return Vec3f(fixture.node.transform.translation)
+            return Vec3f(fixture.node.localTransform.translation)
         }
 
         val first = animator()
@@ -130,19 +122,27 @@ class BlockBenchMolangTests {
         assertEquals(Vec3f(2f, 1f, 5.05f), sample(first, 101f))
         assertEquals(Vec3f(1f, 1f, 5f), sample(animator(), 100f))
         val shared = context()
-        fixture.node.resetPose()
+        fixture.target.resetPose()
         first.applyTo(fixture.target, shared)
-        assertEquals(3f, fixture.node.transform.translation.x)
-        fixture.node.resetPose()
+        assertEquals(3f, fixture.node.localTransform.translation.x)
+        fixture.target.resetPose()
         animator().applyTo(fixture.target, shared)
-        assertEquals(1f, fixture.node.transform.translation.x)
+        assertEquals(1f, fixture.node.localTransform.translation.x)
     }
 
     @Test
     fun `standalone sampling never writes variables into a shared global context`() {
         val fixture = fixture("v.counter = v.counter + 1; v.counter", "0", "0")
         repeat(2) {
-            assertEquals(1f, AnimationPose.sample(fixture.clip, 0f)[fixture.node.definition.index]!!.translation!!.x)
+            assertEquals(
+                1f,
+                fixture.clip.samplePose(
+                    null,
+                    0f,
+                    null,
+                    BedrockContext(Query.EMPTY)
+                )[fixture.node.definition.index]!!.translation!!.x
+            )
             assertEquals(1f, fixture.clip.nodes.values.single().translation!!.compute(0f).x)
         }
     }
@@ -151,7 +151,7 @@ class BlockBenchMolangTests {
     fun `animator conditions can read variables written by an imported clip`() {
         val fixture = fixture("v.result = q.health + 3; v.result", "0", "0")
         val animator = ModelAnimator().apply {
-            configure(Animator(layers = listOf(ClipAnimationLayerSpec(animation = fixture.clip.name))), null)
+            configure(Animator(layers = listOf(ClipAnimationLayerSpec(animation = fixture.clip.name))))
         }
         val context = context()
         animator.applyTo(fixture.target, context)

@@ -7,11 +7,20 @@ import ru.hollowhorizon.hollowengine.client.ui.*
 import ru.hollowhorizon.hollowengine.client.ui.ide.CutsceneIcon
 import ru.hollowhorizon.hollowengine.client.ui.ide.timeline.TimelineController
 import ru.hollowhorizon.hollowengine.client.ui.ide.timeline.TimelineKeys
+import ru.hollowhorizon.hollowengine.client.ui.inspector.InspectorButton
 import ru.hollowhorizon.hollowengine.client.ui.inspector.InspectorStylesheet
 import ru.hollowhorizon.hollowengine.client.ui.inspector.InspectorTarget
 import ru.hollowhorizon.hollowengine.client.ui.inspector.PublishInspector
+import ru.hollowhorizon.hollowengine.client.ui.widgets.LocalNumberFieldHistory
 import ru.hollowhorizon.hollowengine.client.utils.lang
 import ru.hollowhorizon.hollowengine.common.utils.rl
+
+/** Custom message and optional quick-action button shown in the Timeline dock when no [TimelineTarget] is active. */
+class TimelineEmptyHint(
+    val message: String,
+    val actionLabel: String? = null,
+    val onAction: (() -> Unit)? = null,
+)
 
 /**
  * What the timeline window is showing.
@@ -19,8 +28,8 @@ import ru.hollowhorizon.hollowengine.common.utils.rl
 class TimelineTarget(
     val id: String,
     val controller: TimelineController,
-    /** Called when the editor changed something the owner has to write down. */
-    val refresh: () -> Unit,
+    /** Refreshes owner UI after timeline input, including navigation and selection. */
+    val refresh: () -> Unit = {},
     val onKeyInput: (Int, Int) -> Boolean = { _, _ -> false },
     /** What the capture button does, or null when this target has nothing to capture. */
     val onCapture: (() -> Unit)? = null,
@@ -32,6 +41,12 @@ class TimelineTarget(
     val advance: ((Float) -> Unit)? = null,
     /** Dialogs and chrome the owner wants drawn over the timeline. */
     val overlay: HollowUiContent? = null,
+    /** Supplies an inspector for the timeline's own properties. */
+    val inspector: (@Composable (() -> Unit) -> Unit)? = null,
+    val readOnly: Boolean = false,
+    val toolbarCenter: HollowUiContent? = null,
+    val showTracks: Boolean = true,
+    val emptyContent: HollowUiContent? = null,
 )
 
 /**
@@ -55,27 +70,45 @@ object IdeTimelines {
     var current: TimelineTarget? by mutableStateOf(null)
         private set
 
+    var emptyHint: TimelineEmptyHint? by mutableStateOf(null)
+        private set
+
     /** Contributed by addons; the first one is shown while nothing is published. */
     val defaults = ExtensionPoints.create("hollowengine:ide/default-timelines".rl, DefaultTimeline::class)
 
     val default: DefaultTimeline? get() = defaults.extensions.firstOrNull()
 
     private var owner: String? = null
+    private var emptyOwner: String? = null
 
-    fun publish(source: String, target: TimelineTarget?) {
+    fun publish(source: String, target: TimelineTarget?, hint: TimelineEmptyHint? = null) {
         if (target == null) {
-            release(source)
+            if (owner == source) {
+                owner = null
+                current = null
+            }
+            if (current == null || emptyOwner == source) {
+                emptyOwner = source
+                emptyHint = hint
+            }
             return
         }
+        emptyOwner = null
+        emptyHint = null
         if (owner == source && current?.id == target.id) return
         owner = source
         current = target
     }
 
     fun release(source: String) {
-        if (owner != source) return
-        owner = null
-        current = null
+        if (owner == source) {
+            owner = null
+            current = null
+        }
+        if (emptyOwner == source) {
+            emptyOwner = null
+            emptyHint = null
+        }
     }
 }
 
@@ -83,8 +116,13 @@ object IdeTimelines {
  * Keeps [target] in the timeline window for as long as this editor is composed.
  */
 @Composable
-fun PublishTimeline(source: String, key: Any?, target: () -> TimelineTarget?) {
-    LaunchedEffect(source, key) { IdeTimelines.publish(source, target()) }
+fun PublishTimeline(
+    source: String,
+    key: Any?,
+    emptyHint: (() -> TimelineEmptyHint?)? = null,
+    target: () -> TimelineTarget?,
+) {
+    LaunchedEffect(source, key) { IdeTimelines.publish(source, target(), emptyHint?.invoke()) }
     DisposableEffect(source) { onDispose { IdeTimelines.release(source) } }
 }
 
@@ -108,7 +146,7 @@ fun TimelineDock(keyboardActive: Boolean = true) {
     }
     revision.value
 
-    LaunchedEffect(target.id) {
+    LaunchedEffect(target) {
         var lastNanos = -1L
         while (isActive) {
             withFrameNanos { now ->
@@ -122,38 +160,51 @@ fun TimelineDock(keyboardActive: Boolean = true) {
         }
     }
 
-    PublishInspector(source = "timeline-${target.id}", key = controller.selectionKey()) {
-        if (!controller.hasInspectableSelection()) return@PublishInspector null
+    PublishInspector(source = "timeline-${target.id}", key = target to controller.selectionKey()) {
+        if (target.inspector == null && (target.readOnly || !controller.hasInspectableSelection())) {
+            return@PublishInspector null
+        }
         InspectorTarget(
             id = "timeline-${target.id}-${controller.selectionKey()}",
             title = TimelineLang.PROPERTIES.lang,
             icon = CutsceneIcon,
+            history = controller.history,
         ) {
             revision.value
-            TimelineSelectionFields(controller, refresh)
+            controller.keysRevision
+            val inspector = target.inspector
+            if (inspector != null) inspector(refresh) else TimelineSelectionFields(controller, refresh)
         }
     }
 
     CompositionLocalProvider(LocalTimelineRevision provides revision.value) {
-        Box(id = "ide-timeline-dock", mode = UiBoxMode.STACK, modifier = Modifier.size(100.percent, 100.percent)) {
+        Box(id = "ide-timeline-dock", modifier = Modifier.size(100.percent, 100.percent)) {
             HollowTimelineEditor(
                 controller = controller,
                 refresh = refresh,
                 onKeyInput = { key, modifiers ->
-                    val handled = target.onKeyInput(key, modifiers) || TimelineKeys.handle(controller, key, modifiers)
+                    val handled = if (target.readOnly) {
+                        TimelineKeys.handleReadOnly(controller, key, modifiers)
+                    } else {
+                        target.onKeyInput(key, modifiers) || TimelineKeys.handle(controller, key, modifiers)
+                    }
                     if (handled) refresh()
                     handled
                 },
                 keyboardActive = keyboardActive,
-                onCapture = { target.onCapture?.invoke() },
-                onSave = { target.onSave?.invoke() },
-                onLoad = { target.onLoad?.invoke() },
+                onCapture = { if (!target.readOnly) target.onCapture?.invoke() },
+                onSave = { if (!target.readOnly) target.onSave?.invoke() },
+                onLoad = { if (!target.readOnly) target.onLoad?.invoke() },
                 features = TimelineFeatures(
                     capture = target.onCapture != null,
                     storage = target.onSave != null,
                     cameraPreview = false,
-                    record = target.recordable,
+                    record = target.recordable && !target.readOnly,
+                    readOnly = target.readOnly,
                 ),
+                toolbarCenter = target.toolbarCenter,
+                showTracks = target.showTracks,
+                emptyContent = target.emptyContent,
             )
             target.overlay?.invoke()
         }
@@ -188,7 +239,7 @@ fun EmbeddedTimelineEditor(
 
     CompositionLocalProvider(LocalTimelineRevision provides revision.value) {
         Row(modifier = modifier) {
-            Box(mode = UiBoxMode.STACK, modifier = Modifier.size(0.px, 100.percent).grow(1f)) {
+            Box(modifier = Modifier.size(0.px, 100.percent).grow(1f)) {
                 HollowTimelineEditor(
                     controller = controller,
                     refresh = refresh,
@@ -206,7 +257,9 @@ fun EmbeddedTimelineEditor(
                         .scrollable(horizontal = false),
                 ) {
                     revision.value
-                    TimelineSelectionFields(controller, refresh)
+                    CompositionLocalProvider(LocalNumberFieldHistory provides controller.history) {
+                        TimelineSelectionFields(controller, refresh)
+                    }
                 }
             }
         }
@@ -217,16 +270,24 @@ private const val EmbeddedSelectionWidth = 220f
 
 @Composable
 private fun EmptyTimeline() {
+    val hint = IdeTimelines.emptyHint
     Box(
         id = "ide-timeline-empty",
-        mode = UiBoxMode.STACK,
         modifier = Modifier.size(100.percent, 100.percent).background(TimelineColors.Background),
     ) {
-        Text(
-            TimelineLang.EMPTY.lang,
-            modifier = Modifier.align(horizontal = UiAlign.CENTER, vertical = UiAlign.CENTER)
-                .fontSize(11f)
-                .foreground(TimelineColors.Muted),
-        )
+        Column(
+            modifier = Modifier.align(horizontal = UiAlign.CENTER, vertical = UiAlign.CENTER).style(InspectorStylesheet)
+                .alignItems(horizontal = UiAlign.CENTER).gap(8.px),
+        ) {
+            Text(
+                hint?.message ?: TimelineLang.EMPTY.lang,
+                modifier = Modifier.fontSize(11f).foreground(TimelineColors.Muted),
+            )
+            if (hint?.actionLabel != null && hint.onAction != null) {
+                InspectorButton(hint.actionLabel, tags = listOf("primary")) {
+                    hint.onAction.invoke()
+                }
+            }
+        }
     }
 }

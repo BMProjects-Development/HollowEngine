@@ -10,6 +10,7 @@ import java.util.*
 class HollowUiInputController {
     private var hoveredNode: UiNode? = null
     private var activeNode: UiNode? = null
+    private var activeButton = 0
     private var draggingNode: UiNode? = null
     private var dragStartX = 0f
     private var dragStartY = 0f
@@ -26,7 +27,7 @@ class HollowUiInputController {
 
     private fun primaryFocus(): UiNode? = activeScope?.let { focusByScope[it] } ?: focusByScope.values.firstOrNull()
 
-    val focusedKey: String? get() = primaryFocus()?.id
+    val focusedKey: String? get() = primaryFocus()?.inputId
 
     /** The cursor shape of the node currently under the pointer (for the window cursor). */
     val hoveredCursor: UiCursorShape
@@ -56,6 +57,24 @@ class HollowUiInputController {
         clearInteraction()
     }
 
+    internal fun releaseSubtree(frame: HollowUiFrame, root: UiNode, dispatch: (UiEvent) -> Boolean) {
+        val hover = hoveredNode?.takeIf { it.isUnder(root) }
+        val pressed = activeNode?.takeIf { it.isUnder(root) }
+        val focused = focusByScope.filter { it.key.isUnder(root) || it.value.isUnder(root) }
+        if (hover != null) hoveredNode = null
+        if (pressed != null) activeNode = null
+        if (draggingNode?.isUnder(root) == true) draggingNode = null
+        if (scrollbarDrag?.node?.isUnder(root) == true) scrollbarDrag = null
+        focused.keys.forEach(focusByScope::remove)
+        if (activeScope?.isUnder(root) == true) activeScope = null
+        updateEngagedScrollbar()
+        if (pressed != null && pressed in frame.layout.nodes) {
+            dispatch(frame.pointerEvent(UiEventKind.RELEASE, pressed, x, y).copy(button = activeButton, released = true))
+        }
+        if (hover != null && hover in frame.layout.nodes) dispatch(frame.pointerEvent(UiEventKind.EXIT, hover, x, y))
+        focused.values.forEach { dispatch(UiEvent(UiEventKind.UNFOCUS, it, frame)) }
+    }
+
     fun clearInteraction(clearFocus: Boolean = true) {
         hoveredNode = null
         activeNode = null
@@ -68,9 +87,9 @@ class HollowUiInputController {
         }
     }
 
-    fun prepareRoot(root: UiNode, closing: Boolean = false) {
+    fun prepareRoot(root: UiNode, closing: Boolean = false, closingRoots: Set<String> = emptySet()) {
         remapTrackedNodes(root)
-        applyRuntimeStates(root, closing)
+        applyRuntimeStates(root, closing, closingRoots)
     }
 
     /** Re-binds interaction tracking (hover/active/focus/drag) to the current tree by id.*/
@@ -87,7 +106,7 @@ class HollowUiInputController {
         val identityChecked = HashSet<UiNode>(8)
         fun want(node: UiNode?) {
             node ?: return
-            val id = node.id
+            val id = node.inputId
             if (id != null) wantedIds += id else identityChecked += node
         }
         want(hovered)
@@ -107,20 +126,20 @@ class HollowUiInputController {
         walk.add(root)
         while (walk.isNotEmpty()) {
             val node = walk.removeLast()
-            node.id?.let { if (it in wantedIds) firstById.putIfAbsent(it, node) }
+            node.inputId?.let { if (it in wantedIds) firstById.putIfAbsent(it, node) }
             if (node in identityChecked) present += node
             for (index in node.children.indices.reversed()) walk.add(node.children[index])
         }
 
-        fun remap(node: UiNode?): UiNode? = node?.id?.let { firstById[it] ?: node } ?: node
-        fun inTree(node: UiNode): Boolean = node.id?.let { firstById[it] === node } ?: (node in present)
+        fun remap(node: UiNode?): UiNode? = node?.inputId?.let { firstById[it] ?: node } ?: node
+        fun inTree(node: UiNode): Boolean = node.inputId?.let { firstById[it] === node } ?: (node in present)
 
         hoveredNode = remap(hovered)
         activeNode = remap(active)
         draggingNode = remap(dragging)
         activeScope = remap(scope)?.takeIf { inTree(it) }
         if (focusByScope.isNotEmpty()) {
-            fun relocate(node: UiNode): UiNode? = node.id?.let { firstById[it] } ?: node.takeIf { it in present }
+            fun relocate(node: UiNode): UiNode? = node.inputId?.let { firstById[it] } ?: node.takeIf { it in present }
 
             val remappedFocus = focusByScope.entries.mapNotNull { (focusScope, target) ->
                 val s = relocate(focusScope) ?: return@mapNotNull null
@@ -177,7 +196,7 @@ class HollowUiInputController {
             return hadFocus
         }
         val node = frame.nodeByIdentifier(nodeKey) ?: return false
-        if (!node.resolvedSnapshot.focusable) return false
+        if (!node.resolvedSnapshot.focusable || node.inPassiveSubtree()) return false
         val scope = node.enclosingFocusScope() ?: return false
         val previous = focusByScope[scope]
         setFocus(frame, scope, node, dispatch)
@@ -210,6 +229,7 @@ class HollowUiInputController {
 
         val layoutNode = frame.layout[hit.node]
         activeNode = hit.node
+        activeButton = button
         updateFocus(frame, hit.node, dispatch)
 
         val press = UiEvent(
@@ -227,6 +247,7 @@ class HollowUiInputController {
             ancestorLocalPositions = frame.ancestorLocalPositions(hit.node, mouseX, mouseY),
         )
         val pressHandled = dispatch(press)
+        if (activeNode !== hit.node) return UiInputResult(true, hit.node, hit.node.id)
 
         val startsDrag = hit.node.resolvedSnapshot.draggable && button in 0..2
         if (startsDrag) {
@@ -323,6 +344,8 @@ class HollowUiInputController {
     ): UiInputResult {
         var received = false
         fun dispatch(node: UiNode): Boolean {
+            val layoutNode = frame.layout[node]
+            val local = layoutNode.inputTransform.inverse()?.transform(mouseX, mouseY, 0f)
             val event = UiEvent(
                 kind = UiEventKind.RELEASE,
                 node = node,
@@ -331,6 +354,10 @@ class HollowUiInputController {
                 modifiers = modifiers,
                 x = mouseX,
                 y = mouseY,
+                localX = local?.x ?: 0f,
+                localY = local?.y ?: 0f,
+                width = layoutNode.rect.width,
+                height = layoutNode.rect.height,
                 released = true
             )
             received = dispatch(event) || received
@@ -338,6 +365,7 @@ class HollowUiInputController {
         }
 
         val under = frame.hitTest(mouseX, mouseY)?.node ?: activeNode?.takeIf { it in frame.nodes }
+        activeNode = null
         under?.let { dispatch(it) }
 
         val releaseNode = draggingNode?.takeIf { it in frame.nodes }
@@ -356,7 +384,6 @@ class HollowUiInputController {
                 dispatch = dispatch,
             )
         }
-        activeNode = null
         draggingNode = null
         dragMoved = false
         scrollbarDrag = null
@@ -406,8 +433,8 @@ class HollowUiInputController {
         primaryFocus()?.takeIf { it in frame.nodes }?.let { set += it }
         focusByScope.values.forEach { if (it in frame.nodes) set += it }
         frame.nodes.forEach { if (it.resolvedSnapshot.focusScope) set += it }
-        val ordered = set.sortedByDescending { it.resolvedSnapshot.layer }
-        val modal = frame.nodes.lastOrNull { it.resolvedSnapshot.modal } ?: return ordered
+        val ordered = set.filterNot { it.inPassiveSubtree() }.sortedByDescending { it.resolvedSnapshot.layer }
+        val modal = frame.nodes.lastOrNull { it.resolvedSnapshot.modal && !it.inPassiveSubtree() } ?: return ordered
         return ordered.filter { it === modal || it.isWithin(modal) }
     }
 
@@ -494,8 +521,12 @@ class HollowUiInputController {
         dispatch: (UiEvent) -> Boolean,
         backwards: Boolean = false,
     ): Boolean {
-        val scope = activeScope ?: frame.nodes.lastOrNull { it.resolvedSnapshot.focusScope } ?: return false
-        val targets = frame.nodes.filter { it.resolvedSnapshot.focusable && it.enclosingFocusScope() === scope }
+        val scope = activeScope ?: frame.nodes.lastOrNull {
+            it.resolvedSnapshot.focusScope && !it.inPassiveSubtree()
+        } ?: return false
+        val targets = frame.nodes.filter {
+            it.resolvedSnapshot.focusable && !it.inPassiveSubtree() && it.enclosingFocusScope() === scope
+        }
         if (targets.isEmpty()) return false
         val current = focusByScope[scope]
         val currentIndex = targets.indexOfFirst { it === current }
@@ -572,7 +603,7 @@ class HollowUiInputController {
     }
 
     /** Only the nodes the pointer or the focus is on hold states, so the whole tree is walked just to close it. */
-    private fun applyRuntimeStates(root: UiNode, closing: Boolean) {
+    private fun applyRuntimeStates(root: UiNode, closing: Boolean, closingRoots: Set<String>) {
         hoverChain.clear()
 
         var ancestor = hoveredNode
@@ -587,14 +618,16 @@ class HollowUiInputController {
         draggingNode?.let { engagedNodes += it }
         engagedNodes += focusByScope.values
 
-        if (closing || closingApplied) {
-            runtimeStack.clear()
-            runtimeStack.add(root)
-            while (runtimeStack.isNotEmpty()) {
-                val current = runtimeStack.removeLast()
-                current.setRuntimeStates(runtimeStatesOf(current, closing))
-                for (index in current.children.indices.reversed()) {
-                    runtimeStack.add(current.children[index])
+        val anyClosing = closing || closingRoots.isNotEmpty()
+        if (anyClosing || closingApplied) {
+            root.setRuntimeStates(runtimeStatesOf(root, closing))
+            for (child in root.children) {
+                val branchClosing = closing || child.id in closingRoots
+                runtimeStack.add(child)
+                while (runtimeStack.isNotEmpty()) {
+                    val current = runtimeStack.removeLast()
+                    current.setRuntimeStates(runtimeStatesOf(current, branchClosing))
+                    for (index in current.children.indices.reversed()) runtimeStack.add(current.children[index])
                 }
             }
         } else {
@@ -605,7 +638,7 @@ class HollowUiInputController {
                 if (node !is ScrollbarNode && node !is ScrollbarThumbNode) node.setRuntimeStates(runtimeStatesOf(node, false))
             }
         }
-        closingApplied = closing
+        closingApplied = anyClosing
         statedNodes.clear()
         statedNodes += engagedNodes
     }

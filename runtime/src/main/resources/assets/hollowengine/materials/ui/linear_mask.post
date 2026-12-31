@@ -1,0 +1,29 @@
+{
+    "target": "POST",
+    "filterLabel": "hollowengine.gui.scene_ui.mask",
+    "nodes": [
+        {"id": "source", "type": "hollowengine:input/source", "x": 0, "y": -260},
+        {"id": "angle", "type": "hollowengine:input/property", "x": -520, "y": 260, "options": {"property": "Angle"}},
+        {"id": "projection", "type": "hollowengine:uv/linear_gradient", "x": -260, "y": 260},
+        {"id": "stops", "type": "hollowengine:input/property", "x": -260, "y": -260, "options": {"property": "Stops"}},
+        {"id": "count", "type": "hollowengine:input/property", "x": -260, "y": 0, "options": {"property": "Count"}},
+        {"id": "profile", "type": "hollowengine:texture/profile", "x": 0, "y": 0},
+        {"id": "coverage", "type": "hollowengine:math/multiply", "x": 260, "y": 0},
+        {"id": "output", "type": "hollowengine:output/post", "x": 520, "y": 0}
+    ],
+    "links": [
+        {"from": "angle", "output": "Out", "to": "projection", "input": "Angle"},
+        {"from": "stops", "output": "Out", "to": "profile", "input": "Profile"},
+        {"from": "count", "output": "Out", "to": "profile", "input": "Count"},
+        {"from": "projection", "output": "T", "to": "profile", "input": "T"},
+        {"from": "source", "output": "A", "to": "coverage", "input": "A"},
+        {"from": "profile", "output": "Out", "to": "coverage", "input": "B"},
+        {"from": "source", "output": "RGB", "to": "output", "input": "Color"},
+        {"from": "coverage", "output": "Out", "to": "output", "input": "Alpha"}
+    ],
+    "properties": [
+        {"name": "Angle", "default": [180]},
+        {"name": "Stops", "type": "TEXTURE"},
+        {"name": "Count", "default": [-1]}
+    ]
+}

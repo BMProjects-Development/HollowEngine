@@ -3,6 +3,7 @@ package ru.hollowhorizon.hollowengine.addons.narrative.story
 import net.minecraft.nbt.CompoundTag
 import net.minecraft.nbt.ListTag
 import net.minecraft.nbt.Tag
+import ru.hollowhorizon.hollowengine.HollowEngine
 
 /**
  * The checkpoints a story passed, oldest first.
@@ -68,6 +69,7 @@ internal class StoryHistory(private val root: StoryRun) {
         if (index < 0) throw StoryException("Story '${root.path}' has no checkpoint '$name'")
         val target = checkpoints[index]
         root.halt("it rewinds to '$name'")
+        warn(root.journal.rewindWarnings(target.mark) + target.labels.mapNotNull(JournalEntry::undoWarning))
         root.journal.rewind(target.mark)
         target.labels.asReversed().forEach(StoryActions::undo)
         checkpoints.subList(index + 1, checkpoints.size).clear()
@@ -84,10 +86,25 @@ internal class StoryHistory(private val root: StoryRun) {
         val target = checkpoints[index]
         run.halt("it rewinds to '${target.name}'")
         val inside = { path: String -> path == run.path || path.startsWith("${run.path}/") }
+        warn(root.journal.rewindWarnings(target.mark) { inside(it.run) } + target.labels.mapNotNull(JournalEntry::undoWarning))
         root.journal.rewind(target.mark) { inside(it.run) }
         target.labels.asReversed().forEach(StoryActions::undo)
         checkpoints.subList(index + 1, checkpoints.size).removeAll { inside(it.run) }
         run.restoreTree(subtree(target.tree, run.path))
+    }
+
+    /** Author tools can display these warnings before asking the user to rewind. */
+    fun rewindWarnings(run: StoryRun, name: String?): List<String> {
+        val target = if (name != null) checkpoints.lastOrNull { it.name == name }
+            else checkpoints.lastOrNull { it.run == run.path }
+        target ?: throw StoryException("Story '${run.path}' has no matching checkpoint")
+        return (root.journal.rewindWarnings(target.mark) {
+            name != null || it.run == run.path || it.run.startsWith("${run.path}/")
+        } + target.labels.mapNotNull(JournalEntry::undoWarning)).distinct()
+    }
+
+    private fun warn(warnings: List<String>) {
+        warnings.forEach { HollowEngine.LOGGER.warn("Story '{}' rewinds but cannot restore: {}", root.path, it) }
     }
 
     /** What [tree], saved for the root, holds for the run at [path]. */
@@ -118,8 +135,10 @@ internal class StoryHistory(private val root: StoryRun) {
 class CheckpointScope internal constructor(private val run: String) {
     internal val labels = ArrayList<JournalEntry>()
 
-    internal fun add(action: StoryAction, args: CompoundTag, snapshots: CompoundTag) {
-        labels += JournalEntry(-1, action.id, run, Lifetime.RUN, null, args, snapshots, null)
+    internal fun add(action: StoryAction, args: CompoundTag, snapshots: CompoundTag, undoDeclared: Boolean) {
+        labels += JournalEntry(-1, action.id, run, Lifetime.RUN, null, args, snapshots, null).apply {
+            this.undoDeclared = undoDeclared
+        }
     }
 
     internal companion object {

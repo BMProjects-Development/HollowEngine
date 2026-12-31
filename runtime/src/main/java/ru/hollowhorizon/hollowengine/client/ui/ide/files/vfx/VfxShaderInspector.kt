@@ -1,58 +1,74 @@
 package ru.hollowhorizon.hollowengine.client.ui.ide.files.vfx
 
+import ru.hollowhorizon.hollowengine.common.scene.*
+
 import androidx.compose.runtime.Composable
 import net.minecraft.client.Minecraft
-import ru.hollowhorizon.hollowengine.client.shadergraph.ShaderGraph
+import ru.hollowhorizon.hollowengine.client.shadergraph.ShaderMaterials
 import ru.hollowhorizon.hollowengine.client.shadergraph.ShaderTarget
 import ru.hollowhorizon.hollowengine.client.ui.*
+import ru.hollowhorizon.hollowengine.client.ui.inspector.AutoFields
+import ru.hollowhorizon.hollowengine.client.ui.inspector.EditorAssetRegistry
 import ru.hollowhorizon.hollowengine.client.ui.inspector.InspectorIconButton
+import ru.hollowhorizon.hollowengine.client.vfx.render.VfxGraphMaterials
 import ru.hollowhorizon.hollowengine.client.vfx.render.VfxShaderDeclarations
 import ru.hollowhorizon.hollowengine.common.vfx.*
 
 @Composable
-internal fun PostEffectFields(document: VfxEditing, state: VfxInspectorState, post: VfxPostEffectSpec) {
+internal fun PostEffectFields(document: VfxNodeEditing, state: VfxInspectorState, post: ComponentConfig) {
+    ViewFields(document, state, post[VfxPostEffectSpec::view]) { document.replace(post.with(VfxPostEffectSpec::view, it)) }
     Folding(state, "post", vfxText("section_post"), VfxIcons.POST) {
-        VfxShaderRow(post.shader, vfxText("shader_post_hint"), "vfx-post-shader", graphs = ShaderTarget.POST) { shader ->
-            document.replace(post.copy(shader = shader.orEmpty(), uniforms = alignUniforms(shader, post.uniforms)))
+        VfxShaderRow(post[VfxPostEffectSpec::shader], vfxText("shader_post_hint"), "vfx-post-shader", graphs = ShaderTarget.POST) { shader ->
+            document.replace(post.with("shader", shader.orEmpty()).with("uniforms", alignUniforms(shader, post[VfxPostEffectSpec::uniforms])))
         }
         VfxShaderFields(
-            post.shader,
-            post.uniforms,
-            post.samplers,
-            onUniforms = { document.replace(post.copy(uniforms = it)) },
-            onSamplers = { document.replace(post.copy(samplers = it)) },
+            post[VfxPostEffectSpec::shader],
+            post[VfxPostEffectSpec::uniforms],
+            post[VfxPostEffectSpec::samplers],
+            onUniforms = { document.replace(post.with(VfxPostEffectSpec::uniforms, it)) },
+            onSamplers = { document.replace(post.with(VfxPostEffectSpec::samplers, it)) },
         )
     }
 }
 
 @Composable
-internal fun SkyFields(document: VfxEditing, state: VfxInspectorState, sky: VfxSkySpec) {
+internal fun SkyFields(document: VfxNodeEditing, state: VfxInspectorState, sky: ComponentConfig) {
     Folding(state, "sky", vfxText("section_sky"), VfxIcons.SKY) {
-        VfxShaderRow(sky.shader, vfxText("shader_sky_hint"), "vfx-sky-shader") { shader ->
-            document.replace(sky.copy(shader = shader.orEmpty(), uniforms = alignUniforms(shader, sky.uniforms)))
+        VfxShaderRow(sky[VfxSkySpec::shader], vfxText("shader_sky_hint"), "vfx-sky-shader") { shader ->
+            document.replace(sky.with("shader", shader.orEmpty()).with("uniforms", alignUniforms(shader, sky[VfxSkySpec::uniforms])))
         }
         VfxShaderFields(
-            sky.shader,
-            sky.uniforms,
-            sky.samplers,
-            onUniforms = { document.replace(sky.copy(uniforms = it)) },
-            onSamplers = { document.replace(sky.copy(samplers = it)) },
+            sky[VfxSkySpec::shader],
+            sky[VfxSkySpec::uniforms],
+            sky[VfxSkySpec::samplers],
+            onUniforms = { document.replace(sky.with(VfxSkySpec::uniforms, it)) },
+            onSamplers = { document.replace(sky.with(VfxSkySpec::samplers, it)) },
         )
     }
 }
 
 @Composable
-internal fun CameraShakeFields(document: VfxEditing, state: VfxInspectorState, shake: VfxCameraShakeSpec) {
+internal fun CameraShakeFields(document: VfxNodeEditing, state: VfxInspectorState, shake: ComponentConfig) {
+    ViewFields(document, state, shake[VfxCameraShakeSpec::view]) { document.replace(shake.with(VfxCameraShakeSpec::view, it)) }
     Folding(state, "shake", vfxText("section_shake"), VfxIcons.SHAKE) {
-        VfxValueRow(vfxText("shake_strength"), shake.strength, VfxProperty.SHAKE_STRENGTH, vfxText("shake_strength_hint")) {
-            document.replace(shake.copy(strength = it))
+        VfxValueRow(vfxText("shake_strength"), shake[VfxCameraShakeSpec::strength], "strength", vfxText("shake_strength_hint")) {
+            document.replace(shake.with(VfxCameraShakeSpec::strength, it))
         }
-        VfxValueRow(vfxText("shake_frequency"), shake.frequency, VfxProperty.SHAKE_FREQUENCY, vfxText("shake_frequency_hint")) {
-            document.replace(shake.copy(frequency = it))
+        VfxValueRow(vfxText("shake_frequency"), shake[VfxCameraShakeSpec::frequency], "frequency", vfxText("shake_frequency_hint")) {
+            document.replace(shake.with(VfxCameraShakeSpec::frequency, it))
         }
-        VfxFloat3Row(vfxText("shake_amplitude"), shake.amplitude, hint = vfxText("shake_amplitude_hint")) {
-            document.replace(shake.copy(amplitude = it))
+        VfxFloat3Row(vfxText("shake_amplitude"), shake[VfxCameraShakeSpec::amplitude], hint = vfxText("shake_amplitude_hint")) {
+            document.replace(shake.with(VfxCameraShakeSpec::amplitude, it))
         }
+    }
+}
+
+@Composable
+private fun ViewFields(
+    document: VfxNodeEditing, state: VfxInspectorState, settings: VfxViewSettings, change: (VfxViewSettings) -> Unit,
+) {
+    Folding(state, "view", vfxText("section_view"), VfxIcons.EFFECT) {
+        AutoFields(null, VfxViewSettings.serializer().descriptor, settings, "/vfx-view-${document.fieldKey}", onChange = change)
     }
 }
 
@@ -75,7 +91,7 @@ internal fun VfxShaderRow(
         hint = hint,
         id = id,
         candidates = { VfxShaderAssets.list(graphs) },
-        exists = VfxShaderAssets::exists,
+        exists = { VfxShaderAssets.exists(it, graphs) },
         placeholder = vfxText("shader_placeholder"),
     ) { typed -> onChange(typed.trim().ifBlank { null }) }
 }
@@ -85,16 +101,13 @@ internal fun VfxShaderRow(
  */
 internal object VfxShaderAssets {
     private const val Root = "shaders/core/"
-    private const val Materials = "materials"
 
     /** The core shaders, and before them the material graphs of [graphs], when it is given. */
     fun list(graphs: ShaderTarget?): List<String> {
         val manager = Minecraft.getInstance().resourceManager ?: return emptyList()
         return runCatching {
             val materials = if (graphs != null) {
-                manager.listResources(Materials) { it.path.endsWith(ShaderGraph.EXTENSION) }.keys.map { it.toString() }
-                    .filter { VfxShaderDeclarations.of(it)?.target == graphs }
-                    .sorted()
+                ShaderMaterials.graphs.keys.filter { VfxGraphMaterials.accepts(it, graphs) }.sorted()
             } else {
                 emptyList()
             }
@@ -106,7 +119,10 @@ internal object VfxShaderAssets {
         }.getOrDefault(emptyList())
     }
 
-    fun exists(name: String): Boolean = VfxShaderDeclarations.of(name) != null
+    fun exists(name: String, target: ShaderTarget?): Boolean {
+        if (!ShaderMaterials.isGraph(name)) return VfxShaderDeclarations.of(name) != null
+        return target != null && VfxGraphMaterials.accepts(name, target)
+    }
 }
 
 /** [authored] brought in line with what [shader] declares, or left as it is when it cannot be read. */
@@ -122,6 +138,7 @@ internal fun VfxShaderFields(
     shader: String?,
     uniforms: List<VfxUniformSpec>,
     samplers: List<VfxSamplerSpec>,
+    uniformFieldPrefix: String = "uniforms",
     onUniforms: (List<VfxUniformSpec>) -> Unit,
     onSamplers: (List<VfxSamplerSpec>) -> Unit,
 ) {
@@ -129,9 +146,9 @@ internal fun VfxShaderFields(
     val declaration = VfxShaderDeclarations.of(shader) ?: return
 
     declaration.uniforms.forEach { uniform ->
-        val value = uniforms.firstOrNull { it.name == uniform.name && uniform.accepts(it.value) }?.value
-            ?: uniform.defaultValue()
-        val property = VfxProperty.uniform(uniform.name)
+        val uniformIndex = uniforms.indexOfFirst { it.name == uniform.name && uniform.accepts(it.value) }
+        val value = if (uniformIndex >= 0) uniforms[uniformIndex].value else uniform.defaultValue()
+        val property = if (uniformIndex >= 0) "$uniformFieldPrefix.$uniformIndex.value" else null
         fun set(next: VfxUniformValue) = onUniforms(uniforms.upsert(VfxUniformSpec(uniform.name, next)) { it.name })
 
         when (value) {
@@ -167,7 +184,7 @@ internal fun VfxShaderFields(
 
     declaration.samplers.forEach { name ->
         val texture = samplers.firstOrNull { it.name == name }?.texture.orEmpty()
-        VfxAssetRow(name, texture, VfxTextureExtensions, id = "vfx-sampler-$name") { typed ->
+        VfxAssetRow(name, texture, EditorAssetRegistry.textureExtensions, id = "vfx-sampler-$name") { typed ->
             val kept = samplers.filterNot { it.name == name }
             onSamplers(if (typed.isBlank()) kept else samplers.upsert(VfxSamplerSpec(name, typed)) { it.name })
         }

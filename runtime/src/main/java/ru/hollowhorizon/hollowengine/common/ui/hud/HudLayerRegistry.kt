@@ -1,6 +1,9 @@
 package ru.hollowhorizon.hollowengine.common.ui.hud
 
 import net.minecraft.resources.ResourceLocation
+import ru.hollowhorizon.hollowengine.common.events.ClientEvent
+import ru.hollowhorizon.hollowengine.common.events.factory.EventHandler
+import ru.hollowhorizon.hollowengine.common.events.factory.post
 import java.util.concurrent.ConcurrentHashMap
 
 /**
@@ -12,16 +15,27 @@ import java.util.concurrent.ConcurrentHashMap
  * a layer stays hidden until every owner has released it.
  */
 object HudLayerRegistry {
-    private val hidden = ConcurrentHashMap<ResourceLocation, MutableSet<String>>()
+    private val hidden = ConcurrentHashMap<ResourceLocation, Set<String>>()
+    internal class VisibilityChanged(val layer: ResourceLocation) : ClientEvent
+    internal val onVisibilityChanged = EventHandler<VisibilityChanged>()
 
     fun hide(layer: ResourceLocation, owner: String = DefaultOwner) {
-        hidden.computeIfAbsent(layer) { ConcurrentHashMap.newKeySet() } += owner
+        var changed = false
+        hidden.compute(layer) { _, owners ->
+            changed = owners == null
+            owners.orEmpty() + owner
+        }
+        if (changed) onVisibilityChanged.post { VisibilityChanged(layer) }
     }
 
     fun show(layer: ResourceLocation, owner: String = DefaultOwner) {
-        val owners = hidden[layer] ?: return
-        owners -= owner
-        if (owners.isEmpty()) hidden.remove(layer)
+        var changed = false
+        hidden.computeIfPresent(layer) { _, owners ->
+            val remaining = owners - owner
+            changed = remaining.isEmpty()
+            remaining.ifEmpty { null }
+        }
+        if (changed) onVisibilityChanged.post { VisibilityChanged(layer) }
     }
 
     fun isHidden(layer: ResourceLocation): Boolean = hidden.containsKey(layer)
@@ -38,7 +52,11 @@ object HudLayerRegistry {
         hidden.keys.toList().forEach { layer -> show(layer, owner) }
     }
 
-    fun clear() = hidden.clear()
+    fun clear() {
+        for (layer in hidden.keys.toList()) {
+            if (hidden.remove(layer) != null) onVisibilityChanged.post { VisibilityChanged(layer) }
+        }
+    }
 
     const val DefaultOwner = "hollowengine"
 

@@ -1,6 +1,7 @@
 package ru.hollowhorizon.hollowengine.common.scripting.ide.ui
 
 import io.github.classgraph.ClassGraph
+import ru.hollowhorizon.hollowengine.client.ui.screen.demoStylesheet
 import ru.hollowhorizon.hollowengine.client.ui.style.compileHss
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -23,7 +24,7 @@ class BundledStylesheetDiagnosticsTest {
     @Test
     fun `bundled stylesheets compile without diagnostics and highlight without losing text`() {
         assertTrue(stylesheets.isNotEmpty(), "No bundled stylesheets found on the test classpath")
-        for ((name, source) in stylesheets) {
+        for ((name, source) in stylesheets + ("demo.hss" to demoStylesheet())) {
             val diagnostics = HssScriptingAnalyzer.diagnostic(name, source)
             assertEquals(emptyList(), diagnostics, "$name: $diagnostics")
             compileHss(source)

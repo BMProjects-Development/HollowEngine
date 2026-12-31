@@ -1,26 +1,31 @@
 package ru.hollowhorizon.hollowengine.client.ui.ide.files.vfx
 
 import androidx.compose.runtime.Composable
-import kotlinx.serialization.json.JsonObject
+import ru.hollowhorizon.hollowengine.client.ui.ide.files.scene.MaterialReferencePicker
 import ru.hollowhorizon.hollowengine.client.ui.inspector.AutoFields
-import ru.hollowhorizon.hollowengine.client.ui.inspector.ComponentJson
-import ru.hollowhorizon.hollowengine.common.decals.DecalSpec
-import ru.hollowhorizon.hollowengine.common.vfx.VfxDecalSpec
-import ru.hollowhorizon.hollowengine.common.vfx.VfxProperty
+import ru.hollowhorizon.hollowengine.client.ui.inspector.MaterialEditorTarget
+import ru.hollowhorizon.hollowengine.client.ui.inspector.MaterialSpecEditor
+import ru.hollowhorizon.hollowengine.common.decals.Decal
+import ru.hollowhorizon.hollowengine.common.models.MaterialRef
+import ru.hollowhorizon.hollowengine.common.scene.*
 
-/** How strong the decal of a node is and what it is tinted, then the decal itself, the same as any decal. */
 @Composable
-internal fun DecalFields(document: VfxEditing, state: VfxInspectorState, node: VfxDecalSpec) {
-    Folding(state, "decal", vfxText("section_decal"), VfxIcons.DECAL) {
-        VfxValueRow(vfxText("decal_opacity"), node.opacity, VfxProperty.DECAL_OPACITY, vfxText("decal_opacity_hint")) {
-            document.replace(node.copy(opacity = it))
+internal fun DecalFields(document: VfxNodeEditing, state: VfxInspectorState, node: ComponentConfig) {
+    val id = "vfx-decal-${document.fieldKey}"
+    Folding(state, "material", vfxText("section_material"), VfxIcons.MATERIAL) {
+        val owner = document.owner
+        val ref = node[Decal::material]
+        fun select(value: MaterialRef) = document.replace(node.with(Decal::material, value))
+        MaterialReferencePicker(id, owner, owner?.enclosingSourceRoot(), ref, MaterialEditorTarget.DECAL, ::select)
+        if (ref is MaterialRef.Inline) {
+            MaterialSpecEditor(id, ref.material, defaults = null, prefix = "material.material", target = MaterialEditorTarget.DECAL) {
+                select(MaterialRef.Inline(it))
+            }
         }
-        VfxColorRow(vfxText("tint"), node.tint, VfxProperty.TINT) { document.replace(node.copy(tint = it)) }
-        val format = ComponentJson.format
-        val json = format.encodeToJsonElement(DecalSpec.serializer(), node.decal) as JsonObject
-        AutoFields(null, DecalSpec.serializer().descriptor, json, "/vfx-decal-${node.id}") { edited ->
-            runCatching { format.decodeFromJsonElement(DecalSpec.serializer(), edited) }.getOrNull()
-                ?.let { document.replace(node.copy(decal = it)) }
+    }
+    Folding(state, "decal", vfxText("section_decal"), VfxIcons.DECAL) {
+        AutoFields(null, node.type.codec.descriptor, node, "/$id", excluded = setOf(Decal::material.name)) { edited ->
+            document.replace(edited)
         }
     }
 }

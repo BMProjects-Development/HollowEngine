@@ -2,6 +2,7 @@ package ru.hollowhorizon.hollowengine.client.ui.widgets
 
 import androidx.compose.runtime.*
 import com.mojang.blaze3d.systems.RenderSystem
+import kotlinx.coroutines.launch
 import ru.hollowhorizon.hollowengine.api.VideoApi
 import ru.hollowhorizon.hollowengine.api.VideoPlaybackOptions
 import ru.hollowhorizon.hollowengine.api.VideoPlayer
@@ -11,7 +12,23 @@ import ru.hollowhorizon.hollowengine.client.ui.style.UiGradientStop
 import ru.hollowhorizon.hollowengine.client.ui.style.UiImageFit
 import ru.hollowhorizon.hollowengine.client.ui.style.UiShadow
 import ru.hollowhorizon.hollowengine.client.utils.lang
+import ru.hollowhorizon.hollowengine.common.addons.HollowAddonsChangedEvent
+import ru.hollowhorizon.hollowengine.common.utils.Color
 import kotlin.math.abs
+
+@Composable
+internal fun rememberVideoApi(): VideoApi? {
+    var api by remember { mutableStateOf(VideoApi.find(), referentialEqualityPolicy()) }
+    val scope = rememberCoroutineScope()
+    DisposableEffect(Unit) {
+        val changes = HollowAddonsChangedEvent.register {
+            scope.launch { api = VideoApi.find() }
+        }
+        api = VideoApi.find()
+        onDispose { changes.close() }
+    }
+    return api
+}
 
 /**
  * Inline video playback. Decoding is provided by the video addon through [VideoApi]; when the addon
@@ -30,7 +47,7 @@ fun Video(
     fit: UiImageFit = UiImageFit.CONTAIN,
     onEnded: (() -> Unit)? = null,
 ) {
-    val api = remember { VideoApi.find() }
+    val api = rememberVideoApi()
     if (api == null) {
         VideoPlaceholder(id, tags, modifier) {
             Text("hollowengine.gui.video.missing_addon".lang, tags = listOf("video-message"))
@@ -38,11 +55,8 @@ fun Video(
         return
     }
 
-    var player by remember(source) { mutableStateOf<VideoPlayer?>(null) }
-    val state = remember(source) { VideoWidgetState() }
-    val endedCallback = rememberUpdatedState(onEnded)
-
-    DisposableEffect(source) {
+    var player by remember(api, source) { mutableStateOf<VideoPlayer?>(null) }
+    DisposableEffect(api, source) {
         val created = api.createPlayer(
             source,
             VideoPlaybackOptions(
@@ -53,34 +67,48 @@ fun Video(
             ),
         )
 
-        created?.setFrameListener {
-            state.texture = created.texture?.toString()
-            state.positionSeconds = created.positionSeconds
-            state.durationSeconds = created.durationSeconds
-            state.playing = created.playing
-            state.failed = created.error != null
-            if (created.ended && !state.ended) {
-                state.ended = true
-                endedCallback.value?.invoke()
-            } else if (!created.ended && state.ended) {
-                state.ended = false
-            }
-        }
         player = created
         onDispose {
-            RenderSystem.recordRenderCall {
-                created?.setFrameListener(null)
-                created?.close()
-            }
+            if (created != null) RenderSystem.recordRenderCall { created.close() }
         }
+    }
+    val session = player
+    if (session == null) VideoPlaceholder(id, tags, modifier) {}
+    else Video(session, id, tags, modifier, controls, fit, onEnded)
+}
+
+/** Displays an existing session. The caller retains ownership when the widget leaves composition. */
+@Composable
+fun Video(
+    player: VideoPlayer,
+    id: String? = null,
+    tags: Iterable<String> = emptyList(),
+    modifier: Modifier? = null,
+    controls: Boolean = true,
+    fit: UiImageFit = UiImageFit.CONTAIN,
+    onEnded: (() -> Unit)? = null,
+) {
+    val state = remember(player) { VideoWidgetState() }
+    val endedCallback = rememberUpdatedState(onEnded)
+    DisposableEffect(player) {
+        val subscription = player.addFrameListener {
+            state.texture = player.texture?.toString()
+            state.positionSeconds = player.positionSeconds
+            state.durationSeconds = player.durationSeconds
+            state.playing = player.playing
+            state.volume = player.volume
+            state.failed = player.error != null
+            val finished = player.ended && !state.ended
+            state.ended = player.ended
+            if (finished) endedCallback.value?.invoke()
+        }
+        onDispose { subscription.close() }
     }
 
     var bounds by remember { mutableStateOf(UiRect.Zero) }
-    val activePlayer = player
-
-    val frameClickModifier = if (controls && activePlayer != null) {
+    val frameClickModifier = if (controls) {
         Modifier.input(clickable = true).onClick { event ->
-            if (activePlayer.playing) activePlayer.pause() else activePlayer.play()
+            if (player.playing) player.pause() else player.play()
             event.consume()
         }
     } else {
@@ -100,7 +128,7 @@ fun Video(
             Text("hollowengine.gui.video.playback_failed".lang, tags = listOf("video-message"))
         }
 
-        if (controls && !state.failed && activePlayer != null) {
+        if (controls && !state.failed) {
             val pointer = LocalPointer.current
             val hovered = pointer.isKnown && bounds.contains(pointer.x, pointer.y)
             AnimatedVisibility(
@@ -108,7 +136,7 @@ fun Video(
                 modifier = Modifier.size(100.percent, UiLength.Auto).align(vertical = UiAlign.END),
                 slideY = 8f,
             ) {
-                VideoControlsBar(player = activePlayer, state = state)
+                key(player) { VideoControlsBar(player = player, state = state) }
             }
         }
     }
@@ -125,7 +153,6 @@ private fun VideoPlaceholder(
 ) {
     Box(
         id = id,
-        mode = UiBoxMode.STACK,
         tags = tags + "video",
         modifier = Modifier.size(100.percent, 100.percent).background(VideoBackgroundColor).clip()
             .alignItems(UiAlign.CENTER, UiAlign.CENTER).then(extraModifier).then(modifier ?: Modifier),
@@ -157,7 +184,7 @@ private fun VideoControlsBar(
             ) {
                 if (playing) player.pause() else player.play()
             }
-            VideoVolumeControl(player)
+            VideoVolumeControl(player, state)
             Text(
                 "${formatTime(state.positionSeconds)} / ${formatTime(state.durationSeconds)}",
                 tags = listOf("video-controls-time"),
@@ -241,7 +268,6 @@ private fun VideoBarSlider(
     fun fractionAt(event: UiEvent): Float = (event.localX / event.width.coerceAtLeast(1f)).coerceIn(0f, 1f)
 
     Box(
-        mode = UiBoxMode.STACK,
         tags = listOf("video-slider", tag),
         modifier = Modifier.size(100.percent, 12.px).cursor(UiCursorShape.HAND).onPlaced { bounds = it }
             .onPress { event ->
@@ -272,18 +298,24 @@ private fun VideoBarSlider(
                 tags = listOf("video-slider-thumb"),
                 modifier = Modifier.size(9.px, 9.px).align(vertical = UiAlign.CENTER)
                     .position((clamped * 100f).percent - 4.px, 0.px).background(ThumbColor).borderRadius(4.5f)
-                    .shadow(UiShadow(offset = UiVec3(0f, 1f, 0f), blur = 1.2f, color = UiColor(0f, 0f, 0f, 0.5f))),
+                    .shadow(UiShadow(offset = UiVec3(0f, 1f, 0f), blur = 1.2f, color = Color(0f, 0f, 0f, 0.5f))),
             )
         }
     }
 }
 
 @Composable
-private fun VideoVolumeControl(player: VideoPlayer) {
+private fun VideoVolumeControl(player: VideoPlayer, state: VideoWidgetState) {
     var groupBounds by remember { mutableStateOf(UiRect.Zero) }
-    var level by remember { mutableStateOf(player.volume) }
+    val level = state.volume
     var dragging by remember { mutableStateOf(false) }
-    val lastAudibleLevel = remember { floatArrayOf(if (player.volume > 0f) player.volume else 1f) }
+    val lastAudibleLevel = remember { floatArrayOf(if (level > 0f) level else 1f) }
+
+    fun setLevel(value: Float) {
+        if (value > 0f) lastAudibleLevel[0] = value
+        state.volume = value
+        player.setVolume(value)
+    }
 
     val pointer = LocalPointer.current
     val hovered = pointer.isKnown && groupBounds.contains(pointer.x, pointer.y)
@@ -303,11 +335,10 @@ private fun VideoVolumeControl(player: VideoPlayer) {
         ) {
             if (level > 0f) {
                 lastAudibleLevel[0] = level
-                level = 0f
+                setLevel(0f)
             } else {
-                level = lastAudibleLevel[0]
+                setLevel(lastAudibleLevel[0])
             }
-            player.setVolume(level)
         }
         Box(modifier = Modifier.size(revealWidth.px, 14.px).clip()) {
             if (revealWidth > 0.5f) {
@@ -318,15 +349,11 @@ private fun VideoVolumeControl(player: VideoPlayer) {
                         .align(vertical = UiAlign.CENTER),
                     onScrub = {
                         dragging = true
-                        level = it
-                        if (it > 0f) lastAudibleLevel[0] = it
-                        player.setVolume(it)
+                        setLevel(it)
                     },
                     onCommit = {
                         dragging = false
-                        level = it
-                        if (it > 0f) lastAudibleLevel[0] = it
-                        player.setVolume(it)
+                        setLevel(it)
                     },
                 )
             }
@@ -340,6 +367,7 @@ private class VideoWidgetState {
     var positionSeconds by mutableStateOf(0.0)
     var durationSeconds by mutableStateOf(0.0)
     var playing by mutableStateOf(false)
+    var volume by mutableStateOf(1f)
     var ended by mutableStateOf(false)
     var failed by mutableStateOf(false)
 }
@@ -356,17 +384,17 @@ private fun formatTime(seconds: Double): String {
     }
 }
 
-private val VideoBackgroundColor = UiColor(0f, 0f, 0f, 1f)
+private val VideoBackgroundColor = Color(0f, 0f, 0f, 1f)
 
-private val AccentColor = UiColor(1f, 1f, 1f, 0.92f)
-private val SliderTrackColor = UiColor(1f, 1f, 1f, 0.25f)
-private val ThumbColor = UiColor(1f, 1f, 1f, 1f)
-private val TimeTextColor = UiColor(1f, 1f, 1f, 0.85f)
+private val AccentColor = Color(1f, 1f, 1f, 0.92f)
+private val SliderTrackColor = Color(1f, 1f, 1f, 0.25f)
+private val ThumbColor = Color(1f, 1f, 1f, 1f)
+private val TimeTextColor = Color(1f, 1f, 1f, 0.85f)
 
 private const val ScrimAngleDegrees = 180f
 private val ScrimStops = listOf(
-    UiGradientStop(0f, UiColor(0f, 0f, 0f, 0f)),
-    UiGradientStop(1f, UiColor(0f, 0f, 0f, 0.8f)),
+    UiGradientStop(0f, Color(0f, 0f, 0f, 0f)),
+    UiGradientStop(1f, Color(0f, 0f, 0f, 0.8f)),
 )
 
 private const val PlayIcon = "hollowengine:textures/gui/icons/play.svg"

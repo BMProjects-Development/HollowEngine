@@ -1,26 +1,21 @@
 package ru.hollowhorizon.hollowengine.client.models.internal.rendering
 
 import com.mojang.blaze3d.systems.RenderSystem
-import org.joml.Matrix3f
-import org.joml.Matrix4f
 import org.lwjgl.BufferUtils
 import org.lwjgl.opengl.GL33
 import ru.hollowhorizon.hollowengine.client.models.internal.Primitive
 import ru.hollowhorizon.hollowengine.client.models.internal.packedLight
 import ru.hollowhorizon.hollowengine.client.models.internal.utils.VboWrapper
 import ru.hollowhorizon.hollowengine.client.models.internal.utils.toFloatBuffer
-import ru.hollowhorizon.hollowengine.client.models.internal.v2.MeshAttachment
 import ru.hollowhorizon.hollowengine.client.utils.InstancingEntityInfo
-import ru.hollowhorizon.hollowengine.client.utils.areShadersEnabled
-import ru.hollowhorizon.hollowengine.client.utils.instancingEntityInfo
-import ru.hollowhorizon.hollowengine.client.utils.math.asMatrix4f
+import ru.hollowhorizon.hollowengine.client.render.shaderpatch.ShaderBindings
 import ru.hollowhorizon.hollowengine.fabric.internal.IrisHelper
+import java.nio.FloatBuffer
 
 /**
- * Draws one skinned or morphed primitive: [GpuDeformer] writes its vertices for the frame, and the primitive is drawn
- * on its own with the shader of the pass. Unmoving primitives are merged into [StaticGeometry] instead.
+ * Draws a standalone primitive. [GpuDeformer] supplies the animated vertex attributes when needed.
  */
-class PipelineRenderer(private val primitive: Primitive) {
+class PipelineRenderer(private val primitive: Primitive) : InstancedGeometry() {
     private var vao = -1
 
     private var posBuffer: VboWrapper? = null
@@ -39,11 +34,13 @@ class PipelineRenderer(private val primitive: Primitive) {
             vao = GL33.glGenVertexArrays()
             GL33.glBindVertexArray(vao)
 
-            initDeformedBuffers()
-            deformer = GpuDeformer(primitive).also {
-                it.init(dstPos = posBuffer!!.id, dstNor = norBuffer!!.id, dstTan = tanBuffer!!.id)
+            initVertexBuffers()
+            if (primitive.isDynamic) {
+                deformer = GpuDeformer(primitive).also {
+                    it.init(dstPos = posBuffer!!.id, dstNor = norBuffer!!.id, dstTan = tanBuffer!!.id)
+                }
+                GL33.glBindVertexArray(vao)
             }
-            GL33.glBindVertexArray(vao)
 
             initCommonBuffers()
         } finally {
@@ -52,26 +49,26 @@ class PipelineRenderer(private val primitive: Primitive) {
         }
     }
 
-    private fun initDeformedBuffers() {
-        val vertexCount = primitive.positionsCount / 3
-
-        posBuffer = VboWrapper.createArrayBuffer().apply {
-            allocate(vertexCount * 3 * 4L, GL33.GL_DYNAMIC_COPY)
-            GL33.glVertexAttribPointer(0, 3, GL33.GL_FLOAT, false, 0, 0)
-            GL33.glEnableVertexAttribArray(0)
-        }
-
-        norBuffer = VboWrapper.createArrayBuffer().apply {
-            allocate(vertexCount * 3 * 4L, GL33.GL_DYNAMIC_COPY)
-            GL33.glVertexAttribPointer(5, 3, GL33.GL_FLOAT, false, 0, 0)
-            GL33.glEnableVertexAttribArray(5)
-        }
-
-        tanBuffer = VboWrapper.createArrayBuffer().apply {
-            allocate(vertexCount * 4 * 4L, GL33.GL_DYNAMIC_COPY)
-            bindFloatAttribute(TANGENT_LOCATION, 4)
+    private fun initVertexBuffers() {
+        posBuffer = vertexBuffer(0, 3) { primitive.positions?.toFloatBuffer(3) { v, b -> b.put(v.x).put(v.y).put(v.z) } }
+        norBuffer = vertexBuffer(5, 3) { primitive.normals?.toFloatBuffer(3) { v, b -> b.put(v.x).put(v.y).put(v.z) } }
+        tanBuffer = vertexBuffer(TANGENT_LOCATION, 4) {
+            primitive.tangents?.toFloatBuffer(4) { v, b -> b.put(v.x).put(v.y).put(v.z).put(v.w) }
         }
     }
+
+    private inline fun vertexBuffer(location: Int, size: Int, data: () -> FloatBuffer?): VboWrapper =
+        VboWrapper.createArrayBuffer().apply {
+            if (primitive.isDynamic) {
+                allocate(primitive.positionsCount / 3 * size * Float.SIZE_BYTES.toLong(), GL33.GL_DYNAMIC_COPY)
+                bindFloatAttribute(location, size)
+            } else {
+                data()?.let {
+                    uploadData(it)
+                    bindFloatAttribute(location, size)
+                }
+            }
+        }
 
     private fun initCommonBuffers() {
         primitive.texCoords?.let { uvs ->
@@ -107,44 +104,48 @@ class PipelineRenderer(private val primitive: Primitive) {
         GL33.glEnableVertexAttribArray(location)
     }
 
-    fun setupPipeline(pipeline: RenderPipeline, instance: MeshAttachment) {
-        val deformer = deformer ?: return
-        pipeline.addSkinnable {
-            if (instance.isVisible) deformer.compute(instance)
-        }
-        pipeline.addVAORenderable {
-            if (instance.isVisible) renderVAO(instance)
-        }
+    override val indexed get() = indexBuffer != null
+    internal override fun fixedVao() = vao
+
+    internal override fun restoreUv() {
+        uvBuffer?.bind()
+        bindFloatAttribute(FIXED_UV_LOCATION, 2)
     }
 
-    private fun RenderContext.renderVAO(instance: MeshAttachment) {
+    internal override fun pointVertices(inputs: ShaderBindings) {
+        fun point(buffer: VboWrapper?, name: String, size: Int) {
+            if (buffer == null) return
+            buffer.bind()
+            bindFloatAttribute(inputs.attributeLocation(name), size)
+        }
+        point(posBuffer, "Position", 3)
+        point(norBuffer, "Normal", 3)
+        point(uvBuffer, "UV0", 2)
+        point(midBuffer, "mc_midTexCoord", 2)
+        point(tanBuffer, "at_tangent", 4)
+        indexBuffer?.bind()
+    }
+
+    internal fun deform(pose: MeshPose) {
+        deformer?.compute(pose)
+    }
+
+    internal fun draw(draw: ModelDraw) {
         val shader = RenderSystem.getShader() ?: return
-        val nodeMatrix = instance.matrix.asMatrix4f()
-
-        instance.material.bind(MaterialBindContext(shader, COLOR_LOCATION))
-
-        val packedLight = instance.material.packedLight(light)
+        draw.material.bind(shader, COLOR_LOCATION)
+        val packedLight = draw.material.packedLight(draw.light)
+        GL33.glVertexAttribI2i(3, draw.overlay and FFFF, draw.overlay shr 16 and FFFF)
         GL33.glVertexAttribI2i(4, packedLight and FFFF, packedLight shr 16 and FFFF)
-        setEntityInfo(instancingEntityInfo)
+        setEntityInfo(draw.entity)
 
         RenderSystem.glBindVertexArray(vao)
 
         indexBuffer?.bind()
 
-        val modelView = Matrix4f(RenderSystem.getModelViewMatrix()).mul(stack.last().pose())
-        modelView.mul(nodeMatrix)
-        shader.MODEL_VIEW_MATRIX?.set(modelView)
+        shader.MODEL_VIEW_MATRIX?.set(draw.modelView)
         shader.MODEL_VIEW_MATRIX?.upload()
-
         shader.getUniform("NormalMat")?.let {
-            val modelNormal = Matrix3f(stack.last().normal())
-                .mul(normalMatrixOf(nodeMatrix))
-            val normal = if (areShadersEnabled) {
-                normalMatrixOf(RenderSystem.getModelViewMatrix()).mul(modelNormal)
-            } else {
-                modelNormal
-            }
-            it.set(normal)
+            it.set(draw.normal)
             it.upload()
         }
 
@@ -164,6 +165,7 @@ class PipelineRenderer(private val primitive: Primitive) {
     }
 
     fun destroy() {
+        clearBindings()
         GL33.glDeleteVertexArrays(vao)
         posBuffer?.delete()
         norBuffer?.delete()

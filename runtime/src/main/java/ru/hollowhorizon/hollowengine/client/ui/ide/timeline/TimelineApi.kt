@@ -1,9 +1,11 @@
 package ru.hollowhorizon.hollowengine.client.ui.ide.timeline
 
+import ru.hollowhorizon.hollowengine.common.animation.DiscreteValue
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import ru.hollowhorizon.hollowengine.common.animation.CurveInterpolation
 import ru.hollowhorizon.hollowengine.common.utils.Color
 import kotlin.math.abs
 import kotlin.math.max
@@ -50,15 +52,22 @@ data class ChannelSpec(
     }
 }
 
-/** A scalar keyframe on one channel curve. */
+internal val ChannelSpec.isToggle: Boolean
+    get() = sampling == ChannelSampling.DISCRETE && valueOptions.size == 2 &&
+        valueOptions.any { it.value == 0f } && valueOptions.any { it.value == 1f }
+
+/** Typed keys use [discrete] instead of the scalar value. */
 class Keyframe(
     var time: Float,
     var value: Float,
-    var interpolation: KeyInterpolation = KeyInterpolation.BEZIER,
+    var interpolation: CurveInterpolation = CurveInterpolation.BEZIER,
     var handleMode: HandleMode = HandleMode.AUTO,
     var incoming: KeyTangent = KeyTangent.ZERO,
     var outgoing: KeyTangent = KeyTangent.ZERO,
+    var discrete: DiscreteValue? = null,
 ) {
+    constructor(time: Float, value: DiscreteValue) : this(time, 0f, CurveInterpolation.CONSTANT, discrete = value)
+
     fun tangent(side: TangentSide): KeyTangent = when (side) {
         TangentSide.INCOMING -> incoming
         TangentSide.OUTGOING -> outgoing
@@ -71,7 +80,7 @@ class Keyframe(
         }
     }
 
-    fun copy(time: Float = this.time) = Keyframe(time, value, interpolation, handleMode, incoming, outgoing)
+    fun copy(time: Float = this.time) = Keyframe(time, value, interpolation, handleMode, incoming, outgoing, discrete)
 }
 
 /** A handle of a key picked in the graph on its own. */
@@ -82,10 +91,9 @@ enum class TangentSide {
     INCOMING, OUTGOING,
 }
 
-/**
- * One scalar component of a property, with the curve, that graph editor draws.
- */
+/** One timeline lane. Only continuous scalar channels can be drawn in the curve editor. */
 class ChannelCurve(val spec: ChannelSpec) {
+    var expression by mutableStateOf("")
     val keyframes = mutableStateListOf<Keyframe>()
     var isVisible by mutableStateOf(true)
 
@@ -109,7 +117,7 @@ class ChannelCurve(val spec: ChannelSpec) {
         return true
     }
 
-    private fun ordered(): List<Keyframe> = if (isSorted()) keyframes else keyframes.sortedBy { it.time }
+    internal fun ordered(): List<Keyframe> = if (isSorted()) keyframes else keyframes.sortedBy { it.time }
 
     fun keyAt(time: Float, epsilon: Float = KEY_TIME_EPSILON): Keyframe? =
         keyframes.firstOrNull { abs(it.time - time) <= epsilon }
@@ -130,9 +138,9 @@ class ChannelCurve(val spec: ChannelSpec) {
         if (spec.sampling == ChannelSampling.DISCRETE) return start.value
 
         return when (start.interpolation) {
-            KeyInterpolation.CONSTANT -> start.value
-            KeyInterpolation.LINEAR -> start.value + (end.value - start.value) * ((time - start.time) / duration)
-            KeyInterpolation.BEZIER -> TimelineCurve.sampleSegment(
+            CurveInterpolation.CONSTANT -> start.value
+            CurveInterpolation.LINEAR -> start.value + (end.value - start.value) * ((time - start.time) / duration)
+            CurveInterpolation.BEZIER -> TimelineCurve.sampleSegment(
                 startTime = start.time,
                 startValue = start.value,
                 outgoing = effectiveTangents(start).outgoing,
@@ -151,6 +159,12 @@ class ChannelCurve(val spec: ChannelSpec) {
         val keys = ordered()
         val index = keys.indexOfFirst { it === keyframe }
         if (index < 0) return ChannelTangents(keyframe.incoming, keyframe.outgoing)
+        return tangentsAt(keys, index)
+    }
+
+    internal fun tangentsAt(keys: List<Keyframe>, index: Int): ChannelTangents {
+        val keyframe = keys[index]
+        if (keyframe.handleMode != HandleMode.AUTO) return ChannelTangents(keyframe.incoming, keyframe.outgoing)
         val previous = keys.getOrNull(index - 1)
         val next = keys.getOrNull(index + 1)
         return TimelineCurve.autoTangents(
@@ -169,9 +183,9 @@ class ChannelCurve(val spec: ChannelSpec) {
         val index = keys.indexOfFirst { it === keyframe }
         if (index < 0) return false
         return when (side) {
-            TangentSide.OUTGOING -> index < keys.lastIndex && keyframe.interpolation == KeyInterpolation.BEZIER
+            TangentSide.OUTGOING -> index < keys.lastIndex && keyframe.interpolation == CurveInterpolation.BEZIER
 
-            TangentSide.INCOMING -> index > 0 && keys[index - 1].interpolation == KeyInterpolation.BEZIER
+            TangentSide.INCOMING -> index > 0 && keys[index - 1].interpolation == CurveInterpolation.BEZIER
         }
     }
 
@@ -182,10 +196,10 @@ class ChannelCurve(val spec: ChannelSpec) {
         if (index < 0) return
         when (side) {
             TangentSide.OUTGOING -> if (index < keys.lastIndex) {
-                keyframe.interpolation = KeyInterpolation.BEZIER
+                keyframe.interpolation = CurveInterpolation.BEZIER
             }
 
-            TangentSide.INCOMING -> keys.getOrNull(index - 1)?.interpolation = KeyInterpolation.BEZIER
+            TangentSide.INCOMING -> keys.getOrNull(index - 1)?.interpolation = CurveInterpolation.BEZIER
         }
     }
 
@@ -213,7 +227,7 @@ data class ChannelBounds(val minimum: Float? = null, val maximum: Float? = null)
 class AnimProperty<T>(
     val id: String,
     name: String,
-    type: PropertyType<T>,
+    type: TimelineValueType<T>,
     val defaultValue: T,
     val apply: ((T) -> Unit)? = null,
 ) {
@@ -227,13 +241,17 @@ class AnimProperty<T>(
 
     var isListed by mutableStateOf(true)
 
-    var type: PropertyType<T> by mutableStateOf(type)
+    /** Whether the author pinned this property so it stays visible regardless of selection, scope, or search filters. */
+    var isPinned by mutableStateOf(false)
+
+    var type: TimelineValueType<T> by mutableStateOf(type)
         private set
 
     var curves: List<ChannelCurve> = type.channels.map { ChannelCurve(it) }
         private set
 
     val channels: List<ChannelSpec> get() = type.channels
+    val numericType: PropertyType<T> get() = requireNotNull(type as? PropertyType<T>) { "No numeric channels on $id" }
 
     val keyframes: List<Keyframe> get() = curves.flatMap { it.keyframes }
 
@@ -243,7 +261,7 @@ class AnimProperty<T>(
             return
         }
 
-        val resampled = resample(type, next)
+        val resampled = resample(numericType, next)
         type = next
         curves = next.channels.mapIndexed { channel, spec ->
             ChannelCurve(spec).also { curve -> curve.keyframes.addAll(resampled[channel]) }
@@ -251,8 +269,8 @@ class AnimProperty<T>(
     }
 
     @Suppress("UNCHECKED_CAST")
-    internal fun restoreState(type: PropertyType<*>, curves: List<ChannelCurve>) {
-        this.type = type as PropertyType<T>
+    internal fun restoreState(type: TimelineValueType<*>, curves: List<ChannelCurve>) {
+        this.type = type as TimelineValueType<T>
         this.curves = curves
     }
 
@@ -291,20 +309,7 @@ class AnimProperty<T>(
 
     fun bounds(channel: Int): ChannelBounds = type.bounds(channel)
 
-    fun valueAt(time: Float): T {
-        val size = type.channels.size
-        val values = FloatArray(size)
-        type.decompose(defaultValue, values)
-        for (channel in 0 until size) {
-            val curve = curves.getOrNull(channel)?.takeIf { it.isVisible } ?: continue
-            val base = values[channel]
-            val sampled = curve.valueAt(time, base)
-            values[channel] = type.bounds(channel).clamp(
-                if (curve.spec.sampling == ChannelSampling.DISCRETE) curve.spec.normalize(sampled) else sampled
-            )
-        }
-        return type.compose(values)
-    }
+    fun valueAt(time: Float): T = type.sample(curves, time, defaultValue)
 
     fun update(time: Float) {
         apply?.invoke(valueAt(time))
@@ -314,17 +319,40 @@ class AnimProperty<T>(
         curves.firstOrNull { curve -> curve.keyframes.any { it === keyframe } }
 }
 
-interface PropertyType<T> {
+interface TimelineValueType<T> {
     val id: String
     val channels: List<ChannelSpec>
-
     fun bounds(channel: Int): ChannelBounds = ChannelBounds.Unbounded
+    fun sample(curves: List<ChannelCurve>, time: Float, defaultValue: T): T
+}
+
+interface PropertyType<T> : TimelineValueType<T> {
+    override fun sample(curves: List<ChannelCurve>, time: Float, defaultValue: T): T {
+        val size = channels.size
+        val values = FloatArray(size)
+        decompose(defaultValue, values)
+        for (channel in 0 until size) {
+            val curve = curves.getOrNull(channel)?.takeIf { it.isVisible } ?: continue
+            val base = values[channel]
+            val sampled = curve.valueAt(time, base)
+            values[channel] = bounds(channel).clamp(
+                if (curve.spec.sampling == ChannelSampling.DISCRETE) curve.spec.normalize(sampled) else sampled
+            )
+        }
+        return compose(values)
+    }
 
     val isChannelSpaceLinear: Boolean get() = true
 
     fun decompose(value: T, into: FloatArray)
     fun compose(values: FloatArray): T
 }
+
+/** Named track-list scope filter offered by an editor (e.g. All, Clips, Bones, World, Screen). */
+data class TrackScopeOption(
+    val id: String,
+    val labelKey: String,
+)
 
 /**
  * Which objects of an editor have rows in the track list, as the menu by the list asks: an editor whose objects
@@ -334,17 +362,37 @@ interface TrackListing {
     /** Whether only the objects selected in the editor have rows. */
     var onlySelected: Boolean
 
+    /** Optional category scopes offered in the track filter menu and header bar. */
+    val scopes: List<TrackScopeOption> get() = emptyList()
+
+    /** Currently active scope id from [scopes], or [ALL_SCOPE] when unfiltered by category. */
+    var activeScope: String
+        get() = ALL_SCOPE
+        set(_) {}
+
+    fun includesScope(id: String): Boolean = activeScope == ALL_SCOPE || activeScope == id
+    fun toggleScope(id: String) {
+        activeScope = if (activeScope == id) ALL_SCOPE else id
+    }
+
     /** Gives every object its rows back, with the tracks the author closed, and lists more than the selection. */
     fun showAll()
 
     /** Closes the rows of every object but the selected ones. */
     fun hideUnselected()
+
+    companion object {
+        const val ALL_SCOPE = "all"
+    }
 }
 
 class TrackGroup(name: String) {
+    /** Untranslated name for matching a component to its namesake field. */
+    internal var sourceName: String? = null
     var nameState by mutableStateOf(name)
     /** Whether the scene object represented by this group is selected. */
     var isSelected by mutableStateOf(false)
+    internal var belongsToSelection by mutableStateOf(false)
     var isCollapsed by mutableStateOf(false)
     var isLocked by mutableStateOf(false)
     var isVisible by mutableStateOf(true)
@@ -352,9 +400,16 @@ class TrackGroup(name: String) {
     /** Whether the group row stays in the list when none of its properties is listed. */
     var isListed by mutableStateOf(true)
 
+    /** Whether the author pinned this group so it stays visible regardless of selection, scope, or search filters. */
+    var isPinned by mutableStateOf(false)
+
+    /** Whether this group or anything inside it is pinned. */
+    val hasPinnedContent: Boolean
+        get() = isPinned || lanes.any { it.isPinned } || properties.any { it.isPinned } || children.any { it.hasPinnedContent }
+
     /** Whether anything of this group has a row, which is what decides whether the group has one. */
     val hasListedContent: Boolean
-        get() = isListed || lanes.any { it.isShown } || properties.any { it.isListed } || children.any { it.hasListedContent }
+        get() = isListed || isPinned || lanes.any { it.isShown } || properties.any { it.isListed || it.isPinned } || children.any { it.hasListedContent }
 
     /** Rows of segments shown under the group's own row, above its properties. */
     val lanes = mutableStateListOf<SegmentLane>()
@@ -363,4 +418,6 @@ class TrackGroup(name: String) {
     val properties = mutableStateListOf<AnimProperty<*>>()
 
     fun allProperties(): List<AnimProperty<*>> = properties + children.flatMap { it.allProperties() }
+
+    fun allLanes(): List<SegmentLane> = lanes + children.flatMap { it.allLanes() }
 }

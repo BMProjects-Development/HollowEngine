@@ -237,3 +237,5 @@ npc.actions.start(CUSTOM_CHANNEL) { npc.move(pointC) }
 ```
 
 This is the exact same mechanism `move`, `lookAt`, and the other built-in functions use, so it behaves consistently with the rest of the system.
+
+Suspending NPC actions in a Narrative story inherit the current branch’s `STORY` owner. The lease ends when that branch finishes or is cancelled. A synchronous `start` without an explicit owner is an ordinary `SCRIPT` action. To keep a non-blocking action on a branch’s lease, pass its owner explicitly: `npc.actions.start(key, checkNotNull(currentCoroutineContext()[NpcActionOwner])) { ... }`.

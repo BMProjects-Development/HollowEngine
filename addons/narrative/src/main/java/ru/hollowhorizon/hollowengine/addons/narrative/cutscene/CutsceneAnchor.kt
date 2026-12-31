@@ -1,53 +1,14 @@
 package ru.hollowhorizon.hollowengine.addons.narrative.cutscene
 
 import kotlinx.serialization.Serializable
-import net.minecraft.client.Minecraft
+import net.minecraft.server.level.ServerLevel
 import net.minecraft.world.entity.Entity
+import net.minecraft.world.entity.player.Player
+import ru.hollowhorizon.hollowengine.common.entities.objects.WorldObjects
+import ru.hollowhorizon.hollowengine.common.utils.math.QuatF
 import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
-import kotlin.math.PI
-import kotlin.math.cos
-import kotlin.math.sin
-
-@Serializable
-data class CutsceneOrigin(
-    val x: Float = 0f,
-    val y: Float = 0f,
-    val z: Float = 0f,
-    val yaw: Float = 0f,
-) {
-    val position: Vec3f get() = Vec3f(x, y, z)
-
-    val frame: CutsceneFrame get() = CutsceneFrame(position, yaw)
-
-    fun moved(position: Vec3f, yaw: Float = this.yaw) = CutsceneOrigin(position.x, position.y, position.z, yaw)
-}
-
-class CutsceneFrame(val origin: Vec3f, val yaw: Float) {
-
-    fun toWorld(local: Vec3f): Vec3f = origin + rotate(local, yaw)
-
-    fun toLocal(world: Vec3f): Vec3f = rotate(world - origin, -yaw)
-
-    fun toWorldRotation(local: Vec3f) = Vec3f(local.x, local.y + yaw, local.z)
-
-    fun toLocalRotation(world: Vec3f) = Vec3f(world.x, world.y - yaw, world.z)
-
-    companion object {
-        val IDENTITY = CutsceneFrame(Vec3f.ZERO, 0f)
-
-        private fun rotate(vector: Vec3f, degrees: Float): Vec3f {
-            if (degrees == 0f) return vector
-            val radians = degrees * PI.toFloat() / 180f
-            val cos = cos(radians)
-            val sin = sin(radians)
-            return Vec3f(
-                vector.x * cos - vector.z * sin,
-                vector.y,
-                vector.x * sin + vector.z * cos,
-            )
-        }
-    }
-}
+import ru.hollowhorizon.hollowengine.common.utils.math.deg
+import java.util.UUID
 
 @Serializable
 enum class CutsceneAnchorKind {
@@ -62,6 +23,8 @@ data class CutsceneAnchor(
     val z: Float = 0f,
     val yaw: Float = 0f,
     val entityId: Int = -1,
+    val entityUuid: String = "",
+    val hasFallbackPosition: Boolean = false,
     val rotate: Boolean = true,
     val follow: Boolean = false,
 ) {
@@ -71,33 +34,57 @@ data class CutsceneAnchor(
 }
 
 object CutsceneAnchors {
-    fun resolve(origin: CutsceneOrigin, anchor: CutsceneAnchor): CutsceneFrame = when (anchor.kind) {
-        CutsceneAnchorKind.WORLD -> origin.frame
-        CutsceneAnchorKind.BLOCK -> frame(origin, Vec3f(anchor.x, anchor.y, anchor.z), anchor.yaw, anchor.rotate)
+    internal fun target(anchor: CutsceneAnchor, level: ServerLevel): CutsceneBasis? {
+        if (anchor.kind != CutsceneAnchorKind.ENTITY) return null
+        val entity = resolveAnchoredEntity(anchor, level::getEntity, level::getEntity, Entity::getUUID) ?: return null
+        return if (entity.isRemoved) null else CutsceneBasis(entity.x, entity.y, entity.z, QuatF((-entity.yRot).deg, Vec3f.Y_AXIS))
+    }
 
-        CutsceneAnchorKind.PLAYER -> {
-            val player = Minecraft.getInstance().player
-            if (player == null) origin.frame else frame(origin, player, anchor.rotate)
+    internal fun target(anchor: CutsceneAnchor, player: Player?): CutsceneBasis? {
+        val level = player?.level() ?: return null
+        val entity = when (anchor.kind) {
+            CutsceneAnchorKind.PLAYER -> player
+            CutsceneAnchorKind.ENTITY -> resolveAnchoredEntity(
+                anchor, level::getEntity,
+                { uuid -> if (level is ServerLevel) level.getEntity(uuid) else WorldObjects.find(level, uuid) },
+                Entity::getUUID,
+            ) ?: return null
+            else -> return null
         }
+        if (entity.isRemoved) return null
+        return CutsceneBasis(entity.x, entity.y, entity.z, QuatF((-entity.yRot).deg, Vec3f.Y_AXIS))
+    }
 
-        CutsceneAnchorKind.ENTITY -> {
-            val entity = anchor.entityId.takeIf { it >= 0 }?.let { Minecraft.getInstance().level?.getEntity(it) }
-            if (entity == null) origin.frame else frame(origin, entity, anchor.rotate)
+    internal fun place(authored: CutsceneBasis, anchor: CutsceneAnchor, target: CutsceneBasis?): CutsceneBasis {
+        fun fallback() = CutsceneBasis.atYaw(anchor.x, anchor.y, anchor.z, anchor.yaw)
+        val basis = when (anchor.kind) {
+            CutsceneAnchorKind.WORLD -> return authored
+            CutsceneAnchorKind.BLOCK -> fallback()
+            CutsceneAnchorKind.PLAYER -> target ?: return authored
+            CutsceneAnchorKind.ENTITY -> target ?: if (anchor.hasFallbackPosition) fallback() else return authored
         }
+        return if (anchor.rotate) basis else basis.copy(rotation = authored.rotation)
+    }
+
+    internal fun <E : Any> resolveAnchoredEntity(
+        anchor: CutsceneAnchor,
+        findById: (Int) -> E?,
+        findByUuid: (UUID) -> E?,
+        uuidOf: (E) -> UUID,
+    ): E? {
+        val expectedUuid = anchor.entityUuid.takeIf { it.isNotEmpty() }
+            ?.let { runCatching { UUID.fromString(it) }.getOrNull() }
+        if (anchor.entityId >= 0) {
+            val byId = findById(anchor.entityId)
+            if (byId != null && (expectedUuid == null || uuidOf(byId) == expectedUuid)) {
+                return byId
+            }
+        }
+        return expectedUuid?.let(findByUuid)
     }
 
     fun follows(anchor: CutsceneAnchor): Boolean = when (anchor.kind) {
         CutsceneAnchorKind.WORLD, CutsceneAnchorKind.BLOCK -> false
         CutsceneAnchorKind.PLAYER, CutsceneAnchorKind.ENTITY -> anchor.follow
     }
-
-    private fun frame(origin: CutsceneOrigin, entity: Entity, rotate: Boolean) = frame(
-        origin,
-        Vec3f(entity.x.toFloat(), entity.y.toFloat(), entity.z.toFloat()),
-        entity.yRot,
-        rotate,
-    )
-
-    private fun frame(origin: CutsceneOrigin, position: Vec3f, yaw: Float, rotate: Boolean) =
-        CutsceneFrame(position, if (rotate) yaw else origin.yaw)
 }

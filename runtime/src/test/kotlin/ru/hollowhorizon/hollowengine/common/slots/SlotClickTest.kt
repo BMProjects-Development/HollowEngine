@@ -1,5 +1,7 @@
 package ru.hollowhorizon.hollowengine.common.slots
 
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.CsvSource
 import net.minecraft.SharedConstants
 import net.minecraft.server.Bootstrap
 import net.minecraft.world.item.ItemStack
@@ -34,32 +36,19 @@ class SlotClickTest {
 
     private fun SlotLayout.state(block: SlotState.() -> Unit = {}) = SlotState(totalSize).apply(block)
 
-    @Test
-    fun `left click picks up a whole stack and puts it back down`() {
+    @ParameterizedTest
+    @CsvSource("LEFT, 12, 12, 12", "RIGHT, 7, 4, 1")
+    fun `clicking a stack and then an empty slot`(button: SlotButton, total: Int, picked: Int, placed: Int) {
         val layout = layout(Triple("a", 2, SlotZoneRole.BOTH))
-        val state = layout.state { this[0] = ItemStack(Items.APPLE, 12) }
+        val state = layout.state { this[0] = ItemStack(Items.APPLE, total) }
 
-        assertTrue(layout.applyClick(state, SlotIntent.click(0, SlotButton.LEFT)).changed)
-        assertEquals(12, state.carried.count)
-        assertTrue(state[0].isEmpty)
+        assertTrue(layout.applyClick(state, SlotIntent.click(0, button)).changed)
+        assertEquals(picked, state.carried.count)
+        assertEquals(total - picked, state[0].count)
 
-        assertTrue(layout.applyClick(state, SlotIntent.click(1, SlotButton.LEFT)).changed)
-        assertEquals(12, state[1].count)
-        assertTrue(state.carried.isEmpty)
-    }
-
-    @Test
-    fun `right click takes half rounding up and places one at a time`() {
-        val layout = layout(Triple("a", 2, SlotZoneRole.BOTH))
-        val state = layout.state { this[0] = ItemStack(Items.APPLE, 7) }
-
-        layout.applyClick(state, SlotIntent.click(0, SlotButton.RIGHT))
-        assertEquals(4, state.carried.count)
-        assertEquals(3, state[0].count)
-
-        layout.applyClick(state, SlotIntent.click(1, SlotButton.RIGHT))
-        assertEquals(1, state[1].count)
-        assertEquals(3, state.carried.count)
+        assertTrue(layout.applyClick(state, SlotIntent.click(1, button)).changed)
+        assertEquals(placed, state[1].count)
+        assertEquals(picked - placed, state.carried.count)
     }
 
     @Test
@@ -118,35 +107,20 @@ class SlotClickTest {
         assertEquals(4, state[0].count)
     }
 
-    @Test
-    fun `quick move follows the ring to the next zone`() {
-        val layout = layout(
-            Triple("a", 1, SlotZoneRole.BOTH),
-            Triple("b", 2, SlotZoneRole.BOTH),
-        )
-        val state = layout.state { this[0] = ItemStack(Items.APPLE, 5) }
-
-        assertTrue(layout.applyClick(state, SlotIntent.quickMove(0)).changed)
-        assertTrue(state[0].isEmpty)
-        assertEquals(5, state[1].count)
-    }
-
-    @Test
-    fun `quick move tops up a partial stack before opening an empty slot`() {
-        val layout = layout(
-            Triple("a", 1, SlotZoneRole.BOTH),
-            Triple("b", 2, SlotZoneRole.BOTH),
-        )
+    @ParameterizedTest
+    @CsvSource("0, 5, 0", "60, 1, 64")
+    fun `quick move fills matching stacks before empty slots in the next zone`(
+        initial: Int, inFirst: Int, inSecond: Int,
+    ) {
+        val layout = layout(Triple("a", 1, SlotZoneRole.BOTH), Triple("b", 2, SlotZoneRole.BOTH))
         val state = layout.state {
             this[0] = ItemStack(Items.APPLE, 5)
-            this[2] = ItemStack(Items.APPLE, 60)
+            if (initial > 0) this[2] = ItemStack(Items.APPLE, initial)
         }
-
-        layout.applyClick(state, SlotIntent.quickMove(0))
-
+        assertTrue(layout.applyClick(state, SlotIntent.quickMove(0)).changed)
         assertTrue(state[0].isEmpty)
-        assertEquals(64, state[2].count)
-        assertEquals(1, state[1].count)
+        assertEquals(inFirst, state[1].count)
+        assertEquals(inSecond, state[2].count)
     }
 
     @Test
@@ -196,26 +170,17 @@ class SlotClickTest {
         assertEquals(2, state[2].count)
     }
 
-    @Test
-    fun `an even drag splits the stack and leaves the remainder on the cursor`() {
+    @ParameterizedTest
+    @CsvSource("EVEN, 2, 1", "SINGLE, 1, 4")
+    fun `drag distributes items and keeps the remainder on the cursor`(
+        mode: SlotDistributeMode, perSlot: Int, remainder: Int,
+    ) {
         val layout = layout(Triple("a", 3, SlotZoneRole.BOTH))
         val state = layout.state { carried = ItemStack(Items.APPLE, 7) }
-
-        layout.applyClick(state, SlotIntent.distribute(listOf(0, 1, 2), SlotDistributeMode.EVEN))
-
-        assertEquals(listOf(2, 2, 2), (0..2).map { state[it].count })
-        assertEquals(1, state.carried.count)
-    }
-
-    @Test
-    fun `a single drag places exactly one per slot`() {
-        val layout = layout(Triple("a", 3, SlotZoneRole.BOTH))
-        val state = layout.state { carried = ItemStack(Items.APPLE, 7) }
-
-        layout.applyClick(state, SlotIntent.distribute(listOf(0, 1, 2), SlotDistributeMode.SINGLE))
-
-        assertEquals(listOf(1, 1, 1), (0..2).map { state[it].count })
-        assertEquals(4, state.carried.count)
+        val slots = listOf(0, 1, 2)
+        assertTrue(layout.applyClick(state, SlotIntent.distribute(slots, mode)).changed)
+        slots.forEach { assertEquals(perSlot, state[it].count) }
+        assertEquals(remainder, state.carried.count)
     }
 
     @Test

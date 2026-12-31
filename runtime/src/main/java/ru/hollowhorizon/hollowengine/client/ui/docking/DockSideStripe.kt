@@ -156,7 +156,7 @@ private fun DockStripeButton(pinned: DockPinnedItem, state: DockingState, stripe
             .let { if (offset != null) it.translate(y = offset).transition() else it }
             .layer(if (drag != null) 10 else 0)
             .input(hoverable = true, clickable = true, draggable = true)
-            .cursor(UiCursorShape.HAND).tooltipOnHover(item.title.lang, alignment = pinned.side.asideAlignment)
+            .cursor(UiCursorShape.HAND).tooltipOnHover(item.displayTitle, alignment = pinned.side.asideAlignment)
             .onPlaced { anchor = it }
             .onPress { event ->
                 // A drag whose release never arrived (the window lost focus mid-gesture) ends here.
@@ -414,7 +414,7 @@ private fun DockPinnedBody(
             key(item.id) {
                 val title = if (item.titleInToolbar) {
                     DockPanelTitle(
-                        title = item.title.lang,
+                        title = item.displayTitle,
                         icon = item.icon,
                         headerId = pinnedHeaderId(item.id),
                         dragHandle = Modifier.pinnedHeaderDrag(item.id, state),
@@ -440,7 +440,7 @@ private fun DockPanelHeader(panel: DockPinnedItem, state: DockingState, tabBarAc
         item.icon?.let { icon -> Image(icon, tags = listOf(DockTags.PinnedHeaderIcon)) }
         Box(modifier = Modifier.size(0.px, 100.percent).grow(1f).clip()) {
             Text(
-                item.title.lang,
+                item.displayTitle,
                 tags = listOf(DockTags.PinnedHeaderLabel),
                 modifier = Modifier.align(UiAlign.START, UiAlign.CENTER).textWrap(false),
             )

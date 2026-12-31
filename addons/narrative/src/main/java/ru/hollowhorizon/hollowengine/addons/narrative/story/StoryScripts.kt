@@ -11,6 +11,7 @@ import ru.hollowhorizon.hollowengine.addons.narrative.graph.StoryGraph
 import ru.hollowhorizon.hollowengine.addons.narrative.graph.StoryGraphCompiler
 import ru.hollowhorizon.hollowengine.addons.narrative.graph.StoryNode
 import ru.hollowhorizon.hollowengine.addons.narrative.components.ComponentCommands
+import ru.hollowhorizon.hollowengine.common.scripting.ScriptContext
 import ru.hollowhorizon.hollowengine.common.scripting.ScriptLoader
 import ru.hollowhorizon.hollowengine.common.scripting.source.ProjectScriptTranslator
 import ru.hollowhorizon.hollowengine.common.scripting.source.ScriptId
@@ -63,10 +64,18 @@ internal object StoryScripts : ProjectScriptTranslator {
         }
     }
 
-    /** The instance key and the stage [address] names: `path/name.story`, or `path/name.story#stage`. */
-    fun resolve(address: String): Pair<String, String> {
+    /** Qualifies the file part of [address] against [context] when no namespace was written. */
+    internal fun qualify(address: String, context: ScriptContext): String {
         val file = address.substringBefore('#')
-        return ensure(find(file)) to address.substringAfter('#', MAIN)
+        val fragment = address.substringAfter('#', "")
+        val resolved = find(file, context).qualified
+        return if (fragment.isEmpty()) resolved else "$resolved#$fragment"
+    }
+
+    /** The instance key and the stage [address] names: `path/name.story`, or `path/name.story#stage`. */
+    fun resolve(address: String, context: ScriptContext): Pair<String, String> {
+        val file = address.substringBefore('#')
+        return ensure(find(file, context)) to address.substringAfter('#', MAIN)
     }
 
     /** Stops everything, as the server that ran it ends. */
@@ -75,13 +84,25 @@ internal object StoryScripts : ProjectScriptTranslator {
         loaded.clear()
     }
 
-    private fun find(file: String): ScriptId {
-        val exact = ScriptRegistry.parse(file)
+    private fun find(file: String, context: ScriptContext): ScriptId {
+        val exact = ScriptRegistry.resolve(file, context)
         if (ScriptRegistry.artifacts(exact) != null) return exact
-        val found = ScriptRegistry.list(EXTENSION).filter { it.path == file || it.path.endsWith("/$file") }
-        return found.singleOrNull() ?: throw StoryException(
-            if (found.isEmpty()) "There is no story '$file'" else "'$file' names several stories: ${found.joinToString()}",
-        )
+        if (ScriptId.SEPARATOR !in file) {
+            val local = ScriptRegistry.listIn(context.namespace, EXTENSION)
+                .filter { it.path == file || it.path.endsWith("/$file") }
+            if (local.size == 1) return local.single()
+            if (local.size > 1) {
+                throw StoryException("'$file' names several stories in '${context.namespace}': ${local.joinToString()}")
+            }
+            if (context.scriptId == null) {
+                val global = ScriptRegistry.list(EXTENSION).filter { it.path == file || it.path.endsWith("/$file") }
+                if (global.size == 1) return global.single()
+                if (global.size > 1) {
+                    throw StoryException("'$file' names several stories: ${global.joinToString()}")
+                }
+            }
+        }
+        throw StoryException("There is no story '$file' in '${context.namespace}'")
     }
 
     /** Runs the file of [id] unless it runs already as it is now, and gives its key. */

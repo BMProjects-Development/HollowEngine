@@ -79,11 +79,19 @@ data class FormattedTextDiagnostic(
 object FormattedTextParser {
     fun parse(source: String): FormattedTextDocument = Parser(source).parse()
 
+    internal fun openingStyle(raw: String): FormattedTextStyle? = Parser(raw).openingStyle()
+
     private class Parser(private val source: String) {
         private val spans = mutableListOf<FormattedTextSpan>()
         private val diagnostics = mutableListOf<FormattedTextDiagnostic>()
         private val openTags = mutableListOf<OpenTag>()
         private var cursor = 0
+
+        fun openingStyle(): FormattedTextStyle? {
+            val token = readTag() ?: return null
+            if (cursor != source.length || token.closing || token.selfClosing) return null
+            return styleOf(token)
+        }
 
         fun parse(): FormattedTextDocument {
             val literal = StringBuilder()

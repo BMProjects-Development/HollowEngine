@@ -1,6 +1,8 @@
 package ru.hollowhorizon.hollowengine.common.sounds
 
 import kotlinx.serialization.Serializable
+import ru.hollowhorizon.hollowengine.api.schema.SchemaCopyable
+import ru.hollowhorizon.hollowengine.api.SchemaType
 import ru.hollowhorizon.hollowengine.common.attachments.editor.*
 import kotlin.math.max
 import net.minecraft.sounds.SoundSource as SoundCategory
@@ -8,7 +10,9 @@ import net.minecraft.sounds.SoundSource as SoundCategory
 private const val LANG = "hollowengine.gui.sound_playback"
 
 @Serializable
-sealed interface SoundRepeat {
+sealed interface SoundRepeat : SchemaCopyable {
+    override fun copyForSchema(): SoundRepeat = this
+
     @Serializable
     @EditorName("$LANG.repeat.once")
     data object Once : SoundRepeat
@@ -79,6 +83,7 @@ enum class SoundCurve {
  * [inside] moves the fade within the areas, so the sound is gone at their edge rather than past it.
  */
 @Serializable
+@SchemaType
 data class SoundFalloff(
     @EditorName("$LANG.falloff.distance")
     @EditorDescription("$LANG.falloff.distance.hint")
@@ -115,6 +120,7 @@ private const val MIN_FALLOFF = 0.01f
  * rest changes as it plays.
  */
 @Serializable
+@SchemaType
 data class SoundPlayback(
     @EditorName("$LANG.repeat")
     @EditorNotAnimated
@@ -150,7 +156,7 @@ data class SoundPlayback(
     val doppler: Float = 1f,
     @EditorName("$LANG.filters")
     @EditorDescription("$LANG.filters.hint")
-    val filters: List<SoundFilterSpec> = emptyList(),
+    val filters: List<SoundFilter> = emptyList(),
 ) {
     init {
         require(fadeIn.isFinite() && fadeIn >= 0f && fadeOut.isFinite() && fadeOut >= 0f)

@@ -10,17 +10,18 @@ import ru.hollowhorizon.hollowengine.client.ui.scroll.UiScrollHandle
 import ru.hollowhorizon.hollowengine.client.ui.shape.GenericShape
 import ru.hollowhorizon.hollowengine.client.ui.shape.Shape
 import ru.hollowhorizon.hollowengine.client.ui.style.UiPaint
+import ru.hollowhorizon.hollowengine.common.utils.Color
 import kotlin.math.*
 
-private const val CurveSampleStep = 3f
 private const val CurvePointSize = 9f
 private const val CurveHandleSize = 7f
 
 internal data class CurveLane(
     val property: AnimProperty<*>,
     val curve: ChannelCurve,
-    val color: UiColor,
+    val color: Color,
     val locked: Boolean,
+    val readOnly: Boolean = false,
 )
 
 internal fun curveLanes(rows: List<TimelineRow>, controller: TimelineController): List<CurveLane> {
@@ -28,7 +29,7 @@ internal fun curveLanes(rows: List<TimelineRow>, controller: TimelineController)
         .mapNotNull { row ->
             val property = row.property ?: return@mapNotNull null
             val curve = row.curve?.takeIf { it.isVisible && it.spec.supportsCurveEditor } ?: return@mapNotNull null
-            CurveLane(property, curve, curve.color.toUiColor(), row.locked)
+            CurveLane(property, curve, curve.color.timelineTint(), row.locked, row.readOnly)
         }
     if (controller.focusedCurves.isEmpty()) return lanes
     return lanes.filter { controller.isFocused(it.curve) }
@@ -48,9 +49,9 @@ internal fun TimelineCurveGraph(
     refresh: () -> Unit,
 ) {
     var menu by remember { mutableStateOf<TimelineMenuState?>(null) }
-    var marquee by remember { mutableStateOf<TimelineMarquee?>(null) }
+    val marquee = rememberMarquee(controller, scroll)
     val pan = remember { TimelinePanGesture() }
-    val revision = LocalTimelineRevision.current to controller.keysRevision
+    val revision = controller.keysRevision to controller.viewStart
     val center = controller.curveValueCenter
     val span = controller.curveValueSpan
     val pxPerValue = curvePixelsPerValue(span, height)
@@ -58,58 +59,60 @@ internal fun TimelineCurveGraph(
     transforms.viewport = scroll.viewport
     TrackPointer(transforms)
     CurvePointerWrap(transforms, scroll)
-    val fromX = max(0f, controller.timeX(visibleTimes.start, pxPerSec))
-    val toX = min(contentWidth, controller.timeX(visibleTimes.endInclusive, pxPerSec))
+    val fromX = scrollX.coerceIn(0f, contentWidth)
+    val toX = (scrollX + scroll.viewport.width).coerceIn(fromX, contentWidth)
 
-    val grid = remember(revision, center, span, height, fromX, toX) {
+    val band = marquee.bounds()?.takeIf { it.isDrag }
+    val hotKeys = band?.let { keysInCurveMarquee(controller, lanes, pxPerSec, center, span, height, it).toSet() }.orEmpty()
+    val hotHandles = band?.let { handlesInCurveMarquee(controller, lanes, pxPerSec, center, span, height, it).toSet() }.orEmpty()
+    val grid = remember(center, span, height, fromX, toX) {
         buildCurveGrid(center, span, height, fromX, toX)
     }
     val curves = remember(revision, center, span, height, fromX, toX, pxPerSec, lanes) {
-        lanes.map { lane -> lane.color to buildCurveShape(controller, lane, pxPerSec, fromX, toX, center, span, height) }
+        lanes.mapNotNull { lane ->
+            val geometry = CurveGeometry(fromX, toX, height)
+            geometry.trace(controller, lane.curve, pxPerSec, center, span)
+            geometry.shape()?.let { lane.color to it }
+        }
     }
     val guides = remember(
         revision, center, span, height, pxPerSec, lanes, controller.selectedKeyframes.toList(), controller.selectedHandles.toList(),
-        CurveHandleDisplay.all,
+        CurveHandleDisplay.all, fromX, toX,
     ) {
-        buildHandleGuides(controller, lanes, pxPerSec, center, span, height, visibleTimes)
+        buildHandleGuides(controller, lanes, pxPerSec, center, span, height, fromX, toX)
     }
 
     Box(
         id = "timeline-curve-content",
         modifier = Modifier.size(contentWidth.px, height.coerceAtLeast(1f).px)
             .onPlaced { transforms.content = it }
-            .drawBehind(key = listOf(revision, center, span, height, fromX, toX, pxPerSec)) {
+            .drawBehind(key = listOf(grid, curves, guides)) {
                 drawShape(grid, UiPaint.Color(TimelineColors.Grid), UiDrawStyle.Stroke(1f))
                 curves.forEach { (color, shape) ->
                     drawShape(shape, UiPaint.Color(color), UiDrawStyle.Stroke(1.6f))
                 }
-                guides.forEach { drawShape(it, UiPaint.Color(TimelineColors.Handle), UiDrawStyle.Stroke(1f)) }
+                guides?.let { drawShape(it, UiPaint.Color(TimelineColors.Handle), UiDrawStyle.Stroke(1f)) }
             }.panCurveOnDrag(controller, scroll, pxPerValue, pan, refresh).onPress { event ->
                 if (!event.isLeftButton()) {
-                    marquee = null
+                    marquee.finish()
                     return@onPress
                 }
-                marquee =
-                    TimelineMarquee(event.localX, event.localY, event.localX, event.localY, event.isAdditiveSelection())
-                if (!event.isAdditiveSelection()) controller.clearSelection()
+                marquee.begin(event)
                 refresh()
             }.onDrag { event ->
                 if (!event.isLeftButton()) return@onDrag
-                val band = marquee ?: return@onDrag
-                marquee = band.copy(toX = event.localX, toY = event.localY)
-                event.consume()
-                refresh()
+                marquee.drag(event)
             }.onRelease { event ->
                 if (event.isRightButton()) {
                     if (pan.release()) {
                         val time = controller.timelineTimeAt(pan.pressLocalX, pxPerSec)
-                        menu = TimelineMenuState(pan.pressX, pan.pressY, null, time, locked = false)
+                        val locked = lanes.isEmpty() || lanes.all { it.locked }
+                        menu = TimelineMenuState(pan.pressX, pan.pressY, null, time, locked = locked)
                     }
                     refresh()
                     return@onRelease
                 }
-                val band = marquee ?: return@onRelease
-                marquee = null
+                val band = marquee.finish() ?: return@onRelease
                 if (band.isDrag) {
                     controller.select(
                         keysInCurveMarquee(controller, lanes, pxPerSec, center, span, height, band),
@@ -122,10 +125,14 @@ internal fun TimelineCurveGraph(
     ) {
         lanes.forEach { lane ->
             lane.curve.keyframes.forEach { keyframe ->
-                if (keyframe.time !in visibleTimes) return@forEach
+                val held = controller.isDragDriver(keyframe)
+                val handles = !lane.locked && (CurveHandleDisplay.all || controller.showsHandles(keyframe))
+                if (!held && !handles && (keyframe.time !in visibleTimes ||
+                        !pointInGraph(curveValueToY(keyframe.value, center, span, height), height))) return@forEach
                 key(lane.curve, keyframe) {
                     CurveKeyPoint(
                         controller, lanes, lane, keyframe, pxPerSec, pxPerValue, center, span, height,
+                        keyframe in hotKeys, hotHandles, fromX, toX,
                         onContextMenu = { event, curve, time ->
                             menu = TimelineMenuState(event.x, event.y, curve, time, lane.locked)
                         },
@@ -135,7 +142,7 @@ internal fun TimelineCurveGraph(
             }
         }
         WorkAreaShade(controller, pxPerSec, contentWidth, height)
-        MarqueeOverlay(marquee)
+        MarqueeOverlay(band)
         CurveValueLabels(center, span, height, scrollX, commonValueFormatter(lanes))
         Playhead(controller, pxPerSec, height)
         transforms.active?.let { transform -> CurveTransformLayer(transform, transforms, contentWidth, height, refresh) }
@@ -155,14 +162,12 @@ private fun CurveValueLabels(
     formatter: ChannelValueFormatter?,
 ) {
     val step = curveValueStep(span)
-    val top = center + span * 0.5f
-    val bottom = center - span * 0.5f
-    var value = floor(bottom / step) * step
+    val grid = gridValues(center, span, step)
     Box(
         modifier = Modifier.position(scrollX.px, 0.px).size(CurveValueGutter.px, height.coerceAtLeast(1f).px)
-            .background(UiColor(0.07f, 0.08f, 0.1f, 0.72f)).inputTransparent(),
+            .background(Color(0.07f, 0.08f, 0.1f, 0.72f)).inputTransparent(),
     ) {
-        while (value <= top) {
+        for (value in grid) {
             val y = curveValueToY(value, center, span, height)
             if (y in 0f..height) {
                 Text(
@@ -171,7 +176,6 @@ private fun CurveValueLabels(
                         .foreground(TimelineColors.Muted).textAlign(UiTextAlign.RIGHT),
                 )
             }
-            value += step
         }
     }
 }
@@ -190,6 +194,10 @@ private fun CurveKeyPoint(
     center: Float,
     span: Float,
     height: Float,
+    preview: Boolean,
+    hotHandles: Set<HandlePick>,
+    left: Float,
+    right: Float,
     onContextMenu: (UiEvent, ChannelCurve?, Float) -> Unit,
     refresh: () -> Unit,
 ) {
@@ -203,21 +211,24 @@ private fun CurveKeyPoint(
     if ((CurveHandleDisplay.all || controller.showsHandles(keyframe)) && !lane.locked) {
         TangentSide.entries.forEach { side ->
             if (lane.curve.hasNeighbour(keyframe, side)) {
-                CurveHandle(controller, lane, keyframe, side, x, y, pxPerSec, pxPerValue, refresh)
+                CurveHandle(controller, lane, keyframe, side, x, y, pxPerSec, pxPerValue, left, right, height,
+                    HandlePick(keyframe, side) in hotHandles, refresh)
             }
         }
     }
 
+    if (!controller.isDragDriver(keyframe) && (!pointInGraph(y, height) || x < left - half || x > right + half)) return
     Box(
         id = "curve-key-${System.identityHashCode(lane.curve)}-${System.identityHashCode(keyframe)}",
         tags = buildList {
             add("timeline-curve-key")
+            if (preview) add("marquee-hit")
             if (selected) add("selected")
         },
         modifier = Modifier.position((x - half).px, (y - half).px).size(CurvePointSize.px, CurvePointSize.px)
             .cursor(if (lane.locked) UiCursorShape.DEFAULT else UiCursorShape.MOVE).shape(TimelineDiamondShape)
-            .shapeFill(keyframeColor(lane.color, selected, visible = true)).onPress { event ->
-                if (lane.locked) return@onPress
+            .shapeFill(if (preview) Color.WHITE else keyframeColor(lane.color, selected, visible = true)).onPress { event ->
+                if (lane.locked && !lane.readOnly) return@onPress
                 if (event.isRightButton()) {
                     if (!selected) controller.select(listOf(keyframe), additive = false)
                     onContextMenu(event, lane.curve, keyframe.time)
@@ -227,6 +238,11 @@ private fun CurveKeyPoint(
                 }
                 if (!event.isLeftButton()) return@onPress
                 event.consume()
+                if (lane.readOnly) {
+                    controller.selectStacked(keyframe, listOf(keyframe), event.isAdditiveSelection())
+                    refresh()
+                    return@onPress
+                }
                 press.begin(keyframe, event.modifiers, controller) {
                     stackedInGraph(controller, lanes, keyframe, pxPerSec, center, span, height)
                 }
@@ -260,6 +276,10 @@ private fun CurveHandle(
     keyY: Float,
     pxPerSec: Float,
     pxPerValue: Float,
+    left: Float,
+    right: Float,
+    height: Float,
+    preview: Boolean,
     refresh: () -> Unit,
 ) {
     controller.keysRevision
@@ -269,14 +289,15 @@ private fun CurveHandle(
     val y = keyY - tangent.value * pxPerValue
     val half = CurveHandleSize * 0.5f
     val grabbed = remember { ArrayList<HandleGrab>() }
+    if (grabbed.isEmpty() && (x < left - half || x > right + half || !pointInGraph(y, height))) return
     val picked = controller.isSelected(keyframe, side)
-    val color = if (picked) TimelineColors.Accent else TimelineColors.Handle
+    val color = if (preview) Color.WHITE else if (picked) TimelineColors.Accent else TimelineColors.Handle
 
     Box(
         id = "curve-handle-${System.identityHashCode(lane.curve)}-${side.name}-${System.identityHashCode(keyframe)}",
         tags = if (picked) listOf("timeline-curve-handle", "selected") else listOf("timeline-curve-handle"),
         modifier = Modifier.position((x - half).px, (y - half).px).size(CurveHandleSize.px, CurveHandleSize.px)
-            .background(color.withAlpha(if (active || picked) 1f else 0.4f)).borderRadius(half)
+            .background(color.mulAlpha(if (active || picked) 1f else 0.4f)).borderRadius(half)
             .cursor(UiCursorShape.MOVE).onPress { event ->
                 if (!event.isLeftButton()) return@onPress
                 val inSelection = picked || controller.isSelected(keyframe)
@@ -303,6 +324,7 @@ private fun CurveHandle(
                 event.consume()
                 refresh()
             }.onRelease {
+                grabbed.clear()
                 controller.commitHistoryTransaction()
                 refresh()
             },
@@ -341,55 +363,26 @@ private fun ChannelCurve.hasNeighbour(keyframe: Keyframe, side: TangentSide): Bo
     return if (side == TangentSide.OUTGOING) index < keyframes.lastIndex else index > 0
 }
 
+private fun gridValues(center: Float, span: Float, step: Float): List<Float> {
+    val first = ceil((center.toDouble() - span / 2) / step)
+    return List(ceil(span / step).toInt() + 1) { ((first + it) * step).toFloat() }.distinct()
+}
+
 private fun buildCurveGrid(center: Float, span: Float, height: Float, fromX: Float, toX: Float): Shape {
     val step = curveValueStep(span)
-    val start = floor((center - span * 0.5f) / step) * step
-    val end = ceil((center + span * 0.5f) / step) * step
+    val grid = gridValues(center, span, step)
     return GenericShape {
-        var value = start
-        while (value <= end) {
+        for (value in grid) {
             val y = curveValueToY(value, center, span, height)
             if (y in 0f..height) {
                 moveTo(fromX, y)
                 lineTo(toX, y)
             }
-            value += step
         }
     }
 }
 
-private fun buildCurveShape(
-    controller: TimelineController,
-    lane: CurveLane,
-    pxPerSec: Float,
-    fromX: Float,
-    toX: Float,
-    center: Float,
-    span: Float,
-    height: Float,
-): Shape {
-    val keys = lane.curve.keyframes
-    val first = keys.minOfOrNull { it.time } ?: 0f
-    val last = keys.maxOfOrNull { it.time } ?: 0f
-    val startX = max(fromX, controller.timeX(first, pxPerSec))
-    val endX = min(toX, controller.timeX(last, pxPerSec))
-    return GenericShape {
-        if (keys.isEmpty() || endX < startX) return@GenericShape
-        var x = startX
-        var started = false
-        while (x <= endX) {
-            val time = controller.timeAtX(x, pxPerSec)
-            val y = curveValueToY(lane.curve.valueAt(time, 0f), center, span, height)
-            if (started) lineTo(x, y) else moveTo(x, y)
-            started = true
-            x += CurveSampleStep
-        }
-        if (started) {
-            val time = controller.timeAtX(endX, pxPerSec)
-            lineTo(endX, curveValueToY(lane.curve.valueAt(time, 0f), center, span, height))
-        }
-    }
-}
+private fun pointInGraph(y: Float, height: Float) = y >= -CurvePointSize / 2f && y <= height + CurvePointSize / 2f
 
 private fun stackedInGraph(
     controller: TimelineController,
@@ -415,41 +408,25 @@ private fun stackedInGraph(
 }
 
 private fun buildHandleGuides(
-    controller: TimelineController,
-    lanes: List<CurveLane>,
-    pxPerSec: Float,
-    center: Float,
-    span: Float,
-    height: Float,
-    visibleTimes: ClosedFloatingPointRange<Float>,
-): List<Shape> {
-    val pxPerValue = curvePixelsPerValue(span, height)
-    return lanes.filterNot { it.locked }.map { lane ->
-        val segments = mutableListOf<FloatArray>()
-        lane.curve.keyframes.forEach { keyframe ->
-            if (keyframe.time !in visibleTimes) return@forEach
-            if (!CurveHandleDisplay.all && !controller.showsHandles(keyframe)) return@forEach
-            val keyX = controller.timeX(keyframe.time, pxPerSec)
-            val keyY = curveValueToY(keyframe.value, center, span, height)
-            val tangents = lane.curve.effectiveTangents(keyframe)
-            listOf(
-                TangentSide.INCOMING to tangents.incoming, TangentSide.OUTGOING to tangents.outgoing
-            ).forEach { (side, tangent) ->
-                if (!lane.curve.hasNeighbour(keyframe, side)) return@forEach
-                segments += floatArrayOf(
-                    keyX, keyY,
-                    keyX + tangent.time * pxPerSec,
-                    keyY - tangent.value * pxPerValue,
-                )
-            }
-        }
-        GenericShape {
-            segments.forEach { segment ->
-                moveTo(segment[0], segment[1])
-                lineTo(segment[2], segment[3])
-            }
+    controller: TimelineController, lanes: List<CurveLane>, pixels: Float, center: Float, span: Float,
+    height: Float, left: Float, right: Float,
+): Shape? {
+    if (!CurveHandleDisplay.all && controller.selectedKeyframes.isEmpty() && controller.selectedHandles.isEmpty()) return null
+    val geometry = CurveGeometry(left, right, height)
+    val scale = curvePixelsPerValue(span, height)
+    for (lane in lanes) {
+        if (lane.locked) continue
+        val keys = lane.curve.ordered()
+        for ((index, key) in keys.withIndex()) {
+            if (!CurveHandleDisplay.all && !controller.showsHandles(key)) continue
+            val x = controller.timeX(key.time, pixels)
+            val y = curveValueToY(key.value, center, span, height)
+            val handles = lane.curve.tangentsAt(keys, index)
+            if (index > 0) geometry.line(x, y, x + handles.incoming.time * pixels, y - handles.incoming.value * scale)
+            if (index < keys.lastIndex) geometry.line(x, y, x + handles.outgoing.time * pixels, y - handles.outgoing.value * scale)
         }
     }
+    return geometry.shape()
 }
 
 private fun formatCurveValue(value: Float): String {
@@ -508,7 +485,7 @@ private fun keysInCurveMarquee(
     span: Float,
     height: Float,
     marquee: TimelineMarquee,
-): List<Keyframe> = lanes.filterNot { it.locked }.flatMap { lane ->
+): List<Keyframe> = lanes.filter { !it.locked || it.readOnly }.flatMap { lane ->
     lane.curve.keyframes.filter { key ->
         marquee.contains(
             controller.timeX(key.time, pxPerSec),

@@ -5,8 +5,12 @@ package ru.hollowhorizon.hollowengine.client.ui.entity
 import androidx.compose.runtime.*
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.json.JsonObject
+import ru.hollowhorizon.hollowengine.api.schema.GeneratedAccess
+import ru.hollowhorizon.hollowengine.common.scene.ComponentConfig
+import ru.hollowhorizon.hollowengine.common.scene.Scene
 import ru.hollowhorizon.hollowengine.client.ui.*
 import ru.hollowhorizon.hollowengine.client.ui.inspector.*
+import ru.hollowhorizon.hollowengine.client.ui.ide.componentLabel
 import ru.hollowhorizon.hollowengine.client.ui.widgets.UiTextFieldMode
 import ru.hollowhorizon.hollowengine.client.ui.widgets.tooltipOnHover
 import ru.hollowhorizon.hollowengine.common.attachments.editor.ScriptEditorInfo
@@ -100,7 +104,11 @@ private fun ComponentsTab(session: EntityEditorSession) {
     val query = session.query
     val entries = session.entries.filter { entry -> matchesComponent(entry, query) }
 
-    if (session.hasSlots) {
+    if (query.isBlank()) {
+        EntitySceneTreeSection(session)
+    }
+
+    if (session.hasSlots && session.isRootSelected) {
         InspectorButton(
             label = EntityEditorLang.inventory,
             icon = EntityEditorIcons.COMPONENT,
@@ -109,36 +117,48 @@ private fun ComponentsTab(session: EntityEditorSession) {
     }
 
     if (entries.isEmpty()) {
-        Text(EntityEditorLang.nothingFound, tags = listOf("insp-hint"))
+        if (query.isNotBlank() || session.sceneRoot?.sceneSource == null) {
+            Text(EntityEditorLang.nothingFound, tags = listOf("insp-hint"))
+        }
         return
     }
 
     entries.forEach { entry ->
-        key(entry.id.toString()) { ComponentCard(session, entry, query) }
+        val owner = session.selectedNode ?: session.sceneOwner
+        val entryKey = (if (owner is Scene) "scene-" else "") + (entry.instanceId?.toString() ?: entry.id.toString())
+        key(entryKey) {
+            CompositionLocalProvider(
+                LocalInspectorSceneOwner provides owner,
+                LocalDriverMenu provides driverMenu(owner, entry.instanceId, entry.value, session::openDriver),
+            ) { ComponentCard(session, entry, query, entryKey) }
+        }
     }
 }
 
 private fun matchesComponent(entry: ComponentEntry, query: String): Boolean {
     if (query.isBlank()) return true
     val descriptor = entry.serializer.descriptor
-    val name = ComponentLabels.componentName(entry.id, descriptor)
+    val name = if (entry.value.driverOutput() != null) componentLabel(entry.value) else ComponentLabels.componentName(entry.id, descriptor)
     if (name.contains(query, ignoreCase = true) || entry.id.toString().contains(query, ignoreCase = true)) return true
-    return (0 until descriptor.elementsCount).any { index ->
-        ComponentLabels.fieldName(entry.id, descriptor, index)
-            .contains(query, ignoreCase = true) || descriptor.getElementName(index).contains(query, ignoreCase = true)
-    }
+    val value = entry.value.takeIf { it is GeneratedAccess || it is ComponentConfig } ?: entry.json
+    return matchesInspectorFields(entry.id, descriptor, value, query)
 }
 
 @Composable
-private fun ComponentCard(session: EntityEditorSession, entry: ComponentEntry, query: String) {
+private fun ComponentCard(session: EntityEditorSession, entry: ComponentEntry, query: String, entryKey: String) {
     val descriptor = entry.serializer.descriptor
     if (ComponentLabels.isHidden(descriptor)) return
 
-    var expanded by remember(entry.id) { mutableStateOf(false) }
-    var draft by remember(entry.id) { mutableStateOf<JsonObject?>(null) }
+    var expanded by remember(entryKey) { mutableStateOf(false) }
+    if (entry.instanceId != null && entry.instanceId == session.driverToOpen) {
+        SideEffect {
+            expanded = true
+            session.driverOpened()
+        }
+    }
+    var draft by remember(entryKey) { mutableStateOf<JsonObject?>(null) }
 
-    val document = draft ?: entry.json ?: return
-    val name = ComponentLabels.componentName(entry.id, descriptor)
+    val name = if (entry.value.driverOutput() != null) componentLabel(entry.value, session.selectedNode) else ComponentLabels.componentName(entry.id, descriptor)
     val icon = ComponentLabels.componentIcon(descriptor) ?: EntityEditorIcons.COMPONENT
     val nameMatches = query.isBlank() || name.contains(query, ignoreCase = true) || entry.id.toString()
         .contains(query, ignoreCase = true)
@@ -146,7 +166,8 @@ private fun ComponentCard(session: EntityEditorSession, entry: ComponentEntry, q
     val open = expanded || query.isNotBlank()
 
     val apply: (JsonObject) -> Unit = { edited ->
-        val decoded = ComponentJson.decode(entry.serializer, edited)
+        val decoded = if (entry.value is ComponentConfig) ComponentJson.edit(entry.value, edited)
+            else ComponentJson.decode(entry.serializer, edited)
         if (decoded == null) {
             draft = edited
         } else {
@@ -168,6 +189,12 @@ private fun ComponentCard(session: EntityEditorSession, entry: ComponentEntry, q
                     modifier = Modifier.input(hoverable = true).tooltipOnHover(EntityEditorLang.virtualHint))
             } else {
                 InspectorIconButton(
+                    if (entry.enabled) EntityEditorIcons.EYE else EntityEditorIcons.EYE_OFF,
+                    EntityEditorLang.toggleEnabled,
+                ) {
+                    session.setComponentEnabled(entry, !entry.enabled)
+                }
+                InspectorIconButton(
                     EntityEditorIcons.REMOVE,
                     EntityEditorLang.remove,
                     tags = listOf("ee-card-remove")
@@ -182,20 +209,20 @@ private fun ComponentCard(session: EntityEditorSession, entry: ComponentEntry, q
 
         ComponentLabels.componentDescription(descriptor)?.let { Text(it, tags = listOf("insp-hint")) }
 
+        ComponentAvailabilityHint(entry.value)
         val extras = ComponentEditors.of(entry.id)
-        val scope = remember(entry.id, document) { ComponentEditorScope(entry, document, apply) }
+        val scope = ComponentEditorScope(entry, draft, { session.update(entry, it) }, apply)
 
         Column(tags = listOf("ee-card-body")) {
             if (extras != null && extras.before) extras.content(scope)
             if (extras == null || !extras.replacesFields) {
-                AutoFields(
-                    owner = entry.id,
-                    descriptor = descriptor,
-                    value = document,
-                    path = "/${entry.id}",
-                    query = if (nameMatches) "" else query,
-                    onChange = apply,
-                )
+                val search = if (nameMatches) "" else query
+                if ((entry.value is GeneratedAccess || entry.value is ComponentConfig) && draft == null) {
+                    AutoFields(entry.id, descriptor, entry.value, "/$entryKey", query = search, componentId = entry.instanceId,
+                        allowReset = false, onChange = scope::change)
+                } else {
+                    AutoFields(entry.id, descriptor, scope.json, "/$entryKey", query = search, componentId = entry.instanceId, onChange = apply)
+                }
             }
             if (extras != null && !extras.before) extras.content(scope)
         }
@@ -212,7 +239,7 @@ private fun AddComponentFooter(session: EntityEditorSession) {
             val candidates = session.addable.filter { descriptor ->
                 filter.isBlank() || descriptor.id.toString()
                     .contains(filter, ignoreCase = true) || ComponentLabels.componentName(
-                    descriptor.id, descriptor.serializer.descriptor
+                    descriptor.id, descriptor.codec.descriptor
                 ).contains(filter, ignoreCase = true)
             }
 
@@ -232,7 +259,7 @@ private fun AddComponentFooter(session: EntityEditorSession) {
                 ) {
                     candidates.forEach { descriptor ->
                         key(descriptor.id.toString()) {
-                            val label = ComponentLabels.componentName(descriptor.id, descriptor.serializer.descriptor)
+                            val label = ComponentLabels.componentName(descriptor.id, descriptor.codec.descriptor)
                             Row(
                                 tags = listOf("ee-add-row"),
                                 modifier = Modifier.input(hoverable = true, clickable = true).cursor(UiCursorShape.HAND)
@@ -243,7 +270,7 @@ private fun AddComponentFooter(session: EntityEditorSession) {
                                     },
                             ) {
                                 Image(
-                                    ComponentLabels.componentIcon(descriptor.serializer.descriptor)
+                                    ComponentLabels.componentIcon(descriptor.codec.descriptor)
                                         ?: EntityEditorIcons.COMPONENT,
                                     tags = listOf("ee-add-icon"),
                                 )

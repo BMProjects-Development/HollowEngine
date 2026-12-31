@@ -19,8 +19,8 @@ open class SoundSettingsBuilder {
     var falloff = SoundFalloff()
     var doppler = 1f
 
-    /** What the sound passes through, in order; see [SoundFilterSpec]. */
-    val filters = ArrayList<SoundFilterSpec>()
+    /** What the sound passes through, in order; see [SoundFilter]. */
+    val filters = ArrayList<SoundFilter>()
 
     /** How many blocks past its edge, or from its point, the sound fades out over; the event's range when null. */
     var range: Float?
@@ -29,7 +29,7 @@ open class SoundSettingsBuilder {
 
     fun cycles(count: Int) { repeat = SoundRepeat.Count(count) }
 
-    fun filter(spec: SoundFilterSpec) { filters += spec }
+    fun filter(spec: SoundFilter) { filters += spec }
     fun lowPass(cutoff: Float, gain: Float = 1f) = filter(LowPassFilter(cutoff, gain))
     fun highPass(cutoff: Float, gain: Float = 1f) = filter(HighPassFilter(cutoff, gain))
     fun bandPass(low: Float, high: Float, gain: Float = 1f) = filter(BandPassFilter(low, high, gain))

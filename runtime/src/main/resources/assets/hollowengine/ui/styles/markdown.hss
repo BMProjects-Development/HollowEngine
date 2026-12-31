@@ -1,0 +1,119 @@
+@import "hollowengine:ui/styles/theme.hss";
+@import "hollowengine:ui/styles/syntax.hss";
+
+.markdown-file {
+    padding: 18px 22px;
+}
+
+.markdown {
+    foreground: $text;
+    gap: 9px;
+}
+
+.markdown-text {
+    line-spacing: 3px;
+}
+
+.markdown-list, .markdown-item-body {
+    gap: 5px;
+}
+
+.markdown-list-row {
+    gap: 6px;
+}
+
+.markdown-heading {
+    foreground: $text-strong;
+}
+
+.markdown-h1 { font-size: 170%; }
+.markdown-h2 { font-size: 158%; }
+.markdown-h3 { font-size: 146%; }
+.markdown-h4 { font-size: 134%; }
+.markdown-h5 { font-size: 122%; }
+.markdown-h6 { font-size: 110%; }
+.markdown-code-label { font-size: 80%; }
+
+.markdown-link {
+    foreground: $syntax-extension-receiver;
+}
+
+.markdown-link:hover {
+    foreground: $text-strong;
+}
+
+.markdown-image-row {
+    gap: 4px;
+    line-spacing: 4px;
+}
+
+.markdown-mark {
+    background: alpha($syntax-function, 0.22);
+    foreground: $text-strong;
+}
+
+.markdown-code {
+    background: $bg-field;
+    border-radius: $radius;
+    padding: 7px;
+    gap: 3px;
+}
+
+.markdown-inline-code {
+    background: $bg-pressed;
+    border-radius: $radius-small;
+    padding: 1px 3px;
+    box-decoration-break: clone;
+}
+
+.markdown-code-label, .markdown-image-alt {
+    foreground: $text-muted;
+}
+
+.markdown-code-text {
+    foreground: $syntax-top-level;
+    font-family: $font-code;
+    white-space: pre;
+}
+
+.markdown-rule {
+    background: $border;
+}
+
+.markdown-marker, .markdown-summary {
+    foreground: $text-soft;
+}
+
+.markdown-summary:hover {
+    foreground: $syntax-extension-receiver;
+}
+
+.markdown-quote {
+    background: $bg-panel;
+    foreground: $text-soft;
+    border-left: 2px $border-strong;
+    padding: 6px 9px;
+    gap: 5px;
+}
+
+.markdown-note { border-left: 2px $syntax-extension-receiver; }
+.markdown-tip { border-left: 2px $syntax-string; }
+.markdown-important { border-left: 2px $syntax-property-identifier; }
+.markdown-warning { border-left: 2px $warning; }
+.markdown-caution { border-left: 2px $danger; }
+
+.markdown-note .markdown-alert-title { foreground: $syntax-extension-receiver; }
+.markdown-tip .markdown-alert-title { foreground: $syntax-string; }
+.markdown-important .markdown-alert-title { foreground: $syntax-property-identifier; }
+.markdown-warning .markdown-alert-title { foreground: $warning; }
+.markdown-caution .markdown-alert-title { foreground: $danger; }
+
+.markdown-table-cell {
+    background: $bg-field;
+    padding: 4px;
+}
+
+.markdown-table-header {
+    background: $bg-selected;
+    foreground: $text-strong;
+}

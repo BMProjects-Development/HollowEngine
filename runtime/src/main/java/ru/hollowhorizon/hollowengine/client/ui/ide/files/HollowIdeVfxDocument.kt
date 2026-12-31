@@ -3,104 +3,276 @@ package ru.hollowhorizon.hollowengine.client.ui.ide.files
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import ru.hollowhorizon.hollowengine.HollowEngine
 import ru.hollowhorizon.hollowengine.client.history.SnapshotStep
-import ru.hollowhorizon.hollowengine.client.history.UndoHistory
 import ru.hollowhorizon.hollowengine.client.history.UndoLabel
+import ru.hollowhorizon.hollowengine.client.history.UndoOwner
 import ru.hollowhorizon.hollowengine.client.ui.ide.HollowIdeFileDocument
-import ru.hollowhorizon.hollowengine.client.ui.ide.files.vfx.VfxEditing
-import ru.hollowhorizon.hollowengine.common.vfx.VfxEffect
-import ru.hollowhorizon.hollowengine.common.vfx.VfxFormat
+import ru.hollowhorizon.hollowengine.client.ui.ide.files.vfx.*
+import ru.hollowhorizon.hollowengine.common.scene.*
+import ru.hollowhorizon.hollowengine.common.vfx.*
+import java.util.*
 
-/**
- * An open `.vfx` file: one [VfxEffect] the editor rewrites whole.
- */
-class HollowIdeVfxDocument(bytes: ByteArray) : HollowIdeFileDocument, VfxEditing {
-    override var effect by mutableStateOf(VfxEffect.EMPTY)
-        private set
-
-    /** What went wrong reading the file, or null when it read fine. */
-    var error by mutableStateOf<String?>(null)
-        private set
-
-    private var original: String = ""
-
-    override val readOnly: Boolean get() = error != null
-
-    override var isModified by mutableStateOf(false)
-        private set
-
-    var revision by mutableStateOf(0)
-        private set
-
-    private var editorState: Any? = null
-
-    init {
+/** Edits a `.vfx` [ScenePrefab] or wraps an open `.prefab` [HollowIdePrefabDocument] for VFX authoring. */
+class HollowIdeVfxDocument private constructor(
+    internal val prefabDocument: HollowIdePrefabDocument,
+    private val ownsDocument: Boolean,
+) : HollowIdeFileDocument, UndoOwner {
+    constructor(bytes: ByteArray) : this(
+        HollowIdePrefabDocument(byteArrayOf()),
+        ownsDocument = true,
+    ) {
         load(bytes)
     }
+
+    internal constructor(document: HollowIdePrefabDocument) : this(document, ownsDocument = false)
+
+    internal val root: SceneObject get() = prefabDocument.root
+    internal val diagnostics get() = prefabDocument.diagnostics
+    internal val prefab get() = prefabDocument.prefab
+
+    var error by mutableStateOf<String?>(null)
+        private set
+    private var original = ByteArray(0)
+    override val readOnly: Boolean get() = error != null || prefabDocument.readOnly
+    override val history get() = prefabDocument.history
+    override val isModified: Boolean get() = prefabDocument.isModified
+    private var editorState: Any? = null
 
     @Suppress("UNCHECKED_CAST")
     fun <T : Any> editorState(create: () -> T): T = (editorState as? T) ?: create().also { editorState = it }
 
-    /**
-     * Edits of the effect and of its timeline, in the order they were made. Restoring an effect keeps the
-     * timeline as it is: the timeline's own steps put it back.
-     */
-    override val history = UndoHistory()
+    fun beginGesture() = history.begin()
+    fun endGesture() = history.commit()
+    override fun encode(): ByteArray = if (readOnly) original.copyOf() else prefabDocument.encode()
 
-    /**
-     * Told about every edit the author makes, once it is in; edits made without [edit]'s history, such
-     * as the timeline writing its tracks back, are not reported. Auto-keying listens here.
-     */
-    var onEdit: ((before: VfxEffect, after: VfxEffect) -> Unit)? = null
+    internal fun editScene(edit: SceneEdit, mergeKey: String? = null, recorded: Boolean = true): Boolean {
+        if (readOnly) return false
+        return prefabDocument.edit(edit, mergeKey, recorded)
+    }
 
-    override fun edit(mergeKey: String?, recorded: Boolean, label: UndoLabel?, change: (VfxEffect) -> VfxEffect) {
+    internal fun node(address: SceneAddress): SceneObject? = root.scene.resolve(address)
+
+    internal fun canEditStructure(address: SceneAddress): Boolean =
+        node(address)?.let { it !== root && !it.isImported } == true
+
+    internal fun renameNode(address: SceneAddress, name: String, recorded: Boolean = true): Boolean {
+        if (readOnly) return false
+        val trimmed = name.trim()
+        val target = node(address)?.takeIf { it !== root && !it.isImported } ?: return false
+        if (trimmed.isEmpty() || trimmed == target.name) return false
+        val owner = target.parent ?: return false
+        if (owner.children.any { it !== target && it.name == trimmed }) return false
+        return editScene(
+            SceneEdit.Rename(address, target.name, trimmed),
+            mergeKey = "rename",
+            recorded = recorded,
+        )
+    }
+
+    internal fun setNodeEnabled(address: SceneAddress, enabled: Boolean): Boolean {
+        if (readOnly) return false
+        val target = node(address) ?: return false
+        if (target.enabled == enabled) return false
+        return editScene(SceneEdit.Enable(address, target.enabled, enabled))
+    }
+
+    internal fun editNodePose(
+        address: SceneAddress,
+        transform: VfxTransform,
+        mergeKey: String? = null,
+        label: UndoLabel? = null,
+    ) {
         if (readOnly) return
-
-        val previous = effect
-        val next = change(previous)
-        if (next == previous) return
-
-        if (recorded) history.record(SnapshotStep(this, label ?: UndoLabel.EDIT, previous, { effect }, ::restore), mergeKey)
-        apply(next)
-        if (recorded) onEdit?.invoke(previous, next)
+        val target = node(address) ?: return
+        if (VfxBranch.nodeTransform(target) == transform) return
+        val beforePrefab = prefabDocument.prefab
+        try {
+            prefabDocument.batch { prefabDocument.applyNodePose(target, transform) }
+        } catch (failure: Exception) {
+            prefabDocument.rebuildFromPrefab(beforePrefab)
+            throw failure
+        }
+        if (prefabDocument.prefab != beforePrefab) {
+            recordSnapshot(beforePrefab, label, mergeKey)
+        }
     }
 
-    override fun beginGesture() = history.begin()
-
-    override fun endGesture() = history.commit()
-
-    private fun restore(snapshot: VfxEffect) = apply(snapshot.copy(timeline = effect.timeline))
-
-    private fun apply(next: VfxEffect) {
-        effect = next
-        isModified = true
-        revision++
+    internal fun editNodeSpec(
+        address: SceneAddress,
+        spec: ComponentConfig,
+        mergeKey: String? = null,
+        label: UndoLabel? = null,
+    ) {
+        if (readOnly) return
+        val target = node(address) ?: return
+        val beforePrefab = prefabDocument.prefab
+        try {
+            prefabDocument.batch { prefabDocument.applyNodeSpec(target, spec) }
+        } catch (failure: Exception) {
+            prefabDocument.rebuildFromPrefab(beforePrefab)
+            throw failure
+        }
+        if (prefabDocument.prefab != beforePrefab) {
+            recordSnapshot(beforePrefab, label, mergeKey)
+        }
     }
 
-    override fun encode(): ByteArray = if (readOnly) original.toByteArray() else VfxFormat.write(effect).toByteArray()
+    internal fun addGroupNode(parent: SceneAddress?, preferredName: String = "Group"): SceneAddress? {
+        if (readOnly) return null
+        val owner = parent?.let(::node) ?: root
+        if (ComponentHierarchy.childProblem(owner) != null) return null
+        val beforePrefab = prefabDocument.prefab
+        val created = try {
+            prefabDocument.batch {
+                prefabDocument.createVfxGroup(owner, preferredName)
+            }
+        } catch (_: Exception) {
+            prefabDocument.rebuildFromPrefab(beforePrefab)
+            return null
+        }
+        if (prefabDocument.prefab != beforePrefab) recordSnapshot(beforePrefab)
+        return created.address
+    }
+
+    internal fun addChildNode(
+        parent: SceneAddress?, spec: ComponentConfig, name: String, transform: VfxTransform,
+    ): SceneAddress? {
+        if (readOnly) return null
+        val owner = parent?.let(::node) ?: root
+        val branch = VfxBranch.singleNodePrefab(spec, transform)
+        val edit = SceneEdit.Branch(owner.address, uniqueName(name, owner.children.mapTo(hashSetOf()) { it.name }), null, branch)
+        return if (editScene(edit)) owner.child(edit.name)?.address else null
+    }
+
+    internal fun duplicateNode(address: SceneAddress): SceneAddress? {
+        if (readOnly) return null
+        val source = node(address) ?: return null
+        val owner = source.parent ?: return null
+        val beforePrefab = prefabDocument.prefab
+        val copyNode = try {
+            prefabDocument.batch { prefabDocument.cloneVfxBranch(owner, source) }
+        } catch (_: Exception) {
+            prefabDocument.rebuildFromPrefab(beforePrefab)
+            return null
+        }
+        val copyAddress = copyNode.address
+        val authored = owner.children.filter { !it.isImported }
+        if (copyNode in authored) {
+            val anchorIndex = authored.indexOf(source)
+            val reordered = authored.filter { it !== copyNode }.toMutableList()
+            val insertAt = if (anchorIndex >= 0) (anchorIndex + 1).coerceAtMost(reordered.size) else reordered.size
+            reordered.add(insertAt, copyNode)
+            val nextPrefab = reorderBranches(prefabDocument.prefab, reordered.map { PrefabOpEditor.relativePath(root, it) })
+            if (nextPrefab != prefabDocument.prefab) prefabDocument.rebuildFromPrefab(nextPrefab)
+        }
+        if (prefabDocument.prefab != beforePrefab) recordSnapshot(beforePrefab)
+        return copyAddress
+    }
+
+    internal fun shiftNode(address: SceneAddress, offset: Int): Boolean {
+        if (readOnly || offset == 0) return false
+        val target = node(address)?.takeIf { it !== root && !it.isImported } ?: return false
+        val owner = target.parent ?: return false
+        val authored = owner.children.filter { !it.isImported }
+        val from = authored.indexOf(target)
+        val to = (from + offset).coerceIn(0, authored.lastIndex)
+        if (from < 0 || to == from) return false
+        val reordered = authored.toMutableList()
+        reordered.removeAt(from)
+        reordered.add(to, target)
+        val beforePrefab = prefabDocument.prefab
+        val nextPrefab = reorderBranches(beforePrefab, reordered.map { PrefabOpEditor.relativePath(root, it) })
+        if (nextPrefab == beforePrefab) return false
+        prefabDocument.rebuildFromPrefab(nextPrefab)
+        recordSnapshot(beforePrefab)
+        return true
+    }
+
+    internal fun moveNode(address: SceneAddress, targetParent: SceneAddress?, index: Int? = null): Boolean {
+        if (readOnly) return false
+        val target = node(address)?.takeIf { it !== root && !it.isImported } ?: return false
+        val oldParent = target.parent ?: return false
+        val nextParent = if (targetParent == null) root else node(targetParent) ?: return false
+        var ancestor: SceneObject? = nextParent
+        while (ancestor != null) {
+            if (ancestor === target) return false
+            ancestor = ancestor.parent
+        }
+        if (oldParent !== nextParent && ComponentHierarchy.placementProblem(target, nextParent) != null) return false
+        val beforePrefab = prefabDocument.prefab
+        try {
+            prefabDocument.batch {
+                if (oldParent !== nextParent) {
+                    if (nextParent.children.any { it !== target && it.name == target.name }) {
+                        val taken = HashSet<String>()
+                        nextParent.children.mapTo(taken) { it.name }
+                        oldParent.children.filter { it !== target }.mapTo(taken) { it.name }
+                        renameNode(address, uniqueName(target.name, taken), recorded = false)
+                    }
+                    if (!prefabDocument.moveNode(target, nextParent)) {
+                        prefabDocument.rebuildFromPrefab(beforePrefab)
+                        return@batch false
+                    }
+                }
+                true
+            } || return false
+            if (index != null) {
+                val authored = nextParent.children.filter { !it.isImported }.toMutableList()
+                val from = authored.indexOf(target)
+                val clamped = index.coerceIn(0, (authored.size - if (from >= 0) 1 else 0).coerceAtLeast(0))
+                if (from >= 0 && from != clamped) {
+                    authored.removeAt(from)
+                    authored.add(clamped, target)
+                    val reordered = reorderBranches(
+                        prefabDocument.prefab,
+                        authored.map { PrefabOpEditor.relativePath(root, it) },
+                    )
+                    if (reordered != prefabDocument.prefab) prefabDocument.rebuildFromPrefab(reordered)
+                }
+            }
+        } catch (_: Exception) {
+            prefabDocument.rebuildFromPrefab(beforePrefab)
+            return false
+        }
+        if (prefabDocument.prefab == beforePrefab) return false
+        recordSnapshot(beforePrefab)
+        return true
+    }
+
+    internal fun removeNode(address: SceneAddress): Boolean {
+        if (readOnly) return false
+        val target = node(address)?.takeIf { it !== root && !it.isImported } ?: return false
+        val beforePrefab = prefabDocument.prefab
+        if (!prefabDocument.removeNode(target)) return false
+        recordSnapshot(beforePrefab)
+        return true
+    }
+
+    private fun recordSnapshot(beforePrefab: ScenePrefab, label: UndoLabel? = null, mergeKey: String? = null) {
+        history.record(prefabSnapshot(beforePrefab, label ?: UndoLabel.EDIT), mergeKey)
+    }
+
+    private fun prefabSnapshot(before: ScenePrefab, label: UndoLabel) =
+        SnapshotStep(this, label, before, { prefab }, prefabDocument::rebuildFromPrefab)
 
     override fun reload(bytes: ByteArray) {
-        if (!readOnly && bytes.toString(Charsets.UTF_8) == VfxFormat.write(effect)) return
-        history.clear()
+        if (!readOnly && bytes.contentEquals(encode())) return
         load(bytes)
-        isModified = false
-        revision++
     }
 
-    override fun markSaved() {
-        isModified = false
+    override fun markSaved() = prefabDocument.markSnapshotSaved()
+
+    override fun close() {
+        if (ownsDocument) prefabDocument.close()
     }
 
     private fun load(bytes: ByteArray) {
-        original = bytes.toString(Charsets.UTF_8)
-        try {
-            effect = VfxFormat.read(original)
-            error = null
-        } catch (e: Exception) {
-            effect = VfxEffect.EMPTY
-            error = e.message ?: e::class.simpleName
-            HollowEngine.LOGGER.warn("Could not read effect: {}", error)
-        }
+        original = bytes.copyOf()
+        error = runCatching {
+            val prefab = ScenePrefab.read(bytes)
+            prefabDocument.reload(prefab.bytes())
+            history.clear()
+            markSaved()
+        }.exceptionOrNull()?.let { it.message ?: it.javaClass.simpleName }
     }
 }

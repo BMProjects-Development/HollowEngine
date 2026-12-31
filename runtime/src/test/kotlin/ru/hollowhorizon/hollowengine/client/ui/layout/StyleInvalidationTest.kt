@@ -4,6 +4,7 @@ import org.junit.jupiter.api.Test
 import ru.hollowhorizon.hollowengine.client.ui.*
 import ru.hollowhorizon.hollowengine.client.ui.style.UiModifierResolver
 import ru.hollowhorizon.hollowengine.client.ui.text.Bold
+import ru.hollowhorizon.hollowengine.common.utils.Color
 import kotlin.test.assertFalse
 import kotlin.test.assertNotEquals
 import kotlin.test.assertNotSame
@@ -68,7 +69,7 @@ class StyleInvalidationTest {
     fun `hover applies to the hovered node and its ancestors`() {
         val child = BoxNode(
             id = "c",
-            modifiers = listOf(Modifier.size(40.px, 40.px).background(UiColor.White).input(hoverable = true)),
+            modifiers = listOf(Modifier.size(40.px, 40.px).background(Color.WHITE).input(hoverable = true)),
         )
         val parent = BoxNode(id = "p", measurePolicy = UiMeasurePolicies.Column).also { it.children.add(child) }
         val root = BoxNode(measurePolicy = UiMeasurePolicies.Column).also { it.children.add(parent) }.attached()

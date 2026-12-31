@@ -19,10 +19,10 @@ import ru.hollowhorizon.hollowengine.addons.narrative.ide.StoryUndo
 import ru.hollowhorizon.hollowengine.addons.narrative.ide.storyLang
 import ru.hollowhorizon.hollowengine.addons.narrative.story.TypeOperators
 import ru.hollowhorizon.hollowengine.client.history.UndoHistory
-import ru.hollowhorizon.hollowengine.client.ui.UiColor
 import ru.hollowhorizon.hollowengine.client.ui.graph.*
 import ru.hollowhorizon.hollowengine.client.ui.widgets.UiDropdownItem
 import ru.hollowhorizon.hollowengine.client.ui.widgets.UiMenuParts
+import ru.hollowhorizon.hollowengine.common.utils.Color
 
 /**
  * The boxes of one analyzed graph, and what can be read off them wherever they stand. A node that stays where it was
@@ -207,7 +207,7 @@ internal class StoryGraphEditorModel(
 
     fun typeOf(pin: GraphPin): StoryPinType = layout.typeOf(pin)
 
-    override fun pinColor(pin: GraphPin): UiColor = UiColor.fromArgb(typeOf(pin).color)
+    override fun pinColor(pin: GraphPin): Color = Color.fromArgb(typeOf(pin).color)
 
     override fun beginGesture() {
         history?.begin()

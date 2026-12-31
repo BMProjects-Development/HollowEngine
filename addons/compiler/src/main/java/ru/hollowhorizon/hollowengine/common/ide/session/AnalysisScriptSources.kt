@@ -12,22 +12,23 @@ internal class AnalysisScriptSources(private val project: ScriptAnalysisProject?
 
     fun resolve(name: String, reference: String): Source? {
         val project = project ?: return resolveLocal(name, reference)
-        val descriptor = SandboxScriptSource.descriptor(
+        val descriptor = ProjectScriptSource.descriptor(
             project.read(ProjectProperties.PATH)?.toByteArray(Charsets.ISO_8859_1)?.inputStream()
                 ?.use(ProjectProperties::read) ?: ProjectProperties()
         )
-        val namespace = descriptor.id
+        val namespace = descriptor?.id ?: ScriptRegistry.projectNamespace ?: ScriptRegistry.ENGINE_NAMESPACE
+        val dependencies = descriptor?.dependencies.orEmpty()
         val id = ScriptId.parse(name, namespace)
         val owner = if (id.namespace == namespace) id.copy(path = id.path.removePrefix(SCRIPTS_PREFIX)) else id
         fun read(id: ScriptId): String? = when (id.namespace) {
             namespace -> project.read(SCRIPTS_PREFIX + id.path)
-            ScriptRegistry.sandboxNamespace -> null
+            ScriptRegistry.projectNamespace -> null
             else -> ScriptRegistry.artifacts(id)?.sourceFile?.readText()
         }
 
         var source: Source? = null
         ScriptImports.resolve(owner, reference, { from, to ->
-            from == to || if (from == namespace) to in descriptor.dependencies else ScriptRegistry.canImport(from, to)
+            from == to || if (from == namespace) to in dependencies else ScriptRegistry.canImport(from, to)
         }) { candidate ->
             source = read(candidate)?.let { text ->
                 val path =
@@ -56,12 +57,12 @@ internal class AnalysisScriptSources(private val project: ScriptAnalysisProject?
     }
 
     companion object {
-        private const val SCRIPTS_PREFIX = "${SandboxScriptSource.SCRIPTS_DIRECTORY}/"
+        private const val SCRIPTS_PREFIX = "${ProjectScriptSource.SCRIPTS_DIRECTORY}/"
         private const val TRANSLATED = ".generated.kts"
 
         /** The path the editor opens files by. */
         fun editorPathOf(file: File): String {
-            ScriptRegistry.idOf(file)?.takeIf { it.namespace != ScriptRegistry.sandboxNamespace }
+            ScriptRegistry.idOf(file)?.takeIf { it.namespace != ScriptRegistry.projectNamespace }
                 ?.let { return it.qualified }
             val root = DirectoryManager.HOLLOW_ENGINE.toAbsolutePath().normalize()
             val path = file.toPath().toAbsolutePath().normalize()

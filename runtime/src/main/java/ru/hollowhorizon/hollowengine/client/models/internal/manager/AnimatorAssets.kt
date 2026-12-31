@@ -2,40 +2,54 @@ package ru.hollowhorizon.hollowengine.client.models.internal.manager
 
 import net.minecraft.resources.ResourceLocation
 import net.minecraft.server.packs.resources.ResourceManager
-import ru.hollowhorizon.hollowengine.HollowEngine
+import ru.hollowhorizon.hollowengine.common.events.LogicalSide
+import ru.hollowhorizon.hollowengine.common.files.EngineAssets
 import ru.hollowhorizon.hollowengine.common.models.Animator
-import ru.hollowhorizon.hollowengine.common.utils.nbt.NBTFormat
-import ru.hollowhorizon.hollowengine.common.utils.nbt.loadAsNBT
+import ru.hollowhorizon.hollowengine.common.models.AnimatorNbt
+import ru.hollowhorizon.hollowengine.common.models.SharedAssets
+import ru.hollowhorizon.hollowengine.common.models.StandardPlayerAnimatorPreset
+import ru.hollowhorizon.hollowengine.common.utils.rl
 import java.util.concurrent.ConcurrentHashMap
 
 /**
- * The animators models can wear, by id.
+ * The animators models and prefabs can wear, by id, shared across client and server.
  */
 object AnimatorAssets {
-    private val assets = ConcurrentHashMap<ResourceLocation, Animator>()
+    const val SUFFIX = ".animator"
+    val ROOTS = listOf("models", "animations", "vfx", "prefabs", "ui", "cutscenes")
+
+    private val registered = ConcurrentHashMap<ResourceLocation, Animator>().apply {
+        put(StandardPlayerAnimatorPreset.ID.rl, StandardPlayerAnimatorPreset.create())
+    }
+    private val loaded = SharedAssets<Animator>("animator") { AnimatorNbt.read(it.readBytes()) }
 
     fun register(id: ResourceLocation, animator: Animator) {
-        assets[id] = animator
+        registered[id] = animator
+        loaded.put(id, animator)
     }
 
-    fun get(id: ResourceLocation?): Animator? = assets[id]
+    fun put(id: ResourceLocation, animator: Animator) {
+        loaded.put(id, animator)
+    }
 
-    /**
-     * Re-reads every `.animator` in the pack; code-registered animators are left alone.
-     */
+    fun unregister(id: ResourceLocation) {
+        registered.remove(id)
+        loaded.invalidate(id)
+    }
+
+    fun get(id: ResourceLocation?, side: LogicalSide = LogicalSide.CLIENT): Animator? {
+        if (id == null) return null
+        registered[id]?.let { return it }
+        return loaded.of(id, client = side == LogicalSide.CLIENT)
+    }
+
+    fun ids(): List<String> = buildSet {
+        addAll(registered.keys)
+        addAll(EngineAssets.list(LogicalSide.CLIENT) { it.path.endsWith(SUFFIX, ignoreCase = true) })
+    }.map(ResourceLocation::toString).sorted()
+
     fun reload(manager: ResourceManager) {
-        ROOTS.forEach { root ->
-            manager.listResources(root) { it.path.endsWith(SUFFIX) }.forEach { (location, resource) ->
-                try {
-                    val tag = resource.open().use { it.loadAsNBT() }
-                    assets[location] = NBTFormat.deserialize(Animator.serializer(), tag)
-                } catch (e: Exception) {
-                    HollowEngine.LOGGER.warn("Could not read animator '{}': {}", location, e.message)
-                }
-            }
-        }
+        EngineAssets.onClientReload(manager)
+        loaded.clear(client = true)
     }
-
-    private const val SUFFIX = ".animator"
-    private val ROOTS = listOf("models", "animations")
 }

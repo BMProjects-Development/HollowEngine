@@ -1,42 +1,13 @@
 package ru.hollowhorizon.hollowengine.client.ui.style
 
 import ru.hollowhorizon.hollowengine.client.ui.*
+import ru.hollowhorizon.hollowengine.client.ui.layout.UiLayoutAnchor
 import ru.hollowhorizon.hollowengine.client.ui.shape.Shape
 import ru.hollowhorizon.hollowengine.client.ui.text.UiTextEffect
 import ru.hollowhorizon.hollowengine.client.ui.widgets.UiCheckboxStyle
 import ru.hollowhorizon.hollowengine.client.ui.widgets.UiSliderStyle
 import ru.hollowhorizon.hollowengine.client.ui.widgets.UiTextFieldStyle
-
-/**
- * Text size for anything that does not set one. It is vanilla's own glyph box, which the default
- * font ([ru.hollowhorizon.hollowengine.client.ui.text.DefaultUiFontFamily]).
- */
-const val DefaultUiFontSize = 8f
-
-/**
- * A font size as written: a fixed number of pixels, or a share of the text it sits in.
- */
-sealed interface UiFontSize {
-    /** The size in pixels; a size that never resolved falls back to the engine default. */
-    val px: Float
-
-    data class Absolute(override val px: Float) : UiFontSize
-
-    data class Relative(val scale: Float) : UiFontSize {
-        override val px: Float get() = DefaultUiFontSize * scale
-    }
-
-    companion object {
-        val Default = Absolute(DefaultUiFontSize)
-
-        fun of(px: Float): UiFontSize = Absolute(px.coerceAtLeast(MinSize))
-
-        fun scaled(scale: Float): UiFontSize = Relative(scale.coerceAtLeast(MinScale))
-
-        private const val MinSize = 0.0001f
-        private const val MinScale = 0.0001f
-    }
-}
+import ru.hollowhorizon.hollowengine.common.utils.Color
 
 /**
  * Declarations of every style property. A property is fully described by its single
@@ -128,13 +99,12 @@ object UiProps {
         interpolate = ::interpolatePaint,
     )
     val Foreground = inheritedProp(
-        "foreground", UiColor.White,
-        interpolate = UiColor::interpolate,
+        "foreground", Color.WHITE,
+        interpolate = Color::interpolate,
     )
     val Image = prop<String?>("image", null)
     val Item = prop<UiItem?>("item", null)
     val Entity = prop<UiEntityRef?>("entity", null)
-    val Shader = prop<String?>("shader", null)
     val Shadows = prop(
         "shadow", emptyList(), aliases = setOf("shadows", "box-shadow"),
         interpolate = ::interpolateShadows,
@@ -143,7 +113,7 @@ object UiProps {
         "opacity", 1f,
         interpolate = ::lerp, sanitize = { it.coerceIn(0f, 1f) },
     )
-    val Tint = prop("tint", UiColor.White, combine = ::mulColor, interpolate = UiColor::interpolate)
+    val Tint = prop("tint", Color.WHITE, combine = Color::tintedBy, interpolate = Color::interpolate)
     val Filter = prop("filter", UiFilterChain.Empty, interpolate = UiFilterChain::interpolate)
     val BackdropFilter = prop("backdrop-filter", UiFilterChain.Empty, interpolate = UiFilterChain::interpolate)
     val BackfaceVisibility = prop("backface-visibility", UiBackfaceVisibility.VISIBLE)
@@ -161,6 +131,9 @@ object UiProps {
         "shape-stroke", null, aliases = setOf("stroke"), interpolate = ::interpolateOptionalPaint,
     )
     val ShapeStrokeWidth = prop<UiLength?>("shape-stroke-width", null)
+    /** Placement supplied by the host or scene timeline, outside HSS transitions. */
+    internal val ScenePose = prop<UiTransform?>("scene-pose", null, fingerprint = true)
+    internal val Anchor = prop<UiLayoutAnchor?>("anchor", null, fingerprint = true)
     val Translate = prop(
         "translate",
         UiVec3(),
@@ -214,7 +187,7 @@ object UiProps {
     val TextOverflow = inheritedProp("text-overflow", UiTextOverflow.SHOW)
     val BoxDecorationBreak = prop("box-decoration-break", UiBoxDecorationBreak.SLICE, fingerprint = true)
     val TextAlign = inheritedProp("text-align", UiTextAlign.LEFT, fingerprint = true)
-    val Whitespace = inheritedProp("white-space", UiWhitespace.COLLAPSE, fingerprint = true)
+    val Whitespace = inheritedProp("white-space", UiWhitespace.TRIM, fingerprint = true)
     val LineSpacing = inheritedProp("line-spacing", 0f, fingerprint = true)
     val SpaceWidth = inheritedProp<Float?>("space-width", null, fingerprint = true)
     val FontSize = inheritedProp<UiFontSize>(
@@ -282,7 +255,6 @@ var UiStylePatch.foreground by UiProps.Foreground
 var UiStylePatch.image by UiProps.Image
 var UiStylePatch.item by UiProps.Item
 var UiStylePatch.entity by UiProps.Entity
-var UiStylePatch.shader by UiProps.Shader
 var UiStylePatch.shadows by UiProps.Shadows
 var UiStylePatch.opacity by UiProps.Opacity
 var UiStylePatch.tint by UiProps.Tint
@@ -412,7 +384,6 @@ val UiComputedStyle.foreground by UiProps.Foreground
 val UiComputedStyle.image by UiProps.Image
 val UiComputedStyle.item by UiProps.Item
 val UiComputedStyle.entity by UiProps.Entity
-val UiComputedStyle.shader by UiProps.Shader
 val UiComputedStyle.shadows by UiProps.Shadows
 val UiComputedStyle.opacity by UiProps.Opacity
 val UiComputedStyle.tint by UiProps.Tint

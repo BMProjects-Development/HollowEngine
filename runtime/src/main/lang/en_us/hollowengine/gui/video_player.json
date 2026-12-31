@@ -1,0 +1,10 @@
+{
+  "title": "Video Player",
+  "source": "Video",
+  "auto_play": "Auto Play",
+  "loop": "Loop",
+  "volume": "Volume",
+  "speed": "Playback speed",
+  "spatial": "Spatial audio",
+  "range": "Audio range"
+}

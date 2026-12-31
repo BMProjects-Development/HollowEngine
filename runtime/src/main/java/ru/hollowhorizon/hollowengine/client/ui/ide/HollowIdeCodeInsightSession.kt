@@ -135,6 +135,9 @@ private fun HoverInfo.toUi() = UiTextHoverInfo(
     end = end,
     signature = signature,
     documentation = documentation,
+    documentationLinks = documentationLinks,
+    origin = origin,
+    parameters = parameters.map { it.start until it.end },
     highlights = highlights.map { highlight ->
         UiCodeInsightHighlight(
             range = highlight.range.start until highlight.range.end,

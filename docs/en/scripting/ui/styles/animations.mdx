@@ -43,6 +43,16 @@ Box(modifier = Modifier.animation("attention", durationMillis = 700, iterationCo
 
 ## 2D/3D transforms and filters
 
-`translate`, `rotate`, `scale`, `perspective`, and `pivot` compose into a transform. HSS has the corresponding `translate`, `rotate`, `scale`, `perspective`, `transform-origin`, and `backface-visibility` properties. `filter` and `backdrop-filter` support blur, grayscale, and shader effects.
+`translate`, `rotate`, `scale`, `perspective`, and `pivot` compose into a transform. HSS has the corresponding `translate`, `rotate`, `scale`, `perspective`, `transform-origin`, and `backface-visibility` properties.
+
+For a smooth transition, use the same filter functions in the same order in both states. Store the initial settings in a variable to reuse them across elements.
+
+```css
+$muted: grayscale(0.8) blur(2px);
+.portrait { filter: $muted; transition: filter 200ms ease-out; }
+.portrait:hover { filter: grayscale(0) blur(0px); }
+```
+
+Hover over the portrait to bring it into focus and restore its colors over 200 ms. Replacing the chain with `none` changes the number of filters, so the effect switches off at the end of the transition.
 
 Animate only visible nodes and keep stable identities for list items. Use transitions, keyframes, or text effects for UI motion. `rebuildEveryFrame` recomposes the whole surface and is intended for content that reads per-frame game state.

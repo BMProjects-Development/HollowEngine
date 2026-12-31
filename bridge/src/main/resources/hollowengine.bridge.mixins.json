@@ -18,8 +18,12 @@
   "client": [
     "client.CameraInvoker",
     "client.ClientAttributeSyncMixin",
+    "client.EntityRenderDispatcherAccessor",
     "client.LevelRendererInvoker",
-    "client.ShaderInstanceAccessor"
+    "client.LevelWeatherAccessor",
+    "client.LightTextureAccessor",
+    "client.ShaderInstanceAccessor",
+    "client.ViewAreaInvoker"
   ],
   "injectors": {
     "defaultRequire": 1

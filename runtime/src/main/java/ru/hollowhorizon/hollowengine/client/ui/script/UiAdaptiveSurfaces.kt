@@ -60,6 +60,11 @@ internal object UiAdaptiveSurfaces {
     /** Whether the screen for [sessionId] is being taken down by a switch rather than by the player. */
     fun isSwapping(sessionId: Int): Boolean = swapping == sessionId
 
+    /** The active host has already handled the local dismissal. */
+    fun forget(sessionId: Int) {
+        sessions.remove(sessionId)
+    }
+
     /** Forgets every mounted surface at once; leaving the world is no moment for an exit animation. */
     fun reset() {
         sessions.keys.toList().forEach { sessionId ->
@@ -80,7 +85,7 @@ internal object UiAdaptiveSurfaces {
             UiSurfaceKind.SCREEN ->
                 mc.setScreen(UiScriptScreen(mounted.definition.screen, mounted.data, sessionId))
 
-            else -> UiScriptHudHost.show(mounted.definition.overlay, sessionId, mounted.data)
+            else -> UiScriptOverlays.primary.show(mounted.definition.overlay, sessionId, mounted.data)
         }
     }
 
@@ -98,7 +103,7 @@ internal object UiAdaptiveSurfaces {
                 }
             }
 
-            UiSurfaceKind.OVERLAY, UiSurfaceKind.ADAPTIVE -> UiScriptHudHost.drop(mounted.definition.id)
+            UiSurfaceKind.OVERLAY, UiSurfaceKind.ADAPTIVE -> UiScriptOverlays.primary.drop(mounted.definition.id)
             null -> Unit
         }
     }
@@ -110,7 +115,7 @@ internal object UiAdaptiveSurfaces {
                 if (!screen.dismiss()) mc.setScreen(null)
             }
 
-            UiSurfaceKind.OVERLAY, UiSurfaceKind.ADAPTIVE -> UiScriptHudHost.hide(mounted.definition.id)
+            UiSurfaceKind.OVERLAY, UiSurfaceKind.ADAPTIVE -> UiScriptOverlays.primary.hide(mounted.definition.id)
             null -> Unit
         }
     }

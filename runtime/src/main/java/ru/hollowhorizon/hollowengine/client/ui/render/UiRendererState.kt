@@ -2,7 +2,10 @@ package ru.hollowhorizon.hollowengine.client.ui.render
 
 import com.mojang.blaze3d.platform.GlStateManager
 import com.mojang.blaze3d.systems.RenderSystem
+import com.mojang.blaze3d.vertex.VertexSorting
+import org.joml.Matrix4f
 import org.lwjgl.opengl.GL11
+import ru.hollowhorizon.hollowengine.client.utils.setIdentity
 import ru.hollowhorizon.hollowengine.client.ui.BeginLayerCommand
 import ru.hollowhorizon.hollowengine.client.ui.PopupNode
 import ru.hollowhorizon.hollowengine.client.ui.UiMatrix4
@@ -12,6 +15,7 @@ import ru.hollowhorizon.hollowengine.client.ui.layout.UiRect
 import ru.hollowhorizon.hollowengine.client.ui.shape.Shape
 import ru.hollowhorizon.hollowengine.client.ui.style.UiBackfaceVisibility
 import ru.hollowhorizon.hollowengine.client.ui.style.UiFilterChain
+import ru.hollowhorizon.hollowengine.client.ui.style.UiFilterEffect
 import ru.hollowhorizon.hollowengine.client.ui.style.clip
 import ru.hollowhorizon.hollowengine.client.ui.style.scrollable
 import kotlin.math.ceil
@@ -27,6 +31,11 @@ data class UiRenderTarget(
     val logicalWidth: Float,
     val logicalHeight: Float,
     val scale: Float,
+    val transparent: Boolean = false,
+    val originX: Float = 0f,
+    val originY: Float = 0f,
+    val layerPixelLimit: Int = Int.MAX_VALUE,
+    val panel: UiPanelView? = null,
 )
 
 internal data class RenderTargetState(
@@ -54,7 +63,6 @@ internal data class LayerState(
     val backfaceVisibility: UiBackfaceVisibility,
     val padding: Float,
     val opacity: Float,
-    val resolutionScale: Float = 1f,
 )
 
 internal data class ScissorBounds(
@@ -63,6 +71,15 @@ internal data class ScissorBounds(
     val width: Int,
     val height: Int,
 )
+
+/** Match the pixel centers covered by a GL quad. At a half pixel GL includes left and bottom (UI Y points down). */
+internal fun UiRect.toScissorBounds(scaleX: Float, scaleY: Float): ScissorBounds {
+    val left = ceil(x * scaleX - 0.5f).toInt()
+    val right = ceil((x + width) * scaleX - 0.5f).toInt()
+    val top = floor(y * scaleY + 0.5f).toInt()
+    val bottom = floor((y + height) * scaleY + 0.5f).toInt()
+    return ScissorBounds(left, top, (right - left).coerceAtLeast(0), (bottom - top).coerceAtLeast(0))
+}
 
 internal const val GaussianMaxRadiusAtFullResolution = 8f
 
@@ -120,7 +137,9 @@ private fun resolutionScale(transform: UiMatrix4, scratch: FloatArray, minimum: 
 internal fun layerPadding(command: BeginLayerCommand): Float = layerPadding(command.filter)
 
 internal fun layerPadding(filter: UiFilterChain, overflow: Float = 0f): Float {
-    val blur = filter.blurRadius()
+    val blur = filter.effects.fold(0f) { distance, effect ->
+        if (effect is UiFilterEffect.Blur && effect.requiresLayer) distance + effect.radius else distance
+    }
     val guard = 12f
     return ceil(guard + blur * 3f + overflow.coerceIn(0f, MaxLayerOverflow)).coerceAtLeast(guard)
 }
@@ -171,15 +190,21 @@ internal fun uiWriteAlpha(enabled: Boolean) {
     RenderSystem.colorMask(true, true, true, enabled)
 }
 
-internal fun configureUiBlend() {
+internal fun configureUiBlend(premultiplied: Boolean = false) {
     RenderSystem.enableBlend()
     RenderSystem.blendFuncSeparate(
-        GlStateManager.SourceFactor.SRC_ALPHA,
+        if (premultiplied) GlStateManager.SourceFactor.ONE else GlStateManager.SourceFactor.SRC_ALPHA,
         GlStateManager.DestFactor.ONE_MINUS_SRC_ALPHA,
         GlStateManager.SourceFactor.ONE,
         GlStateManager.DestFactor.ONE_MINUS_SRC_ALPHA,
     )
     RenderSystem.colorMask(true, true, true, uiBlendWritesAlpha)
+}
+
+internal fun configureLayerProjection(width: Float, height: Float) {
+    RenderSystem.setProjectionMatrix(Matrix4f().setOrtho(0f, width, height, 0f, -1000f, 1000f), VertexSorting.ORTHOGRAPHIC_Z)
+    RenderSystem.getModelViewStack().setIdentity()
+    RenderSystem.applyModelViewMatrix()
 }
 
 internal fun disableScissor() {

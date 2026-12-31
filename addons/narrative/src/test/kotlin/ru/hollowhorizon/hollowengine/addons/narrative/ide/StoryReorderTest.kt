@@ -26,7 +26,6 @@ class StoryReorderTest {
             surface.setContent {
                 Box(
                     id = "anchor",
-                    mode = UiBoxMode.STACK,
                     modifier = Modifier.size(100.px, 100.px).pivot(0.px, 0.px).scale(2f)
                 ) {
                     Box(id = "drag-row", modifier = Modifier.size(100.px, 25.px).reorderOffset(drag, 0, 25f)) {
@@ -54,7 +53,7 @@ class StoryReorderTest {
         val drag = StoryReorder()
         HollowUiSurface().use { surface ->
             surface.setContent {
-                Box(mode = UiBoxMode.STACK, modifier = Modifier.size(100.px, 100.px)) {
+                Box(modifier = Modifier.size(100.px, 100.px)) {
                     repeat(3) { index ->
                         Box(
                             id = "row-$index",

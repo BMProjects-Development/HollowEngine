@@ -2,6 +2,7 @@ import org.junit.jupiter.api.io.TempDir
 import ru.hollowhorizon.hollowengine.bootstrap.runtime.RuntimePlatform
 import ru.hollowhorizon.hollowengine.common.addons.HollowAddonDescriptorReader
 import ru.hollowhorizon.hollowengine.common.files.DirectoryManager
+import ru.hollowhorizon.hollowengine.common.scripting.ScriptContext
 import ru.hollowhorizon.hollowengine.common.scripting.source.*
 import java.io.File
 import java.util.jar.JarEntry
@@ -26,19 +27,38 @@ class ScriptSourceTests {
     }
 
     @Test
-    fun `unqualified paths keep their pre-namespace spelling`() {
-        val id = ScriptRegistry.parse("scripts/nodes/example.node.kts")
-        assertEquals(ScriptRegistry.sandboxNamespace, id.namespace)
-        assertEquals("nodes/example.node.kts", id.path)
-        assertEquals("scripts/nodes/example.node.kts", ScriptRegistry.display(id))
+    fun `unqualified paths keep their pre-namespace spelling when a local project is configured`(@TempDir root: File) {
+        withLocalProject(root, "demo-pack") {
+            val id = ScriptRegistry.parse("scripts/nodes/example.node.kts")
+            assertEquals("demo-pack", id.namespace)
+            assertEquals("nodes/example.node.kts", id.path)
+            assertEquals("scripts/nodes/example.node.kts", ScriptRegistry.display(id))
+        }
     }
 
     @Test
-    fun `a path without the scripts prefix names the same script`() {
-        assertEquals(
-            ScriptRegistry.parse("scripts/nodes/example.node.kts"),
-            ScriptRegistry.parse("nodes/example.node.kts"),
-        )
+    fun `a path without the scripts prefix names the same script`(@TempDir root: File) {
+        withLocalProject(root, "demo-pack") {
+            assertEquals(
+                ScriptRegistry.parse("scripts/nodes/example.node.kts"),
+                ScriptRegistry.parse("nodes/example.node.kts"),
+            )
+        }
+    }
+
+    @Test
+    fun `unqualified parse fails cleanly when no local project is configured`() {
+        val previous = ScriptRegistry.project
+        ScriptRegistry.reloadProject(null)
+        try {
+            assertNull(ScriptRegistry.projectNamespace)
+            assertFailsWith<IllegalStateException> {
+                ScriptRegistry.parse("scripts/nodes/example.node.kts")
+            }
+            assertEquals(ScriptId("my-addon", "nodes/example.node.kts"), ScriptRegistry.parse("my-addon:nodes/example.node.kts"))
+        } finally {
+            ScriptRegistry.reloadProject(previous)
+        }
     }
 
     @Test
@@ -50,19 +70,27 @@ class ScriptSourceTests {
     }
 
     @Test
-    fun `the sandbox takes its namespace from plugin properties`(@TempDir root: File) {
+    fun `resolve uses the provided script context for unqualified paths and keeps explicit namespaces`() {
+        val context = ScriptContext.forScript(ScriptId("story", "init.reload.kts"))
+        assertEquals(ScriptId("story", "story.node.kts"), ScriptRegistry.resolve("scripts/story.node.kts", context))
+        assertEquals(ScriptId("story", "story.node.kts"), ScriptRegistry.resolve("story.node.kts", context))
+        assertEquals(ScriptId("other", "boss.node.kts"), ScriptRegistry.resolve("other:boss.node.kts", context))
+    }
+
+    @Test
+    fun `the local project takes its namespace from plugin properties`(@TempDir root: File) {
         root.resolve("META-INF").mkdirs()
         root.resolve("META-INF/plugin.properties").writeText("id=my-pack\ndependsOn=other-addon\n")
         root.resolve("scripts").mkdirs()
 
-        val source = SandboxScriptSource(root)
+        val source = assertNotNull(ProjectScriptSource.load(root))
         assertEquals("my-pack", source.namespace)
         assertEquals(listOf("other-addon"), source.dependencies)
     }
 
     @Test
-    fun `an unnamed sandbox falls back to the reserved namespace`(@TempDir root: File) {
-        assertEquals(DEFAULT_SANDBOX_NAMESPACE, SandboxScriptSource(root).namespace)
+    fun `a directory without plugin properties registers no local project`(@TempDir root: File) {
+        assertNull(ProjectScriptSource.load(root))
     }
 
     @Test
@@ -217,19 +245,17 @@ class ScriptSourceTests {
         }
     }
 
-    @Test
-    fun `an addon cannot claim the sandbox namespace`(@TempDir directory: File) {
-        val archive = directory.resolve("reserved.jar")
-        JarOutputStream(archive.outputStream()).use { jar ->
-            jar.putNextEntry(JarEntry("META-INF/plugin.properties"))
-            jar.write("id=$DEFAULT_SANDBOX_NAMESPACE\nentry=com.example.Addon\n".toByteArray())
-            jar.closeEntry()
+    private fun withLocalProject(root: File, id: String, block: () -> Unit) {
+        root.resolve("META-INF").mkdirs()
+        root.resolve("META-INF/plugin.properties").writeText("id=$id\n")
+        root.resolve("scripts").mkdirs()
+        val previous = ScriptRegistry.project
+        ScriptRegistry.reloadProject(ProjectScriptSource.load(root))
+        try {
+            block()
+        } finally {
+            ScriptRegistry.reloadProject(previous)
         }
-
-        val failure = assertFailsWith<IllegalArgumentException> {
-            HollowAddonDescriptorReader.read(archive, platform = RuntimePlatform.NEOFORGE)
-        }
-        assertTrue(DEFAULT_SANDBOX_NAMESPACE in failure.message.orEmpty())
     }
 
     private fun directorySource(

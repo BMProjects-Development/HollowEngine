@@ -1,5 +1,6 @@
 import ru.hollowhorizon.hollowengine.common.ScriptingEnvironmentImpl
 import ru.hollowhorizon.hollowengine.common.compiler.CompiledScriptImpl
+import ru.hollowhorizon.hollowengine.common.scripting.DefaultScriptDefinitions
 import ru.hollowhorizon.hollowengine.common.scripting.ScriptClassProvider
 import ru.hollowhorizon.hollowengine.common.scripting.ScriptingEnvironment
 import ru.hollowhorizon.hollowengine.common.scripting.compiling.CompiledScript
@@ -37,11 +38,14 @@ class ScriptingComposePluginTest {
     @Test
     fun `real ui script compiles compose receiver content`() {
         withComposeScript(
-            baseClass = "ru.hollowhorizon.hollowengine.common.scripting.ui.UiScript",
+            provider = requireNotNull(DefaultScriptDefinitions.providerFor("screen.ui.kts")),
             code = """
                 screen("test:screen") {
                     content {
                         remember(isServerBound) { isServerBound }
+                        val accent = Color("#33669988")
+                        val tint: Color = UiColor(1f, 0.8f, 0.5f, 0.75f)
+                        Box(modifier = Modifier.background(accent).foreground(Color.WHITE).tint(tint))
                     }
                 }
             """.trimIndent(),
@@ -123,23 +127,23 @@ class ScriptingComposePluginTest {
     private fun withComposeScript(
         code: String,
         extension: String = ".ui.kts",
-        baseClass: String = ComposeUiTestScript::class.qualifiedName!!,
+        provider: ScriptClassProvider? = null,
         assertions: (Map<String, ByteArray>) -> Unit,
-    ) = withCompiledScript(code, extension, baseClass) { assertions(it.compiledClasses()) }
+    ) = withCompiledScript(code, extension, provider) { assertions(it.compiledClasses()) }
 
     private fun withCompiledScript(
         code: String,
         extension: String,
-        baseClass: String = ComposeUiTestScript::class.qualifiedName!!,
+        provider: ScriptClassProvider? = null,
         assertions: (CompiledScript) -> Unit,
     ) {
         val environment = ScriptingEnvironmentImpl(
             javaHome = File(System.getProperty("java.home")),
             classpath = testClasspath(),
             scriptTypes = listOf(
-                ScriptClassProvider(
+                provider ?: ScriptClassProvider(
                     extension = extension,
-                    baseClass = baseClass,
+                    baseClass = ComposeUiTestScript::class.qualifiedName!!,
                     defaultImports = listOf(
                         "androidx.compose.runtime.Composable",
                         "androidx.compose.runtime.remember",

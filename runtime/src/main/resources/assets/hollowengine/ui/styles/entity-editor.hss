@@ -19,44 +19,66 @@
     clip: true;
 }
 
-.ee-viewport-title {
-    align: center start;
-    margin: 8px;
-    padding: 4px 10px;
-    gap: 1px;
-    size: fit fit;
-    max-size: 70% fit;
-    layer: 1000;
+.ee-portrait {
+    size: 100% 0px;
+    grow: 1;
+    min-size: 0px 0px;
+    clip: true;
     align-items: center center;
-    background: alpha($bg-field, 0.9);
-    border-radius: $radius-large;
-    border: 1px $bg-selected;
-    backdrop-filter: blur(9px);
+}
+
+.ee-viewport-heading {
+    size: 100% fit;
+    gap: 8px;
+    padding: 8px 8px 0px 8px;
+    align-items: start start;
+}
+
+.ee-compact-heading {
+    size: 100% fit;
+    gap: 5px;
+    padding: 6px 6px 0px 6px;
+    align-items: center start;
+}
+
+.ee-viewport-title {
+    size: 0px fit;
+    min-width: 0px;
+    grow: 1;
+    gap: 1px;
+    clip: true;
+}
+
+.ee-viewport-info {
+    size: 150px fit;
+    gap: 3px;
+}
+
+.ee-title, .ee-subtitle {
+    size: 100% fit;
+    min-width: 0px;
+    wrap: false;
+    text-align: center;
+    text-overflow: dots;
 }
 
 .ee-title {
-    size: fit fit;
     foreground: $text-strong;
     font-size: 12px;
-    wrap: false;
-    text-overflow: dots;
 }
 
 .ee-subtitle {
-    size: fit fit;
     foreground: $text-muted;
     font-size: 9px;
-    wrap: false;
-    text-overflow: dots;
 }
 
 .ee-toolbar {
-    align: start start;
-    margin: 8px;
     gap: 5px;
     size: fit fit;
-    layer: 1000;
 }
+
+.ee-viewport-heading .ee-toolbar { padding: 0px 0px 0px 32px; }
+.ee-toolbar.wide { width: 150px; }
 
 .ee-chip {
     size: 26px 26px;
@@ -65,9 +87,7 @@
     border-radius: $radius-large;
     border: 1px $bg-selected;
     hoverable: true;
-    clickable: true;
     transition: background 140ms ease-out, border 140ms ease-out;
-    backdrop-filter: blur(9px);
 }
 
 .ee-chip:hover { background: $bg-hover; }
@@ -85,17 +105,12 @@
 .ee-chip.selected .ee-chip-icon { tint: $bg-panel; }
 
 .ee-stats {
-    align: end start;
-    margin: 8px;
     padding: 7px 9px;
     gap: 3px;
-    size: fit fit;
-    min-size: 150px 0px;
-    layer: 1000;
+    size: 150px fit;
     background: alpha($bg-raised, 0.86);
     border-radius: $radius-large;
     border: 1px $bg-selected;
-    backdrop-filter: blur(9px);
 }
 
 .ee-stat-row {
@@ -105,10 +120,12 @@
 }
 
 .ee-stat-label {
-    size: fit fit;
+    size: 0px fit;
+    min-width: 0px;
     foreground: $text-muted;
     font-size: 9px;
     wrap: false;
+    text-overflow: dots;
 }
 
 .ee-stat-value {
@@ -444,3 +461,57 @@
 .ee-attribute-choice { size: 100% fit; min-height: 22px; padding: 4px 6px; border-radius: $radius-small; }
 .ee-attribute-choice:hover { background: $bg-hover; }
 .ee-attribute-choice-label { size: 100% fit; font-size: 9px; foreground: $text; wrap: false; text-overflow: dots; }
+
+/* ---- scene hierarchy ---- */
+
+.ee-tree-list {
+    size: 100% fit;
+    gap: 2px;
+}
+
+.ee-tree-row {
+    size: 100% fit;
+    min-height: 22px;
+    gap: 4px;
+    padding: 2px 5px;
+    align-items: start center;
+    border-radius: $radius;
+    border: 1px transparent;
+    hoverable: true;
+    clickable: true;
+    transition: background 120ms ease-out, border 120ms ease-out;
+}
+
+.ee-tree-row:hover {
+    background: $bg-hover;
+}
+
+.ee-tree-row.selected {
+    background: $row-selected;
+    border: 1px $accent;
+}
+
+.ee-tree-row.disabled .ee-tree-label {
+    foreground: $text-muted;
+}
+
+.ee-tree-icon {
+    size: 12px 12px;
+    tint: $text-muted;
+}
+
+.ee-tree-row.selected .ee-tree-icon {
+    tint: $accent;
+}
+
+.ee-tree-label {
+    size: fit fit;
+    font-size: 9px;
+    foreground: $text;
+    wrap: false;
+    text-overflow: dots;
+}
+
+.ee-tree-row.selected .ee-tree-label {
+    foreground: $text-strong;
+}

@@ -1,6 +1,6 @@
 package ru.hollowhorizon.hollowengine.client.ui
 
-import net.minecraft.client.gui.screens.Screen.hasShiftDown
+import net.minecraft.resources.ResourceLocation
 import org.lwjgl.glfw.GLFW
 import ru.hollowhorizon.hollowengine.client.ui.layout.UiLayoutNode
 import ru.hollowhorizon.hollowengine.client.ui.layout.UiLayoutPipeline
@@ -15,6 +15,7 @@ import ru.hollowhorizon.hollowengine.client.ui.style.*
 import ru.hollowhorizon.hollowengine.client.ui.text.UiTextLayout
 import java.util.*
 
+internal const val NanosPerMillisecond = 1_000_000L
 private const val ScrollTargetRangeEpsilon = 0.5f
 private const val WheelNotchPixels = 32f
 private const val PendingFocusFrames = 10
@@ -24,6 +25,8 @@ data class HollowUiFrame(
     val nodes: List<UiNode>,
     val layout: UiLayoutResult,
     val nowMillis: Long = 0L,
+    val materialTime: Float = 0f,
+    val textureRequests: Map<String, () -> ResourceLocation?> = emptyMap(),
 ) {
     internal var profile: UiProfileFrame? = null
     internal var visibleHits = UiVisibleHitCache()
@@ -31,7 +34,7 @@ data class HollowUiFrame(
     private val nodesByIdentifier: Map<String, UiNode> by lazy {
         val index = HashMap<String, UiNode>(nodes.size * 2)
         for (node in nodes) {
-            node.id?.let { index.putIfAbsent(it, node) }
+            node.inputId?.let { index.putIfAbsent(it, node) }
             for (tag in node.tags) index.putIfAbsent(tag, node)
         }
         index
@@ -78,6 +81,7 @@ data class HollowUiFrame(
             when (val task = stack.removeLast()) {
                 is ScrollTargetTask.Enter -> {
                     val node = task.node
+                    if (PassiveSubtree in node.resolvedModifiers) continue
                     val layoutNode = layout.nodes[node] ?: continue
                     val childClip = task.ancestorClip.intersect(layoutNode.clip)
                     stack.add(ScrollTargetTask.Test(node, task.ancestorClip))
@@ -114,12 +118,18 @@ internal fun UiLayoutNode.inputContains(x: Float, y: Float): Boolean {
         val inverse = transform.inverse() ?: return false
         val localX = inverse.transformX(x)
         val localY = inverse.transformY(y)
-        return localX >= 0f && localY >= 0f && localX <= rect.width && localY <= rect.height
+        return containsLocalPoint(localX, localY)
     }
     if (!inputQuadContains(x, y)) return false
     val inverse = transform.inverse() ?: return false
     val local = inverse.transform(x, y, 0f)
-    return local.x >= 0f && local.y >= 0f && local.x <= rect.width && local.y <= rect.height
+    return containsLocalPoint(local.x, local.y)
+}
+
+private fun UiLayoutNode.containsLocalPoint(x: Float, y: Float): Boolean {
+    if (x < 0f || y < 0f || x > rect.width || y > rect.height) return false
+    val lines = inlineDecoration?.lines ?: return true
+    return lines.size <= 1 || lines.any { it.contains(x, y) }
 }
 
 private fun UiLayoutNode.inputQuadContains(x: Float, y: Float): Boolean {
@@ -197,7 +207,6 @@ class HollowUiRuntime(
     theme: CompiledHss? = null,
     stylesheet: CompiledHss? = null,
     private val scrollState: UiScrollState = UiScrollState(),
-    private val horizontalScrollModifierDown: () -> Boolean = { hasShiftDown() },
     val profiler: UiProfiler = UiProfiler(),
 ) {
     private val transitionState = UiTransitionState()
@@ -211,6 +220,7 @@ class HollowUiRuntime(
     private var lastLayout: UiLayoutResult? = null
     private var lastLayoutKey: FrameLayoutKey? = null
     private var preparedAtMillis: Long? = null
+    private var materialStartNanos: Long? = null
     var lastFrame: HollowUiFrame? = null
         private set
 
@@ -232,6 +242,7 @@ class HollowUiRuntime(
      * content has to carry the state itself.
      */
     var isClosing: Boolean = false
+    internal var closingRoots: Set<String> = emptySet()
 
     fun frame(
         root: UiNode,
@@ -240,7 +251,7 @@ class HollowUiRuntime(
         mouseX: Float,
         mouseY: Float,
         nowMillis: Long = 0L,
-    ): HollowUiFrame = frame(root, width, height, mouseX, mouseY, nowMillis, profiler.beginFrame())
+    ): HollowUiFrame = frame(root, width, height, mouseX, mouseY, nowMillis * NanosPerMillisecond, profiler.beginFrame())
 
     internal fun frame(
         root: UiNode,
@@ -248,16 +259,19 @@ class HollowUiRuntime(
         height: Float,
         mouseX: Float,
         mouseY: Float,
-        nowMillis: Long,
+        nowNanos: Long,
         profile: UiProfileFrame?,
     ): HollowUiFrame {
-        input.prepareRoot(root, isClosing)
+        val nowMillis = nowNanos / NanosPerMillisecond
+        input.prepareRoot(root, isClosing, closingRoots)
         if (preparedAtMillis == nowMillis) {
             preparedAtMillis = null
         } else {
             scrollState.update(nowMillis)
         }
-        val frame = buildFrame(root, width, height, nowMillis, profile)
+        val start = materialStartNanos ?: nowNanos.also { materialStartNanos = it }
+        val seconds = ((nowNanos - start) / 1_000_000_000.0).toFloat()
+        val frame = buildFrame(root, width, height, nowMillis, seconds, profile)
         val inputStartedAt = if (profile != null) System.nanoTime() else 0L
         input.updateHover(frame, mouseX, mouseY, ::dispatchUiEvent)
         input.dispatchHover(frame, mouseX, mouseY, ::dispatchUiEvent)
@@ -278,6 +292,7 @@ class HollowUiRuntime(
         width: Float,
         height: Float,
         nowMillis: Long,
+        materialTime: Float,
         profile: UiProfileFrame?,
     ): HollowUiFrame {
         val styleStartedAt = if (profile != null) System.nanoTime() else 0L
@@ -321,6 +336,7 @@ class HollowUiRuntime(
             nodes = nodes,
             layout = layout,
             nowMillis = nowMillis,
+            materialTime = materialTime,
         ).also { frame ->
             frame.profile = profile
             if (unchanged) lastFrame?.let { frame.visibleHits = it.visibleHits }
@@ -394,8 +410,7 @@ class HollowUiRuntime(
      * that would scroll, offering itself to every listener on the way.
      */
     private fun handleQueuedScroll(frame: HollowUiFrame, input: QueuedUiInput.MouseScrolled): UiInputResult {
-        val horizontalModifier =
-            input.modifiers and GLFW.GLFW_MOD_SHIFT != 0 || input.modifiers == 0 && horizontalScrollModifierDown()
+        val horizontalModifier = input.modifiers and GLFW.GLFW_MOD_SHIFT != 0
         val chain = frame.wheelChainAt(input.mouseX, input.mouseY)
         val vertical = !horizontalModifier && input.scrollX == 0f
         val target = with(frame) { chain.scrollTarget(vertical) } ?: this.input.focusedScrollableNode(frame)
@@ -426,8 +441,9 @@ class HollowUiRuntime(
         input: QueuedUiInput.MouseScrolled,
         horizontalModifier: Boolean,
     ): UiEvent {
-        val delta = scrollWheelDelta(frame.layout[node].scrollRange, input.scrollX, input.scrollY, horizontalModifier)
-        val local = frame.layout[node].inputTransform.inverse()?.transform(input.mouseX, input.mouseY, 0f)
+        val layout = frame.layout[node]
+        val delta = scrollWheelDelta(layout.scrollRange, input.scrollX, input.scrollY, horizontalModifier)
+        val local = layout.inputTransform.inverse()?.transform(input.mouseX, input.mouseY, 0f)
         return UiEvent(
             kind = UiEventKind.SCROLL,
             node = node,
@@ -436,6 +452,8 @@ class HollowUiRuntime(
             y = input.mouseY,
             localX = local?.x ?: 0f,
             localY = local?.y ?: 0f,
+            width = layout.rect.width,
+            height = layout.rect.height,
             scrollX = delta.x,
             scrollY = delta.y,
             rawScrollX = input.scrollX,
@@ -482,7 +500,7 @@ class HollowUiRuntime(
             for (index in modifiers.indices) {
                 val modifier = modifiers[index]
                 if (modifier is UiDropTargetModifier) {
-                    modifier.target.bounds = placed.rect
+                    modifier.target.bounds = placed.shownRect()
                     modifier.target.clip = placed.outerClip ?: placed.clip
                     continue
                 }
@@ -559,7 +577,13 @@ class HollowUiRuntime(
     /** Ends a pointer gesture handed to the OS without generating a click or changing keyboard focus. */
     fun cancelPointerInput() {
         input.clearInteraction(clearFocus = false)
-        lastFrame?.root?.let { input.prepareRoot(it, isClosing) }
+        lastFrame?.root?.let { input.prepareRoot(it, isClosing, closingRoots) }
+    }
+
+    internal fun releaseSubtree(id: String? = null) {
+        val frame = lastFrame ?: return
+        val root = if (id == null) frame.root else frame.nodeByIdentifier(id) ?: return
+        input.releaseSubtree(frame, root, ::dispatchUiEvent)
     }
 
     fun mouseDragged(

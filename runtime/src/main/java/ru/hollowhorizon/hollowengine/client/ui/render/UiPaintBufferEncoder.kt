@@ -1,7 +1,6 @@
 package ru.hollowhorizon.hollowengine.client.ui.render
 
 import ru.hollowhorizon.hollowengine.client.ui.UiResolvedPaint
-import ru.hollowhorizon.hollowengine.client.ui.style.UiFilterChain
 import ru.hollowhorizon.hollowengine.client.ui.style.UiGradientStop
 import ru.hollowhorizon.hollowengine.client.ui.style.linearGradientRadians
 import kotlin.math.cos
@@ -15,22 +14,21 @@ internal class UiPaintBufferEncoder(
     fun append(
         paint: UiResolvedPaint,
         opacity: Float,
-        filter: UiFilterChain,
         width: Float,
         height: Float,
     ): Int {
         val paintIndex = paints.size / PaintStride
         when (paint) {
             is UiResolvedPaint.Color -> {
-                val color = paint.color.filtered(filter)
+                val color = paint.color
                 paints.add(PaintSolid, 0f, 0f, opacity)
-                paints.add(color.red, color.green, color.blue, color.alpha)
+                paints.add(color.r, color.g, color.b, color.a)
                 paints.add(width, height, 0f, 0f)
                 paints.add(0f, 0f, 0f, 0f)
             }
             is UiResolvedPaint.LinearGradient -> {
                 val stopStart = stops.size / StopStride
-                appendStops(paint.stops, filter)
+                appendStops(paint.stops)
                 val radians = linearGradientRadians(paint.angleDegrees)
                 paints.add(
                     PaintLinearGradient,
@@ -44,7 +42,7 @@ internal class UiPaintBufferEncoder(
             }
             is UiResolvedPaint.RadialGradient -> {
                 val stopStart = stops.size / StopStride
-                appendStops(paint.gradient.stops, filter)
+                appendStops(paint.gradient.stops)
                 paints.add(
                     PaintRadialGradient,
                     stopStart.toFloat(),
@@ -68,10 +66,10 @@ internal class UiPaintBufferEncoder(
         return paintIndex
     }
 
-    private fun appendStops(source: List<UiGradientStop>, filter: UiFilterChain) {
+    private fun appendStops(source: List<UiGradientStop>) {
         for (stop in source) {
-            val color = stop.color.filtered(filter)
-            stops.add(color.red, color.green, color.blue, color.alpha)
+            val color = stop.color
+            stops.add(color.r, color.g, color.b, color.a)
             stops.add(stop.offset, 0f, 0f, 0f)
         }
     }

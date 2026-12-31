@@ -2,21 +2,22 @@ import org.gradle.api.tasks.SourceSetContainer
 import org.gradle.api.tasks.compile.JavaCompile
 
 val generatedBuildInfoDirectory = layout.buildDirectory.dir("generated/sources/buildinfo/kotlin")
-val engineVersion = property("modVersion") as String
-val gameVersion = rootProject.property("minecraftVersion") as String
-val languageVersion = rootProject.property("kotlinVersion") as String
-val loaderRelocation = rootProject.property("fabricRelocation") as String
 
 // Compiled scripts are bytecode against this exact engine, so the cache key has to name the build it
 // was produced by. Generating a constant keeps that information available without reading resources.
 val generateBuildInfo = tasks.register("generateBuildInfo") {
+    val output = generatedBuildInfoDirectory
+    val engineVersion = project.property("modVersion") as String
+    val gameVersion = rootProject.property("minecraftVersion") as String
+    val languageVersion = rootProject.property("kotlinVersion") as String
+    val loaderRelocation = rootProject.property("fabricRelocation") as String
     inputs.property("modVersion", engineVersion)
     inputs.property("minecraftVersion", gameVersion)
     inputs.property("kotlinVersion", languageVersion)
     inputs.property("fabricRelocation", loaderRelocation)
-    outputs.dir(generatedBuildInfoDirectory)
+    outputs.dir(output)
     doLast {
-        val target = generatedBuildInfoDirectory.get().asFile
+        val target = output.get().asFile
             .resolve("ru/hollowhorizon/hollowengine/HollowEngineBuild.kt")
         target.parentFile.mkdirs()
         target.writeText(

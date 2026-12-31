@@ -16,6 +16,7 @@ object NpcActionKeys {
     val LOOK = NpcActionKey("hollowengine:look")
     val HANDS = NpcActionKey("hollowengine:hands")
     val ANIMATION = NpcActionKey("hollowengine:animation")
+    internal val standard = listOf(MOVEMENT, LOOK, HANDS, ANIMATION)
 }
 
 enum class NpcActionStatus {

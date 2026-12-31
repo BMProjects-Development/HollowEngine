@@ -1,0 +1,9 @@
+{
+  ops: [
+    {add_node: {parent: [], name: "Socket", source: "test_inherit:initial_source", enabled: 1b}},
+    {set_enabled: {path: ["Socket", "Part"], enabled: 0b}},
+    {add_node: {parent: ["Socket"], name: "OwnChild"}},
+    {set_enabled: {path: ["Socket", "OwnChild"], enabled: 0b}},
+    {add_node: {parent: [], name: "Destination"}}
+  ]
+}

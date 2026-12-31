@@ -204,6 +204,15 @@ data class CallableSignature(
     val presentation: OccurrenceRange = OccurrenceRange(0, label.length),
 )
 
+/** Source metadata for quick documentation. A binary may have no attached source to open. */
+data class HoverOrigin(
+    val packageName: String?,
+    val fileName: String,
+    val library: String?,
+    val definition: DefinitionLocation?,
+    val module: String? = null,
+)
+
 /** Symbol information shown after a delayed hover. */
 data class HoverInfo(
     val start: Int,
@@ -211,6 +220,9 @@ data class HoverInfo(
     val signature: String,
     val documentation: String? = null,
     val highlights: List<CodeInsightHighlight> = emptyList(),
+    val documentationLinks: Map<String, DefinitionLocation> = emptyMap(),
+    val origin: HoverOrigin? = null,
+    val parameters: List<OccurrenceRange> = emptyList(),
 )
 
 /**
@@ -238,30 +250,36 @@ sealed interface InlayAction {
     }
 
     /**
-     * Opens a color picker over the literal at `[start], [end])`. [literal] is the exact text the
+     * Opens a picker over the literal at `[start], [end])`. [literal] is the exact text the
      * hint was built from.
      */
+    data class PickTexture(val start: Int, val end: Int, val literal: String) : InlayAction {
+        override val id: String get() = "$PickTexturePrefix$start:$end:$literal"
+    }
+
     data class PickColor(val start: Int, val end: Int, val literal: String) : InlayAction {
         override val id: String get() = "$PickColorPrefix$start:$end:$literal"
     }
 
     companion object {
         private const val OpenResourcePrefix = "open-resource:"
+        private const val PickTexturePrefix = "pick-texture:"
         private const val PickColorPrefix = "pick-color:"
 
         fun decode(id: String): InlayAction? = when {
             id.startsWith(OpenResourcePrefix) -> OpenResource(id.removePrefix(OpenResourcePrefix))
-            id.startsWith(PickColorPrefix) -> decodePickColor(id.removePrefix(PickColorPrefix))
+            id.startsWith(PickTexturePrefix) -> decodePicker(id.removePrefix(PickTexturePrefix), ::PickTexture)
+            id.startsWith(PickColorPrefix) -> decodePicker(id.removePrefix(PickColorPrefix), ::PickColor)
             else -> null
         }
 
-        private fun decodePickColor(payload: String): PickColor? {
+        private fun decodePicker(payload: String, create: (Int, Int, String) -> InlayAction): InlayAction? {
             val start = payload.substringBefore(':').toIntOrNull() ?: return null
             val rest = payload.substringAfter(':', "")
             val end = rest.substringBefore(':').toIntOrNull() ?: return null
             val literal = rest.substringAfter(':', "")
             if (literal.isEmpty()) return null
-            return PickColor(start, end, literal)
+            return create(start, end, literal)
         }
     }
 }
@@ -282,6 +300,7 @@ object InlayTags {
 
 /** Icons the IDE draws inside its hints. */
 object InlayIcons {
+    const val PICK_TEXTURE = "hollowengine:textures/gui/icons/folder.svg"
     const val OPEN_RESOURCE = "hollowengine:textures/gui/icons/link.svg"
 }
 

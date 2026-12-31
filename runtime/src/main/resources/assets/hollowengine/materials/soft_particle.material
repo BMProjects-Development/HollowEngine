@@ -1,0 +1,31 @@
+{
+    "version": 2,
+    "properties": [
+        {"name":"Softness","type":"FLOAT","default":[0.8],"min":0.001}
+    ],
+    "nodes": [
+        {"id":"base","type":"hollowengine:input/base_surface","x":-496,"y":-320},
+        {"id":"channels","type":"hollowengine:bundle/separate","x":-248,"y":-320,"fields":[{"name":"BaseColor","type":"VEC3"},{"name":"Alpha","type":"FLOAT"},{"name":"Emission","type":"VEC3"}]},
+        {"id":"depth","type":"hollowengine:input/scene_depth","x":-744,"y":160},
+        {"id":"Softness","type":"hollowengine:input/property","x":-744,"y":320,"options":{"property":"Softness"}},
+        {"id":"width","type":"hollowengine:math/maximum","x":-496,"y":320,"values":{"B":[0.001]}},
+        {"id":"gap","type":"hollowengine:math/divide","x":-248,"y":160},
+        {"id":"fade","type":"hollowengine:math/saturate","x":0,"y":160},
+        {"id":"alpha","type":"hollowengine:math/multiply","x":248,"y":0},
+        {"id":"unlit","type":"hollowengine:shading/unlit","x":496,"y":-320},
+        {"id":"output","type":"hollowengine:output/material","x":744,"y":-320}
+    ],
+    "links": [
+        {"from":"base","output":"Surface","to":"channels","input":"Bundle"},
+        {"from":"Softness","output":"Out","to":"width","input":"A"},
+        {"from":"depth","output":"Difference","to":"gap","input":"A"},
+        {"from":"width","output":"Out","to":"gap","input":"B"},
+        {"from":"gap","output":"Out","to":"fade","input":"In"},
+        {"from":"channels","output":"Alpha","to":"alpha","input":"A"},
+        {"from":"fade","output":"Out","to":"alpha","input":"B"},
+        {"from":"alpha","output":"Out","to":"unlit","input":"Alpha"},
+        {"from":"channels","output":"BaseColor","to":"unlit","input":"BaseColor"},
+        {"from":"channels","output":"Emission","to":"unlit","input":"Emission"},
+        {"from":"unlit","output":"BSDF","to":"output","input":"Surface"}
+    ]
+}

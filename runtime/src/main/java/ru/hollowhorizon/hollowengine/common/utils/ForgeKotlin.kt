@@ -46,6 +46,14 @@ var isPhysicalClient: Boolean
         RuntimeFlags.physicalClient = value
     }
 
+/**
+ * Lazily initializes a client-only runtime resource inside a shared class, throwing if touched on a dedicated server.
+ */
+fun <T> lazyOnClient(initializer: () -> T): Lazy<T> = lazy(LazyThreadSafetyMode.NONE) {
+    check(isPhysicalClient) { "Client-only resource cannot be initialized on the server" }
+    initializer()
+}
+
 val RANDOM: RandomSource
     get() = RandomSourceHolder.INSTANCE
 

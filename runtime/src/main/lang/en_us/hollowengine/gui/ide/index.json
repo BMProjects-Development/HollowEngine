@@ -21,5 +21,10 @@
   "ui_preview": "UI Preview",
   "tools": "Tools",
   "help": "Help",
-  "gui_scale": "IDE Gui Scale"
+  "light_clusters": "Local light diagnostics",
+  "light_clusters.off": "Off",
+  "light_clusters.density": "Lights per cluster",
+  "light_clusters.coverage": "Lights reaching the surface",
+  "light_clusters.cells": "Cluster boundaries",
+  "gui_scale": "IDE interface scale"
 }

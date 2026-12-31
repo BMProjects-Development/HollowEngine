@@ -14,8 +14,12 @@ import ru.hollowhorizon.hollowengine.client.ui.layout.invalidateLayout
 import ru.hollowhorizon.hollowengine.client.ui.style.*
 import ru.hollowhorizon.hollowengine.client.ui.text.Shadow
 import ru.hollowhorizon.hollowengine.client.ui.widgets.*
+import ru.hollowhorizon.hollowengine.common.utils.Color
 import kotlin.coroutines.CoroutineContext
 import kotlin.math.roundToInt
+import kotlin.time.Duration.Companion.seconds
+import kotlin.time.TimeMark
+import kotlin.time.TimeSource
 
 typealias HollowUiContent = @Composable () -> Unit
 
@@ -30,6 +34,19 @@ fun interface UiFocusRequester {
 
 val LocalUiFocusRequester = staticCompositionLocalOf { UiFocusRequester {} }
 
+private val LocalInputScope = staticCompositionLocalOf<String?> { null }
+
+@Composable
+internal fun UiInputScope(prefix: String?, content: HollowUiContent) {
+    if (prefix == null) {
+        content()
+        return
+    }
+    val parent = LocalUiFocusRequester.current
+    val requester = remember(prefix, parent) { UiFocusRequester { parent.request("$prefix/$it") } }
+    CompositionLocalProvider(LocalInputScope provides prefix, LocalUiFocusRequester provides requester, content = content)
+}
+
 private fun Modifier?.styleReferences(): List<UiStylesheetReference> = when (this) {
     null -> emptyList()
     is CompositeModifier -> flatten().filterIsInstance<StyleImportModifier>().map { it.reference }
@@ -37,34 +54,50 @@ private fun Modifier?.styleReferences(): List<UiStylesheetReference> = when (thi
     else -> emptyList()
 }
 
+private val RecoveryWindow = 2.seconds
+private const val MaxCrashRecoveriesInWindow = 5
+
 class HollowUiComposition(
     coroutineContext: CoroutineContext = Dispatchers.Unconfined,
 ) : AutoCloseable {
     private val frameClock = BroadcastFrameClock()
     private val scope = CoroutineScope(SupervisorJob() + coroutineContext + frameClock)
-    private val recomposer = Recomposer(scope.coroutineContext)
     private val rootNode = BoxNode(
-        measurePolicy = UiMeasurePolicies.box(UiBoxMode.STACK),
+        measurePolicy = UiMeasurePolicies.Box,
         modifiers = listOf(
             Modifier.size(UiLength.Fill, UiLength.Fill).alignItems(UiAlign.STRETCH, UiAlign.STRETCH).focusScope(),
         ),
     )
-    private val applier = HollowUiApplier(rootNode)
-    private val composition = Composition(applier, recomposer)
+
+    private var recomposer = Recomposer(scope.coroutineContext)
+
+    private var applier = HollowUiApplier(rootNode)
+
+    private var composition = Composition(applier, recomposer)
+
+    private var lastContent: HollowUiContent? = null
+
+    private val failureTimestamps = ArrayDeque<TimeMark>()
+
     private val recomposerJob: Job = scope.launch {
-        try {
-            recomposer.runRecomposeAndApplyChanges()
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Throwable) {
-            HollowEngine.LOGGER.error("Critical error in Compose UI: $e")
+        while (isActive) {
+            val activeRecomposer = recomposer
+            try {
+                activeRecomposer.runRecomposeAndApplyChanges()
+                break
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                HollowEngine.LOGGER.error("Error in Compose UI; recovering composition", e)
+                recoverFromCrash(e)
+            }
         }
     }
 
-    @Volatile
     private var observedChangeCount = recomposer.changeCount
 
     fun setContent(content: HollowUiContent): BoxNode {
+        lastContent = content
         composition.setContent(content)
         return rootNode
     }
@@ -82,14 +115,79 @@ class HollowUiComposition(
 
     fun applyPendingChanges(nowNanos: Long = System.nanoTime()): Boolean {
         pumpPendingChanges(nowNanos)
-        val changed = recomposer.changeCount != observedChangeCount
-        observedChangeCount = recomposer.changeCount
+        val currentRecomposer = recomposer
+        val changed = currentRecomposer.changeCount != observedChangeCount
+        observedChangeCount = currentRecomposer.changeCount
         return changed
     }
 
     private fun pumpPendingChanges(nowNanos: Long) {
         Snapshot.sendApplyNotifications()
         if (frameClock.hasAwaiters) frameClock.sendFrame(nowNanos)
+    }
+
+    private fun clearRootNode() {
+        rootNode.children.forEach { it.detachLayoutParentRecursively() }
+        rootNode.children.clear()
+        rootNode.invalidateLayout()
+    }
+
+    private fun recoverFromCrash(error: Throwable) {
+        while (failureTimestamps.isNotEmpty() && failureTimestamps.first().elapsedNow() > RecoveryWindow) {
+            failureTimestamps.removeFirst()
+        }
+        failureTimestamps.addLast(TimeSource.Monotonic.markNow())
+        val tooManyCrashes = failureTimestamps.size >= MaxCrashRecoveriesInWindow
+
+        runCatching { composition.dispose() }
+        runCatching { recomposer.cancel() }
+        clearRootNode()
+
+        val nextRecomposer = Recomposer(scope.coroutineContext)
+        val nextApplier = HollowUiApplier(rootNode)
+        val nextComposition = Composition(nextApplier, nextRecomposer)
+        recomposer = nextRecomposer
+        applier = nextApplier
+        composition = nextComposition
+        observedChangeCount = nextRecomposer.changeCount
+
+        val original = lastContent
+        if (tooManyCrashes) {
+            runCatching {
+                nextComposition.setContent {
+                    Box(
+                        modifier = Modifier.size(100.percent, 100.percent)
+                            .background(Color(0.08f, 0.08f, 0.1f, 0.92f))
+                            .padding(16.px),
+                    ) {
+                        Column(
+                            modifier = Modifier.align(UiAlign.CENTER, UiAlign.CENTER).gap(8.px),
+                        ) {
+                            Text(
+                                error.message ?: error::class.java.simpleName,
+                                modifier = Modifier.fontSize(11f).foreground(Color(0.95f, 0.45f, 0.45f, 1f)),
+                            )
+                            if (original != null) {
+                                Box(
+                                    modifier = Modifier.input(hoverable = true, clickable = true)
+                                        .cursor(UiCursorShape.HAND)
+                                        .background(Color(0.24f, 0.37f, 0.56f, 1f))
+                                        .padding(10.px, 5.px)
+                                        .onClick {
+                                            failureTimestamps.clear()
+                                            setContent(original)
+                                        },
+                                ) {
+                                    Text("Reload UI", modifier = Modifier.fontSize(10f))
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        } else if (original != null) {
+            nextComposition.setContent(original)
+        }
     }
 
     override fun close() {
@@ -151,6 +249,7 @@ fun Layout(
             }
         }
     }
+    val inputScope = LocalInputScope.current
     key(id) {
         ReusableComposeNode<BoxNode, HollowUiApplier>(
             factory = { BoxNode(id, measurePolicy, tags, modifiers, attributes) },
@@ -159,7 +258,7 @@ fun Layout(
                     this.measurePolicy = it
                     invalidateLayout()
                 }
-                updateCommon(modifiers, attributes, tags)
+                updateCommon(modifiers, attributes, tags, inputScope)
             },
             content = scoped,
         )
@@ -170,12 +269,11 @@ fun Layout(
 @Composable
 fun Box(
     id: String? = null,
-    mode: UiBoxMode = UiBoxMode.FREE,
     tags: Iterable<String> = emptyList(),
     modifier: Modifier? = null,
     attributes: Map<String, String> = emptyMap(),
     content: HollowUiContent = {},
-) = Layout(content, modifier, id, tags, attributes, UiMeasurePolicies.box(mode))
+) = Layout(content, modifier, id, tags, attributes, UiMeasurePolicies.Box)
 
 @Composable
 fun Column(
@@ -203,6 +301,7 @@ fun Span(
     modifier: Modifier? = null,
 ) {
     val modifiers = modifier.asList()
+    val inputScope = LocalInputScope.current
     key(id) {
         ReusableComposeNode<SpanNode, HollowUiApplier>(
             factory = { SpanNode(value, id, tags, modifiers) },
@@ -211,7 +310,7 @@ fun Span(
                     text = it
                     invalidateLayout()
                 }
-                updateCommon(modifiers, emptyMap(), tags)
+                updateCommon(modifiers, emptyMap(), tags, inputScope)
             },
         )
     }
@@ -299,6 +398,7 @@ fun Element(
     val modifiers = modifier.asList()
     val nodeType = type.lowercase()
     // A node is its id: interaction state is tracked by it, so another id is another node.
+    val inputScope = LocalInputScope.current
     key(id) {
         ReusableComposeNode<BaseUiNode, HollowUiApplier>(
             factory = {
@@ -310,7 +410,7 @@ fun Element(
                     attributes,
                 )
             },
-            update = { updateCommon(modifiers, attributes, tags.map { it.removePrefix(".") }) },
+            update = { updateCommon(modifiers, attributes, tags.map { it.removePrefix(".") }, inputScope) },
             content = content,
         )
     }
@@ -352,7 +452,6 @@ fun Slider(
 
     Box(
         id = id,
-        mode = UiBoxMode.STACK,
         tags = tags + "slider",
         modifier = Modifier.size(120.px, 16.px).cursor(UiCursorShape.HAND)
             .onPress { setFromPointer(it.localX, it.width) }.onDrag { setFromPointer(it.localX, it.width) }
@@ -361,7 +460,6 @@ fun Slider(
         Row(modifier = Modifier.size(100.percent, 100.percent)) {
             Box(modifier = Modifier.size(SliderThumbRadius.px, 1.px))
             Box(
-                mode = UiBoxMode.STACK,
                 modifier = Modifier.size(0.px, 100.percent).grow(1f),
             ) {
                 Box(
@@ -377,7 +475,7 @@ fun Slider(
                 Box(
                     tags = listOf("slider-thumb"),
                     modifier = Modifier.size(SliderThumbSize.px, SliderThumbSize.px).align(vertical = UiAlign.CENTER)
-                        .position((fraction * 100f).percent - SliderThumbRadius.px, 0.px).background(UiColor.White)
+                        .position((fraction * 100f).percent - SliderThumbRadius.px, 0.px).background(Color.WHITE)
                         .border(1.px, WidgetThumbBorderColor, radius = SliderThumbRadius),
                 )
             }
@@ -421,7 +519,6 @@ fun Checkbox(
     when (variant) {
         UiCheckboxVariant.SWITCH -> Box(
             id = id,
-            mode = UiBoxMode.STACK,
             tags = tags + "checkbox",
             modifier = base.size(28.px, 16.px).borderRadius(8f)
                 .background(CheckboxTrackColor.interpolate(WidgetAccentColor, progress)).then(modifier ?: Modifier),
@@ -429,7 +526,7 @@ fun Checkbox(
             Box(
                 tags = listOf("checkbox-mark"),
                 modifier = Modifier.size(12.px, 12.px).align(vertical = UiAlign.CENTER)
-                    .position((2f + 12f * progress).px, 0.px).background(UiColor.White).borderRadius(6f),
+                    .position((2f + 12f * progress).px, 0.px).background(Color.WHITE).borderRadius(6f),
             )
         }
 
@@ -437,10 +534,9 @@ fun Checkbox(
             val circle = variant == UiCheckboxVariant.RADIO
             Box(
                 id = id,
-                mode = UiBoxMode.STACK,
                 tags = tags + "checkbox",
                 modifier = base.size(16.px, 16.px).borderRadius(if (circle) 8f else 3f)
-                    .background(UiColor.Transparent.interpolate(WidgetAccentColor, progress))
+                    .background(Color.TRANSPARENT.interpolate(WidgetAccentColor, progress))
                     .border(1.px, WidgetCheckboxBorderColor, radius = if (circle) 8f else 3f)
                     .then(modifier ?: Modifier),
             ) {
@@ -448,7 +544,7 @@ fun Checkbox(
                     Box(
                         tags = listOf("checkbox-mark"),
                         modifier = Modifier.size(8.px, 8.px).align(UiAlign.CENTER, UiAlign.CENTER).opacity(progress)
-                            .background(UiColor.White).borderRadius(if (circle) 4f else 2f),
+                            .background(Color.WHITE).borderRadius(if (circle) 4f else 2f),
                     )
                 }
             }
@@ -469,20 +565,20 @@ private fun normalizeSlider(raw: Float, min: Float, max: Float, step: Float): Fl
 private const val PopupAppearMillis = 90L
 private const val PopupAppearRise = 4f
 
-private val SliderTrackColor = UiColor(0.24f, 0.27f, 0.32f, 1f)
+private val SliderTrackColor = Color(0.24f, 0.27f, 0.32f, 1f)
 private const val SliderThumbSize = 12f
 private const val SliderThumbRadius = SliderThumbSize / 2f
 private const val CheckboxToggleMillis = 140L
-private val CheckboxTrackColor = UiColor(0.24f, 0.27f, 0.32f, 1f)
+private val CheckboxTrackColor = Color(0.24f, 0.27f, 0.32f, 1f)
 
 private sealed interface HssShadowResolution {
     data object Inherit : HssShadowResolution
     data class Override(val shadow: Shadow?) : HssShadowResolution
 }
 
-private val WidgetAccentColor = UiColor(0.36f, 0.62f, 0.95f, 1f)
-private val WidgetThumbBorderColor = UiColor(0.06f, 0.07f, 0.08f, 0.45f)
-private val WidgetCheckboxBorderColor = UiColor(0.55f, 0.6f, 0.68f, 1f)
+private val WidgetAccentColor = Color(0.36f, 0.62f, 0.95f, 1f)
+private val WidgetThumbBorderColor = Color(0.06f, 0.07f, 0.08f, 0.45f)
+private val WidgetCheckboxBorderColor = Color(0.55f, 0.6f, 0.68f, 1f)
 
 /**
  * Value/onChange convenience wrapper over [EditableTextField]: owns a [TextFieldState], mirrors
@@ -510,8 +606,8 @@ fun TextField(
     fontSize: Float = DefaultUiFontSize,
     fontFamily: String? = null,
     textShadow: Shadow? = Shadow(offsetX = 1f, offsetY = 1f),
-    caretColor: UiColor? = null,
-    selectionColor: UiColor? = null,
+    caretColor: Color? = null,
+    selectionColor: Color? = null,
     state: TextFieldState? = null,
     id: String? = null,
     tags: Iterable<String> = emptyList(),
@@ -648,12 +744,13 @@ private fun ContentNode(
     attributes: Map<String, String>,
 ) {
     val modifiers = listOf(if (modifier == null) contentModifier else contentModifier then modifier)
+    val inputScope = LocalInputScope.current
     key(id) {
         ReusableComposeNode<BaseUiNode, HollowUiApplier>(
             factory = {
                 BaseUiNode(type, id?.removePrefix("#"), tags.map { it.removePrefix(".") }, modifiers, attributes)
             },
-            update = { updateCommon(modifiers, attributes, tags) },
+            update = { updateCommon(modifiers, attributes, tags, inputScope) },
         )
     }
 }
@@ -714,23 +811,26 @@ fun Popup(
     }
     val isModal = rememberUpdatedState(modal)
     val parentLayer = LocalPopupLayer.current
-    val entry = remember(id) {
-        PopupEntry(Any(), id).apply {
+    val scopeId = LocalInputScope.current
+    val entry = remember(id, scopeId) {
+        PopupEntry(Any(), if (id != null && scopeId != null) "$scopeId/$id" else id).apply {
             this.content = {
-                PopupNodeEmitter(
-                    anchorBounds = anchor.value,
-                    alignment = align.value,
-                    id = id,
-                    tags = popupTags.value,
-                    modifier = popupModifier.value,
-                    attributes = popupAttributes.value,
-                    stylesheets = stylesheets.value,
-                    modal = isModal.value,
-                    exiting = exiting,
-                    animated = this.animated,
-                    visible = this.visible,
-                ) {
-                    CompositionLocalProvider(LocalPopupLayer provides this.layer) { popupContent.value.invoke(scope) }
+                UiInputScope(scopeId) {
+                    PopupNodeEmitter(
+                        anchorBounds = anchor.value,
+                        alignment = align.value,
+                        id = id,
+                        tags = popupTags.value,
+                        modifier = popupModifier.value,
+                        attributes = popupAttributes.value,
+                        stylesheets = stylesheets.value,
+                        modal = isModal.value,
+                        exiting = exiting,
+                        animated = this.animated,
+                        visible = this.visible,
+                    ) {
+                        CompositionLocalProvider(LocalPopupLayer provides this.layer) { popupContent.value.invoke(scope) }
+                    }
                 }
             }
         }
@@ -787,6 +887,7 @@ private fun PopupNodeEmitter(
     val styledContent: HollowUiContent = {
         CompositionLocalProvider(LocalStylesheets provides stylesheets) { content() }
     }
+    val inputScope = LocalInputScope.current
     key(id) {
         ReusableComposeNode<PopupNode, HollowUiApplier>(
             factory = { PopupNode(anchorBounds, alignment, id, tags, modifiers, attributes) },
@@ -795,7 +896,7 @@ private fun PopupNodeEmitter(
                     apply(it)
                     invalidateLayout()
                 }
-                updateCommon(modifiers, attributes, tags)
+                updateCommon(modifiers, attributes, tags, inputScope)
             },
             content = styledContent,
         )
@@ -811,7 +912,7 @@ private fun PopupNodeEmitter(
 fun OverlayHost() {
     val manager = LocalOverlayManager.current ?: return
     if (manager.popups.isEmpty()) return
-    Box(mode = UiBoxMode.STACK, modifier = Modifier.size(100.percent, 100.percent).layer(OverlayLayer)) {
+    Box(modifier = Modifier.size(100.percent, 100.percent).layer(OverlayLayer)) {
         if (manager.hasModal) {
             Box(
                 tags = listOf("overlay-scrim"),
@@ -865,7 +966,9 @@ fun <T : BaseUiNode> Updater<T>.updateCommon(
     modifiers: List<Modifier>,
     attributes: Map<String, String>,
     tags: Iterable<String>? = null,
+    inputScope: String? = null,
 ) {
+    set(inputScope) { prefix -> scopedId = if (prefix != null && id != null) "$prefix/$id" else null }
     if (tags != null) {
         val normalizedTags = tags.map { it.removePrefix(".") }.toSet()
         update(normalizedTags) {

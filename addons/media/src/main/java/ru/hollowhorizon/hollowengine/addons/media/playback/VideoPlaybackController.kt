@@ -4,12 +4,8 @@ import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.update
 import ru.hollowhorizon.hollowengine.addons.media.decode.*
 import ru.hollowhorizon.hollowengine.api.VideoPlaybackOptions
-import java.util.concurrent.ArrayBlockingQueue
-import java.util.concurrent.atomic.AtomicBoolean
-import java.util.concurrent.atomic.AtomicLong
 
 class VideoPlaybackController(
     private val source: String,
@@ -17,79 +13,60 @@ class VideoPlaybackController(
     parentScope: CoroutineScope,
 ) : AutoCloseable {
     private val job = SupervisorJob(parentScope.coroutineContext[Job])
-    private val scope = CoroutineScope(parentScope.coroutineContext + job + Dispatchers.Default)
-    private val closed = AtomicBoolean(false)
-    private val revision = AtomicLong()
+    private val scope = CoroutineScope(parentScope.coroutineContext + job + Dispatchers.IO)
     private val stateFlow = MutableStateFlow(VideoPlaybackState(source = source))
-    private var currentFrame: YuvVideoFrame? = null
+    private var pendingStart = options.startSeconds
 
     @Volatile
-    private var videoQueue = newVideoQueue()
-
-    @Volatile
-    private var audioQueue = newAudioQueue()
-
-    private var decodeJob: Job? = null
+    private var tracks = Tracks(options)
 
     val states: StateFlow<VideoPlaybackState> = stateFlow.asStateFlow()
     val state: VideoPlaybackState get() = stateFlow.value
-    val pendingAudio: ArrayBlockingQueue<AudioChunk> get() = audioQueue
+    internal val pendingAudio: FrameChannel<AudioChunk> get() = tracks.audio
+
+    private val opening = scope.launch(start = CoroutineStart.LAZY) {
+        try {
+            val info = FFmpegMedia.readInfo(source)
+            synchronized(this@VideoPlaybackController) {
+                if (job.isActive) launchDecoders(info, pendingStart)
+            }
+        } catch (error: Throwable) {
+            failUnlessCancelled(error, tracks)
+        }
+    }
+
+    init {
+        job.invokeOnCompletion { synchronized(this) { tracks.close() } }
+    }
 
     fun start() {
-        scope.launch {
-            runCatching {
-                val info = withContext(Dispatchers.IO) { FFmpegMedia.readInfo(source) }
-                synchronized(this@VideoPlaybackController) {
-                    update { it.copy(info = info, status = VideoPlaybackStatus.BUFFERING) }
-                    launchDecoders(info, options.startSeconds)
-                }
-            }.onFailure { failUnlessCancelled(it) }
-        }
+        opening.start()
     }
 
-    /**
-     * Resumes decoding from the [seconds] mark. Outdated frames that are still being streamed
-     * are placed in the abandoned queue and discarded; consumers must reset their playback timers to [seconds].
-     */
+    /** Consumers reset their playback clocks and OpenAL buffers to the same position. */
     @Synchronized
     fun seekTo(seconds: Double) {
+        if (!job.isActive || state.status == VideoPlaybackStatus.FAILED) return
+        pendingStart = seconds.coerceAtLeast(0.0)
         val info = state.info ?: return
-        if (closed.get() || state.status == VideoPlaybackStatus.FAILED) return
-        revision.incrementAndGet()
-        decodeJob?.cancel()
-        val oldVideoQueue = videoQueue
-        val oldAudioQueue = audioQueue
-        videoQueue = newVideoQueue()
-        audioQueue = newAudioQueue()
-        drainQueue(oldVideoQueue)
-        drainQueue(oldAudioQueue)
-        currentFrame?.close()
-        currentFrame = null
-        update {
-            it.copy(
-                status = VideoPlaybackStatus.BUFFERING,
-                videoFinished = false,
-                audioFinished = !info.hasAudio,
-            )
-        }
-        launchDecoders(info, seconds.coerceAtLeast(0.0))
+        val previous = tracks
+        tracks = Tracks(options)
+        previous.close()
+        launchDecoders(info, pendingStart)
     }
 
+    /** The caller owns the returned frame until upload completes and must close it. */
     fun pollFrame(playbackSeconds: Double): YuvVideoFrame? {
-        val queue = videoQueue
-        val active = currentFrame
-        var next: YuvVideoFrame? = null
+        val current = tracks
+        val until = playbackSeconds + FrameLeadToleranceSeconds
+        val preview = state.status == VideoPlaybackStatus.BUFFERING
+        var next = current.video.poll(if (preview) Double.POSITIVE_INFINITY else until) ?: return null
         while (true) {
-            val candidate = queue.peek() ?: break
-            if (active != null && candidate.timestampSeconds > playbackSeconds + FrameLeadToleranceSeconds) break
-            next?.close()
-            next = queue.poll()
+            val newer = current.video.poll(until) ?: break
+            next.close()
+            next = newer
         }
-        if (next != null) {
-            currentFrame?.close()
-            currentFrame = next
-            if (state.status == VideoPlaybackStatus.BUFFERING) update { it.copy(status = VideoPlaybackStatus.PLAYING) }
-        }
+        if (preview) publish(current) { copy(status = VideoPlaybackStatus.PLAYING) }
         return next
     }
 
@@ -97,99 +74,66 @@ class VideoPlaybackController(
         val current = state
         if (current.status == VideoPlaybackStatus.FAILED) return true
         if (!current.videoFinished || !current.audioFinished) return false
-        if (videoQueue.isNotEmpty()) return false
-        return audioDrained || current.info?.hasAudio != true
+        val playing = tracks
+        return playing.video.isDrained() && playing.audio.isDrained() && (audioDrained || current.info?.hasAudio != true)
     }
 
-    @Synchronized
     private fun launchDecoders(info: VideoStreamInfo, startSeconds: Double) {
-        if (closed.get()) return
-        val generation = revision.get()
-        val targetVideoQueue = videoQueue
-        val targetAudioQueue = audioQueue
+        val target = tracks
+        val start = if (info.durationSeconds > 0) minOf(startSeconds, info.durationSeconds) else startSeconds
         val running = scope.launch(start = CoroutineStart.LAZY) {
-            coroutineScope {
-                launch {
-                    try {
-                        FFmpegVideoFrameDecoder(source, info, startSeconds).frames().collect { frame ->
-                            putFrame(targetVideoQueue, frame)
-                        }
-                        update { if (generation == revision.get()) it.copy(videoFinished = true) else it }
-                    } catch (error: Throwable) {
-                        failUnlessCancelled(error, generation)
-                    }
-                }
-                if (info.hasAudio) {
+            try {
+                coroutineScope {
                     launch {
-                        try {
-                            FFmpegAudioDecoder(source, info, startSeconds).chunks().collect { chunk ->
-                                putFrame(targetAudioQueue, chunk)
-                            }
-                            update { if (generation == revision.get()) it.copy(audioFinished = true) else it }
-                        } catch (error: Throwable) {
-                            failUnlessCancelled(error, generation)
-                        }
+                        FFmpegVideoFrameDecoder(source, info, start).decode(target.video::send)
+                        publish(target) { copy(videoFinished = true) }
                     }
-                } else {
-                    update { if (generation == revision.get()) it.copy(audioFinished = true) else it }
+                    if (info.hasAudio) launch {
+                        FFmpegAudioDecoder(source, info, start).decode(target.audio::send)
+                        publish(target) { copy(audioFinished = true) }
+                    }
                 }
+            } catch (error: Throwable) {
+                failUnlessCancelled(error, target)
             }
         }
-        running.invokeOnCompletion {
-            if (generation != revision.get() || closed.get() || state.error != null) {
-                drainQueue(targetVideoQueue)
-                drainQueue(targetAudioQueue)
-            }
-        }
-        decodeJob = running
+        target.producer = running
+        stateFlow.value = VideoPlaybackState(source, info, VideoPlaybackStatus.BUFFERING, audioFinished = !info.hasAudio)
         running.start()
     }
 
-    private suspend fun <T : AutoCloseable> putFrame(queue: ArrayBlockingQueue<T>, frame: T) {
-        var transferred = false
-        try {
-            runInterruptible(Dispatchers.IO) { queue.put(frame); transferred = true }
-        } catch (error: Throwable) {
-            // Emitters own failed sends; a completed send transfers ownership to the queue.
-            if (!transferred) throw error
+    /** Check track identity and update the clock state under the same lock as seek. */
+    @Synchronized
+    private fun publish(target: Tracks, update: VideoPlaybackState.() -> VideoPlaybackState) {
+        if (job.isActive && tracks === target && state.status != VideoPlaybackStatus.FAILED) {
+            stateFlow.value = state.update()
         }
     }
 
     @Synchronized
-    private fun failUnlessCancelled(error: Throwable, generation: Long? = null) {
-        if (error is CancellationException || closed.get() || generation != null && generation != revision.get()) return
-        update {
-            it.copy(
-                status = VideoPlaybackStatus.FAILED, error = error, videoFinished = true, audioFinished = true
-            )
-        }
-        decodeJob?.cancel()
-    }
-
-    private fun update(transform: (VideoPlaybackState) -> VideoPlaybackState) {
-        if (!closed.get()) stateFlow.update(transform)
+    private fun failUnlessCancelled(error: Throwable, target: Tracks) {
+        if (error is CancellationException || !job.isActive || target !== tracks) return
+        stateFlow.value = state.copy(status = VideoPlaybackStatus.FAILED, error = error, videoFinished = true, audioFinished = true)
+        target.close()
     }
 
     @Synchronized
     override fun close() {
-        if (!closed.compareAndSet(false, true)) return
-        revision.incrementAndGet()
         job.cancel()
-        currentFrame?.close()
-        currentFrame = null
-        drainQueue(videoQueue)
-        drainQueue(audioQueue)
+        tracks.close()
     }
 
-    private fun drainQueue(queue: ArrayBlockingQueue<out AutoCloseable>) {
-        while (true) {
-            queue.poll()?.close() ?: return
+    private class Tracks(options: VideoPlaybackOptions) : AutoCloseable {
+        val video = FrameChannel<YuvVideoFrame>(options.maxQueuedVideoFrames)
+        val audio = FrameChannel<AudioChunk>(options.maxQueuedAudioChunks)
+        var producer: Job? = null
+
+        override fun close() {
+            producer?.cancel()
+            video.close()
+            audio.close()
         }
     }
-
-    private fun newVideoQueue() = ArrayBlockingQueue<YuvVideoFrame>(options.maxQueuedVideoFrames.coerceAtLeast(1))
-
-    private fun newAudioQueue() = ArrayBlockingQueue<AudioChunk>(options.maxQueuedAudioChunks.coerceAtLeast(1))
 }
 
 data class VideoPlaybackState(

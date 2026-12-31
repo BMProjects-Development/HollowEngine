@@ -8,15 +8,17 @@ import ru.hollowhorizon.hollowengine.client.ui.*
 import ru.hollowhorizon.hollowengine.client.ui.ide.timeline.TimelineController
 import ru.hollowhorizon.hollowengine.client.ui.ide.timeline.TimelinePlayheadHold
 import ru.hollowhorizon.hollowengine.client.ui.ide.timeline.TimelineViewMode
+import ru.hollowhorizon.hollowengine.client.ui.ide.timeline.focusGraphSelection
 import ru.hollowhorizon.hollowengine.client.ui.layout.UiRect
 import ru.hollowhorizon.hollowengine.client.ui.scroll.UiScrollHandle
 import ru.hollowhorizon.hollowengine.client.ui.scroll.rememberScrollState
 import ru.hollowhorizon.hollowengine.client.ui.style.UiPaint
+import ru.hollowhorizon.hollowengine.common.utils.Color
 import kotlin.math.ceil
 import kotlin.math.floor
 import kotlin.math.round
 
-private const val TimelineScrollStep = 44f
+internal const val TimelineScrollStep = 44f
 private const val TimelineValueZoomStep = 0.12f
 private const val TimelineValuePanStep = 0.08f
 internal const val TimelineMinValueSpan = 0.001f
@@ -35,23 +37,32 @@ fun HollowTimelineEditor(
     onSave: () -> Unit = {},
     onLoad: () -> Unit = {},
     features: TimelineFeatures = TimelineFeatures(),
+    toolbarCenter: HollowUiContent? = null,
+    showTracks: Boolean = true,
+    emptyContent: HollowUiContent? = null,
 ) {
+    controller.laneEffects?.invoke()
     val bump = refresh
     val scroll = rememberScrollState()
     DisposableEffect(controller) {
-        onDispose { controller.viewStart = 0f }
+        onDispose {
+            controller.finishPlacement(false)
+            controller.viewStart = 0f
+        }
     }
     val zoomGlide = remember(controller) { TimelineZoomGlide() }
     val curveTransforms = remember(controller) { CurveTransformHost() }
+    val segmentTransforms = remember(controller) { SegmentTransformHost() }
+    var copyOrigin by remember(controller) { mutableStateOf(UiPointer.Unknown) }
     val playheadHold = remember(controller) { TimelinePlayheadHold() }
     val headerScroll = rememberScrollState()
     val isCurveView = controller.viewMode == TimelineViewMode.CURVES
-    val rows = timelineRows(controller, curveEditorOnly = isCurveView)
+    val trackScroll = if (isCurveView) headerScroll else scroll
+    val rows = timelineRows(controller, curveEditorOnly = isCurveView, readOnly = features.readOnly)
     val rowsHeight = rows.sumOf { it.height.toDouble() }.toFloat()
     val pxPerSec = controller.pixelsPerSecond
     var laneViewport by remember { mutableStateOf(UiRect.Zero) }
-    // A screen more than the view has reached, so the time goes on to the right however far it is scrolled or zoomed.
-    val contentWidth = controller.timelineContentWidth(reach = scroll.offsetX + laneViewport.width * 2f)
+    val contentWidth = controller.timelineContentWidth(viewportWidth = laneViewport.width)
 
     var isScrubbing by remember { mutableStateOf(false) }
     val scrollContentHeight = rowsHeight + if (laneViewport.height > 0f && rowsHeight > laneViewport.height) {
@@ -63,6 +74,7 @@ fun HollowTimelineEditor(
 
     // Keep the moving focus (playhead while playing, or a dragged keyframe) in view by panning.
     val focusContentX = when {
+        controller.placement != null -> controller.timeX(controller.placement!!.time, pxPerSec)
         controller.dragFocusKeyframe != null ->
             controller.timeX(controller.dragFocusKeyframe!!.time, pxPerSec)
 
@@ -76,9 +88,33 @@ fun HollowTimelineEditor(
             withFrameNanos { now ->
                 zoomGlide.advance(now, controller, scroll)
                 playheadHold.advance(controller, now)
-                followLeft(controller, scroll, laneViewport.width, curveTransforms)
+                syncViewStart(controller, scroll, curveTransforms, segmentTransforms)
             }
         }
+    }
+
+    val needsFocus = isCurveView && !controller.graphOverview &&
+        rows.any { it.visible && it.curve?.keyframes?.isNotEmpty() == true } &&
+        rows.none { it.visible && it.curve != null && controller.isFocused(it.curve) }
+    LaunchedEffect(controller, isCurveView, controller.sceneSelectionRevision, needsFocus, controller.trackSearchQuery) {
+        if (needsFocus) controller.focusGraphSelection()
+        val target = when {
+            controller.trackSearchQuery.isNotBlank() -> rows.firstOrNull { !it.pinned }
+            isCurveView && controller.focusedCurves.isNotEmpty() -> rows.firstOrNull { it.curve != null && controller.isFocused(it.curve) }
+            else -> rows.firstOrNull { it.selected } ?: rows.firstOrNull { it.related }
+        }
+        if (target != null) {
+            val top = target.y - TimelineRulerHeight
+            val height = laneViewport.height - TimelineScrollbarClearance
+            if (top < trackScroll.offsetY || top + target.height > trackScroll.offsetY + height) {
+                trackScroll.scrollTo(y = (top - TimelineGroupRowHeight).coerceAtLeast(0f))
+            }
+        }
+    }
+
+    LaunchedEffect(isCurveView) {
+        if (isCurveView) segmentTransforms.finish(confirm = false)
+        else curveTransforms.cancel()
     }
 
     LaunchedEffect(controller.frameTimeRequests) {
@@ -100,6 +136,25 @@ fun HollowTimelineEditor(
         bump()
     }
 
+    val recording = controller.pendingRecording
+    if (recording != null && laneViewport.height > 0f) {
+        val row = rows.firstOrNull { row ->
+            val property = row.property
+            property != null && property.id == recording.propertyId &&
+                property.curves.indexOf(row.curve) in recording.channels
+        }
+        SideEffect {
+            if (controller.consumeRecording(recording) && row != null) {
+                val top = row.y - TimelineRulerHeight
+                val height = laneViewport.height - TimelineScrollbarClearance
+                if (top < trackScroll.offsetY || top + row.height > trackScroll.offsetY + height) {
+                    trackScroll.scrollTo(y = (top - (height - row.height) / 2f).coerceAtLeast(0f))
+                }
+                if (!controller.isPlaying) autoPanToContentX(scroll, laneViewport, controller.timeX(recording.time))
+            }
+        }
+    }
+
     Column(
         id = "cutscene-timeline-root",
         tags = listOf("timeline-root"),
@@ -107,29 +162,59 @@ fun HollowTimelineEditor(
             .style(TimelineStylesheet)
             .focusScope()
             .onKeyInput { input ->
-                if (keyboardActive && !input.repeat && curveTransforms.key(controller, input.key, input.modifiers)) {
+                if (controller.placement != null) {
+                    if (!input.repeat) when (input.key) {
+                        GLFW.GLFW_KEY_ENTER, GLFW.GLFW_KEY_KP_ENTER -> controller.finishPlacement(true)
+                        GLFW.GLFW_KEY_ESCAPE -> controller.finishPlacement(false)
+                    }
+                    input.consume()
+                    bump()
+                    return@onKeyInput
+                }
+                if (!features.readOnly && keyboardActive && !input.repeat &&
+                    (curveTransforms.key(controller, input.key, input.modifiers) ||
+                        (!isCurveView && segmentTransforms.key(controller, input.key, input.modifiers, pxPerSec)))
+                ) {
                     input.consume()
                     bump()
                     return@onKeyInput
                 }
                 if (keyboardActive && !input.repeat && onKeyInput(input.key, input.modifiers)) {
+                    if (controller.placement?.followsPointer == true) {
+                        copyOrigin = if (isCurveView) UiPointer(curveTransforms.pointerX, curveTransforms.pointerY)
+                        else UiPointer(segmentTransforms.pointerX, segmentTransforms.pointerY)
+                    }
                     input.consume()
                     playheadHold.press(controller, input.key, input.modifiers)
                 }
             },
     ) {
-        TimelineToolbar(controller, onCapture, onSave, onLoad, bump, features)
+        TimelineToolbar(
+            controller,
+            onCapture,
+            onSave,
+            onLoad,
+            bump,
+            features,
+            toolbarCenter = toolbarCenter,
+            showControls = showTracks,
+        )
+
+        if (!showTracks) {
+            emptyContent?.invoke()
+            return@Column
+        }
 
         Row(modifier = Modifier.size(100.percent, 0.px).grow(1f)) {
             TimelineHeaders(
                 controller = controller,
                 rows = rows,
                 scroll = headerScroll,
-                verticalOffset = if (isCurveView) headerScroll.offsetY else scroll.offsetY,
-                ownsVerticalScroll = isCurveView,
+                viewportHeight = laneViewport.height,
                 contentHeight = scrollContentHeight,
-                trackScroll = if (isCurveView) headerScroll else scroll,
+                trackScroll = trackScroll,
                 refresh = bump,
+                readOnly = features.readOnly,
             )
             HeaderSplitter(controller, bump)
 
@@ -180,11 +265,18 @@ fun HollowTimelineEditor(
                             pxPerSec = pxPerSec,
                             contentWidth = contentWidth,
                             contentHeight = scrollContentHeight,
+                            viewportHeight = laneViewport.height,
                             rowsHeight = rowsHeight,
                             visibleTimes = visibleTimes,
                             scroll = scroll,
+                            segmentTransforms = segmentTransforms,
                             refresh = bump,
                         )
+                    }
+                    controller.placement?.let { copy ->
+                        KeyPlacementOverlay(controller, copy, rows, contentWidth,
+                            if (isCurveView) laneViewport.height else maxOf(scrollContentHeight, laneViewport.height),
+                            scroll.offsetX, scroll.offsetY, laneViewport, copyOrigin, bump)
                     }
                 }
             }
@@ -192,21 +284,19 @@ fun HollowTimelineEditor(
     }
 }
 
-private fun followLeft(controller: TimelineController, scroll: UiScrollHandle, width: Float, transforms: CurveTransformHost) {
-    if (width <= 0f || transforms.active != null) return
-    val start = when {
-        scroll.offsetX < width * 0.5f -> controller.viewStart - width / controller.pixelsPerSecond
-        scroll.offsetX > width * LeftRoomViews -> minOf(0f, timelineMinKeyTime(controller), controller.timeAtX(scroll.offsetX - width))
-        else -> return
-    }
-    if (start == controller.viewStart) return
-    val shift = (controller.viewStart - start) * controller.pixelsPerSecond
-    controller.viewStart = start
+private fun syncViewStart(
+    controller: TimelineController,
+    scroll: UiScrollHandle,
+    transforms: CurveTransformHost,
+    segmentTransforms: SegmentTransformHost,
+) {
+    if (transforms.active != null || segmentTransforms.isActive) return
+    val targetStart = minOf(0f, timelineMinKeyTime(controller))
+    if (targetStart == controller.viewStart) return
+    val shift = (controller.viewStart - targetStart) * controller.pixelsPerSecond
+    controller.viewStart = targetStart
     scroll.shiftContent(deltaX = shift)
 }
-
-/** How many views of room may pile up before the view, scrolled past, until they are given back. */
-private const val LeftRoomViews = 3f
 
 /** Drag to give the track list more or less room. */
 @Composable
@@ -271,17 +361,9 @@ private fun zoomValuesAt(controller: TimelineController, localY: Float, height: 
     axis.glideTo(cursorValue + (localY - height * 0.5f) / height * span, span)
 }
 
-/** The wheel over the track list: down the tracks, or with Shift along long names. */
-internal fun scrollTrackList(event: UiEvent, tracks: UiScrollHandle, names: UiScrollHandle) {
+internal fun scrollTrackList(event: UiEvent, tracks: UiScrollHandle) {
     event.consume()
-    val down = -event.rawScrollY
-    val sideways = -event.rawScrollX
-    if (currentUiKeyModifiers() and GLFW.GLFW_MOD_SHIFT != 0) {
-        names.animateScrollBy(deltaX = (down + sideways) * TimelineScrollStep)
-        return
-    }
-    if (sideways != 0f) names.animateScrollBy(deltaX = sideways * TimelineScrollStep)
-    if (down != 0f) tracks.animateScrollBy(deltaY = down * TimelineScrollStep)
+    if (event.rawScrollY != 0f) tracks.animateScrollBy(deltaY = -event.rawScrollY * TimelineScrollStep)
 }
 
 @Composable
@@ -300,7 +382,7 @@ private fun TimeRuler(
             .onPress { event ->
                 if (event.button != GLFW.GLFW_MOUSE_BUTTON_LEFT) return@onPress
                 onScrubbingChange(true)
-                controller.clearSelection()
+                controller.clearSelectedItems()
                 controller.applyCurrentTime(
                     controller.snapPlayhead(controller.timelineTimeAt(event.localX, pxPerSec), pxPerSec)
                 )
@@ -375,18 +457,17 @@ private fun rulerMajorStep(pxPerSec: Float): Float = when {
 @Composable
 private fun WorkAreaHandle(controller: TimelineController, pxPerSec: Float, refresh: () -> Unit) {
     val x = controller.timeX(controller.workAreaEnd, pxPerSec)
-    val color = if (controller.isWorkAreaSelected) UiColor.White else TimelineColors.Accent
+    val color = if (controller.isWorkAreaSelected) Color.WHITE else TimelineColors.Accent
     // work-area end captured at grab, so total-offset dragging stays in sync past the min bound.
     var dragStartEnd by remember { mutableStateOf(0f) }
     // A ']' bracket capping the usable area: spine on the work-area line, ticks pointing back into it.
     Box(
         id = "timeline-work-area-end",
-        mode = UiBoxMode.STACK,
         modifier = Modifier.position((x - 6f).px, 0.px)
             .size(8.px, TimelineRulerHeight.px)
             .cursor(UiCursorShape.RESIZE_HORIZONTAL)
             .onPress {
-                controller.selectedKeyframes.clear()
+                controller.clearSelection()
                 controller.isWorkAreaSelected = true
                 dragStartEnd = controller.workAreaEnd
                 refresh()
@@ -394,8 +475,7 @@ private fun WorkAreaHandle(controller: TimelineController, pxPerSec: Float, refr
             .onDrag { event ->
                 val raw = (dragStartEnd + timelineTimeDelta(event.dragTotalX, pxPerSec)).coerceAtLeast(0.1f)
                 val next = snapTimelineTime(raw).coerceAtLeast(0.1f)
-                controller.workAreaEnd = if (event.modifiers == 0) round(next * 100f) / 100f else next
-                if (controller.currentTime > controller.workAreaEnd) controller.applyCurrentTime(0f)
+                controller.resizeWorkArea(if (event.modifiers == 0) round(next * 100f) / 100f else next)
                 controller.isWorkAreaSelected = true
                 event.consume()
                 refresh()

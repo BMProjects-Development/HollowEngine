@@ -1,13 +1,16 @@
 package ru.hollowhorizon.hollowengine.client.vfx
 
 import ru.hollowhorizon.hollowengine.HollowEngine
+import ru.hollowhorizon.hollowengine.client.models.internal.animator.AnimatorEvaluationContext
+import ru.hollowhorizon.hollowengine.client.models.internal.animator.animationDeclarations
+import ru.hollowhorizon.hollowengine.client.models.internal.animator.animationLanguage
 import ru.hollowhorizon.hollowengine.common.utils.expressions.*
 import kotlin.random.Random
 
 /**
  * What an effect expression can see.
  */
-class VfxEvalContext {
+class VfxEvalContext : AnimatorEvaluationContext() {
     /** Random source of the emitter, so a seeded effect stays reproducible. */
     var rng: Random = Random.Default
 
@@ -37,21 +40,16 @@ class VfxEvalContext {
 
     var emitterAge: Float = 0f
     var emitterCount: Float = 0f
-    var effectTime: Float = 0f
-    var partialTick: Float = 0f
-    var gameTime: Float = 0f
+    var effectTime: Float
+        get() = channelTime
+        set(value) {
+            channelTime = value
+            channelElapsed = value
+            time = value * 20f
+        }
 
     /** Blocks from the camera to the node reading the value. */
     var cameraDistance: Float = 0f
-
-    /** The numeric leaves of the handle data store by path, refilled when the store changes. */
-    var data: Map<String, Float> = emptyMap()
-
-    /** Values an expression may write and read back later; they live as long as the effect. */
-    val variables = HashMap<String, Float>()
-
-    /** Scratch space, cleared between steps. */
-    val temporaries = HashMap<String, Float>()
 
     /** Takes every input of [other]; the variables stay this context's own. */
     fun copyInputs(other: VfxEvalContext) {
@@ -109,50 +107,13 @@ val VfxDeclarations: Declarations<VfxEvalContext> = Declarations {
         float("camera_distance") { it.cameraDistance }
     }
 
-    val math = mathNamespace()
-
-    val variables = dynamic(
-        name = "variables",
-        read = { owner, key -> (owner as VfxEvalContext).variables[key] ?: 0f },
-        write = { owner, key, value ->
-            (owner as VfxEvalContext).variables[key] = Coercions.toFloat(value)
-        },
-    )
-
-    val temporaries = dynamic(
-        name = "temporaries",
-        read = { owner, key -> (owner as VfxEvalContext).temporaries[key] ?: 0f },
-        write = { owner, key, value ->
-            (owner as VfxEvalContext).temporaries[key] = Coercions.toFloat(value)
-        },
-    )
-
-    val handleData = dynamic(
-        name = "data",
-        read = { owner, key -> (owner as VfxEvalContext).data[key] ?: 0f },
-        nested = true,
-    )
-
     property("particle", particle, alias = "p") { it }
     property("emitter", emitter, alias = "e") { it }
     property("node", node, alias = "n") { it }
-    property("math", math) { it }
-    property("variable", variables, alias = "v") { it }
-    property("temp", temporaries, alias = "t") { it }
-    property("data", handleData, alias = "d") { it }
-    receiver("math")
 }
 
-/**
- * The VFX dialect.
- *
- * An unknown name warns and reads as zero rather than failing the file: an effect that mentions a
- * data key the server has not written yet still has to play.
- */
-val VfxExpressionLanguage: Expression<VfxEvalContext> = Expression {
-    options { unresolvedReferences(References.warnWithDefault(0f)) }
-    declarations(VfxDeclarations)
-}
+/** Effects add particle, emitter and camera inputs to the normal animation language. */
+val VfxExpressionLanguage = animationLanguage(animationDeclarations<VfxEvalContext>() + VfxDeclarations)
 
 /**
  * Every expression of one `.vfx` file, compiled together.

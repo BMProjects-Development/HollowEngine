@@ -5,6 +5,13 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import kotlin.math.abs
 
+internal fun GraphEditorController.frameGraph(onResize: Boolean = false) {
+    val visible = model.scene
+    val area = GraphRect.around(visible.boxes.values + visible.frames.map { it.rect } + visible.cards.map { it.rect }) ?: return
+    val margin = GraphNodeMetrics.HEADER
+    view.frame(area.expanded(margin, margin), canvas.width, canvas.height, onResize)
+}
+
 /**
  * Pan and zoom of one graph: a point of the graph lands on the canvas at `point * zoom + pan`.
  *
@@ -32,10 +39,12 @@ class GraphViewState(
     private var anchorGraphX = 0f
     private var anchorGraphY = 0f
     private var anchored = false
+    private var autoFrame = true
     private var lastFrame = 0L
     internal var drag: GraphDrag? = null
 
     internal fun panBy(x: Float, y: Float) {
+        autoFrame = false
         panX += x
         panY += y
         if (anchored) {
@@ -59,6 +68,7 @@ class GraphViewState(
 
     /** Zooms by [step] times, keeping the graph point under ([aroundX], [aroundY]) of the canvas in place. */
     fun zoomBy(step: Float, aroundX: Float, aroundY: Float) {
+        autoFrame = false
         anchorCanvasX = aroundX
         anchorCanvasY = aroundY
         anchorGraphX = toGraphX(aroundX)
@@ -78,6 +88,7 @@ class GraphViewState(
 
     /** Puts the grabbed point under ([canvasX], [canvasY]) at whatever zoom the view is at right now. */
     fun dragTo(canvasX: Float, canvasY: Float) {
+        autoFrame = false
         anchorCanvasX = canvasX
         anchorCanvasY = canvasY
         reanchor()
@@ -95,9 +106,21 @@ class GraphViewState(
 
     /** Puts the graph point ([x], [y]) in the middle of a canvas [width] by [height]. */
     fun centerOn(x: Float, y: Float, width: Float, height: Float) {
+        autoFrame = false
         anchored = false
         panX = width / 2f - x * zoom
         panY = height / 2f - y * zoom
+    }
+
+    /** Follow viewport changes until the user moves the view or picks a zoom level. */
+    internal fun frame(area: GraphRect, width: Float, height: Float, onResize: Boolean = false) {
+        if (onResize && !autoFrame) return
+        if (width <= 0f || height <= 0f || area.width <= 0f || area.height <= 0f) return
+        targetZoom = minOf(1f, width / area.width, height / area.height).coerceIn(minZoom, maxZoom)
+        velocity = 0f
+        zoom = targetZoom
+        centerOn(area.centerX, area.centerY, width, height)
+        autoFrame = true
     }
 
     /** One step of the spring; returns whether anything is still moving. */

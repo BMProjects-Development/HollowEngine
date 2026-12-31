@@ -6,12 +6,14 @@ import net.minecraft.world.entity.animal.FlyingAnimal
 import net.minecraft.world.entity.player.Player
 import ru.hollowhorizon.hollowengine.client.models.bedrock.Query
 import ru.hollowhorizon.hollowengine.client.models.bedrock.MolangDefaults
-import ru.hollowhorizon.hollowengine.common.models.MontageMoment
+import ru.hollowhorizon.hollowengine.common.animation.AnimationMoment
+import ru.hollowhorizon.hollowengine.common.events.LogicalSide
+import ru.hollowhorizon.hollowengine.common.scene.pose.SceneAnimationSample
 import ru.hollowhorizon.hollowengine.common.utils.math.TrsTransformF
 import kotlin.math.abs
 
 /** Entity queries shared by animator conditions, imported Molang and particle effects. */
-class AnimatorEvaluationContext() : Query {
+open class AnimatorEvaluationContext() : Query {
     constructor(entity: Entity, partialTick: Float = 0f) : this() {
         fillAnimationVariables(this, entity, partialTick)
     }
@@ -28,6 +30,12 @@ class AnimatorEvaluationContext() : Query {
 
     var layerTime: Float = 0f
     var layerAge: Float = 0f
+    internal var driverTime: Float? = null
+    internal var channelTime = 0f
+    internal var channelElapsed = 0f
+    internal var channelDuration = 0f
+    internal var channelWeight = 1f
+    internal var driverInputs: Map<String, Float> = emptyMap()
     var layerWeight: Float = 0f
     var stateTime: Float = 0f
 
@@ -67,8 +75,31 @@ class AnimatorEvaluationContext() : Query {
 
     /** Numeric entity data by path, refilled once per frame and read through `d.`. */
     var data: Map<String, Float> = emptyMap()
-    val montages = ArrayList<MontageMoment>()
-    val isClientSide: Boolean get() = entity?.level()?.isClientSide ?: true
+    internal var motionFrame: SceneMotionFrame? = null
+    val animations = ArrayList<AnimationMoment>()
+    internal var sceneSample: SceneAnimationSample? = null
+        private set
+    internal var refreshSide: LogicalSide? = null
+    val isClientSide: Boolean get() = sceneSample?.client ?: entity?.level()?.isClientSide ?: (refreshSide != LogicalSide.SERVER)
+
+    internal fun sample(frame: SceneAnimationSample, values: Map<String, Float>) {
+        sceneSample = frame
+        driverTime = frame.elapsed
+        sampleAt(frame.seconds, frame.root.scene.context.side, values)
+    }
+
+    internal fun sampleAt(seconds: Float, side: LogicalSide, values: Map<String, Float>) {
+        refreshSide = side
+        data = values
+        layerTime = seconds
+        layerAge = seconds
+        stateTime = seconds
+        layerWeight = 1f
+        time = seconds * TICKS_PER_SECOND
+        gameTime = time
+        gameTicks = time.toLong()
+        partialTick = time - gameTicks
+    }
 
     /** Entity-free previews can supply query values through named variables. */
     internal fun override(name: String): Float = storedVariable(name)

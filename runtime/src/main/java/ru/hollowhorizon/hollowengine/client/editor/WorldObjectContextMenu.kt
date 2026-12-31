@@ -11,7 +11,6 @@ import ru.hollowhorizon.hollowengine.client.ui.HollowUiWorldOverlay
 import ru.hollowhorizon.hollowengine.client.ui.UiPopupAlignment
 import ru.hollowhorizon.hollowengine.client.ui.ide.HollowIdeOverlay
 import ru.hollowhorizon.hollowengine.client.ui.ide.WorldObjectParts
-import ru.hollowhorizon.hollowengine.client.ui.ide.WorldObjectScene
 import ru.hollowhorizon.hollowengine.client.ui.layout.UiRect
 import ru.hollowhorizon.hollowengine.client.ui.style.MinecraftHssResourceLoader
 import ru.hollowhorizon.hollowengine.client.ui.widgets.ContextMenu
@@ -93,7 +92,7 @@ object WorldObjectContextMenu {
         if (action != GLFW.GLFW_PRESS || !EditorMode.isAvailable()) return false
         if (Minecraft.getInstance().screen == null && !HollowIdeOverlay.isGameViewportActive) return false
         if (UndoKeys.handle(WorldHistory.history, key, modifiers)) return true
-        if (WorldObjectParts.handleKey(key, modifiers, WorldObjectScene::partsOf)) return true
+        if (WorldObjectParts.handleKey(key, modifiers)) return true
         return WorldObjectEditing.handleShortcut(key, modifiers)
     }
 

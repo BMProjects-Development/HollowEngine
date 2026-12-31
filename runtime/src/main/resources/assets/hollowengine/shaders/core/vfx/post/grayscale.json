@@ -1,4 +1,5 @@
 {
+    "fullScreenOverwrite": true,
     "vertex": "hollowengine:vfx/post/screen",
     "fragment": "hollowengine:vfx/post/grayscale",
     "attributes": [ "Position", "UV0" ],

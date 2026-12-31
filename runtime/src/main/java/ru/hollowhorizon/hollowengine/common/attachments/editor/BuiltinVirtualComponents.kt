@@ -3,19 +3,21 @@ package ru.hollowhorizon.hollowengine.common.attachments.editor
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import net.minecraft.world.entity.LivingEntity
-import org.joml.Quaternionf
 import org.joml.Vector3d
-import org.joml.Vector3f
 import ru.hollowhorizon.hollowengine.api.Init
-import ru.hollowhorizon.hollowengine.common.entities.objects.ObjectPose
+import ru.hollowhorizon.hollowengine.api.SchemaType
+import ru.hollowhorizon.hollowengine.common.entities.objects.SceneBranchTransfer
 import ru.hollowhorizon.hollowengine.common.entities.objects.WorldObjectEntity
+import ru.hollowhorizon.hollowengine.common.entities.objects.WorldObjectTransform
 import ru.hollowhorizon.hollowengine.common.network.sendTrackingEntityAndSelf
 import ru.hollowhorizon.hollowengine.common.utils.literal
 import ru.hollowhorizon.hollowengine.common.utils.math.*
 import ru.hollowhorizon.hollowengine.common.utils.mutableAttributes
 import ru.hollowhorizon.hollowengine.common.utils.rl
+import kotlin.math.abs
 
 @Serializable
+@SchemaType
 @SerialName("hollowengine:editor/entity")
 @EditorIcon("hollowengine:textures/gui/icons/general.svg")
 data class EntityInfo(
@@ -28,6 +30,7 @@ data class EntityInfo(
 )
 
 @Serializable
+@SchemaType
 @SerialName("hollowengine:editor/placement")
 @EditorIcon("hollowengine:textures/gui/icons/world.svg")
 data class EntityPlacement(
@@ -38,8 +41,9 @@ data class EntityPlacement(
     @EditorRange(-90.0, 90.0, slider = true) val pitch: Float = 0f,
 )
 
-/** Where a world object is, relative to its parent or to the world. Rotation is in degrees. */
+/** World pose of the root pivot, with rotation in degrees. */
 @Serializable
+@SchemaType
 @SerialName("hollowengine:editor/object")
 @EditorIcon("hollowengine:textures/gui/icons/box.svg")
 data class ObjectPlacement(
@@ -47,9 +51,30 @@ data class ObjectPlacement(
     val position: Vec3d = Vec3d.ZERO,
     val rotation: Vec3f = Vec3f.ZERO,
     val scale: Vec3f = Vec3f.ONES,
-)
+) {
+    internal fun resolve(current: WorldObjectTransform): WorldObjectTransform {
+        val world = current.worldRotation
+        val turn = if (rotation == world.eulerDegreesXyz()) world else eulerRotationXyz(rotation)
+        fun sanitize(value: Float) = if (abs(value) < SceneBranchTransfer.MIN_SCALE) SceneBranchTransfer.MIN_SCALE else value
+        return current.withWorldPose(
+            Vector3d(position.x, position.y, position.z), turn,
+            Vec3f(sanitize(scale.x), sanitize(scale.y), sanitize(scale.z)),
+        )
+    }
+
+    companion object {
+        internal fun from(transform: WorldObjectTransform): ObjectPlacement {
+            val origin = transform.worldPosition
+            return ObjectPlacement(
+                Vec3d(origin.x, origin.y, origin.z), transform.worldRotation.eulerDegreesXyz(),
+                Vec3f(transform.localTransform.scale),
+            )
+        }
+    }
+}
 
 @Serializable
+@SchemaType
 @SerialName("hollowengine:editor/attributes")
 @EditorIcon("hollowengine:textures/gui/icons/pulse.svg")
 data class EntityAttributes(
@@ -111,8 +136,11 @@ object BuiltinVirtualComponents {
             type = ObjectPlacement::class,
             serializer = ObjectPlacement.serializer(),
             supports = { it is WorldObjectEntity },
-            read = { entity -> (entity as? WorldObjectEntity)?.localPose?.let(::objectPlacement) },
-            write = { entity, placement -> (entity as? WorldObjectEntity)?.setLocalPose(objectPose(placement)) },
+            read = { entity -> ObjectPlacement.from(WorldObjectTransform.capture(entity as WorldObjectEntity)) },
+            write = { entity, placement ->
+                val target = entity as WorldObjectEntity
+                placement.resolve(WorldObjectTransform.capture(target)).applyTo(target)
+            },
         )
 
         VirtualComponentRegistry.register(
@@ -122,24 +150,6 @@ object BuiltinVirtualComponents {
             supports = { it is LivingEntity },
             read = { entity -> (entity as? LivingEntity)?.let(::readAttributes) },
             write = { entity, values -> (entity as? LivingEntity)?.let { writeAttributes(it, values) } },
-        )
-    }
-
-    private fun objectPlacement(pose: ObjectPose): ObjectPlacement {
-        val rotation = pose.rotation.let { QuatF(it.x, it.y, it.z, it.w) }.toEulers()
-        return ObjectPlacement(
-            position = pose.position.let { Vec3d(it.x, it.y, it.z) },
-            rotation = Vec3f(rotation),
-            scale = pose.scale.let { Vec3f(it.x, it.y, it.z) },
-        )
-    }
-
-    private fun objectPose(placement: ObjectPlacement): ObjectPose {
-        val rotation = MutableQuatF().setIdentity().rotateByEulers(placement.rotation)
-        return ObjectPose(
-            position = placement.position.let { Vector3d(it.x, it.y, it.z) },
-            rotation = Quaternionf(rotation.x, rotation.y, rotation.z, rotation.w),
-            scale = placement.scale.let { Vector3f(it.x, it.y, it.z) },
         )
     }
 

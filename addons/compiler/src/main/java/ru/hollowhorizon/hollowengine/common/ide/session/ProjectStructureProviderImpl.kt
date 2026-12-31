@@ -19,9 +19,10 @@ import org.jetbrains.kotlin.platform.jvm.JvmPlatforms
 import org.jetbrains.kotlin.psi.KtFile
 import ru.hollowhorizon.hollowengine.common.ide.session.modules.KaJarLibraryModuleImpl
 import ru.hollowhorizon.hollowengine.common.ide.session.modules.KaJdkLibraryModuleImpl
+import ru.hollowhorizon.hollowengine.common.ide.session.modules.KaKotlinSourceModule
 import ru.hollowhorizon.hollowengine.common.ide.session.modules.KaRekotLibraryModule
 
-class ProjectStructureProviderImpl : KotlinStaticProjectStructureProvider(), KotlinProjectStructureProvider {
+class ProjectStructureProviderImpl(private val builtins: Builtins) : KotlinStaticProjectStructureProvider(), KotlinProjectStructureProvider {
     private val libraryModules = mutableListOf<KaRekotLibraryModule>()
     private val sourceModules = linkedMapOf<KtFile, KaModule>()
 
@@ -87,7 +88,27 @@ class ProjectStructureProviderImpl : KotlinStaticProjectStructureProvider(), Kot
     }
 
     internal fun setLibraryContext(file: PsiFile) {
-        setModule(file, getNotUnderContentRootModule(file.project))
+        if (file is KtFile) setSourceModule(listOf(file))
+        else setModule(file, getNotUnderContentRootModule(file.project))
+    }
+
+    /** Attached source PSI needs a module just for resolution. Keep existing editor modules intact. */
+    internal fun <T> withSourceContext(file: PsiFile, action: () -> T): T {
+        if ((file.virtualFile ?: file.viewProvider.virtualFile).kaModule != null) return action()
+        setLibraryContext(file)
+        return try {
+            action()
+        } finally {
+            removeModule(file)
+        }
+    }
+
+    internal fun setSourceModule(files: List<KtFile>) {
+        if (files.isEmpty()) return
+        val module = KaKotlinSourceModule(
+            files.first().project, files, libraryModules + builtins.kaModule, libraryModules.filterNot { it.isSdk }
+        )
+        files.forEach { setModule(it, module) }
     }
 
     fun removeModule(file: PsiFile) {

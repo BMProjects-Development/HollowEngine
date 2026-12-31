@@ -1,4 +1,10 @@
 {
+  "hollowengine.commands.cutscene.entry": "[%s] [%s]: %s viewers",
+  "hollowengine.commands.cutscene.empty": "No active cutscenes in this dimension.",
+  "hollowengine.commands.cutscene.failed": "Could not start cutscene. %s",
+  "hollowengine.commands.cutscene.refused": "No matching show or action unavailable. Shared shows with multiple viewers cannot be skipped.",
+  "hollowengine.commands.cutscene.changed": "Updated %s show(s).",
+  "hollowengine.commands.cutscene.mismatch": "Could not load cutscene %s. See the log for details.",
   "hollowengine.commands.dialogue_no_such_option": "There is no option %s in the dialogue you are in.",
   "hollowengine.commands.dialogue_not_in_dialogue": "You are not taking part in a dialogue right now.",
   "hollowengine.commands.story.checkpoint": "%s. %s (%s)",
@@ -17,6 +23,7 @@
   "hollowengine.gui.history.story.link": "Link change",
   "hollowengine.gui.history.story.move": "Move card",
   "hollowengine.gui.history.story.remove": "Remove card",
-  "hollowengine.gui.history.timeline.move_cutscene": "Move cutscene",
-  "hollowengine.gui.history.timeline.reanchor_cutscene": "Re-anchor cutscene"
+  "hollowengine.commands.story.rewind_requires_force": "Known effects cannot be restored. Rewind was not started. To accept the risk, repeat with rewind-force instead of rewind.",
+  "hollowengine.commands.story.rewind_forced_warning": "Proceeding with rewind despite effects which cannot be restored.",
+  "hollowengine.commands.story.rewind_more_warnings": "%s more warnings not shown."
 }

@@ -1,7 +1,11 @@
 package ru.hollowhorizon.hollowengine.client.ui.ide.files.vfx
 
+import ru.hollowhorizon.hollowengine.common.scene.*
+import ru.hollowhorizon.hollowengine.common.models.*
 import androidx.compose.runtime.*
 import kotlinx.coroutines.isActive
+import ru.hollowhorizon.hollowengine.client.scene.ClientSceneContext
+import ru.hollowhorizon.hollowengine.client.shadergraph.ShaderMaterials
 import ru.hollowhorizon.hollowengine.client.ui.Box
 import ru.hollowhorizon.hollowengine.client.ui.Modifier
 import ru.hollowhorizon.hollowengine.client.ui.drawBehind
@@ -11,15 +15,31 @@ import ru.hollowhorizon.hollowengine.common.vfx.*
  * The material being edited on its own, turning slowly in an empty view.
  */
 @Composable
-internal fun VfxMaterialPreview(state: VfxInspectorState, surface: VfxSurfaceSpec) {
+internal fun VfxMaterialPreview(state: VfxInspectorState, surface: ComponentConfig) {
     val preview = state.materialPreview
-    val effect = remember(surface) { VfxEffect(nodes = listOf(previewNode(surface))) }
-    val current by rememberUpdatedState(effect)
+    val previewScene = remember { Scene(ClientSceneContext(runsScripts = false)) }
+    val previewRoot = remember(previewScene) {
+        previewScene.create("material_preview").apply {
+            create("surface").attach(Mesh(BuiltInMeshIds.PLANE), VfxBranch.meshId)
+        }
+    }
+    DisposableEffect(previewScene) {
+        onDispose { previewScene.close() }
+    }
 
-    LaunchedEffect(preview) {
+    val material = surface[VfxRibbonSpec::material]
+    val shape = if (ShaderMaterials.read(material.graph)?.hasVolume == true) BuiltInMeshIds.SPHERE else BuiltInMeshIds.PLANE
+    LaunchedEffect(material, shape) {
+        val target = previewRoot.children.single()
+        val mesh = checkNotNull(target.componentOfType<Mesh>())
+        if (mesh.meshId != shape) mesh.source = MeshSource.Procedural(shape.toString())
+        mesh.material = MaterialRef.Inline(material)
+    }
+
+    LaunchedEffect(preview, previewRoot) {
+        preview.sync(previewRoot, PreviewAsset)
         while (isActive) {
             withFrameNanos { frameNanos ->
-                preview.sync(current, PreviewAsset)
                 val dt = preview.deltaSinceLastFrame(frameNanos)
                 if (dt > 0f) {
                     preview.advanceBy(dt)
@@ -32,23 +52,10 @@ internal fun VfxMaterialPreview(state: VfxInspectorState, surface: VfxSurfaceSpe
     Box(
         id = "vfx-material-preview",
         tags = listOf("vfx-material-preview"),
-        modifier = Modifier.drawBehind(key = preview) {
+        modifier = Modifier.drawBehind(key = listOf(preview.revision, preview.viewport.viewRevision, material, shape)) {
             preview.draw(this)
         },
     )
-}
-
-/** The node the preview draws: [surface] alone, where the camera looks, with nothing under it. */
-private fun previewNode(surface: VfxSurfaceSpec): VfxNodeSpec = when (surface) {
-    is VfxMeshSpec -> surface.withCommon(transform = VfxTransform.IDENTITY, children = emptyList(), enabled = true)
-    is VfxPlaneSpec -> surface.copy(
-        transform = VfxTransform.IDENTITY,
-        children = emptyList(),
-        enabled = true,
-        facing = VfxFacing.CAMERA,
-    )
-
-    else -> VfxPlaneSpec(material = surface.material, tint = surface.tint)
 }
 
 /** A preview camera that frames a one block surface at the origin. */

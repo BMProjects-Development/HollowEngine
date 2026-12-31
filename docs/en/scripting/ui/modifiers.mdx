@@ -14,7 +14,7 @@ Box(
         .size(320.px, 180.px)
         .padding(12.px)
         .gap(8.px)
-        .background(UiColor(0.08f, 0.1f, 0.15f, 0.95f))
+        .background(Color(0.08f, 0.1f, 0.15f, 0.95f))
         .borderRadius(8f),
 ) { Text("Panel") }
 ```
@@ -37,18 +37,18 @@ Lengths use helpers such as `12.px` and `50.percent`. Keep dynamic values in Kot
 
 ## Decorations
 
-Backgrounds accept a solid `UiColor`, a resource image, a linear gradient, or a radial gradient. Borders and shadows are independent, so a card can use all three:
+Backgrounds accept a solid `Color`, a resource image, a linear gradient, or a radial gradient. Borders and shadows are independent, so a card can use all three:
 
 ```kotlin
 Box(
     modifier = Modifier
         .background(225f, listOf(
-            UiGradientStop(0f, UiColor(0.08f, 0.12f, 0.24f)),
-            UiGradientStop(1f, UiColor(0.18f, 0.32f, 0.48f)),
+            UiGradientStop(0f, Color(0.08f, 0.12f, 0.24f)),
+            UiGradientStop(1f, Color(0.18f, 0.32f, 0.48f)),
         ))
-        .border(1.px, UiColor(0.55f, 0.72f, 1f, 0.7f), radius = 8f)
+        .border(1.px, Color(0.55f, 0.72f, 1f, 0.7f), radius = 8f)
         .borderRadius(8f)
-        .shadow(UiShadow(offset = UiVec3(0f, 3f), blur = 8f, color = UiColor(0f, 0f, 0f, 0.45f)))
+        .shadow(UiShadow(offset = UiVec3(0f, 3f), blur = 8f, color = Color(0f, 0f, 0f, 0.45f)))
         .padding(12.px),
 ) { Text("Quest reward") }
 ```

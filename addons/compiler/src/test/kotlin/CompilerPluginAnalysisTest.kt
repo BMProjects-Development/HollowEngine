@@ -144,6 +144,167 @@ class CompilerPluginAnalysisTest {
     }
 
     @Test
+    fun `script analysis and execution share generated component schema`() {
+        withEnvironment { environment ->
+            val code = """
+                import kotlinx.serialization.SerialName
+                import kotlinx.serialization.Serializable
+                import ru.hollowhorizon.hollowengine.api.Persistent
+                import ru.hollowhorizon.hollowengine.api.Registerable
+                import ru.hollowhorizon.hollowengine.api.SchemaType
+                import ru.hollowhorizon.hollowengine.api.Syncable
+                import ru.hollowhorizon.hollowengine.api.schema.*
+                import ru.hollowhorizon.hollowengine.common.scene.Component
+                import ru.hollowhorizon.hollowengine.common.scene.cloneConfig
+
+                @Serializable @SchemaType
+                data class State(var secret: Int)
+
+                @Serializable
+                data class External(val items: MutableList<Int>) : SchemaCopyable {
+                    override fun copyForSchema() = External(items.toMutableList())
+                }
+
+                @Serializable
+                @Registerable
+                @SerialName("test:script_component")
+                data class Behavior(@Syncable @SerialName("weight") var factor: Float, val state: State)
+
+                @Registerable
+                @SerialName("test:script_live_component")
+                class LiveBehavior(var state: State = State(1)) : Component() {
+                    var extra = listOf(External(mutableListOf(1)))
+                }
+
+                @Registerable @Persistent @Syncable
+                @SerialName("test:script_marker")
+                class Marker : Component()
+
+                val marker = Marker().schema()
+                check(marker.persistent && marker.syncable && marker.fields.isEmpty())
+                val live = LiveBehavior(State(5))
+                check(!live.schema().persistent && !live.schema().syncable)
+                val config = live.cloneConfig()
+                check(config.state.secret == 5)
+                config.extra.single().items += 2
+                check(live.extra.single().items == listOf(1))
+                config.state.secret = 6
+                check(live.state.secret == 5)
+
+                val behavior = Behavior(0.1f, State(4))
+                val factor = behavior[Behavior::factor]
+                check(factor.descriptor.key == "weight")
+                factor.setLocal(0.9f)
+                check(factor.value == 0.9f)
+                check(behavior[Behavior::state].value === behavior.state)
+                check(behavior.state.schema().fields.single().key == "secret")
+                check(behavior.factor == 0.9f)
+                check(behavior.copy().factor == 0.9f)
+                check(behavior.schema().syncedFields.map { it.key } == listOf("weight"))
+                check(Behavior.serializer().descriptor.elementsCount == 2)
+                val generated: Any = behavior
+                val invalid = runCatching { (generated as GeneratedAccess).heRead(-1) }
+                check(invalid.exceptionOrNull() is IndexOutOfBoundsException)
+
+                @SchemaType data class Inventory(val entries: List<State>)
+                val inventory = Inventory(listOf(behavior.state))
+                val first = inventory.copyForSchema() as Inventory
+                val draft = first.copyForSchema() as Inventory
+                behavior.state.secret = 7
+                draft.entries.single().secret = 8
+                check(first.entries.single().secret == 4)
+            """.trimIndent()
+            val path = "schema.analysis.kts"
+            assertNoErrors(environment.analyzer.diagnostic(path, code))
+            environment.compiler.compile(path, code).getOrThrow().execute<Any>().getOrThrow()
+        }
+    }
+
+    @Test
+    fun `script schema rejects mutable values without an ownership contract`() {
+        withEnvironment { environment ->
+            val code = """
+                import ru.hollowhorizon.hollowengine.api.SchemaType
+
+                @kotlinx.serialization.Serializable data class MutablePayload(var count: Int)
+                @SchemaType data class Leaf(val raw: StringBuilder)
+                @SchemaType data class Exposed(@JvmField val unsafeField: Int)
+                @SchemaType data class Root(
+                    var payload: MutablePayload,
+                    var concrete: ArrayList<Int>,
+                    val elements: MutableList<Any>,
+                    val nested: Leaf
+                )
+            """.trimIndent()
+            val path = "invalid-schema.analysis.kts"
+            val diagnostics = environment.analyzer.diagnostic(path, code)
+            val message = diagnostics.toString()
+            for (name in listOf("payload", "concrete", "elements", "nested")) {
+                assertTrue("Cannot manage component property '$name'" in message, message)
+            }
+            assertTrue("Component property 'unsafeField' cannot expose its backing field" in message, message)
+            assertTrue(environment.compiler.compile(path, code).isFailure)
+        }
+    }
+
+    @Test
+    fun `serialization does not provide a copy contract for component fields`() {
+        withEnvironment { environment ->
+            val code = """
+                import kotlinx.serialization.*
+                import ru.hollowhorizon.hollowengine.api.*
+                import ru.hollowhorizon.hollowengine.common.scene.Component
+
+                object Declarations {
+                    @Serializable data class Payload(val items: List<Int>)
+                    @Polymorphic interface Entry
+                    abstract class Parent : Component() {
+                        val inherited = Payload(emptyList())
+                        @Local val ignored = Payload(emptyList())
+                    }
+                    @Registerable class Example : Parent() {
+                        lateinit var delayed: Payload
+                        val plain = Payload(emptyList())
+                        @Contextual var encoded = Payload(emptyList())
+                        val nested: Map<String, List<Payload?>> = emptyMap()
+                        var unknown: Entry? = null
+                        @Local val scratch = Payload(emptyList())
+                    }
+                }
+            """.trimIndent()
+            val path = "unsupported-copy.analysis.kts"
+            val errors = environment.analyzer.diagnostic(path, code).toString()
+            for (field in listOf("plain", "encoded", "nested", "unknown", "inherited", "delayed")) {
+                assertTrue("property '$field': no copy strategy" in errors, errors)
+            }
+            assertTrue("property 'scratch'" !in errors && "property 'ignored'" !in errors, errors)
+            val failure = environment.compiler.compile(path, code).exceptionOrNull()
+            assertTrue("property 'plain': no copy strategy" in failure?.message.orEmpty(), failure.toString())
+        }
+    }
+
+    @Test
+    fun `live components report missing defaults and conflicting field policies`() {
+        withEnvironment { environment ->
+            val code = """
+                import ru.hollowhorizon.hollowengine.api.*
+                import ru.hollowhorizon.hollowengine.common.scene.Component
+
+                @Registerable class Bad(val count: Int) : Component() {
+                    @Local @Persistent var cache = 0
+                    var unsupported = StringBuilder()
+                }
+            """.trimIndent()
+            val path = "invalid-component.analysis.kts"
+            val diagnostics = environment.analyzer.diagnostic(path, code).toString()
+            for (message in listOf("without mandatory arguments", "@Local conflicts", "property 'unsupported'")) {
+                assertTrue(message in diagnostics, diagnostics)
+            }
+            assertTrue(environment.compiler.compile(path, code).isFailure)
+        }
+    }
+
+    @Test
     fun `analysis exposes serialization generated declarations`() {
         withEnvironment { environment ->
             val code = """

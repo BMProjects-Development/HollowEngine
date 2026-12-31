@@ -1,0 +1,20 @@
+{
+  "volumes": "Volumetric effects",
+  "volumes.hint": "Controls the detail of local fog, light shafts and auras. Higher quality uses more video memory.",
+  "volumes.off": "Off",
+  "volumes.fast": "Fast",
+  "volumes.normal": "Normal",
+  "volumes.detailed": "Detailed",
+  "shadows": "Shadows",
+  "shadows.hint": "Controls the quality of shadows cast by HollowEngine lights. This setting primarily affects video memory usage.",
+  "shadows.off": "Off",
+  "shadows.fast": "Fast",
+  "shadows.normal": "Normal",
+  "shadows.detailed": "Detailed",
+  "reflections": "Screen-space reflections",
+  "reflections.hint": "Controls reflections on HollowEngine models when shader packs are disabled. Only the parts of the scene visible on screen appear in reflections.",
+  "reflections.off": "Off",
+  "reflections.low": "Low",
+  "reflections.medium": "Medium",
+  "reflections.high": "High"
+}

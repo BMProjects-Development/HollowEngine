@@ -41,7 +41,6 @@ internal fun HollowIdeReadOnlyImageViewer(document: HollowIdeImageDocument) {
                 },
         ) {
             Box(
-                mode = UiBoxMode.STACK,
                 tags = listOf("image-editor-canvas-content"),
                 modifier = Modifier.size((document.width * zoom).px, (document.height * zoom).px)
                     .checkerboard((ViewerCheckerPixels * zoom).coerceAtLeast(MinViewerCheckerCell)),

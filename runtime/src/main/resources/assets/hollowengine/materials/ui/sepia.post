@@ -1,0 +1,31 @@
+{
+    "target": "POST",
+    "filterLabel": "hollowengine.gui.shadergraph.filter.sepia",
+    "nodes": [
+        {"id": "source", "type": "hollowengine:input/source", "x": -780, "y": -260},
+        {"id": "dot0", "type": "hollowengine:vector/dot", "x": -520, "y": -260, "values": {"B": [0.393, 0.769, 0.189]}},
+        {"id": "dot1", "type": "hollowengine:vector/dot", "x": -520, "y": 0, "values": {"B": [0.349, 0.686, 0.168]}},
+        {"id": "dot2", "type": "hollowengine:vector/dot", "x": -520, "y": 260, "values": {"B": [0.272, 0.534, 0.131]}},
+        {"id": "sepia", "type": "hollowengine:vector/combine", "x": -260, "y": 0},
+        {"id": "amount", "type": "hollowengine:input/property", "x": 0, "y": 390, "options": {"property": "Amount"}},
+        {"id": "limit", "type": "hollowengine:math/saturate", "x": 260, "y": 390},
+        {"id": "blend", "type": "hollowengine:math/lerp", "x": 520, "y": 0},
+        {"id": "output", "type": "hollowengine:output/post", "x": 780, "y": 0}
+    ],
+    "links": [
+        {"from": "source", "output": "RGB", "to": "dot0", "input": "A"},
+        {"from": "source", "output": "RGB", "to": "dot1", "input": "A"},
+        {"from": "source", "output": "RGB", "to": "dot2", "input": "A"},
+        {"from": "dot0", "output": "Out", "to": "sepia", "input": "R"},
+        {"from": "dot1", "output": "Out", "to": "sepia", "input": "G"},
+        {"from": "dot2", "output": "Out", "to": "sepia", "input": "B"},
+        {"from": "amount", "output": "Out", "to": "limit", "input": "In"},
+        {"from": "source", "output": "RGB", "to": "blend", "input": "A"},
+        {"from": "sepia", "output": "RGB", "to": "blend", "input": "B"},
+        {"from": "limit", "output": "Out", "to": "blend", "input": "T"},
+        {"from": "blend", "output": "Out", "to": "output", "input": "Color"}
+    ],
+    "properties": [
+        {"name": "Amount", "default": [1]}
+    ]
+}

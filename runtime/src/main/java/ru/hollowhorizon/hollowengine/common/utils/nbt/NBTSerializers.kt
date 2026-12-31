@@ -9,9 +9,13 @@ import kotlinx.serialization.encoding.CompositeDecoder
 import kotlinx.serialization.encoding.Decoder
 import kotlinx.serialization.encoding.Encoder
 import kotlinx.serialization.encoding.encodeStructure
+import kotlinx.serialization.json.JsonDecoder
+import kotlinx.serialization.json.JsonEncoder
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import net.minecraft.client.Minecraft
-import net.minecraft.core.registries.BuiltInRegistries
 import net.minecraft.core.BlockPos
+import net.minecraft.core.registries.BuiltInRegistries
 import net.minecraft.nbt.*
 import net.minecraft.network.chat.Component
 import net.minecraft.resources.ResourceLocation
@@ -23,6 +27,7 @@ import net.minecraft.world.phys.Vec3
 import org.joml.Matrix4f
 import org.joml.Vector3d
 import org.joml.Vector3f
+import ru.hollowhorizon.hollowengine.common.utils.codecs.KJsonOps
 import ru.hollowhorizon.hollowengine.common.utils.literal
 import ru.hollowhorizon.hollowengine.common.utils.math.QuatF
 import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
@@ -228,24 +233,55 @@ object ForCompoundNBT : KSerializer<CompoundTag> {
     }
 
     override fun serialize(encoder: Encoder, value: CompoundTag) {
-        if (encoder is ICanEncodeCompoundNBT) {
-            encoder.encodeCompoundNBT(value)
-        } else {
-            MapSerializer(String.serializer(), ForTag).serialize(
+        when (encoder) {
+            is ICanEncodeCompoundNBT -> encoder.encodeCompoundNBT(value)
+            is JsonEncoder -> encoder.encodeJsonElement(NbtOps.INSTANCE.convertTo(KJsonOps, value))
+            else -> MapSerializer(String.serializer(), ForTag).serialize(
                 encoder, value.allKeys.associateWith { value.get(it)!! })
         }
-
     }
 
-    override fun deserialize(decoder: Decoder): CompoundTag {
-        if (decoder is ICanDecodeCompoundNBT) {
-            return decoder.decodeCompoundNBT()
-        }
-        return CompoundTag().apply {
+    override fun deserialize(decoder: Decoder): CompoundTag = when (decoder) {
+        is ICanDecodeCompoundNBT -> decoder.decodeCompoundNBT()
+        is JsonDecoder -> (KJsonOps.convertTo(NbtOps.INSTANCE, decoder.decodeJsonElement()) as? CompoundTag)
+            ?: CompoundTag()
+
+        else -> CompoundTag().apply {
             for ((key, value) in MapSerializer(String.serializer(), ForTag).deserialize(decoder)) {
                 put(key, value)
             }
         }
+    }
+
+    /** Encodes a polymorphic unknown payload for both NBT and JSON formats while preserving [typeId]. */
+    fun serializePolymorphicPayload(encoder: Encoder, typeId: String, payload: CompoundTag) {
+        if (encoder is JsonEncoder) {
+            val discriminator = encoder.json.configuration.classDiscriminator
+            val body = (NbtOps.INSTANCE.convertTo(KJsonOps, payload) as? JsonObject) ?: JsonObject(emptyMap())
+            val withType = if (discriminator in body) {
+                body
+            } else {
+                JsonObject(LinkedHashMap(body).apply { put(discriminator, JsonPrimitive(typeId)) })
+            }
+            encoder.encodeJsonElement(withType)
+            return
+        }
+        serialize(encoder, payload)
+    }
+
+    /** Decodes a polymorphic unknown payload for both NBT and JSON formats without leaking the JSON discriminator key. */
+    fun deserializePolymorphicPayload(decoder: Decoder): CompoundTag {
+        if (decoder is JsonDecoder) {
+            val discriminator = decoder.json.configuration.classDiscriminator
+            val element = decoder.decodeJsonElement()
+            val stripped = if (element is JsonObject && discriminator in element) {
+                JsonObject(LinkedHashMap(element).apply { remove(discriminator) })
+            } else {
+                element
+            }
+            return (KJsonOps.convertTo(NbtOps.INSTANCE, stripped) as? CompoundTag) ?: CompoundTag()
+        }
+        return deserialize(decoder)
     }
 }
 

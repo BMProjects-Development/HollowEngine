@@ -1,0 +1,7 @@
+{
+  "ui_panel.source": "Источник UI",
+  "ui_panel.maxDistance": "Дальность",
+  "ui_panel.fadeStart": "Затухание",
+  "ui_panel.requireInView": "В поле зрения",
+  "ui_panel.requireLineOfSight": "Прямая видимость"
+}

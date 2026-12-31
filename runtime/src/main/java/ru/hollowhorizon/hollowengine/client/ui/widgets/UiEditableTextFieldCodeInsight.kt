@@ -3,11 +3,13 @@ package ru.hollowhorizon.hollowengine.client.ui.widgets
 import androidx.compose.runtime.*
 import kotlinx.coroutines.delay
 import ru.hollowhorizon.hollowengine.client.ui.*
-import ru.hollowhorizon.hollowengine.client.ui.ide.toUiColor
 import ru.hollowhorizon.hollowengine.client.ui.layout.UiRect
 import ru.hollowhorizon.hollowengine.client.ui.scroll.UiScrollHandle
 import ru.hollowhorizon.hollowengine.client.ui.style.parseColor
+import ru.hollowhorizon.hollowengine.client.ui.text.UiTextLayouter
+import ru.hollowhorizon.hollowengine.common.scripting.ide.DefinitionLocation
 import ru.hollowhorizon.hollowengine.common.scripting.ide.TokenType
+import ru.hollowhorizon.hollowengine.common.utils.openUrl
 
 internal data class EditableFieldHoverTarget(val offset: Int)
 
@@ -63,6 +65,7 @@ internal fun EditableFieldCodeInsight(
     layout: EditableFieldLayout,
     scrollState: UiScrollHandle,
     contentOffsetX: Float,
+    onDocumentationLink: ((DefinitionLocation) -> Unit)? = null,
 ) {
     LaunchedEffect(text, caret, focused, completionVisible, signatureProvider, revision) {
         if (focused && signatureProvider != null) {
@@ -87,24 +90,35 @@ internal fun EditableFieldCodeInsight(
         EditableFieldSignatureHelpPopup(help, layout, scrollState, contentOffsetX, !completionVisible && focused)
     }
 
-    var hoverReady by remember { mutableStateOf(false) }
-    var hoverInfo by remember { mutableStateOf<UiTextHoverInfo?>(null) }
-    LaunchedEffect(text, hoverTarget?.offset, hoverProvider, completionVisible) {
-        hoverReady = false
-        hoverInfo = null
-        if (completionVisible || hoverTarget == null || hoverProvider == null) return@LaunchedEffect
-        delay(EditorHoverDelayMillis)
-        hoverReady = true
+    var requestOffset by remember(text, hoverProvider, completionVisible) { mutableStateOf<Int?>(null) }
+    var hoverInfo by remember(text, hoverProvider, completionVisible) { mutableStateOf<UiTextHoverInfo?>(null) }
+    var popupBounds by remember(text, hoverProvider, completionVisible) { mutableStateOf(UiRect.Zero) }
+    val popupHovered = hoverInfo != null && popupBounds.width > 0f && LocalPointer.current.let {
+        popupBounds.contains(it.x, it.y)
     }
-    LaunchedEffect(text, hoverTarget?.offset, hoverReady, hoverProvider, revision, completionVisible) {
-        hoverInfo = if (!completionVisible && hoverReady && hoverTarget != null && hoverProvider != null) {
-            hoverProvider.hover(UiCompletionContext(text, hoverTarget.offset))
-        } else {
-            null
+    LaunchedEffect(text, hoverTarget?.offset, hoverProvider, completionVisible, popupHovered) {
+        if (completionVisible || hoverProvider == null) return@LaunchedEffect
+        val offset = hoverTarget?.offset
+        val current = hoverInfo
+        if (current != null) {
+            if (popupHovered || (offset != null && offset in current.start until current.end)) return@LaunchedEffect
+            delay(EditorHoverExitDelayMillis)
+            hoverInfo = null
+            popupBounds = UiRect.Zero
+        }
+        requestOffset = null
+        if (offset == null) return@LaunchedEffect
+        delay(EditorHoverDelayMillis)
+        requestOffset = offset
+    }
+    LaunchedEffect(text, requestOffset, hoverProvider, revision, completionVisible) {
+        val offset = requestOffset
+        if (!completionVisible && offset != null && hoverProvider != null) {
+            hoverInfo = hoverProvider.hover(UiCompletionContext(text, offset))
         }
     }
     hoverInfo?.let { info ->
-        EditableFieldHoverPopup(info, layout, scrollState, contentOffsetX, !completionVisible)
+        EditableFieldHoverPopup(info, layout, scrollState, contentOffsetX, !completionVisible, onDocumentationLink) { popupBounds = it }
     }
 }
 
@@ -160,11 +174,19 @@ private fun EditableFieldHoverPopup(
     scrollState: UiScrollHandle,
     contentOffsetX: Float,
     visible: Boolean,
+    onDocumentationLink: ((DefinitionLocation) -> Unit)?,
+    onBoundsChanged: (UiRect) -> Unit,
 ) {
     val start = layout.caretAt(info.start)
     val end = layout.caretAt(info.end)
     val at = scrollState.toScreen(contentOffsetX + start.x - scrollState.offsetX, start.y - scrollState.offsetY)
     val scale = scrollState.screenScale
+    val width = minOf(
+        (scrollState.viewport.width - CodeInsightViewportMargin * 2f).coerceAtLeast(1f),
+        layout.fontSize * HoverMaxWidthEm,
+    )
+    val multiline = info.parameters.isNotEmpty() &&
+        UiTextLayouter.measureTextWidth(info.signature, layout.fontSize, layout.fontFamily) > width - layout.fontSize * 3f
     Popup(
         anchorBounds = UiRect(
             at.x,
@@ -176,22 +198,39 @@ private fun EditableFieldHoverPopup(
         id = "editable-text-field-hover-info",
         visible = visible,
         tags = listOf("ide-code-insight-popup", "ide-hover-info"),
-        modifier = codeInsightPopupModifier(layout, scrollState.viewport),
+        modifier = codeInsightPopupModifier(
+            layout, scrollState.viewport, maxWidth = width,
+            maxHeight = (LocalUiViewport.current.height * 0.7f).takeIf { it > 0f }?.px ?: UiLength.Auto,
+        ).onPlaced(onBoundsChanged),
         dismissOnOutside = false,
     ) {
-        Column(modifier = Modifier.size(UiLength.Fit, UiLength.Fit).gap(5.px)) {
+        Column(tags = listOf("ide-hover-content"), modifier = Modifier.size(UiLength.Fit, UiLength.Fit)) {
             CodeInsightText(
                 text = info.signature,
                 highlights = info.highlights,
                 tags = listOf("ide-hover-signature"),
+                multilineParameters = if (multiline) info.parameters else emptyList(),
             )
-            info.documentation?.takeIf(String::isNotBlank)?.let { documentation ->
-                Text(
-                    documentation,
-                    tags = listOf("ide-hover-documentation"),
-                    modifier = Modifier.foreground(CodeInsightDocumentation).textWrap(true),
-                )
+            if (!info.documentation.isNullOrBlank() || info.origin != null) {
+                Box(tags = listOf("ide-hover-divider"), modifier = Modifier.size(100.percent, 1.px))
             }
+            info.documentation?.takeIf(String::isNotBlank)?.let { documentation ->
+                // Hovering over source code must not contact a third-party image host.
+                CompositionLocalProvider(LocalMarkdownImageLoader provides remember { MarkdownImages(allowRemote = false) }) {
+                    Markdown(
+                        documentation,
+                        tags = listOf("ide-hover-documentation"),
+                        modifier = Modifier.textWrap(true),
+                        onLink = { url ->
+                            val destination = info.documentationLinks[url]
+                            if (destination != null) onDocumentationLink?.invoke(destination)
+                            else if (isSafeMarkdownLink(url)) openUrl(url)
+                        },
+                        isLinkAllowed = { url -> isSafeMarkdownLink(url) || (onDocumentationLink != null && url in info.documentationLinks) },
+                    )
+                }
+            }
+            info.origin?.let { HoverSourceFooter(it, info.signature, onDocumentationLink) }
         }
     }
 }
@@ -203,14 +242,29 @@ private fun CodeInsightText(
     visibleRange: IntRange = text.indices,
     activeRange: IntRange? = null,
     tags: List<String> = emptyList(),
+    multilineParameters: List<IntRange> = emptyList(),
 ) {
-    val segments = codeInsightSegments(text, highlights, visibleRange, activeRange)
-    val firstActive = segments.indexOfFirst(CodeInsightSegment::active)
-    val lastActive = segments.indexOfLast(CodeInsightSegment::active)
     Text(tags = tags, modifier = Modifier.textWrap(true)) {
+        if (multilineParameters.isNotEmpty()) {
+            CodeInsightSpans(text, codeInsightSegments(text, highlights, 0 until multilineParameters.first().first))
+            multilineParameters.forEachIndexed { index, range ->
+                if (index != 0) {
+                    val previousEnd = multilineParameters[index - 1].last + 1
+                    Span(text.substring(previousEnd, range.first).trimEnd())
+                }
+                Span("\n    ")
+                CodeInsightSpans(text, codeInsightSegments(text, highlights, range))
+            }
+            Span("\n")
+            CodeInsightSpans(text, codeInsightSegments(text, highlights, multilineParameters.last().last + 1 until text.length))
+            return@Text
+        }
+        val segments = codeInsightSegments(text, highlights, visibleRange, activeRange)
+        val firstActive = segments.indexOfFirst(CodeInsightSegment::active)
         if (firstActive < 0) {
             CodeInsightSpans(text, segments)
         } else {
+            val lastActive = segments.indexOfLast(CodeInsightSegment::active)
             CodeInsightSpans(text, segments.subList(0, firstActive))
             Text(tags = listOf("ide-active-parameter")) {
                 CodeInsightSpans(text, segments.subList(firstActive, lastActive + 1))
@@ -225,7 +279,7 @@ private fun CodeInsightSpans(text: String, segments: List<CodeInsightSegment>) {
     segments.forEach { segment ->
         Span(
             text.substring(segment.start, segment.end),
-            modifier = Modifier.foreground(segment.tokenType.toUiColor()),
+            modifier = Modifier.foreground(segment.tokenType.toColor()),
         )
     }
 }
@@ -276,10 +330,14 @@ internal data class CodeInsightSegment(
 )
 
 @Composable
-private fun codeInsightPopupModifier(layout: EditableFieldLayout, viewport: UiRect): Modifier {
-    val maxWidth = (viewport.width - CodeInsightViewportMargin * 2f).coerceAtLeast(1f)
+private fun codeInsightPopupModifier(
+    layout: EditableFieldLayout,
+    viewport: UiRect,
+    maxHeight: UiLength = UiLength.Auto,
+    maxWidth: Float = (viewport.width - CodeInsightViewportMargin * 2f).coerceAtLeast(1f),
+): Modifier {
     return Modifier.size(UiLength.Fit, UiLength.Fit)
-        .maxSize(width = maxWidth.px)
+        .maxSize(width = maxWidth.px, height = maxHeight)
         .clip()
         .scrollable(vertical = true, horizontal = false, hasHorizontalScrollbar = false)
         .fontSize(layout.fontSize)
@@ -287,7 +345,9 @@ private fun codeInsightPopupModifier(layout: EditableFieldLayout, viewport: UiRe
 }
 
 private const val EditorHoverDelayMillis = 1_000L
+private const val EditorHoverExitDelayMillis = 250L
 private const val CodeInsightPopupGap = 5f
 private const val CodeInsightViewportMargin = 8f
 private const val CodeInsightMaxVisibleSignatures = 6
+private const val HoverMaxWidthEm = 48f
 private val CodeInsightDocumentation = parseColor("#A9B7C6")

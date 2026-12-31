@@ -9,6 +9,7 @@ import net.minecraft.commands.CommandSourceStack
 import net.minecraft.commands.Commands
 import net.minecraft.commands.SharedSuggestionProvider
 import net.minecraft.commands.arguments.EntityArgument
+import net.minecraft.network.chat.Component
 import net.minecraft.server.level.ServerPlayer
 import ru.hollowhorizon.hollowengine.common.scripting.source.ScriptRegistry
 import ru.hollowhorizon.hollowengine.common.utils.mcTranslate
@@ -50,6 +51,12 @@ internal object StoryCommands {
             SharedSuggestionProvider.suggest(names.distinct().map(::quoted), suggestions)
         }
         fun key() = Commands.argument("key", StringArgumentType.string()).suggests(keys)
+        fun rewindCommand(name: String, force: Boolean) = Commands.literal(name).then(
+            key().executes { run(it) { rewind(it, owner(it), null, force) } }.then(
+                Commands.argument("checkpoint", StringArgumentType.string()).suggests(checkpoints)
+                    .executes { run(it) { rewind(it, owner(it), StringArgumentType.getString(it, "checkpoint"), force) } },
+            ),
+        )
         return builder
             .then(Commands.literal("list").executes { run(it) { list(it, owner(it)) } })
             .then(
@@ -65,14 +72,8 @@ internal object StoryCommands {
                 ),
             )
             .then(Commands.literal("stop").then(key().executes { run(it) { stop(it, owner(it)) } }))
-            .then(
-                Commands.literal("rewind").then(
-                    key().executes { run(it) { rewind(it, owner(it), null) } }.then(
-                        Commands.argument("checkpoint", StringArgumentType.string()).suggests(checkpoints)
-                            .executes { run(it) { rewind(it, owner(it), StringArgumentType.getString(it, "checkpoint")) } },
-                    ),
-                ),
-            )
+            .then(rewindCommand("rewind", force = false))
+            .then(rewindCommand("rewind-force", force = true))
             .then(Commands.literal("checkpoints").then(key().executes { run(it) { checkpoints(it, owner(it)) } }))
     }
 
@@ -117,9 +118,21 @@ internal object StoryCommands {
         return 1
     }
 
-    private fun rewind(context: Context, runs: StoryRuns, checkpoint: String?): Int {
+    private fun rewind(context: Context, runs: StoryRuns, checkpoint: String?, force: Boolean): Int {
         val key = key(context)
         val story = runs[key] ?: return missing(context, key)
+        val warnings = story.rewindWarnings(checkpoint)
+        if (warnings.isNotEmpty()) {
+            if (!force) {
+                context.source.sendFailure("hollowengine.commands.story.rewind_requires_force".mcTranslate)
+                for (warning in warnings.take(80)) context.source.sendFailure(Component.literal("! " + warning.take(180)))
+                if (warnings.size > 80) context.source.sendFailure("hollowengine.commands.story.rewind_more_warnings".mcTranslate(warnings.size - 80))
+                return 0
+            }
+            context.source.sendSuccess({ "hollowengine.commands.story.rewind_forced_warning".mcTranslate }, false)
+            for (warning in warnings.take(80)) context.source.sendSuccess({ Component.literal("! " + warning.take(180)) }, false)
+            if (warnings.size > 80) context.source.sendSuccess({ "hollowengine.commands.story.rewind_more_warnings".mcTranslate(warnings.size - 80) }, false)
+        }
         story.rewind(checkpoint)
         val message = if (checkpoint == null) "hollowengine.commands.story.rewound_latest".mcTranslate(key)
         else "hollowengine.commands.story.rewound".mcTranslate(key, checkpoint)

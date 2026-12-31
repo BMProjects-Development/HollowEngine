@@ -12,7 +12,7 @@ enum class TokenType {
     DSL_MARKER,
     DEFAULT;
 
-    fun toKool() = when (this) {
+    fun toColor() = when (this) {
         COMMENT -> HighlightTheme.COMMENT
         TODO_COMMENT -> HighlightTheme.TODO_COMMENT
         DSL_MARKER -> HighlightTheme.DSL_MARKER

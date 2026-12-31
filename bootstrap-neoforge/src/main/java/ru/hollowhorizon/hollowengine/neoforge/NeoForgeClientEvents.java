@@ -35,6 +35,7 @@ public class NeoForgeClientEvents {
         modBus.addListener(NeoForgeClientEvents::registerRenderers);
         modBus.addListener(NeoForgeClientEvents::registerKeyMappings);
         modBus.addListener(NeoForgeClientEvents::registerReloadListeners);
+        modBus.addListener(NeoForgeClientEvents::registerItemColors);
 
     }
 
@@ -58,6 +59,10 @@ public class NeoForgeClientEvents {
 
     private static void registerKeyMappings(RegisterKeyMappingsEvent event) {
         events.onRegisterKeybindings(event::register);
+    }
+
+    private static void registerItemColors(RegisterColorHandlersEvent.Item event) {
+        events.onRegisterItemColors(event::register);
     }
 
     private static void onRenderTooltips(ItemTooltipEvent event) {
@@ -85,7 +90,7 @@ public class NeoForgeClientEvents {
     }
 
     private static void onCameraSetup(ViewportEvent.ComputeCameraAngles event) {
-        var setup = bridge.onCameraSetup(event.getRenderer(), event.getCamera(), event.getYaw(), event.getPitch(), event.getRoll(), (float) event.getPartialTick());
+        var setup = bridge.onCameraSetup(event.getRenderer(), event.getCamera(), event.getYaw(), event.getPitch(), event.getRoll(), (float) event.getPartialTick(), false);
         event.setYaw(setup.yaw());
         event.setPitch(setup.pitch());
         event.setRoll(setup.roll());

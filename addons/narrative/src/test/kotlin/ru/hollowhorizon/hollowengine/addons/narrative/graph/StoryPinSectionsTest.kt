@@ -4,8 +4,7 @@ import ru.hollowhorizon.hollowengine.addons.narrative.components.ComponentComman
 import ru.hollowhorizon.hollowengine.addons.narrative.scene.NarrativeActions
 import ru.hollowhorizon.hollowengine.addons.narrative.story.TypeOperators
 import ru.hollowhorizon.hollowengine.addons.narrative.story.ValueOperators
-import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDescriptor
-import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDescriptorRegistry
+import ru.hollowhorizon.hollowengine.common.scene.ComponentRegistry
 import ru.hollowhorizon.hollowengine.common.npcs.navigation.JumpSettings
 import ru.hollowhorizon.hollowengine.common.npcs.navigation.NavigationComponent
 import ru.hollowhorizon.hollowengine.common.utils.rl
@@ -26,16 +25,14 @@ class StoryPinSectionsTest {
     @BeforeTest
     fun register() {
         NarrativeActions.register()
-        if (ComponentDescriptorRegistry.descriptorOrNull(id) == null) {
-            ComponentDescriptorRegistry.register(
-                ComponentDescriptor(id, NavigationComponent::class, NavigationComponent.serializer())
-            )
+        if (ComponentRegistry.ofOrNull(id) == null) {
+            ComponentRegistry.register(id, NavigationComponent::class)
         }
     }
 
     @AfterTest
     fun cleanup() {
-        ComponentDescriptorRegistry.unregisterDescriptor(id)
+        ComponentRegistry.unregister(id)
     }
 
     private fun read(value: StoryNode.Pure, pin: String, vararg extra: StoryNode, links: List<StoryLink> = emptyList()) =

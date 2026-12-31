@@ -1,5 +1,6 @@
 package ru.hollowhorizon.hollowengine.common.vfx.modules
 
+import ru.hollowhorizon.hollowengine.api.SchemaType
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
@@ -10,8 +11,8 @@ import ru.hollowhorizon.hollowengine.common.vfx.*
  */
 @Serializable
 @SerialName("hollowengine:vfx/force")
+@SchemaType
 data class VfxForceSpec(
-    override val id: String = newVfxNodeId("force"),
     override val enabled: Boolean = true,
     val kind: VfxForceKind = VfxForceKind.DIRECTIONAL,
     /** Blocks per second squared, or the fraction of speed lost per second for [VfxForceKind.DRAG]. */
@@ -26,15 +27,6 @@ data class VfxForceSpec(
     override fun withEnabled(enabled: Boolean) = copy(enabled = enabled)
 
     override fun expressions(): List<String> = strength.sources() + radius.sources()
-
-    override fun animatables() = listOf(
-        VfxModuleAnimatable("strength", "hollowengine.gui.vfx.strength", VfxAnimatableKind.FLOAT) {
-            floatArrayOf((it as VfxForceSpec).strength.constantOr(0f))
-        },
-        VfxModuleAnimatable("radius", "hollowengine.gui.vfx.radius", VfxAnimatableKind.FLOAT) {
-            floatArrayOf((it as VfxForceSpec).radius.constantOr(0f))
-        },
-    )
 }
 
 /** What a force does to the particles of its emitter. */

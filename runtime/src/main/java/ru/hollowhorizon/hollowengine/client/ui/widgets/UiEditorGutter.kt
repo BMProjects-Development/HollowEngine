@@ -4,6 +4,7 @@ import androidx.compose.runtime.*
 import ru.hollowhorizon.hollowengine.client.ui.*
 import ru.hollowhorizon.hollowengine.client.utils.lang
 import ru.hollowhorizon.hollowengine.common.scripting.ide.CodeFold
+import ru.hollowhorizon.hollowengine.common.utils.Color
 
 internal fun List<EditableFieldLine>.lineIndex(offset: Int): Int {
     var low = 0
@@ -22,7 +23,7 @@ data class UiGutterMarker(
     val tooltip: String,
     val tags: List<String> = emptyList(),
     val onClick: (() -> Unit)? = null,
-    val tint: UiColor? = null,
+    val tint: Color? = null,
 )
 
 /** Keep marker capacity stable while asynchronous analysis is pending. */
@@ -51,12 +52,12 @@ internal fun EditableFieldGutter(
     visible: IntRange,
     width: Float,
     height: Float,
-    color: UiColor,
+    color: Color,
     state: TextFieldState,
     folds: List<CodeFold>,
     markers: List<UiGutterMarker>,
     fieldId: String,
-    separatorColor: UiColor,
+    separatorColor: Color,
 ) {
     val byLine = remember(layout.lines, markers) { markers.groupBy { layout.lines.lineIndex(it.offset) } }
     val foldLines = remember(layout.lines, folds) { folds.groupBy { layout.lines.lineIndex(it.start) } }
@@ -64,7 +65,6 @@ internal fun EditableFieldGutter(
     val markerX = editableFieldGutterWidth(state.text, layout.fontSize)
     Box(
         id = "$fieldId-gutter",
-        mode = UiBoxMode.STACK,
         tags = listOf("editable-text-field-gutter", "code-editor-gutter"),
         modifier = Modifier.position(0.px, 0.px, 5f).size(width.px, height.px).layer(5)
             .pinnedToViewport(horizontal = true, vertical = false).input(hoverable = true),
@@ -119,11 +119,10 @@ internal fun EditableFieldGutter(
 @Composable
 private fun GutterButton(
     id: String, icon: String, tooltip: String, x: Float, y: Float,
-    width: Float, height: Float, tags: List<String>, tint: UiColor? = null, action: (() -> Unit)?,
+    width: Float, height: Float, tags: List<String>, tint: Color? = null, action: (() -> Unit)?,
 ) {
     Box(
         id = id,
-        mode = UiBoxMode.STACK,
         tags = listOf("gutter-marker") + tags + listOfNotNull("gutter-action".takeIf { action != null }),
         modifier = Modifier.position(x.px, y.px).size(width.px, height.px)
             .input(hoverable = true, clickable = action != null).tooltipOnHover(tooltip)

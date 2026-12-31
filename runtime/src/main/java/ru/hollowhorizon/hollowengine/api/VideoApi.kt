@@ -1,6 +1,7 @@
 package ru.hollowhorizon.hollowengine.api
 
 import net.minecraft.resources.ResourceLocation
+import net.minecraft.world.phys.Vec3
 import ru.hollowhorizon.hollowengine.common.addons.HollowAddonManager
 import ru.hollowhorizon.hollowengine.common.files.DirectoryManager.fromReadablePath
 import ru.hollowhorizon.hollowengine.common.sounds.MediaSource
@@ -59,6 +60,9 @@ interface VideoPlayer : AutoCloseable {
 
     val volume: Float
 
+    /** Playback rate. The audio track follows at the same pitch ratio. */
+    var speed: Float
+
     fun play()
 
     fun pause()
@@ -67,12 +71,12 @@ interface VideoPlayer : AutoCloseable {
 
     fun setVolume(volume: Float)
 
-    /**
-     * A single listener invoked on the render thread after each playback tick, the cheap way for UI
-     * to mirror [positionSeconds]/[texture] into observable state. Pass null to remove it.
-     */
-    fun setFrameListener(listener: (() -> Unit)?)
+    /** Invoked on the render thread after playback ticks. Close the subscription to stop observing. */
+    fun addFrameListener(listener: () -> Unit): AutoCloseable
 }
+
+/** A direction relative to the listener and a distance gain already mixed across active cameras. */
+data class VideoAudioPlacement(val direction: Vec3, val gain: Float)
 
 data class VideoPlaybackOptions(
     val closeOnEnd: Boolean = true,
@@ -81,4 +85,7 @@ data class VideoPlaybackOptions(
     val autoPlay: Boolean = true,
     val maxQueuedVideoFrames: Int = 8,
     val maxQueuedAudioChunks: Int = 24,
+    val speed: Float = 1f,
+    val pauseWithGame: Boolean = false,
+    val spatialAudio: (() -> VideoAudioPlacement)? = null,
 )

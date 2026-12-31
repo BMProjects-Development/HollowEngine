@@ -34,6 +34,7 @@ class ManagedSound internal constructor(
     settings: SoundPlayback,
     private var emitter: SoundEmitter,
     internal val start: Double = 0.0,
+    internal val region: AudioRegion? = null,
     pauseWithGame: Boolean = true,
 ) : AbstractTickableSoundInstance(
     SoundEvent.createVariableRangeEvent(input.eventLocation()),
@@ -69,6 +70,7 @@ class ManagedSound internal constructor(
     private var falloffGain = 1f
     private var dopplerShift = 1f
     private var spread = 0f
+    internal var previewListeners: List<ListeningPoint>? = null
     private var spatialized = true
 
     /** When the fade before stopping began, in nanoseconds, and how long it lasts. */
@@ -85,7 +87,7 @@ class ManagedSound internal constructor(
         private set
 
     private val efx = SoundEfxChain()
-    private var appliedFilters: List<SoundFilterSpec>? = null
+    private var appliedFilters: List<SoundFilter>? = null
     private var channel: ChannelAccess.ChannelHandle? = null
     private var executor: Executor? = null
 
@@ -110,7 +112,7 @@ class ManagedSound internal constructor(
         eventPitch = selected?.pitch?.sample(random) ?: 1f
         eventRange = selected?.attenuationDistance?.toFloat() ?: DEFAULT_RANGE
         resolved = true
-        SoundStreams.register(streamId, source, settings, start) { error ->
+        SoundStreams.register(streamId, source, settings, start, region) { error ->
             Minecraft.getInstance().execute { failure = error; close() }
         }
         sound = object : Sound(
@@ -211,16 +213,28 @@ class ManagedSound internal constructor(
     /** Puts the sound where the listener hears it from, at the volume and pitch it hears it with. */
     private fun place(state: SoundEmitterState.Available) {
         if (settings.mode == SoundMode.GLOBAL) return placeAtListener()
-        val listener = SoundListener.position
-        val nearest = Vector3f()
         val shape = state.shape
-        val depth = if (shape != null) shape.depth(listener, nearest) else {
-            nearest.set(state.position.x.toFloat(), state.position.y.toFloat(), state.position.z.toFloat())
-            state.position.distanceTo(listener).toFloat()
+        val nearest = Vector3f()
+        val listeners = previewListeners ?: CameraAudio.listeners
+        val from: Vec3
+        fun sample(position: Vec3): Vec3 {
+            val depth = shape?.depth(position, nearest) ?: state.position.distanceTo(position).toFloat()
+            falloffGain = settings.falloff.gain(depth, eventRange, hasInside = shape != null)
+            return if (shape == null) state.position else Vec3(nearest.x.toDouble(), nearest.y.toDouble(), nearest.z.toDouble())
         }
-        falloffGain = settings.falloff.gain(depth, eventRange, hasInside = shape != null)
-        val from = Vec3(nearest.x.toDouble(), nearest.y.toDouble(), nearest.z.toDouble())
-        dopplerShift = doppler(from, listener, state.velocity)
+        if (listeners.isEmpty()) {
+            from = sample(SoundListener.position)
+            dopplerShift = doppler(from, SoundListener.position, SoundListener.velocity, state.velocity)
+        } else {
+            val mix = SpatialMix()
+            for (listener in listeners) {
+                val point = sample(listener.position)
+                mix.add(listener, point, falloffGain, doppler(point, listener.position, listener.velocity, state.velocity))
+            }
+            falloffGain = mix.gain
+            dopplerShift = mix.pitch
+            from = mix.position
+        }
         if (settings.mode == SoundMode.FIXED) {
             relative = true
             x = 0.0; y = 0.0; z = 0.0
@@ -228,7 +242,7 @@ class ManagedSound internal constructor(
             spatialized = false
             return
         }
-        relative = false
+        relative = listeners.isNotEmpty()
         x = from.x; y = from.y; z = from.z
         spatialized = true
         // Near and inside the areas the sound spreads around the listener rather than jumping to one side.
@@ -236,7 +250,7 @@ class ManagedSound internal constructor(
     }
 
     /** How much the motion of the sound and of the listener toward each other raises its pitch. */
-    private fun doppler(from: Vec3, listener: Vec3, velocity: Vec3): Float {
+    private fun doppler(from: Vec3, listener: Vec3, listenerVelocity: Vec3, velocity: Vec3): Float {
         val factor = settings.doppler
         if (factor <= 0f) return 1f
         val toListener = listener.subtract(from)
@@ -244,7 +258,7 @@ class ManagedSound internal constructor(
         if (distance < 1e-3) return 1f
         val direction = toListener.scale(1.0 / distance)
         val limit = SPEED_OF_SOUND * 0.9
-        val away = (SoundListener.velocity.dot(direction) * factor).coerceIn(-limit, limit)
+        val away = (listenerVelocity.dot(direction) * factor).coerceIn(-limit, limit)
         val toward = (velocity.dot(direction) * factor).coerceIn(-limit, limit)
         return ((SPEED_OF_SOUND - away) / (SPEED_OF_SOUND - toward)).toFloat().coerceIn(MIN_PITCH, MAX_PITCH)
     }
@@ -296,7 +310,7 @@ class ManagedSound internal constructor(
         if (started && !isPaused && updatesWhile(enginePaused)) position += seconds * pitchPlayed()
     }
 
-    private fun pitchPlayed(): Float = Mth.clamp(getPitch(), MIN_PITCH, MAX_PITCH)
+    private fun pitchPlayed(): Float = if (region != null) getPitch() else Mth.clamp(getPitch(), MIN_PITCH, MAX_PITCH)
 
     private fun categoryVolume(): Float {
         val category = source

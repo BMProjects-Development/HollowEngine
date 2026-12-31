@@ -7,7 +7,8 @@ import net.minecraft.client.renderer.texture.AbstractTexture
 import net.minecraft.core.RegistryAccess
 import net.minecraft.resources.ResourceLocation
 import ru.hollowhorizon.hollowengine.client.models.internal.rendering.VanillaInstancingBackend
-import ru.hollowhorizon.hollowengine.common.utils.HollowJavaUtils
+import ru.hollowhorizon.hollowengine.common.events.LogicalSide
+import ru.hollowhorizon.hollowengine.common.files.EngineAssets
 import ru.hollowhorizon.hollowengine.fabric.internal.IrisHelper
 import java.io.InputStream
 
@@ -45,7 +46,7 @@ fun ResourceLocation.exists(): Boolean {
 }
 
 val ResourceLocation.stream: InputStream
-    get() = HollowJavaUtils.getResource(this)
+    get() = EngineAssets.openOrThrow(this, LogicalSide.CLIENT)
 
 fun Screen.open() {
     mc.setScreen(this)

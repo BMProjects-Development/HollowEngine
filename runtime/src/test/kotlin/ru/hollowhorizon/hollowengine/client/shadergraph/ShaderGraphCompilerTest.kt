@@ -7,6 +7,20 @@ import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 class ShaderGraphCompilerTest {
+    @Test
+    fun particleMaterialsCompileAgainstTheMeshInputs() {
+        for (name in listOf("unlit", "force_field", "soft_particle", "spark")) {
+            val path = "hollowengine:materials/$name.material"
+            val text = checkNotNull(javaClass.getResource("/assets/hollowengine/materials/$name.material")).readText()
+            val graph = ShaderGraphFormat.read(text, path)
+            val code = ShaderGraphCompiler.compile(graph, linearColor = true)
+            assertEquals(emptyList(), code.diagnostics, name)
+            assertEquals(ShaderNodeLibrary.UNLIT, code.shading)
+            assertTrue(ShaderInput.BASE_ALPHA in code.inputs)
+            assertEquals(name == "force_field" || name == "soft_particle", ShaderInput.SCENE_DEPTH in code.inputs)
+        }
+    }
+
     private val output = ShaderGraphNode("out", ShaderNodeLibrary.SURFACE_OUTPUT)
 
     private fun graph(vararg nodes: ShaderGraphNode, links: List<ShaderGraphLink>) =
@@ -17,10 +31,11 @@ class ShaderGraphCompilerTest {
         val code = ShaderGraphCompiler.compile(ShaderNodeLibrary.defaultSurface())
 
         assertEquals(emptyList(), code.diagnostics)
-        assertTrue(code.fragment.text.contains("texture(Sampler0, sg_texture_uv)"))
-        assertTrue(code.fragment.text.contains("vec4 sg_1_RGBA = sg_color;"), code.fragment.text)
-        // A vec4 into the vec3 color is cut down to its first three components.
-        assertTrue(code.outputs.getValue(SurfaceOutputs.COLOR).endsWith(".xyz"))
+        assertEquals(ShaderNodeLibrary.UNLIT, code.shading)
+        assertEquals(setOf(ShaderInput.BASE_COLOR, ShaderInput.BASE_ALPHA), code.inputs)
+        assertEquals(ShaderInput.BASE_COLOR.glsl, code.outputs.getValue(SurfaceOutputs.COLOR))
+        assertEquals(ShaderInput.BASE_ALPHA.glsl, code.outputs.getValue(SurfaceOutputs.ALPHA))
+        assertFalse(SurfaceOutputs.EMISSION in code.linkedOutputs)
         assertTrue(code.vertex.statements.isEmpty())
     }
 
@@ -128,12 +143,19 @@ class ShaderGraphCompilerTest {
 
         assertEquals(emptyList(), code.diagnostics)
         assertTrue(code.fragment.text.contains("texture(p_Noise, sg_texture_uv)"), code.fragment.text)
-        assertTrue(ShaderGraphTemplates.surface(code, ShaderGraphTemplates.PARTICLE).fragment.contains("uniform sampler2D p_Noise;"))
+        assertTrue(ShaderGraphTemplates.surface(code, ShaderGraphTemplates.RIBBON).fragment.contains("uniform sampler2D p_Noise;"))
     }
 
     @Test
     fun `the preview program numbers the nodes that show a preview, the output last`() {
-        val preview = ShaderGraphCompiler.compilePreview(ShaderNodeLibrary.defaultSurface())
+        val graph = ShaderNodeLibrary.defaultSurface()
+            .withNode(ShaderGraphNode("texture", "hollowengine:texture/sample"))
+            .withNode(ShaderGraphNode("color", "hollowengine:input/vertex_color"))
+            .withNode(ShaderGraphNode("tint", "hollowengine:math/multiply"))
+            .withLink("texture", "RGBA", "tint", "A")
+            .withLink("color", "RGBA", "tint", "B")
+            .withLink("tint", "Out", "unlit", "BaseColor")
+        val preview = ShaderGraphCompiler.compilePreview(graph)
 
         // The particle color and the split start with their previews off.
         assertEquals(listOf("texture", "tint", "output"), preview.previewIndex.keys.toList())
@@ -223,19 +245,53 @@ class ShaderGraphCompilerTest {
     }
 
     @Test
+    fun `unlinked post outputs read the source without allocating world dependencies`() {
+        val graph = ShaderNodeLibrary.defaultPost().copy(links = emptyList())
+        val code = ShaderGraphCompiler.compile(graph)
+        assertEquals(setOf(ShaderInput.SOURCE_RGB, ShaderInput.SOURCE_ALPHA), code.inputs)
+        val fragment = ShaderGraphTemplates.post(code).fragment
+        assertFalse("SceneDepth" in fragment)
+        assertFalse("InvViewProjMat" in fragment)
+        val missing = ShaderGraphCompiler.compile(graph, emptySet())
+        assertEquals(code.inputs.map { it.name }.toSet(), missing.diagnostics.map { it.detail }.toSet())
+    }
+
+    @Test
+    fun `world depth is required for reconstruction and absent from a plain source graph`() {
+        val graph = ShaderGraph(target = ShaderTarget.POST, nodes = listOf(
+            ShaderGraphNode("view", "hollowengine:input/view_direction"),
+            ShaderGraphNode("out", ShaderNodeLibrary.POST_OUTPUT),
+        ), links = listOf(ShaderGraphLink("view", "Direction", "out", PostOutputs.COLOR)))
+        val code = ShaderGraphCompiler.compile(graph)
+        assertTrue(code.diagnostics.isEmpty())
+        assertTrue("uniform sampler2D SceneDepth" in ShaderGraphTemplates.post(code).fragment)
+        val withoutWorld = ShaderGraphCompiler.compile(graph, ShaderTarget.POST.inputs - worldInputs)
+        assertEquals(listOf("VIEW_DIRECTION"), withoutWorld.diagnostics.map { it.detail })
+    }
+
+    @Test
+    fun `a disconnected scrolling UV animates its preview without adding time to the final pass`() {
+        val graph = ShaderNodeLibrary.defaultPost().withNode(ShaderGraphNode("scroll", "hollowengine:uv/scroll"))
+        assertTrue(ShaderInput.TIME in ShaderGraphCompiler.compilePreview(graph).inputs)
+        assertFalse(ShaderInput.TIME in ShaderGraphCompiler.compile(graph).inputs)
+    }
+
+    @Test
     fun `every post effect the engine ships compiles into the post template`() {
-        val folder = File(requireNotNull(javaClass.getResource("/assets/hollowengine/materials/post")).toURI())
-        val files = folder.listFiles { file -> file.name.endsWith(ShaderGraph.EXTENSION) }.orEmpty()
+        val files = listOf("post", "ui", "transitions").flatMap { path ->
+            val folder = File(requireNotNull(javaClass.getResource("/assets/hollowengine/materials/$path")).toURI())
+            folder.listFiles { file -> ShaderTarget.fromPath(file.name) == ShaderTarget.POST }.orEmpty().toList()
+        }
         assertTrue(files.isNotEmpty())
         files.forEach { file ->
-            val graph = ShaderGraphFormat.read(file.readText())
+            val graph = ShaderGraphFormat.read(file.readText(), file.name)
             val code = ShaderGraphCompiler.compile(graph)
 
             assertEquals(ShaderTarget.POST, graph.target, file.name)
             assertEquals(emptyList(), code.diagnostics, file.name)
             val fragment = ShaderGraphTemplates.post(code).fragment
             assertFalse(fragment.contains("//#"), file.name)
-            graph.properties.forEach { assertTrue(fragment.contains(propertyUniform(it.name)), "${file.name}: ${it.name}") }
+            code.properties.forEach { assertTrue(fragment.contains(propertyUniform(it.name)), "${file.name}: ${it.name}") }
         }
     }
 
@@ -255,23 +311,35 @@ class ShaderGraphCompilerTest {
     }
 
     @Test
-    fun `switching the target swaps the output node and keeps what both outputs take`() {
-        val graph = graph(
-            ShaderGraphNode("noise", "hollowengine:procedural/value_noise"),
-            links = listOf(
-                ShaderGraphLink("noise", "Out", "out", SurfaceOutputs.COLOR),
-                ShaderGraphLink("noise", "Out", "out", SurfaceOutputs.ALPHA),
-                ShaderGraphLink("noise", "Out", "out", SurfaceOutputs.VERTEX_OFFSET),
-            ),
-        ).withValue("out", SurfaceOutputs.EMISSION, listOf(1f))
-        val post = graph.withTarget(ShaderTarget.POST)
-
-        assertEquals(ShaderNodeLibrary.POST_OUTPUT, post.node("out")?.type)
-        assertEquals(setOf(PostOutputs.COLOR, PostOutputs.ALPHA), post.links.map { it.input }.toSet())
-        assertEquals(emptyMap(), post.node("out")?.values)
-        assertEquals(emptyList(), ShaderGraphCompiler.compile(post).diagnostics)
-        // A graph nobody touched becomes the default of the other target, not a surface graph with its output swapped.
-        assertEquals(ShaderNodeLibrary.defaultPost(), ShaderNodeLibrary.defaultSurface().withTarget(ShaderTarget.POST))
+    fun `a display-space material imports once and preserves links and vertex offsets`() {
+        val text = """
+            {
+              "nodes": [
+                {"id":"source","type":"hollowengine:input/vertex_color"},
+                {"id":"out","type":"hollowengine:output/surface","values":{"Vertex Offset":[1,2,3],"Alpha Clip":[0.3]}}
+              ],
+              "links": [
+                {"from":"source","output":"RGB","to":"out","input":"Color"},
+                {"from":"source","output":"A","to":"out","input":"Alpha"}
+              ]
+            }
+        """.trimIndent()
+        val graph = ShaderGraphFormat.read(text, "legacy.material")
+        assertEquals(graph, ShaderGraphFormat.read(ShaderGraphFormat.write(graph)))
+        assertEquals(ShaderNodeLibrary.MATERIAL_OUTPUT, graph.node("out")?.type)
+        val effect = ShaderGraphCompiler.compile(graph)
+        assertTrue(effect.diagnostics.isEmpty(), effect.diagnostics.toString())
+        assertEquals("vec3(1.0, 2.0, 3.0)", effect.outputs[SurfaceOutputs.VERTEX_OFFSET])
+        assertTrue("out" in ShaderGraphCompiler.compilePreview(graph).displaced)
+        assertEquals("0.3", effect.outputs[SurfaceOutputs.ALPHA_CLIP])
+        assertFalse(SurfaceOutputs.EMISSION in effect.linkedOutputs)
+        assertFalse(ShaderLibrary.SRGB in effect.fragmentLibraries)
+        val model = ShaderGraphCompiler.compile(graph, linearColor = true)
+        assertTrue("sg_encode_tint(sg_color)" in model.fragment.text)
+        assertTrue(model.outputs.getValue(SurfaceOutputs.COLOR).startsWith("sg_decode_srgb("))
+        assertEquals(effect.outputs[SurfaceOutputs.ALPHA], model.outputs[SurfaceOutputs.ALPHA])
+        val coverage = ShaderGraphCompiler.compile(graph, linearColor = true, requested = setOf(SurfaceOutputs.ALPHA))
+        assertFalse(ShaderLibrary.SRGB in coverage.fragmentLibraries)
     }
 
     @Test
@@ -282,8 +350,8 @@ class ShaderGraphCompilerTest {
 
     @Test
     fun `a link from a node the graph does not have is pointed at`() {
-        val code = ShaderGraphCompiler.compile(graph(links = listOf(ShaderGraphLink("missing", "Out", "out", SurfaceOutputs.COLOR))))
+        val code = ShaderGraphCompiler.compile(ShaderNodeLibrary.defaultSurface().withLink("missing", "Out", "unlit", "BaseColor"))
 
-        assertEquals(listOf(ShaderDiagnostic(ShaderProblem.MISSING_NODE, "out", "missing")), code.diagnostics)
+        assertEquals(listOf(ShaderDiagnostic(ShaderProblem.MISSING_NODE, "unlit", "missing")), code.diagnostics)
     }
 }

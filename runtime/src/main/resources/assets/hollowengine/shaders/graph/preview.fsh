@@ -10,13 +10,25 @@ uniform sampler2D PreviewScene;
 // White where the screenshot is near, black where it is far.
 uniform sampler2D PreviewDepth;
 uniform int PreviewNode;
+uniform mat4 PreviewModel;
 uniform float PreviewTime;
+uniform float sg_baseCutoff;
 // 1 on the flat quad, where the view looks straight at the surface.
 uniform float PreviewFlat;
 // 1 for a post effect: the quad is the screen.
 uniform float PreviewScreen;
 // The size of the target, in pixels.
 uniform vec2 PreviewSize;
+#define LogicalSize PreviewSize
+#define SourceSize PreviewSize
+uniform float PreviewPremultiplied;
+vec4 sg_source(vec2 uv) {
+    vec2 edge = 0.5 / vec2(textureSize(Sampler0, 0));
+    vec4 c = texture(Sampler0, clamp(vec2(uv.x, 1.0 - uv.y), edge, 1.0 - edge));
+    if (PreviewPremultiplied > 0.5) c.a = max(c.a, max(c.r, max(c.g, c.b)));
+    if (c.a <= 0.0) return vec4(0.0);
+    return PreviewPremultiplied > 0.5 ? vec4(c.rgb / c.a, c.a) : c;
+}
 //#uniforms
 
 in vec2 texCoord;
@@ -42,7 +54,7 @@ float sg_fragment_depth() {
 }
 
 vec3 sg_scene_color(vec2 uv) {
-    if (PreviewScreen > 0.5) return texture(PreviewScene, uv).rgb;
+    if (PreviewScreen > 0.5) return texture(PreviewScene, vec2(uv.x, 1.0 - uv.y)).rgb;
     vec2 cell = floor(uv * 8.0);
     return mix(vec3(0.16), vec3(0.3), mod(cell.x + cell.y, 2.0));
 }
@@ -57,7 +69,7 @@ vec3 sg_screen_position(vec2 uv) {
 vec3 sg_project(vec3 point) {
     float ahead = -point.z;
     vec2 ndc = point.xy / max(abs(ahead), 0.0001) / vec2(0.7 * PreviewSize.x / PreviewSize.y, 0.7);
-    return vec3(ndc * 0.5 + 0.5, ahead);
+    return vec3(ndc * vec2(0.5, -0.5) + 0.5, ahead);
 }
 
 vec2 sg_frame_uv(vec2 uv) {
@@ -107,7 +119,7 @@ vec4 sg_surface(vec3 color, float alpha, vec3 emission, float clip) {
 }
 
 vec4 sg_post(vec3 color, float alpha) {
-    return vec4(mix(sg_scene_color(texCoord), color, clamp(alpha, 0.0, 1.0)), 1.0);
+    return sg_show(vec4(color, alpha));
 }
 
 //#functions
@@ -119,16 +131,34 @@ void main() {
     float sg_time = PreviewTime;
     vec3 sg_position = relativePosition;
     vec3 sg_object_position = objectPosition;
+    vec3 sg_generated = objectPosition * 0.5 + 0.5;
+    vec3 sg_generated_step = fwidth(sg_generated);
+    vec3 sg_world_position = mat3(PreviewModel) * objectPosition;
+    float sg_boundary = max(0.0, 1.0 - length(objectPosition.xy));
+    float sg_surfaceDistance = sg_boundary;
+    float sg_age = fract(PreviewTime);
+    float sg_along = texCoord.x;
     vec3 sg_normal = normalize(worldNormal);
     vec3 sg_view_direction = PreviewFlat > 0.5 ? vec3(0.0, 0.0, 1.0) : normalize(-relativePosition);
     vec2 sg_screen_uv = gl_FragCoord.xy / PreviewSize;
     // The node of a post effect stands on the floor to the right of the figure.
     vec3 sg_node_position = vec3(0.0);
     if (PreviewScreen > 0.5) {
+        sg_uv.y = 1.0 - sg_uv.y;
+        sg_texture_uv = sg_uv;
+        sg_screen_uv = sg_uv;
         sg_position = sg_screen_position(texCoord);
         sg_view_direction = normalize(-sg_position);
         sg_node_position = sg_screen_position(vec2(0.75, 0.3));
     }
 
+    vec4 sg_sample = texture(Sampler0, sg_texture_uv);
+    //#baseColor
+    float sg_baseAlpha = sg_sample.a;
+    vec3 sg_baseNormal = vec3(0.0, 0.0, 1.0);
+    float sg_baseRoughness = 0.5;
+    float sg_baseMetallic = 0.0;
+    float sg_baseOcclusion = 1.0;
+    vec3 sg_baseEmission = vec3(0.0);
     //#preview
 }

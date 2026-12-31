@@ -12,7 +12,7 @@ import ru.hollowhorizon.hollowengine.client.ui.notification.HollowNotifications
 import ru.hollowhorizon.hollowengine.client.utils.lang
 import ru.hollowhorizon.hollowengine.common.addons.project.ProjectProperties
 import ru.hollowhorizon.hollowengine.common.addons.project.remote.*
-import ru.hollowhorizon.hollowengine.common.scripting.source.SandboxScriptSource
+import ru.hollowhorizon.hollowengine.common.scripting.source.ProjectScriptSource
 
 internal class RemoteProjectWorkspace(
     private val model: HollowIdeModel,
@@ -303,8 +303,8 @@ internal class RemoteProjectWorkspace(
     private fun invalidateSources(vararg paths: String) {
         if (paths.any { path ->
                 projectPathContains(path, ProjectProperties.PATH) || projectPathContains(path, "assets") ||
-                    projectPathContains("assets", path) || projectPathContains(path, SandboxScriptSource.SCRIPTS_DIRECTORY) ||
-                    projectPathContains(SandboxScriptSource.SCRIPTS_DIRECTORY, path)
+                    projectPathContains("assets", path) || projectPathContains(path, ProjectScriptSource.SCRIPTS_DIRECTORY) ||
+                    projectPathContains(ProjectScriptSource.SCRIPTS_DIRECTORY, path)
             }) {
             invalidateAnalysis(*paths)
         }

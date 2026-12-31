@@ -10,14 +10,17 @@ import ru.hollowhorizon.hollowengine.client.history.UndoLabel
 import ru.hollowhorizon.hollowengine.client.history.UndoOwner
 import ru.hollowhorizon.hollowengine.client.shadergraph.ShaderGraph
 import ru.hollowhorizon.hollowengine.client.shadergraph.ShaderGraphFormat
-import ru.hollowhorizon.hollowengine.client.shadergraph.ShaderNodeLibrary
+import ru.hollowhorizon.hollowengine.client.shadergraph.ShaderTarget
+import ru.hollowhorizon.hollowengine.client.shadergraph.sameProgram
+import ru.hollowhorizon.hollowengine.client.ui.ChangeSignal
 import ru.hollowhorizon.hollowengine.client.ui.ide.HollowIdeFileDocument
 
-/**
- * An open `.material` file: a shader graph. An empty file reads as the default surface graph, so a file made from
- * the project tree opens as something that already draws.
- */
-class HollowIdeShaderGraphDocument(bytes: ByteArray) : HollowIdeFileDocument, UndoOwner {
+class HollowIdeShaderGraphDocument(
+    val path: String,
+    bytes: ByteArray,
+    private val locked: Boolean = false,
+) : HollowIdeFileDocument, UndoOwner {
+    val target = requireNotNull(ShaderTarget.fromPath(path)) { "Unknown graph extension: $path" }
     var graph by mutableStateOf(ShaderGraph())
         private set
 
@@ -27,13 +30,15 @@ class HollowIdeShaderGraphDocument(bytes: ByteArray) : HollowIdeFileDocument, Un
 
     private var original: String = ""
 
-    override val readOnly: Boolean get() = error != null
+    override val readOnly: Boolean get() = locked || error != null
 
     override var isModified by mutableStateOf(false)
         private set
 
-    var revision by mutableStateOf(0)
-        private set
+    private val changes = ChangeSignal()
+    val revision: Int get() = changes.version
+    private val previewChanges = ChangeSignal()
+    internal val previewRevision: Int get() = previewChanges.version
 
     override val history = UndoHistory()
 
@@ -51,6 +56,7 @@ class HollowIdeShaderGraphDocument(bytes: ByteArray) : HollowIdeFileDocument, Un
     fun edit(label: UndoLabel? = null, change: (ShaderGraph) -> ShaderGraph) {
         if (readOnly) return
         val next = change(graph)
+        require(next.target == target) { "Expected $target for $path" }
         if (next == graph) return
         history.record(SnapshotStep(this, label ?: UndoLabel.EDIT, graph, { graph }, ::apply))
         apply(next)
@@ -65,9 +71,10 @@ class HollowIdeShaderGraphDocument(bytes: ByteArray) : HollowIdeFileDocument, Un
     fun cancelGesture() = history.rollback()
 
     private fun apply(next: ShaderGraph) {
+        if (!next.sameProgram(graph, forPreview = true)) previewChanges.markChanged()
         graph = next
         isModified = true
-        revision++
+        changes.markChanged()
     }
 
     override fun encode(): ByteArray =
@@ -77,8 +84,9 @@ class HollowIdeShaderGraphDocument(bytes: ByteArray) : HollowIdeFileDocument, Un
         if (!readOnly && bytes.toString(Charsets.UTF_8) == ShaderGraphFormat.write(graph)) return
         history.clear()
         load(bytes)
+        previewChanges.markChanged()
         isModified = false
-        revision++
+        changes.markChanged()
     }
 
     override fun markSaved() {
@@ -88,12 +96,12 @@ class HollowIdeShaderGraphDocument(bytes: ByteArray) : HollowIdeFileDocument, Un
     private fun load(bytes: ByteArray) {
         original = bytes.toString(Charsets.UTF_8)
         try {
-            graph = if (original.isBlank()) ShaderNodeLibrary.defaultSurface() else ShaderGraphFormat.read(original)
+            graph = ShaderGraphFormat.read(original, path)
             error = null
         } catch (e: Exception) {
-            graph = ShaderGraph()
+            graph = ShaderGraph(target = target)
             error = e.message ?: e::class.simpleName
-            HollowEngine.LOGGER.warn("Could not read shader graph: {}", error)
+            HollowEngine.LOGGER.warn("Could not read shader graph {}: {}", path, error)
         }
     }
 }

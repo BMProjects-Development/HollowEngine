@@ -4,6 +4,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import kotlin.math.abs
+import kotlin.math.ceil
 
 /**
  * A number that springs towards its target instead of jumping there. Whoever owns it calls
@@ -12,7 +13,7 @@ import kotlin.math.abs
  * [rest] is how close counts as arrived; it has to be small next to the steps the value takes, or
  * the last stretch of the motion is a visible jump.
  */
-internal class SpringFloat(initial: Float, private val rest: Float = 0.05f) {
+class SpringFloat(initial: Float, private val rest: Float = 0.05f) {
     var value by mutableStateOf(initial)
         private set
 
@@ -40,9 +41,15 @@ internal class SpringFloat(initial: Float, private val rest: Float = 0.05f) {
             return
         }
 
-        val dt = ((frameNanos - previous) / 1_000_000_000f).coerceIn(0f, 0.05f)
-        velocity += (delta * 300f - velocity * 32f) * dt
-        value += velocity * dt
+        val elapsed = ((frameNanos - previous) / 1_000_000_000f).coerceIn(0f, 0.05f)
+        val steps = ceil(elapsed * 60f).toInt().coerceAtLeast(1)
+        val dt = elapsed / steps
+        var position = value
+        repeat(steps) {
+            velocity += ((target - position) * 300f - velocity * 32f) * dt
+            position += velocity * dt
+        }
+        value = position
     }
 }
 

@@ -30,7 +30,6 @@ import org.jetbrains.kotlin.fir.declarations.FirFile
 import org.jetbrains.kotlin.fir.declarations.FirScript
 import org.jetbrains.kotlin.fir.packageFqName
 import org.jetbrains.kotlin.fir.pipeline.AllModulesFrontendOutput
-import org.jetbrains.kotlin.fir.pipeline.resolveAndCheckFir
 import org.jetbrains.kotlin.fir.pipeline.runPlatformCheckers
 import org.jetbrains.kotlin.fir.session.FirJvmSessionFactory.createSourceSession
 import org.jetbrains.kotlin.fir.session.environment.AbstractProjectFileSearchScope
@@ -234,7 +233,7 @@ internal class AnnotationFirScriptJvmCompiler(
         if (reporting.messageCollector.hasErrors()) return failure(reporting, reporting.diagnosticsCollector)
 
         val outputs = listOf(
-            resolveAndCheckFir(session, sourcesToFir.values.toList(), reporting.diagnosticsCollector)
+            resolveAndCheckScripts(session, sourcesToFir.values.toList(), reporting.diagnosticsCollector)
         ).also {
             it.runPlatformCheckers(reporting.diagnosticsCollector)
         }

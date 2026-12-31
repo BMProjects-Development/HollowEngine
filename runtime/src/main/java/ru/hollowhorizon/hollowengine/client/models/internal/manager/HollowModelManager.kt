@@ -17,6 +17,7 @@ import org.lwjgl.opengl.GL11
 import org.lwjgl.opengl.GL12
 import org.lwjgl.opengl.GL20
 import org.lwjgl.opengl.GL30
+import org.lwjgl.system.MemoryStack
 import ru.hollowhorizon.hollowengine.HollowEngine
 import ru.hollowhorizon.hollowengine.HollowEngine.MODID
 import ru.hollowhorizon.hollowengine.client.models.bedrock.BedrockModelLoader
@@ -24,24 +25,34 @@ import ru.hollowhorizon.hollowengine.client.models.bbmodel.BlockBenchModelLoader
 import ru.hollowhorizon.hollowengine.client.models.fbx.FbxModelLoader
 import ru.hollowhorizon.hollowengine.client.models.gltf.GltfModelLoader
 import ru.hollowhorizon.hollowengine.client.models.internal.Model
-import ru.hollowhorizon.hollowengine.client.models.internal.renameMaterials
+import ru.hollowhorizon.hollowengine.client.models.internal.PbrMaterial
+import ru.hollowhorizon.hollowengine.client.models.internal.extrusion.MaterialTexelMasks
 import ru.hollowhorizon.hollowengine.client.models.obj.ObjModelLoader
+import ru.hollowhorizon.hollowengine.client.render.plainUnpack
+import ru.hollowhorizon.hollowengine.client.scene.ClientModelMount
 import ru.hollowhorizon.hollowengine.client.textures.GlTexture
+import ru.hollowhorizon.hollowengine.client.ui.PipelinedUiFrameBuilder
 import ru.hollowhorizon.hollowengine.client.utils.stream
 import ru.hollowhorizon.hollowengine.common.coroutines.scopeAsync
 import ru.hollowhorizon.hollowengine.common.events.ClientEvent
 import ru.hollowhorizon.hollowengine.common.events.ClientOnly
+import ru.hollowhorizon.hollowengine.common.events.LogicalSide
 import ru.hollowhorizon.hollowengine.common.events.SubscribeEvent
 import ru.hollowhorizon.hollowengine.common.events.factory.EventHandler
 import ru.hollowhorizon.hollowengine.common.models.Animator
 import ru.hollowhorizon.hollowengine.common.models.ModelMetadata
+import ru.hollowhorizon.hollowengine.common.models.ModelPrefabImporter
+import ru.hollowhorizon.hollowengine.common.scene.Scene
 import ru.hollowhorizon.hollowengine.common.utils.rl
-import java.nio.ByteBuffer
-import java.nio.ByteOrder
 import java.util.concurrent.ConcurrentHashMap
 
 
-object HollowModelManager : SimplePreparableReloadListener<Map<ResourceLocation, PreparedModelUpdate<Model>>>() {
+object HollowModelManager : SimplePreparableReloadListener<HollowModelManager.Reload>() {
+    class Reload internal constructor(
+        internal val catalog: ModelResourceCatalog,
+        internal val updates: Map<ResourceLocation, PreparedModelUpdate<Model>>,
+    )
+
     lateinit var lightTexture: AbstractTexture
     private val models = ConcurrentHashMap<ResourceLocation, MutableStateFlow<Model>>()
     @Volatile
@@ -55,12 +66,8 @@ object HollowModelManager : SimplePreparableReloadListener<Map<ResourceLocation,
 
     private fun loadIntoFlow(location: ResourceLocation, flow: MutableStateFlow<Model>) {
         scopeAsync {
-            try {
-                val loaded = loadModel(location)
-                publish(location, flow, PreparedModelUpdate(exists = true, loaded = Result.success(loaded)))
-            } catch (e: Exception) {
-                HollowEngine.LOGGER.error("Can't reload model $location", e)
-            }
+            val update = prepareModelLoad(location)
+            if (update.loaded?.isSuccess == true) publish(location, flow, update)
         }
     }
 
@@ -72,38 +79,50 @@ object HollowModelManager : SimplePreparableReloadListener<Map<ResourceLocation,
         }
     }
 
+    fun getLoadedOrNull(location: ResourceLocation): Model? =
+        models[location]?.value?.takeIf { it !== Model.EMPTY }
+
+    fun hasResource(location: ResourceLocation): Boolean =
+        models[location] != null ||
+            location in catalog.locations ||
+            runCatching { Minecraft.getInstance().resourceManager.getResource(location).isPresent }.getOrDefault(false)
+
     suspend fun loadModel(location: ResourceLocation): Model {
         val loader = loaderFor(location.path)
             ?: error("No suitable model loader found for $location")
 
-        return loader.load(location).also { it.renameMaterials(metadata(location)) }
+        return loader.load(location)
     }
 
     override fun prepare(
         manager: ResourceManager,
         profiler: ProfilerFiller,
-    ): Map<ResourceLocation, PreparedModelUpdate<Model>> {
+    ): Reload {
         AnimatorAssets.reload(manager)
         val nextCatalog = ModelResourceCatalog.read(manager, allSupportedFormats.toSet())
-        catalog = nextCatalog
-        RigAssets.reload(manager, nextCatalog.locations)
         val targets = ModelReloadCoordinator.reloadTargets(models.keys, nextCatalog.preloaded)
 
-        return runBlocking(Dispatchers.IO) {
+        val updates = runBlocking(Dispatchers.IO) {
             targets.map { location ->
                 async {
-                    location to prepareModelUpdate(manager, location)
+                    location to prepareModelUpdate(manager, location, nextCatalog)
                 }
             }.awaitAll().toMap()
         }
+        return Reload(nextCatalog, updates)
     }
 
     override fun apply(
-        prepared: Map<ResourceLocation, PreparedModelUpdate<Model>>,
+        prepared: Reload,
         manager: ResourceManager,
         profiler: ProfilerFiller,
     ) {
-        prepared.forEach { (location, update) ->
+        PipelinedUiFrameBuilder.awaitPendingBuilds()
+        catalog = prepared.catalog
+        MaterialTexelMasks.invalidate()
+        MaterialSources.invalidate()
+        ModelPrefabImporter.invalidate(LogicalSide.CLIENT)
+        prepared.updates.forEach { (location, update) ->
             publish(location, models.computeIfAbsent(location) { MutableStateFlow(Model.EMPTY) }, update)
         }
     }
@@ -113,35 +132,74 @@ object HollowModelManager : SimplePreparableReloadListener<Map<ResourceLocation,
         flow: MutableStateFlow<Model>,
         update: PreparedModelUpdate<Model>,
     ) {
-        if (!RenderSystem.isOnRenderThreadOrInit()) {
-            RenderSystem.recordRenderCall { publish(location, flow, update) }
-            return
-        }
+        if (RenderSystem.isOnRenderThread()) applyModelUpdate(location, flow, update)
+        else RenderSystem.recordRenderCall { applyModelUpdate(location, flow, update) }
+    }
 
-        val swap = ModelReloadCoordinator.resolveSwap(flow.value, update, Model.EMPTY)
+    /** Commits a completed load on the render thread. */
+    internal fun applyModelUpdate(
+        location: ResourceLocation,
+        flow: MutableStateFlow<Model>,
+        update: PreparedModelUpdate<Model>,
+    ) {
+        PipelinedUiFrameBuilder.awaitPendingBuilds()
+        catalog = catalog.withLoadedMetadata(location, update.metadata)
+        val previous = flow.value
+        val swap = ModelReloadCoordinator.resolveSwap(previous, update, Model.EMPTY)
         flow.value = swap.next
         swap.retired?.let(::destroyLater)
+        if (swap.next !== previous) {
+            notifyModelPublished(location)
+        }
 
         if (!update.exists && location !in catalog.locations) {
             models.remove(location, flow)
         }
     }
 
+    internal fun notifyModelPublished(location: ResourceLocation) {
+        ModelPrefabImporter.invalidate(location, LogicalSide.CLIENT)
+        Scene.reloadDependentSources(LogicalSide.CLIENT, location)
+        ClientModelMount.syncLocation(location)
+    }
+
     private suspend fun prepareModelUpdate(
         manager: ResourceManager,
         location: ResourceLocation,
+        snapshot: ModelResourceCatalog,
     ): PreparedModelUpdate<Model> {
         if (!manager.getResource(location).isPresent) {
             return PreparedModelUpdate(exists = false)
         }
 
-        return PreparedModelUpdate(exists = true, loaded = runCatching { loadModel(location) }.onFailure {
-            HollowEngine.LOGGER.error("Can't reload model $location", it)
-        })
+        return prepareModelLoad(location, snapshot)
     }
 
-    /** What the model's `.hemeta` says, or empty metadata when it has none. */
+    private suspend fun prepareModelLoad(
+        location: ResourceLocation,
+        snapshot: ModelResourceCatalog = catalog,
+    ): PreparedModelUpdate<Model> =
+        PreparedModelUpdate(
+            exists = true,
+            loaded = runCatching { loadModel(location) }.onFailure {
+                HollowEngine.LOGGER.error("Can't reload model $location", it)
+            },
+            metadata = snapshot.readUnindexed(location),
+        )
+
+    /** What the model's `.hemeta/index.toml` (or legacy `.hemeta`) says, or empty metadata when it has none. */
     fun metadata(location: ResourceLocation?): ModelMetadata = catalog.metadata(location)
+
+    /** Updates cached [ModelMetadata] in place (e.g. after editing `<model>.hemeta/index.toml` in the IDE). */
+    fun updateMetadata(location: ResourceLocation, metadata: ModelMetadata) {
+        if (!RenderSystem.isOnRenderThread()) {
+            RenderSystem.recordRenderCall { updateMetadata(location, metadata) }
+            return
+        }
+        PipelinedUiFrameBuilder.awaitPendingBuilds()
+        catalog = catalog.withMetadata(location, metadata)
+        notifyModelPublished(location)
+    }
 
     /** The animator this model wears by default, named by its metadata. */
     fun animatorOf(location: ResourceLocation?): Animator? =
@@ -193,50 +251,26 @@ object HollowModelManager : SimplePreparableReloadListener<Map<ResourceLocation,
 
         val currentTexture = GL11.glGetInteger(GL11.GL_TEXTURE_BINDING_2D)
 
-        val defaultColorMap = GL11.glGenTextures()
-        GL11.glBindTexture(GL11.GL_TEXTURE_2D, defaultColorMap)
-        GL11.glTexImage2D(
-            GL11.GL_TEXTURE_2D, 0, GL11.GL_RGBA, 2, 2, 0, GL11.GL_RGBA, GL11.GL_UNSIGNED_BYTE, create(
-                byteArrayOf(-1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1)
-            )
-        )
-        GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL12.GL_TEXTURE_BASE_LEVEL, 0)
-        GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL12.GL_TEXTURE_MAX_LEVEL, 0)
-
-        val defaultNormalMap = GL11.glGenTextures()
-        GL11.glBindTexture(GL11.GL_TEXTURE_2D, defaultNormalMap)
-        GL11.glTexImage2D(
-            GL11.GL_TEXTURE_2D, 0, GL11.GL_RGBA, 2, 2, 0, GL11.GL_RGBA, GL11.GL_UNSIGNED_BYTE, create(
-                byteArrayOf(-128, -128, -1, -1, -128, -128, -1, -1, -128, -128, -1, -1, -128, -128, -1, -1)
-            )
-        )
-        GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL12.GL_TEXTURE_BASE_LEVEL, 0)
-        GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL12.GL_TEXTURE_MAX_LEVEL, 0)
-
-        val defaultSpecularMap = GL11.glGenTextures()
-        GL11.glBindTexture(GL11.GL_TEXTURE_2D, defaultSpecularMap)
-        GL11.glTexImage2D(
-            GL11.GL_TEXTURE_2D, 0, GL11.GL_RGBA, 2, 2, 0, GL11.GL_RGBA, GL11.GL_UNSIGNED_BYTE, create(
-                byteArrayOf(
-                    0, 0, 0, 0, // Pixel 1: Black color, Max Roughness
-                    0, 0, 0, 0, // Pixel 2
-                    0, 0, 0, 0, // Pixel 3
-                    0, 0, 0, 0  // Pixel 4
-                )
-            )
-        )
-        Minecraft.getInstance().player?.random
-
-        GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL12.GL_TEXTURE_BASE_LEVEL, 0)
-        GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL12.GL_TEXTURE_MAX_LEVEL, 0)
-
-
-
-        textureManager.register("${MODID}:default_color_map".rl, GlTexture(defaultColorMap))
-        textureManager.register("${MODID}:default_normal_map".rl, GlTexture(defaultNormalMap))
-        textureManager.register("${MODID}:default_specular_map".rl, GlTexture(defaultSpecularMap))
-
-        GL11.glBindTexture(GL11.GL_TEXTURE_2D, currentTexture)
+        try {
+            plainUnpack {
+                MemoryStack.stackPush().use { stack ->
+                    fun register(location: ResourceLocation, rgba: Int) {
+                        val pixel = stack.malloc(4)
+                        for (shift in 24 downTo 0 step 8) pixel.put((rgba ushr shift).toByte())
+                        val texture = GL11.glGenTextures()
+                        GL11.glBindTexture(GL11.GL_TEXTURE_2D, texture)
+                        GL11.glTexImage2D(GL11.GL_TEXTURE_2D, 0, GL11.GL_RGBA8, 1, 1, 0, GL11.GL_RGBA, GL11.GL_UNSIGNED_BYTE, pixel.flip())
+                        GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL12.GL_TEXTURE_MAX_LEVEL, 0)
+                        textureManager.register(location, GlTexture(texture))
+                    }
+                    register(PbrMaterial.MISSING_TEXTURE, 0xFFFFFFFF.toInt())
+                    register(PbrMaterial.MISSING_NORMAL, 0x8080FFFF.toInt())
+                    register(PbrMaterial.MISSING_SPECULAR, 0)
+                }
+            }
+        } finally {
+            GL11.glBindTexture(GL11.GL_TEXTURE_2D, currentTexture)
+        }
 
         createSkinningProgramGL33()
     }
@@ -257,15 +291,11 @@ object HollowModelManager : SimplePreparableReloadListener<Map<ResourceLocation,
 interface ModelLoader {
     val supportedFormats: Set<String>
 
-    suspend fun load(location: ResourceLocation, side: ModelSide = ModelSide.CLIENT): Model
+    suspend fun load(location: ResourceLocation, side: LogicalSide = LogicalSide.CLIENT): Model
 
     companion object {
         val FALLBACK_MODEL = "$MODID:models/error.gltf".rl
     }
-}
-
-enum class ModelSide {
-    CLIENT, SERVER
 }
 
 class RegisterModelLoaderEvent(private val loaders: MutableList<ModelLoader>) : ClientEvent {
@@ -292,16 +322,6 @@ fun registerModelLoaders(event: RegisterModelLoaderEvent) {
     event.register(FbxModelLoader)
     event.register(BedrockModelLoader)
     event.register(BlockBenchModelLoader)
-}
-
-fun create(data: ByteArray) = create(data, 0, data.size)
-
-fun create(data: ByteArray?, offset: Int, length: Int): ByteBuffer {
-    val byteBuffer = ByteBuffer.allocateDirect(length)
-    byteBuffer.order(ByteOrder.LITTLE_ENDIAN)
-    byteBuffer.put(data, offset, length)
-    byteBuffer.position(0)
-    return byteBuffer
 }
 
 

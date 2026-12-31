@@ -64,6 +64,22 @@ class NpcMoveControl(mob: NpcEntity) : MoveControl(mob) {
     private var backingOffFrom: BlockPos? = null
     private var backedOffFrom: BlockPos? = null
 
+    internal fun interrupt() {
+        operation = Operation.WAIT
+        flight = null
+        stride = null
+        gapJump = null
+        gapJumps.beginTick(null, false)
+        flights.rest()
+        backingOffFrom = null
+        backedOffFrom = null
+        mob.speed = 0f
+        mob.xxa = 0f
+        mob.yya = 0f
+        mob.zza = 0f
+        mob.setJumping(false)
+    }
+
     override fun tick() {
         val flight = flight
         if (flight != null) {

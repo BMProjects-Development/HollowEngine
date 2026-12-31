@@ -5,6 +5,7 @@ import kotlinx.serialization.Serializable
 import kotlin.math.atan2
 import kotlin.math.hypot
 import kotlin.math.min
+import ru.hollowhorizon.hollowengine.api.SchemaType
 
 /**
  * Plays several clips at once and blends them by where one or two parameters fall among the points the
@@ -13,6 +14,7 @@ import kotlin.math.min
  */
 @Serializable
 @SerialName("hollowengine:animator/state/blend")
+@SchemaType
 data class BlendStateSpec(
     override val id: String,
     val motions: List<BlendMotion> = emptyList(),
@@ -47,6 +49,7 @@ data class BlendStateSpec(
  * [speed] scales how fast the clip plays on its own.
  */
 @Serializable
+@SchemaType
 data class BlendMotion(
     val animation: String,
     val x: Float = 0f,
@@ -56,6 +59,7 @@ data class BlendMotion(
 
 /** A span of one blend parameter, from [min] to [max]. */
 @Serializable
+@SchemaType
 data class BlendRange(val min: Float = 0f, val max: Float = 1f) {
     fun clamp(value: Float): Float = value.coerceIn(min, max)
 

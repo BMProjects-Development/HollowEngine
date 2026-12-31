@@ -11,8 +11,7 @@ import ru.hollowhorizon.hollowengine.client.ui.widgets.UiInlineStyle
 import ru.hollowhorizon.hollowengine.client.ui.widgets.UiTextDiagnostic
 import ru.hollowhorizon.hollowengine.client.ui.widgets.UiTextDiagnosticSeverity
 import ru.hollowhorizon.hollowengine.client.ui.widgets.UiTextHighlight
-import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDescriptor
-import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDescriptorRegistry
+import ru.hollowhorizon.hollowengine.common.scene.ComponentRegistry
 import ru.hollowhorizon.hollowengine.common.npcs.navigation.BlockCost
 import ru.hollowhorizon.hollowengine.common.npcs.navigation.NavigationComponent
 import ru.hollowhorizon.hollowengine.common.scripting.ide.TokenType
@@ -37,16 +36,12 @@ class StoryGenericCheckTest {
     @BeforeAll
     fun setUp() {
         compiler = StageCompiler()
-        ComponentDescriptorRegistry.register(
-            ComponentDescriptor(
-                component, NavigationComponent::class, NavigationComponent.serializer()
-            )
-        )
+        ComponentRegistry.register(component, NavigationComponent::class)
     }
 
     @AfterAll
     fun close() {
-        ComponentDescriptorRegistry.unregisterDescriptor(component)
+        ComponentRegistry.unregister(component)
         compiler.close()
     }
 
@@ -317,6 +312,30 @@ class StoryGenericCheckTest {
         assertEquals("kotlin.String", opened.fixed("put", "key"))
         assertEquals("kotlin.Int", opened.fixed("put", "value"))
         assertTrue(opened.inField("put", "value").isNotEmpty())
+    }
+
+    @Test
+    fun `nested map values constrain downstream list pins without conflating the two parameters`() {
+        val opened = Opened(StoryGraph(
+            variables = listOf(StoryVariable("entries", "emptyMap()", "Map<String, List<Int?>>")),
+            nodes = listOf(
+                StoryNode.Expression("key", "\"key\""),
+                StoryNode.Pure("value", "list", mapOf("a" to "1", "b" to "null"), count = 2),
+                StoryNode.Pure("put", "map-put", mapOf("map" to "emptyMap()")),
+                StoryNode.Assign("set", "entries"),
+            ),
+            links = listOf(
+                StoryLink("key", StoryPins.VALUE, "put", "key"),
+                StoryLink("value", "list", "put", "value"),
+                StoryLink("put", "map", "set", StoryPins.VALUE),
+            ),
+        ))
+        assertEquals("kotlin.String", opened.fixed("put", "key"))
+        assertEquals("kotlin.collections.List<kotlin.Int?>", opened.fixed("put", "value"))
+        assertEquals("kotlin.Int?", opened.input("value", "a"))
+        assertEquals("kotlin.Int?", opened.input("value", "b"))
+        assertEquals(emptyList(), opened.ofBlock("put") + opened.ofBlock("value") +
+            opened.inField("value", "a") + opened.inField("value", "b"))
     }
 
     @Test

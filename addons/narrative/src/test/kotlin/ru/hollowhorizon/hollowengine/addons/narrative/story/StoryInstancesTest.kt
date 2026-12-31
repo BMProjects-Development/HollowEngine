@@ -7,6 +7,12 @@ import kotlinx.coroutines.cancel
 import net.minecraft.nbt.CompoundTag
 import net.minecraft.server.MinecraftServer
 import net.minecraft.world.entity.Entity
+import org.junit.jupiter.api.io.TempDir
+import ru.hollowhorizon.hollowengine.common.scripting.ScriptContext
+import ru.hollowhorizon.hollowengine.common.scripting.source.DirectoryScriptSource
+import ru.hollowhorizon.hollowengine.common.scripting.source.ScriptId
+import ru.hollowhorizon.hollowengine.common.scripting.source.ScriptRegistry
+import java.io.File
 import kotlin.test.*
 
 class StoryInstancesTest {
@@ -95,5 +101,33 @@ class StoryInstancesTest {
         StoryInstances.register(script, scope)
         assertEquals(true, script.observedReady)
         scope.cancel()
+    }
+
+    @Test
+    fun `story scene qualification resolves unqualified addresses in the calling script namespace`(@TempDir root: File) {
+        val firstDir = root.resolve("first").apply { mkdirs() }
+        val secondDir = root.resolve("second").apply { mkdirs() }
+        firstDir.resolve("chapter").apply { mkdirs() }.resolve("intro.story").writeText("{}")
+        secondDir.resolve("chapter").apply { mkdirs() }.resolve("intro.story").writeText("{}")
+
+        val first = DirectoryScriptSource("story-first", firstDir, javaClass.classLoader, fingerprint = "1")
+        val second = DirectoryScriptSource("story-second", secondDir, javaClass.classLoader, fingerprint = "1")
+        ScriptRegistry.register(first)
+        ScriptRegistry.register(second)
+        try {
+            val firstContext = ScriptContext.forScript(ScriptId("story-first", "main.node.kts"))
+            val secondContext = ScriptContext.forScript(ScriptId("story-second", "main.node.kts"))
+
+            assertEquals("story-first:chapter/intro.story", StoryScripts.qualify("intro.story", firstContext))
+            assertEquals("story-first:chapter/intro.story#part2", StoryScripts.qualify("scripts/chapter/intro.story#part2", firstContext))
+            assertEquals("story-second:chapter/intro.story", StoryScripts.qualify("intro.story", secondContext))
+            assertEquals("story-second:chapter/intro.story#end", StoryScripts.qualify("story-second:chapter/intro.story#end", firstContext))
+            assertFailsWith<StoryException> {
+                StoryScripts.qualify("missing.story", firstContext)
+            }
+        } finally {
+            ScriptRegistry.unregister("story-first")
+            ScriptRegistry.unregister("story-second")
+        }
     }
 }

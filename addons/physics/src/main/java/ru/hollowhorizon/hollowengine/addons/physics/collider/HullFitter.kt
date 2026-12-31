@@ -2,11 +2,27 @@ package ru.hollowhorizon.hollowengine.addons.physics.collider
 
 import com.github.stephengold.joltjni.ConvexHullShapeSettings
 import com.github.stephengold.joltjni.Vec3
+import net.minecraft.resources.ResourceLocation
 import ru.hollowhorizon.hollowengine.addons.physics.JoltNatives
 import ru.hollowhorizon.hollowengine.client.models.internal.rig.BoneBounds
 import ru.hollowhorizon.hollowengine.client.models.internal.rig.ColliderFitter
+import ru.hollowhorizon.hollowengine.client.models.internal.rig.ProceduralColliderFitter
+import ru.hollowhorizon.hollowengine.common.colliders.BoxShapeSpec
 import ru.hollowhorizon.hollowengine.common.colliders.ColliderShapeSpec
+import ru.hollowhorizon.hollowengine.common.models.BuiltInMeshIds
 import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
+
+/** Picks matching physics shapes directly from built-in procedural [MeshSource.Procedural] asset IDs. */
+internal object ProceduralPhysicsColliderFitter : ProceduralColliderFitter {
+    const val ID = "hollowengine:physics/procedural_shapes"
+
+    override fun fit(meshId: ResourceLocation, box: BoneBounds): ColliderShapeSpec? = when (meshId) {
+        BuiltInMeshIds.SPHERE -> SphereColliderShape
+        BuiltInMeshIds.CYLINDER -> CylinderColliderShape(ShapeAxis.Y)
+        BuiltInMeshIds.CUBE, BuiltInMeshIds.PLANE -> BoxShapeSpec
+        else -> null
+    }
+}
 
 /**
  * Shapes a collider as the hull of a bone's geometry when that leaves much of the box empty.

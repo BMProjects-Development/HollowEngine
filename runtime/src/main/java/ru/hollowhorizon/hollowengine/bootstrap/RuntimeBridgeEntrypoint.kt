@@ -3,11 +3,15 @@ package ru.hollowhorizon.hollowengine.bootstrap
 import com.google.common.collect.ImmutableMap
 import com.mojang.blaze3d.audio.SoundBuffer
 import com.mojang.blaze3d.platform.Window
+import com.mojang.blaze3d.systems.RenderSystem
 import com.mojang.blaze3d.vertex.PoseStack
 import com.mojang.blaze3d.vertex.VertexConsumer
 import com.mojang.datafixers.util.Either
+import net.minecraft.network.protocol.Packet
+import net.minecraft.resources.ResourceKey
 import net.minecraft.Util
 import net.minecraft.client.Camera
+import net.minecraft.client.DeltaTracker
 import net.minecraft.client.Minecraft
 import net.minecraft.client.gui.GuiGraphics
 import net.minecraft.client.gui.screens.Screen
@@ -21,6 +25,7 @@ import net.minecraft.client.player.AbstractClientPlayer
 import net.minecraft.client.renderer.GameRenderer
 import net.minecraft.client.renderer.LevelRenderer
 import net.minecraft.client.renderer.MultiBufferSource
+import net.minecraft.client.renderer.ShaderInstance
 import net.minecraft.client.renderer.culling.Frustum
 import net.minecraft.client.renderer.entity.EntityRenderer
 import net.minecraft.client.renderer.entity.EntityRendererProvider
@@ -58,6 +63,7 @@ import net.minecraft.world.level.block.state.BlockState
 import net.minecraft.world.phys.*
 import net.minecraft.world.phys.shapes.VoxelShape
 import org.joml.Matrix4f
+import org.lwjgl.glfw.GLFW
 import ru.hollowhorizon.hollowengine.ConsoleAppender
 import ru.hollowhorizon.hollowengine.LOGGER
 import ru.hollowhorizon.hollowengine.api.*
@@ -69,39 +75,62 @@ import ru.hollowhorizon.hollowengine.bootstrap.runtime.PathObstacles
 import ru.hollowhorizon.hollowengine.bootstrap.runtime.RuntimeBridge
 import ru.hollowhorizon.hollowengine.bootstrap.runtime.RuntimePlatform
 import ru.hollowhorizon.hollowengine.client.camera.CameraDirector
+import ru.hollowhorizon.hollowengine.client.camera.PlayerCamera
 import ru.hollowhorizon.hollowengine.client.colliders.ClientColliderHooks
 import ru.hollowhorizon.hollowengine.client.colliders.ClientColliderPoses
 import ru.hollowhorizon.hollowengine.client.colliders.ColliderDebugRenderer
 import ru.hollowhorizon.hollowengine.client.discord.DiscordRichPresence
+import ru.hollowhorizon.hollowengine.client.editor.EditorMode
 import ru.hollowhorizon.hollowengine.client.editor.TransformGizmoEditor
 import ru.hollowhorizon.hollowengine.client.editor.WorldInspector
 import ru.hollowhorizon.hollowengine.client.editor.WorldObjectContextMenu
+import ru.hollowhorizon.hollowengine.client.handlers.TickHandler
 import ru.hollowhorizon.hollowengine.client.input.ClientKeyWaitManager
 import ru.hollowhorizon.hollowengine.client.models.internal.manager.MaterialSources
 import ru.hollowhorizon.hollowengine.client.models.internal.rendering.InstanceBatchManager
+import ru.hollowhorizon.hollowengine.client.models.internal.rendering.ProceduralWorldMeshes
 import ru.hollowhorizon.hollowengine.client.render.CameraFovEvent
-import ru.hollowhorizon.hollowengine.client.render.CameraSetupEvent
 import ru.hollowhorizon.hollowengine.client.render.RenderManager
+import ru.hollowhorizon.hollowengine.client.render.SodiumGraphicsOptions
+import ru.hollowhorizon.hollowengine.client.render.WorldViews
+import ru.hollowhorizon.hollowengine.client.render.lighting.shadow.LocalShadows
+import ru.hollowhorizon.hollowengine.client.render.lighting.shadow.terrain.SodiumTerrainSupport
+import ru.hollowhorizon.hollowengine.bridge.client.LinkedShaderProgram
+import ru.hollowhorizon.hollowengine.bridge.client.SodiumGraphicsBridge
+import ru.hollowhorizon.hollowengine.client.render.shaderpatch.HostSamplers
+import ru.hollowhorizon.hollowengine.client.render.shaderpatch.LinkedShaderPatches
+import ru.hollowhorizon.hollowengine.client.render.shaderpatch.ShaderBackend
+import ru.hollowhorizon.hollowengine.client.render.shaderpatch.ShaderVariants
+import ru.hollowhorizon.hollowengine.client.render.shaderpatch.VanillaPipelinePrograms
+import ru.hollowhorizon.hollowengine.client.shadergraph.WorldPostInputs
 import ru.hollowhorizon.hollowengine.client.sounds.ClientSounds
 import ru.hollowhorizon.hollowengine.client.sounds.SoundAttachments
 import ru.hollowhorizon.hollowengine.client.sounds.SoundResourceConverter
 import ru.hollowhorizon.hollowengine.client.sounds.SoundStreams
 import ru.hollowhorizon.hollowengine.client.ui.ide.HollowIdeGameViewport
+import ru.hollowhorizon.hollowengine.client.ui.ide.preview.WorldCameraPreviewRenderer
+import ru.hollowhorizon.hollowengine.bridge.world.CameraChunkTracker
+import ru.hollowhorizon.hollowengine.common.network.mayStreamCameraChunks
+import ru.hollowhorizon.hollowengine.common.network.trackCameraChunks
 import ru.hollowhorizon.hollowengine.client.ui.ide.HollowIdeOverlay
 import ru.hollowhorizon.hollowengine.client.ui.ide.HollowIdeOverlayPoint
 import ru.hollowhorizon.hollowengine.client.ui.notification.NotificationOverlay
 import ru.hollowhorizon.hollowengine.client.ui.panels.UiPanels
-import ru.hollowhorizon.hollowengine.client.ui.script.UiScriptHudHost
+import ru.hollowhorizon.hollowengine.client.ui.panels.SceneUiImages
+import ru.hollowhorizon.hollowengine.client.textures.SceneTextures
+import ru.hollowhorizon.hollowengine.client.ui.scene.UiHudHost
+import ru.hollowhorizon.hollowengine.client.ui.screen.WorldRegistryWarningClient
 import ru.hollowhorizon.hollowengine.client.utils.HollowCoreLoader
+import ru.hollowhorizon.hollowengine.client.vfx.VfxScenes
 import ru.hollowhorizon.hollowengine.client.vfx.render.VfxWorldRenderer
 import ru.hollowhorizon.hollowengine.common.addons.HollowAddonRuntimeEnvironment
 import ru.hollowhorizon.hollowengine.common.attachments.api.AttachmentRegistry
-import ru.hollowhorizon.hollowengine.common.attachments.components.ComponentDescriptorRegistry
-import ru.hollowhorizon.hollowengine.common.attachments.components.MaterialsComponent
+import ru.hollowhorizon.hollowengine.common.attachments.api.componentOrNull
 import ru.hollowhorizon.hollowengine.common.attachments.components.PlayerArms
-import ru.hollowhorizon.hollowengine.common.attachments.components.PlayerArmsComponent
+import ru.hollowhorizon.hollowengine.common.attachments.components.PlayerSkinComponent
 import ru.hollowhorizon.hollowengine.common.colliders.*
 import ru.hollowhorizon.hollowengine.common.compat.util.recipeManagerProtected
+import ru.hollowhorizon.hollowengine.common.config.HollowEngineConfig
 import ru.hollowhorizon.hollowengine.common.coroutines.RuntimeDispatcherState
 import ru.hollowhorizon.hollowengine.common.coroutines.ServerRuntimeState
 import ru.hollowhorizon.hollowengine.common.entities.EntityBodies
@@ -115,7 +144,9 @@ import ru.hollowhorizon.hollowengine.common.events.entity.EntityEvent
 import ru.hollowhorizon.hollowengine.common.events.entity.ItemEntityEvent
 import ru.hollowhorizon.hollowengine.common.events.entity.LivingEntityDeathEvent
 import ru.hollowhorizon.hollowengine.common.events.entity.player.PlayerEvent
+import ru.hollowhorizon.hollowengine.common.events.level.WorldSoundEvent
 import ru.hollowhorizon.hollowengine.common.events.entity.player.PlayerInteractEvent
+import ru.hollowhorizon.hollowengine.common.events.LogicalSide
 import ru.hollowhorizon.hollowengine.common.events.factory.post
 import ru.hollowhorizon.hollowengine.common.events.item.ArrowEvent
 import ru.hollowhorizon.hollowengine.common.events.level.LevelEvent
@@ -129,13 +160,20 @@ import ru.hollowhorizon.hollowengine.common.registry.CommonRegistryHelper
 import ru.hollowhorizon.hollowengine.common.registry.CommonRegistryProvider
 import ru.hollowhorizon.hollowengine.common.runtime.EmptyRuntimeAnnotationIndex
 import ru.hollowhorizon.hollowengine.common.runtime.RuntimeAnnotationEnvironment
-import ru.hollowhorizon.hollowengine.common.scripting.nodes.NodeScriptReload
+import ru.hollowhorizon.hollowengine.common.scene.SceneBindingCleanup
+import ru.hollowhorizon.hollowengine.common.scene.SceneBindingsLifecycle
+import ru.hollowhorizon.hollowengine.common.scene.ScenePrefabs
+import ru.hollowhorizon.hollowengine.common.scripting.nodes.NodeReplacement
 import ru.hollowhorizon.hollowengine.common.scripting.reload.ServerReloadScripts
 import ru.hollowhorizon.hollowengine.common.ui.HudPlacement
 import ru.hollowhorizon.hollowengine.common.ui.ScreenLevel
 import ru.hollowhorizon.hollowengine.common.ui.hud.HudLayerRegistry
+import ru.hollowhorizon.hollowengine.common.ui.hud.EngineHudLayers
 import ru.hollowhorizon.hollowengine.common.utils.*
 import ru.hollowhorizon.hollowengine.fabric.internal.IrisHelper
+import ru.hollowhorizon.hollowengine.fabric.internal.rendering.IrisPreviewPipeline
+import ru.hollowhorizon.hollowengine.fabric.internal.accessors.IrisShaderBridge
+import ru.hollowhorizon.hollowengine.fabric.internal.rendering.IrisShaderPatches
 import ru.hollowhorizon.hollowengine.network.CommonNetworkManager
 import ru.hollowhorizon.hollowengine.runtime.bootstrap.ClassGraphRuntimeAnnotationIndex
 import java.nio.file.Path
@@ -170,6 +208,10 @@ class RuntimeBridgeEntrypoint : RuntimeBridge {
     override fun shouldApplyMixin(targetClassName: String, mixinClassName: String): Boolean {
         return if (mixinClassName.contains(".client.iris.")) {
             isClassPresent("net.irisshaders.iris.Iris")
+        } else if (mixinClassName.contains(".client.sodium.terrain.")) {
+            SodiumTerrainSupport.available
+        } else if (mixinClassName.contains(".client.sodium.")) {
+            isClassPresent("net.caffeinemc.mods.sodium.client.render.chunk.RenderSectionManager")
         } else if (mixinClassName.endsWith(".client.LevelRendererStagesMixin")) {
             !isClassPresent("net.minecraftforge.client.event.RenderLevelStageEvent")
         } else {
@@ -258,7 +300,18 @@ class RuntimeBridgeEntrypoint : RuntimeBridge {
     }
 
     override fun onPlayerPermissionsChanged(player: ServerPlayer) {
+        if (!player.mayStreamCameraChunks()) {
+            player.trackCameraChunks(CameraChunkTracker.EDITOR, emptyList())
+        }
         PlayerEvent.PermissionsChanged.post(PlayerEvent.PermissionsChanged(player))
+    }
+
+    override fun blocksGameplayInput(player: Player) =
+        PlayerEvent.GameplayInput.post { PlayerEvent.GameplayInput(player) }?.isCanceled == true
+
+    override fun onWorldSound(excluded: Player?, x: Double, y: Double, z: Double, range: Double,
+                              dimension: ResourceKey<Level>, packet: Packet<*>) {
+        WorldSoundEvent.post { WorldSoundEvent(excluded, Vec3(x, y, z), range, dimension, packet) }
     }
 
     override fun onServerChat(player: ServerPlayer, content: Component): RuntimeBridge.ChatResult {
@@ -267,8 +320,8 @@ class RuntimeBridgeEntrypoint : RuntimeBridge {
         return RuntimeBridge.ChatResult(event.message, event.isCanceled)
     }
 
-    override fun onServerLevelSave(level: ServerLevel) {
-        LevelEvent.Save.post(LevelEvent.Save(level))
+    override fun onServerLevelSave(level: ServerLevel, skipSave: Boolean) {
+        LevelEvent.Save.post(LevelEvent.Save(level, skipSave))
     }
 
     override fun onServerLevelNeighborNotify(level: ServerLevel, pos: BlockPos, sides: MutableSet<Direction>): Boolean {
@@ -392,23 +445,23 @@ class RuntimeBridgeEntrypoint : RuntimeBridge {
         partialTick: Float,
     ) {
         ScreenEvent.Render.Post.post { ScreenEvent.Render.Post(screen, guiGraphics, mouseX, mouseY, partialTick) }
-        UiScriptHudHost.renderOnScreen(screen, ScreenLevel.CONTENT, guiGraphics, System.nanoTime())
+        UiHudHost.current()?.renderOnScreen(screen, ScreenLevel.CONTENT, guiGraphics, System.nanoTime())
     }
 
     override fun onScreenFrameStart(screen: Screen) {
-        UiScriptHudHost.beginScreenFrame()
+        UiHudHost.current()?.beginScreenFrame()
     }
 
     override fun onScreenBackgroundRendered(screen: Screen, guiGraphics: GuiGraphics) {
-        UiScriptHudHost.renderOnScreen(screen, ScreenLevel.BACKGROUND, guiGraphics, System.nanoTime())
+        UiHudHost.current()?.renderOnScreen(screen, ScreenLevel.BACKGROUND, guiGraphics, System.nanoTime())
     }
 
     override fun onContainerTooltipPre(screen: Screen, guiGraphics: GuiGraphics) {
-        UiScriptHudHost.renderOnScreen(screen, ScreenLevel.CONTENT, guiGraphics, System.nanoTime())
+        UiHudHost.current()?.renderOnScreen(screen, ScreenLevel.CONTENT, guiGraphics, System.nanoTime())
     }
 
     override fun onScreenFrameEnd(screen: Screen, guiGraphics: GuiGraphics) {
-        UiScriptHudHost.renderOnScreen(screen, ScreenLevel.TOP, guiGraphics, System.nanoTime())
+        UiHudHost.current()?.renderOnScreen(screen, ScreenLevel.TOP, guiGraphics, System.nanoTime())
     }
 
     override fun onRenderArm(
@@ -421,7 +474,10 @@ class RuntimeBridgeEntrypoint : RuntimeBridge {
         RenderArmEvent.post { RenderArmEvent(stack, multiBufferSource, packedLight, player, arm) }?.isCanceled ?: false
 
     override fun onRenderItemInHand(camera: Camera, partialTick: Float, projectionMatrix: Matrix4f): Boolean =
-        RenderItemInHandEvent.post { RenderItemInHandEvent(camera, partialTick, projectionMatrix) }?.isCanceled ?: false
+        HollowIdeGameViewport.hidden ||
+            RenderItemInHandEvent.post { RenderItemInHandEvent(camera, partialTick, projectionMatrix) }?.isCanceled == true
+
+    override fun hideFirstPersonHand(hand: InteractionHand): Boolean = EngineHudLayers.hides(hand)
 
     override fun onRegisterParticles(particleEngine: ParticleEngine) {
         RegisterParticlesEvent.post { RegisterParticlesEvent(particleEngine) }
@@ -528,6 +584,45 @@ class RuntimeBridgeEntrypoint : RuntimeBridge {
 
     override fun shouldForceAutoGuiScale(screen: Screen?): Boolean = screen is AutoScaled
 
+    override fun onBeforeLevelFrame(minecraft: Minecraft, deltaTracker: DeltaTracker) {
+        VfxWorldRenderer.prepareFrame(minecraft, deltaTracker.getGameTimeDeltaPartialTick(true))
+        WorldCameraPreviewRenderer.render(minecraft, deltaTracker)
+        SceneTextures.publishCameras()
+    }
+
+    override fun shouldRenderPlayerWorld(): Boolean {
+        val visible = !HollowIdeGameViewport.hidden
+        val view = PlayerViewEvent.post { PlayerViewEvent(visible) }
+        if (WorldPostInputs.pending || (view?.shouldRender ?: visible)) return true
+        return visible && (HollowIdeOverlay.showsEditorSurfaces() || EditorMode.isActive() ||
+            CameraDirector.heldPose != null || (IrisHelper.areShadersEnabled() && !IrisPreviewPipeline.active))
+    }
+
+    override fun isRenderingWorldPreview(): Boolean = WorldCameraPreviewRenderer.isRendering
+
+    override fun markWorldPreviewSectionDirty(x: Int, y: Int, z: Int, immediate: Boolean) =
+        WorldCameraPreviewRenderer.markSectionDirty(x, y, z, immediate)
+
+    override fun prepareLocalShadows(partialTick: Float) = LocalShadows.prepare(partialTick)
+
+    override fun getWorldPreviewCamera(): Camera? =
+        if (RenderSystem.isOnRenderThread()) WorldCameraPreviewRenderer.activeCamera else null
+
+    override fun onPlayerViewReady(camera: Camera, projection: Matrix4f) {
+        if (WorldCameraPreviewRenderer.isRendering || IrisHelper.isShadowRendering()) return
+        UiHudHost.current()?.prepareWorld(Minecraft.getInstance(), camera, projection)
+        if (!HollowIdeGameViewport.hidden) WorldCameraPreviewRenderer.drawGuides(camera, projection)
+    }
+
+    override fun isWorldEntityVisible(entity: Entity): Boolean =
+        !RenderManager.isWorldPass || WorldViews.current.visibility.shows(entity)
+
+    override fun worldPreviewEntityBuffers(
+        entity: Entity,
+        partialTick: Float,
+        buffers: MultiBufferSource,
+    ): MultiBufferSource = WorldCameraPreviewRenderer.entityBuffers(entity, partialTick, buffers)
+
     override fun onLevelFrameRendered(minecraft: Minecraft) {
         RenderTickEvent.LevelRendered.post { RenderTickEvent.LevelRendered(minecraft) }
     }
@@ -558,6 +653,10 @@ class RuntimeBridgeEntrypoint : RuntimeBridge {
 
     override fun onServerLevelsCreated(server: MinecraftServer) {
         ServerRuntimeState.load(server)
+        ServerRuntimeState.context(server).checkRegistrySnapshots()
+        if (SceneBindingsLifecycle.areResourcesLoaded(LogicalSide.SERVER)) {
+            SceneBindingCleanup.cleanupAll(LogicalSide.SERVER)
+        }
         server.allLevels.forEach { level -> LevelEvent.Load.post(LevelEvent.Load(level)) }
     }
 
@@ -566,7 +665,7 @@ class RuntimeBridgeEntrypoint : RuntimeBridge {
     }
 
     override fun onServerResourcesReloaded(server: MinecraftServer) {
-        NodeScriptReload.reloadChanged(server)
+        NodeReplacement.refresh(LogicalSide.SERVER, server)
     }
 
     override fun onServerStopping(server: MinecraftServer) {
@@ -575,32 +674,73 @@ class RuntimeBridgeEntrypoint : RuntimeBridge {
     }
 
     override fun onServerStopped(server: MinecraftServer) {
-        ServerReloadScripts.stop()
-        RuntimeDispatcherState.stopServer(server)
-        ServerRuntimeState.remove(server)
-        clearCurrentServer(server)
+        val reloadJobs = runSafely("Failed to stop server reload scripts") {
+            ServerReloadScripts.stop()
+        }.orEmpty()
+
+        try {
+            val context = ServerRuntimeState.contextOrNull(server)
+            runSafely("Failed to stop server scripts") {
+                context?.stopScripts()
+            }
+
+            val nodeStops = context?.nodeStops?.pending().orEmpty()
+            if (!RuntimeDispatcherState.awaitServerStop(server, SCRIPT_SHUTDOWN_TIMEOUT_MS, reloadJobs + nodeStops)) {
+                LOGGER.warn("Server coroutine cleanup timed out or was interrupted after waiting up to {} ms", SCRIPT_SHUTDOWN_TIMEOUT_MS)
+            }
+        } finally {
+            runSafely("Failed to remove server runtime state") { ServerRuntimeState.remove(server) }
+            runSafely("Failed to stop runtime dispatcher") { RuntimeDispatcherState.stopServer(server) }
+            runSafely("Failed to clear synced prefab catalog") { ScenePrefabs.clearSyncedCatalog() }
+            runSafely("Failed to reset server scene binding lifecycle") { SceneBindingsLifecycle.resetResourcesLoaded(LogicalSide.SERVER) }
+            runSafely("Failed to clear current server") { clearCurrentServer(server) }
+        }
     }
+
+    private inline fun <T> runSafely(errorMessage: String, block: () -> T): T? =
+        try {
+            block()
+        } catch (e: Exception) {
+            LOGGER.error("$errorMessage; continuing server shutdown", e)
+            null
+        }
+
 
     override fun onClientCreated(client: Minecraft) {
         RuntimeDispatcherState.createClient(client)
         DiscordRichPresence.start()
     }
 
+    override fun onBeforeOpenSingleplayerWorld(levelRoot: Path, proceed: Runnable, onCancel: Runnable): Boolean =
+        WorldRegistryWarningClient.confirmSingleplayerWorldOpen(levelRoot, proceed, onCancel)
+
     override fun onClientTick(client: Minecraft) {
         HollowIdeGameViewport.beginFrame(client)
+        WorldCameraPreviewRenderer.beginFrame(client)
         RuntimeDispatcherState.runClientTasks(client)
         DiscordRichPresence.tick(client)
     }
 
     override fun onClientRenderTickPre(client: Minecraft) {
+        UiHudHost.primary.beginFrame(client)
         RenderTickEvent.Pre.post { RenderTickEvent.Pre(client) }
+        SceneTextures.beginFrame()
     }
 
     override fun onClientRenderTickPost(client: Minecraft) {
         RenderTickEvent.Post.post { RenderTickEvent.Post(client) }
+        UiHudHost.primary.finishFrame(client)
+        SceneUiImages.finishFrame()
     }
 
     override fun onClientStopping(client: Minecraft) {
+        HollowIdeOverlay.flushDocumentAutosaves()
+        HollowEngineConfig.flushPending()
+        SceneTextures.clear()
+        WorldCameraPreviewRenderer.release(client)
+        VfxScenes.release()
+        WorldViews.release()
+        ProceduralWorldMeshes.clear()
         HollowIdeOverlay.closeDetachedWindows()
         DiscordRichPresence.stop()
         RuntimeDispatcherState.stopClient(client)
@@ -627,6 +767,10 @@ class RuntimeBridgeEntrypoint : RuntimeBridge {
 
     override fun onLevelClosed(level: Level) {
         if (level.isClientSide) {
+            SceneTextures.clear()
+            WorldCameraPreviewRenderer.release(Minecraft.getInstance())
+            VfxScenes.release(level)
+            WorldViews.release(level)
             ClientSounds.clear()
             SoundAttachments.clear()
         }
@@ -746,7 +890,8 @@ class RuntimeBridgeEntrypoint : RuntimeBridge {
     }
 
     override fun onEntityRemoved(entity: Entity, reason: Entity.RemovalReason) {
-        if (!entity.level().isClientSide) EntityEvent.Removed.post(EntityEvent.Removed(entity, reason))
+        if (entity.level().isClientSide) EntityEvent.ClientRemoved.post { EntityEvent.ClientRemoved(entity) }
+        else EntityEvent.Removed.post(EntityEvent.Removed(entity, reason))
         AttachmentRegistry.onRemove(entity)
     }
 
@@ -807,6 +952,9 @@ class RuntimeBridgeEntrypoint : RuntimeBridge {
     override fun isEntityFrustumCullingDisabled(entity: Entity): Boolean =
         RenderManager.isFrustumCullingDisabled(entity)
 
+    override fun hasExtendedEntityCullingBounds(entity: Entity): Boolean =
+        RenderManager.hasExtendedCullingBounds(entity)
+
     override fun onRenderEntityNameplate(entity: Entity, vanillaVisible: Boolean): Boolean {
         return RenderEntityNameplateEvent.post { RenderEntityNameplateEvent(entity, vanillaVisible) }?.isVisible
             ?: vanillaVisible
@@ -822,34 +970,14 @@ class RuntimeBridgeEntrypoint : RuntimeBridge {
         pitch: Float,
         roll: Float,
         partialTick: Float,
+        positioned: Boolean,
     ): RuntimeBridge.CameraSetup {
-        val pose = CameraDirector.currentPose.takeIf { shouldApplyCameraPose() }
-        val event = CameraSetupEvent(
-            gameRenderer = gameRenderer,
-            camera = camera,
-            partialTick = partialTick,
-            yaw = pose?.yaw ?: yaw,
-            pitch = pose?.pitch ?: pitch,
-            roll = pose?.roll ?: roll,
-        )
-        CameraSetupEvent.post(event)
-        return RuntimeBridge.CameraSetup(event.yaw, event.pitch, event.roll)
+        if (!shouldApplyCameraPose()) return RuntimeBridge.CameraSetup(yaw, pitch, roll)
+        return PlayerCamera.setup(gameRenderer, camera, yaw, pitch, roll, partialTick, positioned)
     }
 
-    override fun getCameraOverride(partialTick: Float): RuntimeBridge.CameraOverride {
-        if (!shouldApplyCameraPose()) return RuntimeBridge.CameraOverride.NONE
-        val pose = CameraDirector.currentPose ?: return RuntimeBridge.CameraOverride.NONE
-        return RuntimeBridge.CameraOverride(
-            true,
-            pose.position.x.toDouble(),
-            pose.position.y.toDouble(),
-            pose.position.z.toDouble(),
-            pose.yaw,
-            pose.pitch,
-            pose.roll,
-            pose.fov.toDouble(),
-        )
-    }
+    override fun getCameraOverride(camera: Camera): RuntimeBridge.CameraOverride =
+        if (shouldApplyCameraPose()) PlayerCamera.override(camera) else RuntimeBridge.CameraOverride.NONE
 
     override fun onCameraFov(
         gameRenderer: GameRenderer,
@@ -858,20 +986,22 @@ class RuntimeBridgeEntrypoint : RuntimeBridge {
         partialTick: Float,
         changingFov: Boolean,
     ): Double {
+        if (!shouldApplyCameraPose()) return fov
+        val resolved = PlayerCamera.fov(camera, fov, changingFov)
         CameraFovEvent.post {
             CameraFovEvent(
                 gameRenderer = gameRenderer,
                 camera = camera,
                 partialTick = partialTick,
                 changingFov = changingFov,
-                fov = CameraDirector.currentPose?.takeIf { shouldApplyCameraPose() }?.fov?.toDouble() ?: fov,
+                fov = resolved,
             )
         }?.let { return it.fov }
-        return fov
+        return resolved
     }
 
     private fun shouldApplyCameraPose(): Boolean {
-        return !IrisHelper.isShadowRendering()
+        return !WorldCameraPreviewRenderer.isRendering && !IrisHelper.isShadowRendering()
     }
 
     override fun onRegisterLayerDefinitions(definitions: MutableMap<ModelLayerLocation, Supplier<LayerDefinition>>) {
@@ -911,24 +1041,20 @@ class RuntimeBridgeEntrypoint : RuntimeBridge {
     }
 
     override fun customizePlayerSkin(player: AbstractClientPlayer, vanilla: PlayerSkin): PlayerSkin? {
-        val components = AttachmentRegistry.componentsById(player)
-        val materialsId = ComponentDescriptorRegistry.idFor(MaterialsComponent::class)
-        val materials = materialsId?.let { components[it] as? MaterialsComponent }
-        val armsId = ComponentDescriptorRegistry.idFor(PlayerArmsComponent::class)
-        val arms = armsId?.let { (components[it] as? PlayerArmsComponent)?.arms }
+        val appearance = player.componentOrNull<PlayerSkinComponent>() ?: return null
 
-        val skinSource = materials?.materials?.get(MaterialsComponent.SKIN)
-        val skin = skinSource?.let(MaterialSources::resolve)
-        val cape = materials?.materials?.get(MaterialsComponent.CAPE)?.let(MaterialSources::resolve)
-        val elytra = materials?.materials?.get(MaterialsComponent.ELYTRA)?.let(MaterialSources::resolve)
+        val skin = MaterialSources.resolveTexture(appearance.skin)
+        val cape = MaterialSources.resolveTexture(appearance.cape)
+        val elytra = MaterialSources.resolveTexture(appearance.elytra)
+        val arms = appearance.arms ?: MaterialSources.armsOfTexture(appearance.skin)
         if (skin == null && cape == null && elytra == null && arms == null) return null
 
         return PlayerSkin(
-            skin?.texture ?: vanilla.texture(),
+            skin ?: vanilla.texture(),
             vanilla.textureUrl(),
-            cape?.texture ?: vanilla.capeTexture(),
-            elytra?.texture ?: vanilla.elytraTexture(),
-            when (arms ?: skinSource?.let(MaterialSources::armsOf)) {
+            cape ?: vanilla.capeTexture(),
+            elytra ?: vanilla.elytraTexture(),
+            when (arms) {
                 PlayerArms.SLIM -> PlayerSkin.Model.SLIM
                 PlayerArms.WIDE -> PlayerSkin.Model.WIDE
                 null -> vanilla.model()
@@ -937,8 +1063,32 @@ class RuntimeBridgeEntrypoint : RuntimeBridge {
         )
     }
 
+    override fun patchVanillaShader(shader: ShaderInstance): LinkedShaderProgram? = VanillaPipelinePrograms.patch(shader)
+
+    override fun sodiumGraphics(): SodiumGraphicsBridge = SodiumGraphicsOptions
+
+    override fun patchSodiumShader(
+        name: String, program: Int, attributes: Map<String, Int>, outputs: Map<String, Int>, reservedUnits: Int,
+    ): LinkedShaderProgram? {
+        if (IrisHelper.shaderPackInUse()) return null
+        val samplers = HostSamplers((0 until reservedUnits).toSet())
+        return LinkedShaderPatches.patch(name, program, ShaderBackend.SODIUM, attributes, outputs, samplers)
+    }
+
+    override fun onVanillaShadersLoaded(
+        renderer: GameRenderer, resources: ResourceProvider, shaders: Map<String, ShaderInstance>,
+    ) {
+        LocalShadows.release()
+        VanillaPipelinePrograms.create(renderer, resources, shaders)
+    }
+
+    override fun releaseShaderVariants(owner: Any) = ShaderVariants.clear(owner)
+
+    override fun irisShaders(): IrisShaderBridge = IrisShaderPatches
+
     override fun onIrisPipelineDestroyed() {
-        IrisHelper.invalidateInstancingPrograms()
+        LocalShadows.release()
+        WorldCameraPreviewRenderer.invalidateShaderPipelines()
     }
 
     override fun onIrisLevelFinished() {
@@ -947,6 +1097,11 @@ class RuntimeBridgeEntrypoint : RuntimeBridge {
 
     override fun onIrisShadowRenderStart() {
         InstanceBatchManager.clear()
+        RenderManager.prepareModelFrames(TickHandler.partialTick, frustum = null)
+    }
+
+    override fun onIrisShadowEntities(stack: PoseStack, x: Double, y: Double, z: Double) {
+        RenderManager.drawWorldScenes(stack, x, y, z)
     }
 
     override fun onIrisShadowRenderBeforeEndBatch() {
@@ -968,10 +1123,10 @@ class RuntimeBridgeEntrypoint : RuntimeBridge {
         RenderOverlayEvent.Pre.post(event)
 
         val nowNanos = System.nanoTime()
-        UiScriptHudHost.render(layer, HudPlacement.BEFORE, nowNanos)
+        renderHudLayers(guiGraphics, layer, HudPlacement.BEFORE, nowNanos)
 
         val skip = event.isCanceled || HudLayerRegistry.isHidden(layer)
-        if (skip) UiScriptHudHost.render(layer, HudPlacement.AFTER, nowNanos)
+        if (skip) renderHudLayers(guiGraphics, layer, HudPlacement.AFTER, nowNanos)
         return skip
     }
 
@@ -983,10 +1138,15 @@ class RuntimeBridgeEntrypoint : RuntimeBridge {
     ) {
         val layer = ResourceLocation.parse(layerId)
         RenderOverlayEvent.Post.post { RenderOverlayEvent.Post(window, guiGraphics, partialTick, layer) }
-        UiScriptHudHost.render(layer, HudPlacement.AFTER, System.nanoTime())
+        renderHudLayers(guiGraphics, layer, HudPlacement.AFTER, System.nanoTime())
+    }
+
+    private fun renderHudLayers(graphics: GuiGraphics, layer: ResourceLocation, placement: HudPlacement, now: Long) {
+        UiHudHost.current()?.render(graphics, layer, placement, now)
     }
 
     override fun onRenderHudPost(window: Window, guiGraphics: GuiGraphics, partialTick: Float) {
+        UiHudHost.current()?.render(guiGraphics, null, HudPlacement.AFTER, System.nanoTime())
         RenderHudEvent.post { RenderHudEvent(window, guiGraphics, partialTick) }
     }
 
@@ -995,16 +1155,16 @@ class RuntimeBridgeEntrypoint : RuntimeBridge {
         if (HollowIdeOverlay.handleKey(key, scanCode, action, modifiers)) return true
         if (WorldObjectContextMenu.handleKey(key, scanCode, action, modifiers)) return true
         if (TransformGizmoEditor.handleKey(key, scanCode, action, modifiers)) return true
+        if (UiHudHost.current()?.keyPressed(key, scanCode, action, modifiers) == true) return true
         if (UiPanels.handleKey(key, scanCode, action, modifiers)) return true
-        if (UiScriptHudHost.handleKey(key, scanCode, action, modifiers)) return true
         return false
     }
 
     override fun onKeyboardChar(windowPointer: Long, codePoint: Int, modifiers: Int): Boolean {
         if (HollowIdeOverlay.handleChar(codePoint, modifiers)) return true
         if (TransformGizmoEditor.handleChar(codePoint, modifiers)) return true
+        if (UiHudHost.current()?.charTyped(codePoint, modifiers) == true) return true
         if (UiPanels.handleChar(codePoint, modifiers)) return true
-        if (UiScriptHudHost.handleChar(codePoint, modifiers)) return true
         return false
     }
 
@@ -1023,14 +1183,14 @@ class RuntimeBridgeEntrypoint : RuntimeBridge {
 
         val world = HollowIdeOverlay.worldPointer(convertedX, convertedY)
         var isGizmoInputCaptured = false
-        var isScriptOverlayCaptured = false
+        var isHudCaptured = false
         var isGizmoBlocking = false
         if (world != null) {
             WorldInspector.handleMouseMove(world.x, world.y)
             isGizmoInputCaptured = WorldObjectContextMenu.handleMouseMove(world.x, world.y)
             isGizmoInputCaptured = isGizmoInputCaptured || TransformGizmoEditor.handleMouseMove(world.x, world.y)
             val (guiX, guiY) = hudPointer(minecraft, world.x, world.y)
-            isScriptOverlayCaptured = UiScriptHudHost.handleMouseMove(guiX, guiY)
+            isHudCaptured = UiHudHost.current()?.mouseMoved(guiX, guiY) == true
             isGizmoBlocking = TransformGizmoEditor.shouldBlockScreenInput(world.x, world.y)
         } else {
             TransformGizmoEditor.releasePointer()
@@ -1038,7 +1198,7 @@ class RuntimeBridgeEntrypoint : RuntimeBridge {
 
         val isScreenOpen = minecraft.screen != null
         val shouldCancel =
-            isNotificationCaptured || isOverlayInputCaptured || isGizmoInputCaptured || isScriptOverlayCaptured || isGizmoBlocking && isScreenOpen
+            isNotificationCaptured || isOverlayInputCaptured || isGizmoInputCaptured || isHudCaptured || isGizmoBlocking && isScreenOpen
         val shouldResetMousePosition = isGizmoBlocking && isScreenOpen
         val redirect = if (shouldCancel) null else HollowIdeOverlay.gameWindowPointer(convertedX, convertedY)
         return RuntimeBridge.MouseMoveResult(
@@ -1068,6 +1228,7 @@ class RuntimeBridgeEntrypoint : RuntimeBridge {
         modifiers: Int,
     ): Boolean {
         val (x, y) = mainTargetPointer(minecraft, windowX, windowY)
+        if (action == GLFW.GLFW_RELEASE && UiPanels.releaseCaptured(button)) return true
         if (NotificationOverlay.handleMouseButton(x, y, button, action)) return true
         if (HollowIdeOverlay.handleMouseButton(x, y, button, action)) return true
         val world = HollowIdeOverlay.worldPointer(x, y) ?: return true
@@ -1082,15 +1243,9 @@ class RuntimeBridgeEntrypoint : RuntimeBridge {
             world.y,
             button,
             action
-        ) || UiScriptHudHost.handleMouseButton(
-            guiX,
-            guiY,
-            button,
-            action
-        ) || minecraft.screen == null && UiPanels.handleMouseButton(
-            button,
-            action
-        ) || TransformGizmoEditor.shouldBlockScreenInput(world.x, world.y)
+        ) || UiHudHost.current()?.mousePressed(guiX, guiY, button, action) == true ||
+            minecraft.screen == null && UiPanels.handleMouseButton(button, action) ||
+            TransformGizmoEditor.shouldBlockScreenInput(world.x, world.y)
     }
 
     override fun onMouseScroll(
@@ -1111,18 +1266,12 @@ class RuntimeBridgeEntrypoint : RuntimeBridge {
             world.y,
             xOffset,
             yOffset
-        ) || UiScriptHudHost.handleMouseScroll(
-            guiX,
-            guiY,
-            xOffset,
-            yOffset
-        ) || minecraft.screen == null && UiPanels.handleMouseScroll(
-            xOffset,
-            yOffset
-        ) || TransformGizmoEditor.shouldBlockScreenInput(world.x, world.y)
+        ) || UiHudHost.current()?.mouseScrolled(guiX, guiY, xOffset, yOffset) == true ||
+            minecraft.screen == null && UiPanels.handleMouseScroll(xOffset, yOffset) ||
+            TransformGizmoEditor.shouldBlockScreenInput(world.x, world.y)
     }
 
-    override fun allowMouseGrab(): Boolean = HollowIdeOverlay.allowMouseGrab()
+    override fun allowMouseGrab(): Boolean = HollowIdeOverlay.allowMouseGrab() && UiHudHost.primary.allowMouseGrab()
 
     /**
      * A cursor position in the window's own framebuffer pixels. The main target follows the
@@ -1142,7 +1291,7 @@ class RuntimeBridgeEntrypoint : RuntimeBridge {
 
     override fun onRenderLevelStage(
         renderer: LevelRenderer,
-        poseStack: PoseStack,
+        viewMatrix: Matrix4f,
         projectionMatrix: Matrix4f,
         ticks: Int,
         partialTick: Float,
@@ -1152,7 +1301,7 @@ class RuntimeBridgeEntrypoint : RuntimeBridge {
     ) {
         RenderLevelStageEvent.post {
             RenderLevelStageEvent(
-                renderer, poseStack, projectionMatrix, ticks, partialTick, camera, frustum, stage.toRenderStage()
+                renderer, viewMatrix, projectionMatrix, ticks, partialTick, camera, frustum, stage.toRenderStage()
             )
         }
     }
@@ -1215,3 +1364,5 @@ class RuntimeBridgeEntrypoint : RuntimeBridge {
         RuntimeBridge.RenderLevelStage.AFTER_TRIPWIRE_BLOCKS -> RenderStage.AFTER_TRIPWIRE_BLOCKS
     }
 }
+
+private const val SCRIPT_SHUTDOWN_TIMEOUT_MS = 5_000L

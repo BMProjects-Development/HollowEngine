@@ -4,9 +4,8 @@ import kotlinx.coroutines.*
 import kotlinx.serialization.Serializable
 import net.minecraft.resources.ResourceLocation
 import ru.hollowhorizon.hollowengine.HollowEngine
-import ru.hollowhorizon.hollowengine.client.models.internal.manager.ModelSide
-import ru.hollowhorizon.hollowengine.client.utils.stream
-import ru.hollowhorizon.hollowengine.common.models.ModelResourceIO
+import ru.hollowhorizon.hollowengine.common.events.LogicalSide
+import ru.hollowhorizon.hollowengine.common.files.EngineAssets
 import ru.hollowhorizon.hollowengine.common.utils.Uint8Buffer
 import ru.hollowhorizon.hollowengine.common.utils.decodeToString
 import ru.hollowhorizon.hollowengine.common.utils.inflate
@@ -15,7 +14,7 @@ import ru.hollowhorizon.hollowengine.common.utils.nbt.ListOrSingle
 import java.nio.file.Path
 import java.util.*
 
-suspend fun loadGltf(location: ResourceLocation, side: ModelSide = ModelSide.CLIENT): Result<GltfFile> {
+suspend fun loadGltf(location: ResourceLocation, side: LogicalSide = LogicalSide.CLIENT): Result<GltfFile> {
     val data = Uint8Buffer(location.readModelBytes(side))
 
     return try {
@@ -33,25 +32,13 @@ suspend fun loadGltf(location: ResourceLocation, side: ModelSide = ModelSide.CLI
                     m.buffers.filter { it.uri != null }.map {
                         async {
                             val uri = it.uri!!
-                            val bufferUri = if (uri.startsWith("data:", true)) {
-                                when {
-                                    uri.startsWith("data:application/octet-stream;base64,") -> {
-                                        it.data = Uint8Buffer(Base64.getDecoder().decode(uri.substring(37)))
-                                    }
-
-                                    uri.startsWith("data:image/png;base64,") -> {
-                                        it.data = Uint8Buffer(Base64.getDecoder().decode(uri.substring(22)))
-                                    }
-
-                                    else -> throw IllegalStateException("Unknown data format: $uri")
-                                }
-                                return@async
-                            } else resolveGltfResource(location, uri)
-                            it.data = Uint8Buffer(bufferUri.readModelBytes(side))
+                            val bytes = if (uri.startsWith("data:", true)) decodeGltfDataUri(uri)
+                            else resolveGltfResource(location, uri).readModelBytes(side)
+                            it.data = Uint8Buffer(bytes)
                         }
                     }.awaitAll()
                     m.images.filter { it.uri != null }.forEach {
-                        if (it.uri?.startsWith("data:") == false) {
+                        if (it.uri?.startsWith("data:", true) == false) {
                             it.uri = resolveGltfResource(location, it.uri!!).toString()
                         }
                     }
@@ -65,6 +52,14 @@ suspend fun loadGltf(location: ResourceLocation, side: ModelSide = ModelSide.CLI
     }
 }
 
+internal fun decodeGltfDataUri(uri: String): ByteArray {
+    val comma = uri.indexOf(',')
+    require(uri.startsWith("data:", true) && comma >= 5 && uri.substring(5, comma).endsWith(";base64", true)) {
+        "Expected a Base64-encoded glTF data URI"
+    }
+    return Base64.getDecoder().decode(uri.substring(comma + 1))
+}
+
 /** Resolves a relative glTF URI against the model folder; resource paths may not contain `..` segments. */
 private fun resolveGltfResource(model: ResourceLocation, uri: String): ResourceLocation {
     val parent = Path.of(model.path).parent ?: Path.of("")
@@ -73,11 +68,8 @@ private fun resolveGltfResource(model: ResourceLocation, uri: String): ResourceL
     return ResourceLocation.fromNamespaceAndPath(model.namespace, path.toString().replace('\\', '/').lowercase(Locale.ROOT))
 }
 
-private fun ResourceLocation.readModelBytes(side: ModelSide): ByteArray =
-    when (side) {
-        ModelSide.CLIENT -> stream.readBytes()
-        ModelSide.SERVER -> ModelResourceIO.open(this).use { it.readBytes() }
-    }
+private fun ResourceLocation.readModelBytes(side: LogicalSide): ByteArray =
+    EngineAssets.readBytesOrThrow(this, side)
 
 private fun loadGlb(data: Uint8Buffer): GltfFile {
     val str = DataStream(data)

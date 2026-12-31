@@ -8,6 +8,7 @@ import ru.hollowhorizon.hollowengine.client.ui.style.UiBackfaceVisibility
 import ru.hollowhorizon.hollowengine.client.ui.widgets.Video
 import ru.hollowhorizon.hollowengine.client.utils.lang
 import ru.hollowhorizon.hollowengine.client.utils.mc
+import ru.hollowhorizon.hollowengine.common.utils.Color
 
 class HollowUiDemoScreen : HollowComposeUiScreen("Hollow UI Demo", DemoStyles) {
     private var selectedTab by mutableStateOf("overview")
@@ -188,7 +189,7 @@ class HollowUiDemoScreen : HollowComposeUiScreen("Hollow UI Demo", DemoStyles) {
                     Text(tags = listOf("group-clone")) {
                         Span("cloned group")
                     }
-                    Box(mode = UiBoxMode.STACK, tags = listOf("textflow-chip")) {
+                    Box(tags = listOf("textflow-chip")) {
                         Text(
                             "chip",
                             tags = listOf("textflow-chip-label"),
@@ -273,7 +274,7 @@ class HollowUiDemoScreen : HollowComposeUiScreen("Hollow UI Demo", DemoStyles) {
                         Span(", a ")
                         Text(tags = listOf("group-clone")) { Span("cloned group") }
                         Span(", an inline ")
-                        Box(mode = UiBoxMode.STACK, tags = listOf("textlab-chip")) {
+                        Box(tags = listOf("textlab-chip")) {
                             Text(
                                 "chip",
                                 tags = listOf("textlab-chip-label"),
@@ -340,7 +341,7 @@ class HollowUiDemoScreen : HollowComposeUiScreen("Hollow UI Demo", DemoStyles) {
             Box(
                 tags = listOf("textlab-check"),
                 modifier = Modifier.background(
-                    if (checked) UiColor(0.36f, 0.78f, 0.5f, 1f) else UiColor(0.3f, 0.34f, 0.4f, 1f),
+                    if (checked) Color(0.36f, 0.78f, 0.5f, 1f) else Color(0.3f, 0.34f, 0.4f, 1f),
                 ),
             )
             Text(label, tags = listOf("textlab-toggle-label"))
@@ -426,8 +427,8 @@ class HollowUiDemoScreen : HollowComposeUiScreen("Hollow UI Demo", DemoStyles) {
     @Composable
     private fun dockPreview() {
         Box(
-            modifier = Modifier.size(100.percent, 100.percent).background(UiColor(0.08f, 0.1f, 0.13f, 1f))
-                .border(1.px, UiColor(0.24f, 0.28f, 0.34f, 1f), 6f)
+            modifier = Modifier.size(100.percent, 100.percent).background(Color(0.08f, 0.1f, 0.13f, 1f))
+                .border(1.px, Color(0.24f, 0.28f, 0.34f, 1f), 6f)
         ) {
             Text("Viewport", tags = listOf("body"), modifier = Modifier.align(UiAlign.CENTER, UiAlign.CENTER))
         }

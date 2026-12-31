@@ -1,6 +1,9 @@
 package ru.hollowhorizon.hollowengine.bootstrap.mixins.client;
 
+import com.mojang.blaze3d.pipeline.RenderTarget;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.KeyMapping;
+import net.minecraft.client.Options;
 import net.minecraft.client.gui.screens.ReceivingLevelScreen;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.main.GameConfig;
@@ -11,11 +14,32 @@ import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 import ru.hollowhorizon.hollowengine.bootstrap.impl.BootstrapRuntimeManager;
+import ru.hollowhorizon.hollowengine.bridge.client.WorldPreviewTargets;
 
 @Mixin(Minecraft.class)
 public class MinecraftMixin {
     @Shadow @Nullable public ClientLevel level;
+
+    @Inject(method = "handleKeybinds", at = @At("HEAD"))
+    private void hollowengine$filterInteractions(CallbackInfo ci) {
+        Minecraft client = (Minecraft) (Object) this;
+        if (client.player == null || !BootstrapRuntimeManager.bridge().blocksGameplayInput(client.player)) return;
+        Options keys = client.options;
+        for (KeyMapping key : new KeyMapping[]{keys.keyAttack, keys.keyUse, keys.keyPickItem, keys.keyDrop,
+                keys.keySwapOffhand, keys.keyInventory, keys.keySprint}) {
+            key.setDown(false);
+            while (key.consumeClick()) { /* drain presses queued between ticks */ }
+        }
+        client.player.setSprinting(false);
+    }
+
+    @Inject(method = "getMainRenderTarget", at = @At("HEAD"), cancellable = true)
+    private void hollowengine$previewTarget(CallbackInfoReturnable<RenderTarget> cir) {
+        var preview = WorldPreviewTargets.active();
+        if (preview != null) cir.setReturnValue(preview.target());
+    }
 
     @Inject(method = "<init>", at = @At("TAIL"))
     private void onInit(GameConfig gameConfig, CallbackInfo ci) {
@@ -51,8 +75,8 @@ public class MinecraftMixin {
         BootstrapRuntimeManager.bridge().onBlitScreen((Minecraft) (Object) this);
     }
 
-    @Inject(method = "stop", at = @At("HEAD"))
-    private void onStopHead(CallbackInfo ci) {
+    @Inject(method = "close", at = @At("HEAD"))
+    private void onCloseHead(CallbackInfo ci) {
         BootstrapRuntimeManager.bridge().onClientStopping((Minecraft) (Object) this);
     }
 
