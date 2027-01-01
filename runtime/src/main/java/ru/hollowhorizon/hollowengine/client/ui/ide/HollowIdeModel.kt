@@ -23,17 +23,20 @@ import ru.hollowhorizon.hollowengine.common.files.DirectoryManager
 import ru.hollowhorizon.hollowengine.common.files.DirectoryManager.fromReadablePath
 import ru.hollowhorizon.hollowengine.common.scripting.ide.SourceDocumentPath
 import java.io.File
+import java.nio.ByteBuffer
 import java.nio.file.FileAlreadyExistsException
 import java.nio.file.Files
 import java.nio.file.Path
+import java.nio.file.StandardOpenOption.CREATE_NEW
+import java.nio.file.StandardOpenOption.WRITE
 import kotlin.time.Duration.Companion.milliseconds
 
 private const val AutoSaveDelayMillis = 900L
 
 internal class HollowIdeModel(
     private val fileTypes: HollowIdeFileTypeRegistry,
+    val tree: HollowIdeFileTree = HollowIdeFileTree(),
 ) {
-    val tree = HollowIdeFileTree()
     val files = mutableStateMapOf<String, HollowIdeOpenFile>()
     var onFileRemoved: ((String) -> Unit)? = null
     val selectedTreePaths = mutableStateListOf<String>()
@@ -47,22 +50,18 @@ internal class HollowIdeModel(
     private val pasteMutex = Mutex()
     private val pendingSaves = mutableMapOf<String, Job>()
 
-    fun visibleTreeItems(filter: String, rootLabel: String): List<UiTreeItem<HollowIdeFileNode>> {
-        return tree.visible(filter).map { node ->
-            UiTreeItem(
-                id = treeItemId(node.path),
-                label = if (node.path.isEmpty()) rootLabel else node.name,
-                depth = node.depth,
-                payload = node,
-                icon = (if (node.isDirectory) null else fileTypes.iconForPath(node.path))
-                    ?: IconHelper.forPath(node.path, node.isDirectory, node.expanded).toString(),
-                hasChildren = node.hasChildren,
-                expanded = node.expanded,
-                selected = node.path in selectedTreePaths,
-                tags = if (node.isVirtual) listOf("virtual-file") else emptyList(),
-            )
-        }
-    }
+    fun treeItem(node: HollowIdeFileNode, rootLabel: String): UiTreeItem<HollowIdeFileNode> =
+        UiTreeItem(
+            id = treeItemId(node.path),
+            label = if (node.path.isEmpty()) rootLabel else node.name,
+            depth = node.depth,
+            payload = node,
+            icon = (if (node.isDirectory) null else fileTypes.iconForPath(node.path))
+                ?: IconHelper.forPath(node.path, node.isDirectory, node.expanded).toString(),
+            hasChildren = node.hasChildren,
+            expanded = node.expanded,
+            tags = if (node.isVirtual) listOf("virtual-file") else emptyList(),
+        )
 
     fun select(node: HollowIdeFileNode, additive: Boolean = false) {
         selectPath(node.path, additive)
@@ -97,7 +96,7 @@ internal class HollowIdeModel(
         treeReveal = UiTreeReveal(treeItemId(path), ++revealRevision)
     }
 
-    private fun treeItemId(path: String): String = path.ifEmpty { "root" }.replace('/', '-')
+    private fun treeItemId(path: String): String = "project:$path"
 
     fun open(node: HollowIdeFileNode, additive: Boolean = false): HollowIdeOpenResult {
         select(node, additive)
@@ -306,22 +305,30 @@ internal class HollowIdeModel(
         return outcome
     }
 
-    /** Replaces a project file with externally supplied bytes and closes a stale editor tab for it. */
-    fun replaceFile(path: String, bytes: ByteArray): HollowIdeFileOperationResult {
+    /** Only an existing hide marker may be replaced when importing a resource. */
+    fun importResource(path: String, bytes: ByteArray, replaceMarker: Boolean = false): HollowIdeFileOperationResult {
         val target = path.toPathInsideRoot() ?: return HollowIdeFileOperationResult.InvalidName
-        if (Files.isDirectory(target)) return HollowIdeFileOperationResult.InvalidName
+        if (files[path]?.hasUnsavedChanges == true) return HollowIdeFileOperationResult.AlreadyExists
         return runCatching {
+            Files.createDirectories(target.parent)
+            if (replaceMarker) {
+                Files.newByteChannel(target, WRITE).use { channel ->
+                    if (channel.size() != 0L) return HollowIdeFileOperationResult.AlreadyExists
+                    val buffer = ByteBuffer.wrap(bytes)
+                    while (buffer.hasRemaining()) channel.write(buffer)
+                }
+            } else {
+                Files.write(target, bytes, CREATE_NEW)
+            }
             pendingSaves.remove(path)?.cancel()
             files.remove(path)?.close()
             onFileRemoved?.invoke(path)
-            Files.createDirectories(target.parent)
-            Files.write(target, bytes)
             if (ShaderMaterials.isGraph(path)) EditorAssetRegistry.onLocalFileSaved(path)
             tree.refresh()
             revealPath(path)
             HollowIdeFileOperationResult.Success
         }.onFailure { error ->
-            HollowEngine.LOGGER.warn("Could not replace project file '{}'", path, error)
+            HollowEngine.LOGGER.warn("Could not import resource into project file '{}'", path, error)
         }.getOrDefault(HollowIdeFileOperationResult.NotFound)
     }
 

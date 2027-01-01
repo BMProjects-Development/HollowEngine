@@ -325,11 +325,10 @@ publishMods {
 tasks.named<Sync>("buildAndCollect") {
     dependsOn(buildAddons)
 
-    val compilerJar = project(":addons:compiler").tasks.named<Jar>("addonJar")
-    val mcpJar = project(":addons:mcp").tasks.named<Jar>("addonJar")
-
-    from(compilerJar.flatMap { it.archiveFile })
-    from(mcpJar.flatMap { it.archiveFile })
+    listOf("compiler", "mcp", "narrative").forEach {
+        val jar = project(":addons:$it").tasks.named<Jar>("addonJar")
+        from(jar.flatMap { it.archiveFile })
+    }
 }
 
 val buildAddons = tasks.register<Sync>("buildAddons") {

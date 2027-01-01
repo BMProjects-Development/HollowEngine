@@ -28,7 +28,7 @@ import ru.hollowhorizon.hollowengine.client.ui.ide.panels.*
 import ru.hollowhorizon.hollowengine.client.ui.ide.preview.*
 import ru.hollowhorizon.hollowengine.client.ui.ide.remote.RemoteProjectEditorStatus
 import ru.hollowhorizon.hollowengine.client.ui.ide.remote.RemoteProjectPanelController
-import ru.hollowhorizon.hollowengine.client.ui.ide.remote.RemoteProjectSourceDropdown
+import ru.hollowhorizon.hollowengine.client.ui.ide.remote.projectSources
 import ru.hollowhorizon.hollowengine.client.ui.ide.remote.RemoteProjectTokenDialog
 import ru.hollowhorizon.hollowengine.client.ui.ide.remote.RemoteProjectWorkspace
 import ru.hollowhorizon.hollowengine.client.ui.ide.timeline.ui.TimelineDock
@@ -50,6 +50,7 @@ import ru.hollowhorizon.hollowengine.common.config.HollowEngineConfig
 import ru.hollowhorizon.hollowengine.common.events.ClientOnly
 import ru.hollowhorizon.hollowengine.common.events.SubscribeEvent
 import ru.hollowhorizon.hollowengine.common.events.client.render.RenderTickEvent
+import ru.hollowhorizon.hollowengine.common.files.CompanionMeta
 import ru.hollowhorizon.hollowengine.common.files.DirectoryManager
 import ru.hollowhorizon.hollowengine.common.files.DirectoryManager.fromReadablePath
 import ru.hollowhorizon.hollowengine.common.scripting.ide.*
@@ -64,7 +65,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.time.Duration.Companion.milliseconds
 
 /** A file dragged out of the project tree; anything that accepts drops can look for this payload. */
-data class HollowIdeFileDrag(val path: String, val isDirectory: Boolean = false)
+data class HollowIdeFileDrag(val path: String, val isDirectory: Boolean = false, val resource: Boolean = false)
 
 /**
  * How a project path is written inside a script: `assets/<namespace>/...` and `data/<namespace>/...` are
@@ -78,7 +79,6 @@ internal fun projectPathReference(path: String): String {
 }
 
 internal const val ProjectTreeId = "ide-project-tree"
-internal const val AssetManagerId = "ide-asset-manager"
 
 internal const val ProjectFilterInputId = "ide-project-filter"
 internal const val ConsoleId = "ide-console"
@@ -94,7 +94,6 @@ private const val LayoutSaveDelayMillis = 600L
 internal const val UiProfilerId = "ide-ui-profiler"
 internal const val LogoIcon = "hollowengine:textures/gui/logo/logo.svg"
 internal const val ProjectIcon = "hollowengine:textures/gui/icons/folder.svg"
-internal const val AssetManagerIcon = "hollowengine:textures/gui/icons/folder_assets.svg"
 internal const val ConsoleIcon = "hollowengine:textures/gui/icons/console.svg"
 internal const val SearchIcon = "hollowengine:textures/gui/icons/search.svg"
 internal const val CutsceneIcon = "hollowengine:textures/gui/icons/film.svg"
@@ -138,7 +137,6 @@ object HollowIdeOverlay {
     }
     private val previews = HollowIdePreviewRegistry().apply { registerBuiltinPreviews() }
     private val model = HollowIdeModel(fileTypes)
-    private val assetManagerState = AssetManagerState()
     private val dock = DockingState()
     private val surface = HollowUiSurface()
     private var mainSurfaceWindow: Long? = null
@@ -198,6 +196,10 @@ object HollowIdeOverlay {
     private val remotePanel = RemoteProjectPanelController(remoteProject, ::focusProjectTree) {
         activeRuntime().let { it.mouseX to it.mouseY }
     }
+    private val explorer = ExplorerController(
+        model, project, remoteProject, remotePanel, ::focusProjectTree,
+        ::openAssetFile, ::overrideAssetFile, ::hideAssetFile, ::restoreAssetFile,
+    )
     private val packaging = HollowIdeProjectPackaging(model)
     private val console = HollowIdeConsole()
 
@@ -1107,8 +1109,10 @@ object HollowIdeOverlay {
     }
 
     private fun handleProjectShortcut(key: Int, modifiers: Int): Boolean {
-        if (!remoteProject.selected) return project.handleShortcut(key, modifiers)
         val focused = dock.focusedItemId == ProjectTreeId && activeRuntime().focusedKey != ProjectFilterInputId
+        if (focused && explorer.shortcut(key, modifiers)) return true
+        if (!explorer.projectActive) return false
+        if (!remoteProject.selected) return project.handleShortcut(key, modifiers)
         return remotePanel.shortcut(key, modifiers, focused)
     }
 
@@ -1116,7 +1120,10 @@ object HollowIdeOverlay {
     private fun DockActions(item: DockItem) {
         when (item.id) {
             SceneId -> SceneHeaderActions()
-            ProjectTreeId -> if (!remoteProject.selected) HollowIdeProjectActions(packaging)
+            ProjectTreeId -> ExplorerToolbar(explorer, projectFilter, ::requestSurfaceFocus) {
+                if (!remoteProject.selected) projectActions(packaging)
+                projectSources(remoteProject, { remoteTokenDialog = true }, ::selectProjectSource)
+            }
             else -> fileView(item.id)?.let { view -> HollowIdeViewModeSwitch(view, item.id) }
         }
     }
@@ -1390,15 +1397,6 @@ object HollowIdeOverlay {
     private fun DockContent(item: DockItem) {
         when (item.id) {
             ProjectTreeId -> ProjectTree()
-            AssetManagerId -> AssetManagerPanel(
-                state = assetManagerState,
-                onOpenFile = ::openAssetFile,
-                onOverrideFile = ::overrideAssetFile,
-                onHideFile = ::hideAssetFile,
-                onRestoreFile = ::restoreAssetFile,
-                onFocusFilter = ::requestSurfaceFocus,
-            )
-
             ConsoleId -> HollowIdeConsolePanel(console, currentProblems())
             TimelineId -> TimelineDock(keyboardActive = dock.focusedItemId == TimelineId)
 
@@ -1423,89 +1421,7 @@ object HollowIdeOverlay {
 
     @Composable
     private fun ProjectTree() {
-        if (remoteProject.selected) {
-            remotePanel.Tree(projectFilter, ::requestSurfaceFocus) { ProjectSourceDropdown() }
-            return
-        }
-        val rootDrop = "ide-project-root-drop"
-        val drag = LocalDragAndDrop.current
-        val rootHighlighted = drag?.hoveredTargetId == rootDrop && drag.canDrop
-        Column(
-            tags = listOfNotNull("ide-panel", "project-tree-panel", "drop-target".takeIf { rootHighlighted }),
-            modifier = Modifier.size(100.percent, 100.percent).dropTarget(
-                id = rootDrop,
-                accepts = { (it.payload as? HollowIdeExternalFileDrag)?.canImportInto("".fromReadablePath()) == true },
-                onDrop = { item, _, _ ->
-                    val files = item.payload as? HollowIdeExternalFileDrag
-                    files != null && project.importFiles(files.files, "")
-                },
-            ),
-        ) {
-            UiTreeView(
-                items = model.visibleTreeItems(projectFilter.query, rootLabel = packaging.properties.displayName),
-                onToggle = project::toggle,
-                onSelect = project::select,
-                fillRowWidth = false,
-                reveal = model.treeReveal,
-                onRevealed = { model.treeReveal = null },
-                filterState = projectFilter,
-                filterPlaceholder = "hollowengine.message.filter".lang,
-                onFilterOpened = ::requestSurfaceFocus,
-                rowTail = { if (it.depth == 0) ProjectSourceDropdown() },
-                dragItem = { item ->
-                    val node = item.payload
-                    node.takeIf { it.path.isNotEmpty() }?.let {
-                        UiDragItem(
-                            payload = HollowIdeFileDrag(node.path, node.isDirectory),
-                            icon = IconHelper.forPath(node.path, node.isDirectory).toString(),
-                            label = node.name,
-                            externalFiles = if (node.isVirtual) emptyList() else model.exportFiles(model.selectedOr(node.path)),
-                        )
-                    }
-                },
-                onDrop = { item, dragged ->
-                    when (val file = dragged.payload) {
-                        is HollowIdeFileDrag -> project.moveInto(
-                            file.path,
-                            if (item.payload.canAcceptCompanionDrop) item.payload.companionDropDirectoryPath else item.payload.path,
-                        )
-                        is HollowIdeExternalFileDrag -> project.importFiles(file.files, item.payload.companionDropDirectoryPath)
-                        else -> false
-                    }
-                },
-                canDrop = { item, dragged ->
-                    when (val payload = dragged.payload) {
-                        is HollowIdeExternalFileDrag -> payload.canImportInto(item.payload.companionDropDirectoryPath.fromReadablePath())
-                        is HollowIdeFileDrag -> {
-                            val target = item.payload
-                            val validDir = target.isDirectory && payload.path != target.path && !target.path.startsWith(payload.path + "/")
-                            val validCompanion = target.canAcceptCompanionDrop && !payload.isDirectory &&
-                                payload.path != target.path &&
-                                payload.path.substringBeforeLast('/', "") != target.companionDropDirectoryPath
-                            validDir || validCompanion
-                        }
-
-                        else -> false
-                    }
-                },
-            )
-            HollowIdeProjectContextMenu(
-                menu = project.contextMenu,
-                onCreateFile = project::openCreateFileDialog,
-                onCreateFolder = project::openCreateFolderDialog,
-                onCreateScript = project::openCreateScriptDialog,
-                onCreateSoundEvents = project::createSoundEvents,
-                onRename = project::openRenameDialog,
-                onCopy = { project.copy(it, cut = false) },
-                onCopyPath = project::copyPath,
-                onCut = { project.copy(it, cut = true) },
-                onPaste = project::pasteInto,
-                onShowInExplorer = project::showInExplorer,
-                onDelete = project::delete,
-                onDismiss = { project.closePopups() },
-                contributedActions = ::projectContextActions,
-            )
-        }
+        ExplorerPanel(explorer, packaging.properties.displayName, projectFilter, ::projectContextActions)
     }
 
     private fun projectContextActions(menu: ProjectContextMenu): List<HollowIdeProjectActionEntry> = buildList {
@@ -1528,17 +1444,13 @@ object HollowIdeOverlay {
         },
     )
 
-    @Composable
-    private fun ProjectSourceDropdown() {
-        RemoteProjectSourceDropdown(remoteProject, { remoteTokenDialog = true }, ::selectProjectSource)
-    }
-
     private var remoteTokenDialog by mutableStateOf(false)
 
     private fun selectProjectSource(remote: Boolean) {
         project.closePopups()
         remotePanel.closePopups()
         projectFilter.close()
+        explorer.resetSource()
         remoteProject.select(remote)
     }
 
@@ -1770,7 +1682,7 @@ object HollowIdeOverlay {
 
     private fun overrideAssetFile(scope: AssetResourceScope, asset: AssetFile) {
         val path = asset.projectPath(scope)
-        if (asset.state == AssetResourceState.OVERRIDDEN) {
+        if (asset.state == AssetResourceState.OVERRIDDEN || asset.state == AssetResourceState.PROJECT) {
             openProjectAsset(path, asset)
             return
         }
@@ -1785,7 +1697,7 @@ object HollowIdeOverlay {
             HollowNotifications.error(AssetManagerLang.CANNOT_OVERRIDE.lang(asset.location, failure.message.orEmpty()))
             return
         }
-        if (model.replaceFile(path, bytes) != HollowIdeFileOperationResult.Success) {
+        if (model.importResource(path, bytes, replaceMarker = asset.state == AssetResourceState.HIDDEN) != HollowIdeFileOperationResult.Success) {
             HollowNotifications.error(AssetManagerLang.CANNOT_OVERRIDE.lang(asset.location, path))
             return
         }
@@ -1795,7 +1707,7 @@ object HollowIdeOverlay {
 
     private fun hideAssetFile(scope: AssetResourceScope, asset: AssetFile) {
         val path = asset.projectPath(scope)
-        val result = model.replaceFile(path, ByteArray(0))
+        val result = model.importResource(path, ByteArray(0))
         if (result != HollowIdeFileOperationResult.Success) {
             HollowNotifications.error(AssetManagerLang.CANNOT_HIDE.lang(asset.location, result.name))
         } else if (scope == AssetResourceScope.CLIENT) {
@@ -1805,6 +1717,16 @@ object HollowIdeOverlay {
 
     private fun restoreAssetFile(scope: AssetResourceScope, asset: AssetFile) {
         val path = asset.projectPath(scope)
+        val companion = CompanionMeta.companionFolderPath(path)
+        val unsaved = model.files.values.any { file ->
+            (file.path == path || file.path.startsWith("$companion/")) && file.hasUnsavedChanges
+        }
+        val original = runCatching { assetResourceManager(scope)?.originalResource(scope, asset) }.getOrNull()
+        if (unsaved || original == null) {
+            val reason = if (unsaved) "unsaved" else "no_original"
+            HollowNotifications.error(AssetManagerLang.CANNOT_RESTORE.lang(asset.location, "$ExplorerLang.$reason".lang))
+            return
+        }
         val result = model.delete(listOf(path))
         if (result != HollowIdeFileOperationResult.Success) {
             HollowNotifications.error(AssetManagerLang.CANNOT_RESTORE.lang(asset.location, result.name))
@@ -1851,7 +1773,7 @@ object HollowIdeOverlay {
     /** Project filtering must work even when the tree itself does not own keyboard focus. */
     private fun handleProjectFilterShortcut(key: Int, modifiers: Int): Boolean {
         if (dock.focusedItemId != ProjectTreeId || !HollowKeys.FIND.matches(key, modifiers)) return false
-        projectFilter.open()
+        if (projectFilter.expanded) projectFilter.close() else projectFilter.open()
         return true
     }
 

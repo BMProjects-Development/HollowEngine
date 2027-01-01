@@ -1,11 +1,10 @@
 package ru.hollowhorizon.hollowengine.common.utils
 
 import net.minecraft.resources.ResourceLocation
-import net.minecraft.server.packs.PackResources
-import net.minecraft.server.packs.PackType
-import net.minecraft.server.packs.VanillaPackResources
+import net.minecraft.server.packs.*
 import net.minecraft.server.packs.resources.ResourceManager
-import ru.hollowhorizon.hollowengine.common.vfx.VfxFormat
+import ru.hollowhorizon.hollowengine.HollowEngine
+import ru.hollowhorizon.hollowengine.common.data.LayeredPackResources
 
 fun ResourceManager.walk(path: String, suffix: String = ""): Set<ResourceLocation> =
     this.listResources(path) { location ->
@@ -17,111 +16,63 @@ fun ResourceManager.walk(path: String, suffix: String = ""): Set<ResourceLocatio
 data class PackResourceEntry(
     val location: ResourceLocation,
     val sourcePackId: String,
+    val lowerPackIds: List<String> = emptyList(),
 )
 
-/**
- * Lists resources pack-by-pack because the vanilla pack rejects the empty path accepted by mod packs.
- * Later packs replace earlier entries, matching ResourceManager's normal priority order.
- */
+/** Low priority first, including overlays and the separate project and addon layers. */
+internal fun ResourceManager.resourceLayers(): List<PackResources> =
+    listPacks().use { packs -> packs.toList().flatMap { it.layersInOrder() } }
+
+private fun PackResources.layersInOrder(): List<PackResources> = when (this) {
+    is LayeredPackResources -> layers.asReversed().flatMap { it.layersInOrder() }
+    is CompositePackResources -> packResourcesStack.asReversed().flatMap { it.layersInOrder() }
+    else -> listOf(this)
+}
+
 fun ResourceManager.listPackResources(type: PackType, namespace: String? = null): List<PackResourceEntry> {
     val resources = linkedMapOf<ResourceLocation, PackResourceEntry>()
-    listPacks().use { packs ->
-        packs.forEach { pack ->
-            val availableNamespaces = pack.getNamespaces(type)
-            val namespaces = namespace?.let(::setOf) ?: availableNamespaces
-            namespaces.asSequence()
-                .filter { it in availableNamespaces }
-                .flatMap { currentNamespace -> pack.listResourceLocations(type, currentNamespace).asSequence() }
-                .forEach { location -> resources[location] = PackResourceEntry(location, pack.packId()) }
+    for (pack in resourceLayers()) {
+        val namespaces = pack.getNamespaces(type)
+        for (name in namespaces) {
+            if (namespace != null && namespace != name) continue
+            for (location in pack.listResourceLocations(type, name)) {
+                val previous = resources[location]
+                resources[location] = PackResourceEntry(
+                    location, pack.packId(), previous?.let { it.lowerPackIds + it.sourcePackId }.orEmpty(),
+                )
+            }
         }
     }
     return resources.values.toList()
 }
 
+/** The vanilla listResources API requires a nonempty directory and cannot enumerate namespace roots. */
 internal fun PackResources.listResourceLocations(type: PackType, namespace: String): Set<ResourceLocation> {
     val locations = linkedSetOf<ResourceLocation>()
-    if (supportsEmptyResourcePath()) collectResourceLocations(type, namespace, "", locations)
-    if (locations.isEmpty()) {
-        resourceRoots(type).forEach { root -> collectResourceLocations(type, namespace, root, locations) }
+    val collect = PackResources.ResourceOutput { location, _ -> locations += location }
+    try {
+        when (this) {
+            is VanillaPackResources -> pathsForType[type].orEmpty().forEach { path ->
+                PathPackResources.listPath(namespace, path.resolve(namespace), emptyList(), collect)
+            }
+            is PathPackResources -> PathPackResources.listPath(
+                namespace, root.resolve(type.directory).resolve(namespace), emptyList(), collect,
+            )
+            is FilePackResources -> {
+                val base = listOf(prefix, type.directory, namespace).filter(String::isNotEmpty).joinToString("/") + "/"
+                zipFileAccess.getOrCreateZipFile()?.entries()?.asSequence()?.forEach { entry ->
+                    if (!entry.isDirectory && entry.name.startsWith(base)) {
+                        val path = entry.name.removePrefix(base)
+                        if (path.split('/').none { it.isEmpty() || it == "." || it == ".." }) {
+                            ResourceLocation.tryBuild(namespace, path)?.let(locations::add)
+                        }
+                    }
+                }
+            }
+            else -> listResources(type, namespace, "", collect)
+        }
+    } catch (failure: Exception) {
+        HollowEngine.LOGGER.warn("Could not list {} in pack {}", namespace, packId(), failure)
     }
     return locations
 }
-
-private fun PackResources.collectResourceLocations(
-    type: PackType,
-    namespace: String,
-    path: String,
-    output: MutableSet<ResourceLocation>,
-) {
-    runCatching {
-        listResources(type, namespace, path) { location, _ -> output += location }
-    }
-}
-
-private fun PackResources.supportsEmptyResourcePath(): Boolean = this !is VanillaPackResources
-
-private fun resourceRoots(type: PackType): List<String> = when (type) {
-    PackType.CLIENT_RESOURCES -> CLIENT_RESOURCE_ROOTS
-    PackType.SERVER_DATA -> SERVER_RESOURCE_ROOTS
-}
-
-private val CLIENT_RESOURCE_ROOTS = listOf(
-    "animations",
-    "atlases",
-    "audio",
-    "blockstates",
-    "cutscenes",
-    "equipment",
-    "font",
-    "fonts",
-    "lang",
-    "materials",
-    "models",
-    "particles",
-    "post_effect",
-    "prefabs",
-    "resourcepacks",
-    "shaders",
-    "sounds",
-    "sounds.json",
-    "texts",
-    "textures",
-    "ui",
-    VfxFormat.RESOURCE_FOLDER,
-)
-
-private val SERVER_RESOURCE_ROOTS = listOf(
-    "advancement",
-    "advancements",
-    "banner_pattern",
-    "cat_variant",
-    "chat_type",
-    "damage_type",
-    "dimension",
-    "dimension_type",
-    "enchantment",
-    "enchantment_provider",
-    "flat_level_generator_preset",
-    "frog_variant",
-    "function",
-    "functions",
-    "instrument",
-    "item_modifier",
-    "jukebox_song",
-    "loot_table",
-    "loot_tables",
-    "painting_variant",
-    "predicate",
-    "predicates",
-    "prefabs",
-    "recipe",
-    "recipes",
-    "structure",
-    "structures",
-    "tags",
-    "trim_material",
-    "trim_pattern",
-    VfxFormat.RESOURCE_FOLDER,
-    "wolf_variant",
-    "worldgen",
-)

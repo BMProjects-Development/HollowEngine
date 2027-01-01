@@ -4,7 +4,6 @@ import ru.hollowhorizon.hollowengine.client.ui.docking.DockItem
 import ru.hollowhorizon.hollowengine.client.ui.docking.DockPlacement
 import ru.hollowhorizon.hollowengine.client.ui.docking.DockTarget
 import ru.hollowhorizon.hollowengine.client.ui.docking.DockingState
-import ru.hollowhorizon.hollowengine.client.ui.ide.asset.AssetManagerLang
 import ru.hollowhorizon.hollowengine.client.utils.lang
 import ru.hollowhorizon.hollowengine.common.config.HollowEngineConfig
 
@@ -47,15 +46,6 @@ internal object HollowIdeToolWindows {
         icon = ProjectIcon,
         placement = DockPlacement.LEFT,
         anchors = listOf(HollowIdePanelAnchor.EDITORS),
-    )
-    val AssetManager = HollowIdeToolWindow(
-        id = AssetManagerId,
-        titleKey = AssetManagerLang.TITLE,
-        icon = AssetManagerIcon,
-        placement = DockPlacement.RIGHT,
-        anchors = listOf(HollowIdePanelAnchor.PROJECT, HollowIdePanelAnchor.EDITORS),
-        minWidth = 260f,
-        minHeight = 130f,
     )
     val Console = HollowIdeToolWindow(
         id = ConsoleId,
@@ -127,14 +117,14 @@ internal object HollowIdeToolWindows {
     )
 
     val menu: List<HollowIdeToolWindow?> = listOf(
-        Project, Scene, Inspector, AssetManager, Console, History,
+        Project, Scene, Inspector, Console, History,
         null,
         Timeline, GameViewport,
     )
 
     /** Every window the editor knows how to open, for turning a remembered id back into one. */
     private val all: List<HollowIdeToolWindow> = listOf(
-        Project, Scene, AssetManager, Console, Timeline, Inspector, GameViewport, History, UiProfiler,
+        Project, Scene, Console, Timeline, Inspector, GameViewport, History, UiProfiler,
     )
 
     fun byId(id: String): HollowIdeToolWindow? {

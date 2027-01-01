@@ -15,7 +15,7 @@ internal class HollowIdeFileTree(
     private val virtualChildrenProvider: (String) -> List<HollowIdeVirtualSubfiles.VirtualEntry> = HollowIdeVirtualSubfiles::listChildren,
     private val supportsVirtualChildren: (String) -> Boolean = HollowIdeVirtualSubfiles::supportsVirtualChildren,
 ) {
-    private val root = HollowIdeFileNode(
+    val root = HollowIdeFileNode(
         name = "HollowEngine",
         path = "",
         depth = 0,
@@ -26,7 +26,8 @@ internal class HollowIdeFileTree(
     ).apply {
         expanded = true
     }
-    private var searchRoot: HollowIdeFileNode? = null
+    var revision by mutableStateOf(0L)
+        private set
 
     init {
         refresh()
@@ -34,7 +35,7 @@ internal class HollowIdeFileTree(
 
     fun refresh() {
         root.refresh(root.expandedPaths())
-        searchRoot = null
+        revision++
     }
 
     fun toggle(path: String) {
@@ -46,6 +47,7 @@ internal class HollowIdeFileTree(
 
     /** Opens every folder (and companion parent file) on the way to [path] so the node is visible in the tree. */
     fun expandTo(path: String) {
+        expandRoot()
         val ownerPath = CompanionMeta.ownerAssetPathOf(path)
         if (ownerPath != null) {
             expandPathSegments(ownerPath)
@@ -89,11 +91,16 @@ internal class HollowIdeFileTree(
         }
     }
 
+    private fun expandRoot() {
+        if (!root.expanded) toggle("")
+    }
+
+    fun snapshot(): List<HollowIdeFileNode> = root.searchSnapshot().flatten()
+
     fun visible(filter: String): List<HollowIdeFileNode> {
         val cleanFilter = filter.trim()
         if (cleanFilter.isEmpty()) return root.visible("")
-        val searchable = searchRoot ?: root.searchSnapshot().also { searchRoot = it }
-        return searchable.visible(cleanFilter)
+        return root.searchSnapshot().visible(cleanFilter)
     }
 }
 
@@ -226,7 +233,7 @@ internal class HollowIdeFileNode(
         virtualChildrenProvider = virtualChildrenProvider,
         supportsVirtualChildren = supportsVirtualChildren,
     ).also { snapshot ->
-        snapshot.expanded = expanded
+        snapshot.expanded = true
         snapshot.refreshRecursively()
     }
 
@@ -235,6 +242,14 @@ internal class HollowIdeFileNode(
         children.asSequence().filter { it.isDirectory || it.hasCompanionDirectory }
             .filterNot { Files.isSymbolicLink(resolveFile(it.path).toPath()) }
             .forEach(HollowIdeFileNode::refreshRecursively)
+    }
+
+    fun flatten(): List<HollowIdeFileNode> = buildList {
+        fun append(node: HollowIdeFileNode) {
+            add(node)
+            node.children.forEach(::append)
+        }
+        append(this@HollowIdeFileNode)
     }
 
     fun visible(filter: String): List<HollowIdeFileNode> {

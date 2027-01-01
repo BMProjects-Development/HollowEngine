@@ -8,7 +8,6 @@ import ru.hollowhorizon.hollowengine.client.ui.*
 import ru.hollowhorizon.hollowengine.client.ui.ide.*
 import ru.hollowhorizon.hollowengine.client.ui.layout.UiRect
 import ru.hollowhorizon.hollowengine.client.ui.widgets.*
-import ru.hollowhorizon.hollowengine.client.utils.IconHelper
 import ru.hollowhorizon.hollowengine.client.utils.lang
 import ru.hollowhorizon.hollowengine.common.addons.project.remote.*
 
@@ -33,7 +32,7 @@ internal class RemoteProjectPanelController(
         return open
     }
 
-    fun click(node: RemoteProjectWorkspace.Node, event: UiEvent) {
+    fun click(node: RemoteProjectWorkspace.Node, event: UiEvent, enter: (() -> Unit)? = null) {
         focus()
         workspace.selectedPath = node.path
         if (event.button == GLFW.GLFW_MOUSE_BUTTON_RIGHT) {
@@ -45,7 +44,7 @@ internal class RemoteProjectPanelController(
         val now = System.nanoTime()
         if (lastPath == node.path && now - lastClick < 400_000_000) {
             lastPath = null
-            if (node.directory) workspace.toggle(node.path) else workspace.open(node.path)
+            if (!node.directory) workspace.open(node.path) else if (enter != null) enter() else workspace.toggle(node.path)
         } else {
             lastPath = node.path
             lastClick = now
@@ -80,87 +79,41 @@ internal class RemoteProjectPanelController(
         }
     }
 
-    @Composable
-    fun Tree(filter: UiTreeFilterState, focusFilter: (String) -> Unit, sourceTail: @Composable () -> Unit) {
-        Column(tags = listOf("ide-panel", "project-tree-panel"), modifier = Modifier.size(100.percent, 100.percent)) {
-            UiTreeView(
-                tags = listOf("remote-project-tree"),
-                items = workspace.tree(filter.query).map { node ->
-                    UiTreeItem(
-                        id = "remote-project-${node.path}",
-                        label = node.label,
-                        depth = node.depth,
-                        payload = node,
-                        icon = IconHelper.forPath(node.path, node.directory, node.expanded).toString(),
-                        hasChildren = node.directory,
-                        expanded = node.expanded,
-                        selected = node.path == workspace.selectedPath,
-                    )
-                },
-                onToggle = { focus(); workspace.selectedPath = it.payload.path; workspace.toggle(it.payload.path) },
-                onSelect = { item, event -> click(item.payload, event) },
-                fillRowWidth = false,
-                filterState = filter,
-                filterPlaceholder = "$RemoteLang.filter".lang,
-                onFilterOpened = focusFilter,
-                rowTail = { if (it.depth == 0) sourceTail() },
-                dragItem = { item ->
-                    item.takeIf { it.depth > 1 }?.let { UiDragItem(DraggedPath(it.payload.path), it.icon, it.label) }
-                },
-                canDrop = { item, drag ->
-                    val from = drag.payload as? DraggedPath
-                    from != null && canMove(from.path, item.payload)
-                },
-                onDrop = { item, drag ->
-                    val from = drag.payload as? DraggedPath
-                    if (from == null || !canMove(from.path, item.payload)) false
-                    else true.also { moveInto(from.path, item.payload.path) }
-                },
-            )
-            Menus()
-        }
+    fun drag(node: RemoteProjectWorkspace.Node, icon: String?): UiDragItem? =
+        node.takeIf { it.depth > 1 }?.let { UiDragItem(DraggedPath(node.path), icon, node.label) }
+
+    fun accepts(node: RemoteProjectWorkspace.Node, drag: UiDragItem): Boolean =
+        (drag.payload as? DraggedPath)?.let { canMove(it.path, node) } == true
+
+    fun drop(node: RemoteProjectWorkspace.Node, drag: UiDragItem): Boolean {
+        if (!accepts(node, drag)) return false
+        moveInto((drag.payload as DraggedPath).path, node.path)
+        return true
+    }
+
+    fun dismissMenu() {
+        context = null
     }
 
     @Composable
-    private fun Menus() {
+    fun Menus() {
         context?.let { (node, anchor) ->
-            ContextMenu(
-                id = "remote-project-context",
-                anchorBounds = anchor,
-                items = buildList {
-                    if (node.depth > 0) {
-                        add(UiDropdownItem("$RemoteLang.new_file".lang) { name(node, ProjectNameAction.CreateFile) })
-                        add(UiDropdownItem("$RemoteLang.new_folder".lang) {
-                            name(
-                                node,
-                                ProjectNameAction.CreateFolder
-                            )
-                        })
-                        if (cutPath != null && clipboardSession == RemoteProjectConnection.session) {
-                            add(UiDropdownItem("$RemoteLang.move_here".lang) { paste(node) })
-                        }
-                    } else {
-                        add(UiDropdownItem("$RemoteLang.new_folder".lang) {
-                            name(
-                                node,
-                                ProjectNameAction.CreateFolder
-                            )
-                        })
-                    }
+            ExplorerContextMenu(anchor, ::dismissMenu) {
+                if (node.depth > 0) action("$RemoteLang.new_file".lang) { name(node, ProjectNameAction.CreateFile) }
+                action("$RemoteLang.new_folder".lang) { name(node, ProjectNameAction.CreateFolder) }
+                if (node.depth > 0 && cutPath != null && clipboardSession == RemoteProjectConnection.session) {
+                    action("$RemoteLang.move_here".lang) { paste(node) }
+                }
+                section {
                     if (node.depth > 1) {
-                        add(UiDropdownItem("$RemoteLang.rename".lang) { name(node, ProjectNameAction.Rename) })
-                        add(UiDropdownItem("$RemoteLang.cut".lang) { cut(node.path) })
-                        add(UiDropdownItem("$RemoteLang.delete".lang) { deletePath = node.path })
+                        action("$RemoteLang.rename".lang) { name(node, ProjectNameAction.Rename) }
+                        action("$RemoteLang.cut".lang) { cut(node.path) }
+                        action("$RemoteLang.delete".lang) { deletePath = node.path }
                     }
-                    if (node.depth > 0) add(UiDropdownItem("hollowengine.gui.ide.project.copy_path".lang) {
-                        copyPath(
-                            node.path
-                        )
-                    })
-                    add(UiDropdownItem("$RemoteLang.refresh".lang, separatorBefore = true) { workspace.refresh() })
-                },
-                onExpandedChange = { if (!it) context = null },
-            )
+                    if (node.depth > 0) action("hollowengine.gui.ide.project.copy_path".lang) { copyPath(node.path) }
+                }
+                action("$RemoteLang.refresh".lang) { workspace.refresh() }
+            }
         }
         HollowIdeProjectNameDialog(
             dialog = dialog,
@@ -250,31 +203,20 @@ internal class RemoteProjectPanelController(
     private data class DraggedPath(val path: String)
 }
 
-@Composable
-internal fun RemoteProjectSourceDropdown(
+internal fun ExplorerMenuBuilder.projectSources(
     workspace: RemoteProjectWorkspace,
     unlock: () -> Unit,
     switch: (Boolean) -> Unit,
 ) {
     val access = RemoteProjectConnection.access
     if (access == RemoteProjectAccess.UNAVAILABLE) return
-    var expanded by remember { mutableStateOf(false) }
-    UiDropdown(
-        id = "ide-project-source",
-        label = "$RemoteLang.${if (workspace.selected) "server" else "local"}".lang,
-        expanded = expanded,
-        onExpandedChange = { expanded = it },
-        items = listOf(
-            UiDropdownItem("$RemoteLang.local".lang, mark = UiMenuParts.radio(!workspace.selected)) { switch(false) },
-            UiDropdownItem(
-                "$RemoteLang.${if (access == RemoteProjectAccess.LOCKED) "unlock" else "server"}".lang,
-                mark = UiMenuParts.radio(workspace.selected),
-            ) {
-                if (access == RemoteProjectAccess.LOCKED) unlock() else switch(true)
-            },
-        ),
-        tags = listOf("ide-project-source"),
-    )
+    section {
+        choice("$RemoteLang.local".lang, !workspace.selected) { switch(false) }
+        val label = if (access == RemoteProjectAccess.LOCKED) "unlock" else "server"
+        choice("$RemoteLang.$label".lang, workspace.selected) {
+            if (access == RemoteProjectAccess.LOCKED) unlock() else switch(true)
+        }
+    }
 }
 
 @Composable

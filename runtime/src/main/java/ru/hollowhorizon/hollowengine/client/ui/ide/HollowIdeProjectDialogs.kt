@@ -16,19 +16,10 @@ private const val SettingsIcon = "hollowengine:textures/gui/icons/options.svg"
 private const val ImportIcon = "hollowengine:textures/gui/icons/load.svg"
 private const val ExportIcon = "hollowengine:textures/gui/icons/export.svg"
 
-/** What can be done with the project as a whole, at the right end of the project tree's tab bar. */
-@Composable
-internal fun HollowIdeProjectActions(packaging: HollowIdeProjectPackaging) {
-    PanelActions {
-        PanelActionButton(
-            "project-settings-button",
-            SettingsIcon,
-            "$LANG.settings".lang,
-            onClick = packaging::openSettings
-        )
-        PanelActionButton("project-import-button", ImportIcon, "$LANG.import".lang, onClick = packaging::startImport)
-        PanelActionButton("project-export-button", ExportIcon, "$LANG.export".lang, onClick = packaging::openExport)
-    }
+internal fun ExplorerMenuBuilder.projectActions(packaging: HollowIdeProjectPackaging) {
+    action("$LANG.settings".lang, SettingsIcon, run = packaging::openSettings)
+    action("$LANG.import".lang, ImportIcon, run = packaging::startImport)
+    action("$LANG.export".lang, ExportIcon, run = packaging::openExport)
 }
 
 @Composable

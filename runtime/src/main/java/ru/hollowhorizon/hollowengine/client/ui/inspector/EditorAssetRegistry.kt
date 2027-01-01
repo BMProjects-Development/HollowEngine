@@ -1,5 +1,8 @@
 package ru.hollowhorizon.hollowengine.client.ui.inspector
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import net.minecraft.client.Minecraft
 import net.minecraft.resources.ResourceLocation
 import ru.hollowhorizon.hollowengine.common.files.CompanionMeta
@@ -107,6 +110,8 @@ open class SimpleEditorAssetType(
  */
 object EditorAssetRegistry {
     private val entries = LinkedHashMap<String, EditorAssetType>()
+    internal var registeredTypes by mutableStateOf<List<EditorAssetType>>(emptyList())
+        private set
 
     init {
         registerBuiltinEditorAssetTypes()
@@ -122,9 +127,12 @@ object EditorAssetRegistry {
         }
         require(registrationId !in entries) { "Editor asset type '$registrationId' is already registered" }
         entries[registrationId] = type
+        registeredTypes = entries.values.toList()
     }
 
-    fun unregister(registrationId: String): EditorAssetType? = entries.remove(registrationId)
+    fun unregister(registrationId: String): EditorAssetType? = entries.remove(registrationId)?.also {
+        registeredTypes = entries.values.toList()
+    }
 
     fun find(registrationId: String): EditorAssetType? = entries[registrationId]
 

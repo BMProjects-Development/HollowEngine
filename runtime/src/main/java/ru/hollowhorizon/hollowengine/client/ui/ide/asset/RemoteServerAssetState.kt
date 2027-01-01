@@ -16,6 +16,8 @@ internal object RemoteServerAssetState {
     private val loadingDirectories = mutableStateMapOf<String, Boolean>()
     private val pendingFiles = mutableMapOf<String, PendingRemoteFile>()
     private var generation = 0
+    private var complete = false
+    private var indexing = false
 
     var revision by mutableIntStateOf(0)
         private set
@@ -26,16 +28,27 @@ internal object RemoteServerAssetState {
 
     fun reset() {
         generation++
+        complete = false
+        indexing = false
         directories.clear()
         files.clear()
         loadedDirectories.clear()
         loadingDirectories.clear()
+        val cancelled = pendingFiles.values.toList()
         pendingFiles.clear()
+        cancelled.forEach { pending -> pending.callbacks.forEach { it(null, AssetManagerLang.SERVER_UNAVAILABLE) } }
         error = null
         revision++
     }
 
     fun snapshot(): AssetIndex = AssetIndex(files.values.toList(), directories.values.toList())
+
+    fun requestAll() {
+        if (complete || indexing) return
+        indexing = true
+        loadingDirectories[directoryRequestKey("", "")] = true
+        RequestServerAssetDirectoryPacket(generation = generation, recursive = true).send()
+    }
 
     fun requestRoot(force: Boolean = false) {
         requestDirectory(namespace = "", path = "", force = force)
@@ -63,6 +76,7 @@ internal object RemoteServerAssetState {
         val key = directoryRequestKey(packet.namespace, packet.path)
         if (packet.error != null) {
             loadingDirectories.remove(key)
+            if (packet.namespace.isEmpty()) indexing = false
             error = packet.error
             revision++
             return
@@ -75,6 +89,11 @@ internal object RemoteServerAssetState {
                 val location = ResourceLocation.tryBuild(entry.namespace, entry.path) ?: return@forEach
                 files[location.toString()] = AssetFile(location, entry.sourcePackId)
             }
+        }
+        if (packet.recursive && packet.nextOffset != null) return
+        if (packet.recursive) {
+            complete = true
+            indexing = false
         }
         error = null
         revision++
@@ -113,6 +132,7 @@ internal object RemoteServerAssetState {
     }
 
     private fun requestDirectory(namespace: String, path: String, force: Boolean) {
+        if (complete || indexing) return
         val cleanPath = path.trim('/')
         val key = directoryRequestKey(namespace, cleanPath)
         if (!force && (loadedDirectories[key] == true || loadingDirectories[key] == true)) return

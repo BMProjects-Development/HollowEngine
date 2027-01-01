@@ -77,7 +77,7 @@ fun addPackListeners(event: RegisterResourcePacksEvent) {
 }
 
 /** Several packs seen as one, the first above the rest; the root files and metadata are the first's. */
-private class LayeredPackResources(private val layers: List<PackResources>) : PackResources {
+internal class LayeredPackResources(val layers: List<PackResources>) : PackResources {
     override fun getRootResource(vararg path: String): IoSupplier<InputStream>? = layers.first().getRootResource(*path)
 
     override fun getResource(type: PackType, location: ResourceLocation): IoSupplier<InputStream>? =

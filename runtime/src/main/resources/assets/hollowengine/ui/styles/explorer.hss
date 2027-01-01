@@ -1,0 +1,184 @@
+@import "hollowengine:ui/styles/theme.hss";
+
+.explorer-search-input {
+    padding: 2px 6px;
+    background: $bg-window;
+    font-size: $font-size;
+    border-radius: $radius-small;
+}
+
+.explorer-error .button-icon {
+    tint: $danger;
+}
+
+.explorer-sidebar {
+    background: $bg-panel;
+}
+
+.explorer-sidebar .tree-label {
+    width: 0px;
+    grow: 1;
+    text-overflow: dots;
+}
+
+.explorer-sidebar .tree-indent, .explorer-sidebar .tree-indent-space {
+    width: 10px;
+}
+
+.explorer-divider {
+    background: $divider;
+    transition: background 100ms ease-out;
+}
+
+.explorer-divider:hover, .explorer-divider:active {
+    background: $accent;
+}
+
+.explorer-path {
+    align-items: start center;
+    padding: 0px 4px;
+    border-bottom: 1px $divider;
+}
+
+.explorer-crumb {
+    border-radius: $radius-small;
+}
+
+.explorer-crumb:hover {
+    background: $bg-hover;
+}
+
+.explorer-crumb-label {
+    foreground: $text-soft;
+}
+
+.explorer-crumb:hover .explorer-crumb-label, .explorer-crumb.current .explorer-crumb-label {
+    foreground: $text-strong;
+}
+
+.explorer-separator {
+    tint: $text-faint;
+}
+
+.explorer-kind, .explorer-note {
+    height: fit;
+    font-size: $font-size-small;
+    foreground: $text-soft;
+}
+
+.explorer-kind {
+    max-width: 70px;
+    wrap: false;
+    text-overflow: dots;
+}
+
+.explorer-note {
+    padding: 4px;
+    width: 100%;
+}
+
+.explorer-grid {
+    padding: 4px;
+    @apply $thin-scroll;
+}
+
+.explorer-cell {
+    gap: 3px;
+    border-radius: $radius-small;
+    padding: 3px;
+    border: 1px transparent;
+    transition: background 100ms ease-out;
+}
+
+.explorer-cell:hover {
+    background: $bg-hover;
+}
+
+.explorer-cell.selected {
+    background: $row-selected;
+    border: 1px $accent;
+}
+
+.explorer-cell.drop-target {
+    border: 1px $accent;
+    background: $accent-soft;
+}
+
+.explorer-list-row {
+    align-items: start center;
+}
+
+.explorer-tile {
+    align-items: center start;
+}
+
+.explorer-preview {
+    align-items: center center;
+    border-radius: $radius-small;
+    clip: true;
+}
+
+.explorer-icon {
+    tint: $white;
+}
+
+.explorer-label {
+    foreground: $text-strong;
+    font-size: $font-size-small;
+    wrap: false;
+    text-overflow: dots;
+}
+
+.explorer-tile .explorer-label {
+    text-align: center;
+}
+
+
+.ui-tooltip.explorer-tooltip {
+    padding: 7px 9px;
+    max-width: 280px;
+}
+
+.explorer-details {
+    width: 232px;
+    height: fit;
+    gap: 4px;
+}
+
+.explorer-details-title, .explorer-attribute {
+    width: 100%;
+    height: fit;
+    gap: 6px;
+}
+
+.explorer-details-title {
+    align-items: start center;
+}
+
+.explorer-details-icon {
+    size: 15px 15px;
+    tint: $white;
+}
+
+.explorer-details-name {
+    font-size: $font-size-title;
+    foreground: $text-strong;
+}
+
+.explorer-details-rule {
+    size: 100% 1px;
+    margin: 2px 0px;
+    background: $border;
+}
+
+.explorer-property {
+    width: 77px;
+    height: fit;
+    foreground: $text-muted;
+    font-size: $font-size;
+}
+
+.explorer-value {
+    foreground: $text-strong;
+    font-size: $font-size;
+}

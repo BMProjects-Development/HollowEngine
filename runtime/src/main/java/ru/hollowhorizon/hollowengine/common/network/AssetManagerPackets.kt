@@ -24,6 +24,7 @@ class RequestServerAssetDirectoryPacket(
     val path: String = "",
     val offset: Int = 0,
     val generation: Int = 0,
+    val recursive: Boolean = false,
 ) : HollowPacket {
     override fun handle(player: Player) {
         val serverPlayer = player as? ServerPlayer ?: return
@@ -38,7 +39,12 @@ class RequestServerAssetDirectoryPacket(
             return
         }
         val entries = runCatching {
-            if (namespace.isEmpty()) {
+            if (recursive) {
+                require(namespace.isEmpty() && path.isEmpty())
+                manager.listPackResources(PackType.SERVER_DATA).map { resource ->
+                    RemoteAssetEntry(resource.location.namespace, resource.location.path, false, resource.sourcePackId)
+                }
+            } else if (namespace.isEmpty()) {
                 manager.namespaces.map { currentNamespace ->
                     RemoteAssetEntry(currentNamespace, "", directory = true)
                 }
@@ -79,6 +85,18 @@ class RequestServerAssetDirectoryPacket(
             return
         }
 
+        if (recursive) {
+            var start = 0
+            do {
+                val end = minOf(entries.size, start + DirectoryPageSize)
+                ServerAssetDirectoryPacket(
+                    namespace, path, entries.subList(start, end), end.takeIf { it < entries.size },
+                    generation, recursive = true,
+                ).send(serverPlayer)
+                start = end
+            } while (start < entries.size)
+            return
+        }
         val first = offset.coerceIn(0, entries.size)
         val end = (first + DirectoryPageSize).coerceAtMost(entries.size)
         ServerAssetDirectoryPacket(
@@ -100,6 +118,7 @@ class ServerAssetDirectoryPacket(
     val nextOffset: Int? = null,
     val generation: Int = 0,
     val error: String? = null,
+    val recursive: Boolean = false,
 ) : HollowPacket {
     override fun handle(player: Player) {
         RemoteServerAssetState.accept(this)

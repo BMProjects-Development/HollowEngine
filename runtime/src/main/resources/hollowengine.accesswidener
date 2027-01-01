@@ -95,3 +95,12 @@ accessible field net/minecraft/client/multiplayer/ClientChunkCache$Storage chunk
 accessible field net/minecraft/client/multiplayer/ClientChunkCache$Storage viewCenterX I
 accessible field net/minecraft/client/multiplayer/ClientChunkCache$Storage viewCenterZ I
 accessible field net/minecraft/client/multiplayer/ClientChunkCache$Storage chunkCount I
+
+# Enumerate namespace roots without guessing resource directories.
+accessible field net/minecraft/server/packs/VanillaPackResources pathsForType Ljava/util/Map;
+accessible field net/minecraft/server/packs/PathPackResources root Ljava/nio/file/Path;
+accessible field net/minecraft/server/packs/CompositePackResources packResourcesStack Ljava/util/List;
+accessible field net/minecraft/server/packs/FilePackResources prefix Ljava/lang/String;
+accessible field net/minecraft/server/packs/FilePackResources zipFileAccess Lnet/minecraft/server/packs/FilePackResources$SharedZipFileAccess;
+accessible class net/minecraft/server/packs/FilePackResources$SharedZipFileAccess
+accessible method net/minecraft/server/packs/FilePackResources$SharedZipFileAccess getOrCreateZipFile ()Ljava/util/zip/ZipFile;

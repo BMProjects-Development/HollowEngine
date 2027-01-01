@@ -23,6 +23,11 @@ internal class RemoteProjectWorkspace(
     private val directories = mutableStateMapOf<String, Directory>()
     private val pendingReads = HashMap<String, MutableList<(HollowIdeOpenFile?, RemoteProjectError?) -> Unit>>()
     private var analysis: RemoteProjectAnalysis? = null
+    private var recursive = false
+    private val pendingIndex = ArrayDeque<String>()
+    private var indexing: Directory? = null
+    var indexLoading by mutableStateOf(false)
+        private set
     private var nextTabId = 0L
 
     val projectName: String? get() = RemoteProjectConnection.projectName
@@ -37,7 +42,7 @@ internal class RemoteProjectWorkspace(
 
     fun select(remote: Boolean) {
         selected = remote && projectName != null
-        if (selected) expand("")
+        if (selected) expand("") else indexRecursively(false)
     }
 
     fun expand(path: String) {
@@ -60,21 +65,50 @@ internal class RemoteProjectWorkspace(
     fun refresh() {
         invalidateAnalysis()
         directories.toMap().forEach { (path, directory) ->
-            if (directory.expanded) refreshDirectory(path)
+            if (directory.expanded) refreshDirectory(path) else directory.loaded = false
         }
+        if (recursive) indexRecursively(true)
         model.files.values.toList().filter { it.remote?.online == true }.forEach(::refreshFile)
     }
 
-    fun tree(filter: String): List<Node> = buildList {
+    fun indexRecursively(enabled: Boolean) {
+        recursive = enabled
+        pendingIndex.clear()
+        if (enabled) pendingIndex.add("")
+        advanceIndex()
+    }
+
+    private fun advanceIndex() {
+        if (indexing != null) return
+        while (recursive && pendingIndex.isNotEmpty()) {
+            val path = pendingIndex.removeFirst()
+            val directory = directories.getOrPut(path, ::Directory)
+            if (directory.loaded) {
+                queueChildren(path, directory)
+                continue
+            }
+            indexing = directory
+            indexLoading = true
+            if (!directory.loading) load(path, directory)
+            return
+        }
+        indexLoading = false
+    }
+
+    private fun queueChildren(path: String, directory: Directory) {
+        directory.entries.filter { it.directory }.forEach { pendingIndex.add(joinProjectPath(path, it.name)) }
+    }
+
+    fun tree(filter: String, recursive: Boolean = false): List<Node> = buildList {
         val name = projectName ?: return@buildList
         val query = filter.trim()
-        fun collect(path: String, label: String, depth: Int, isDirectory: Boolean) {
+        fun collect(path: String, label: String, depth: Int, isDirectory: Boolean, info: RemoteProjectEntry? = null) {
             val directory = directories[path]
             val index = size
-            add(Node(path, label, depth, isDirectory, directory?.expanded == true || query.isNotEmpty()))
-            if (isDirectory && (directory?.expanded == true || query.isNotEmpty())) {
+            add(Node(path, label, depth, isDirectory, directory?.expanded == true || query.isNotEmpty(), info))
+            if (isDirectory && (recursive || directory?.expanded == true || query.isNotEmpty())) {
                 directory?.entries?.forEach { child ->
-                    collect(joinProjectPath(path, child.name), child.name, depth + 1, child.directory)
+                    collect(joinProjectPath(path, child.name), child.name, depth + 1, child.directory, child)
                 }
             }
             if (size == index + 1 && path.isNotEmpty() && !path.contains(query, ignoreCase = true)) {
@@ -269,7 +303,9 @@ internal class RemoteProjectWorkspace(
                     ProjectProperties.PATH
                 )
             } == true) RemoteProjectConnection.refreshProjectName()
-        if (change.kind != RemoteProjectChange.Kind.SAVED) {
+        if (change.kind == RemoteProjectChange.Kind.SAVED) {
+            refreshDirectory(projectPathParent(path))
+        } else {
             directories.keys.filter { projectPathContains(path, it) }.forEach(directories::remove)
             if (change.kind != RemoteProjectChange.Kind.CREATED && projectPathContains(path, selectedPath)) {
                 selectedPath = destination?.plus(selectedPath.removePrefix(path)) ?: projectPathParent(path)
@@ -318,7 +354,7 @@ internal class RemoteProjectWorkspace(
     private fun refreshDirectory(path: String) {
         val directory = directories[path] ?: return
         directory.loaded = false
-        if (!directory.expanded) return
+        if (!directory.expanded && !recursive) return
         if (directory.loading) directory.refreshAgain = true else load(path, directory)
     }
 
@@ -327,10 +363,13 @@ internal class RemoteProjectWorkspace(
         directory.loading = true
         fun page(after: String?) {
             RemoteProjectConnection.request(RemoteProjectCommand.ListDirectory(path, after)) { reply ->
-                if (directories[path] !== directory) return@request
+                if (directories[path] !== directory) {
+                    finishIndex(directory)
+                    return@request
+                }
                 if (reply is RemoteProjectReply.Directory) {
                     entries.addAll(reply.entries)
-                    if (reply.next != null && directory.expanded && !directory.refreshAgain) {
+                    if (reply.next != null && (recursive || directory.expanded) && !directory.refreshAgain) {
                         page(reply.next)
                         return@request
                     }
@@ -338,6 +377,7 @@ internal class RemoteProjectWorkspace(
                         directory.entries =
                             entries.sortedWith(compareBy({ !it.directory }, { it.name.lowercase() }, { it.name }))
                         directory.loaded = true
+                        if (recursive) queueChildren(path, directory)
                     }
                 } else if (reply is RemoteProjectReply.Failure && reply.error != RemoteProjectError.DISCONNECTED) {
                     notifyRemoteProjectError(reply.error)
@@ -347,12 +387,20 @@ internal class RemoteProjectWorkspace(
                     directory.refreshAgain = false
                     refreshDirectory(path)
                 }
+                if (!directory.loading) finishIndex(directory)
             }
         }
         page(null)
     }
 
+    private fun finishIndex(directory: Directory) {
+        if (indexing === directory) indexing = null
+        advanceIndex()
+    }
+
     private fun reset() {
+        indexing = null
+        indexRecursively(false)
         selected = false
         selectedPath = ""
         directories.clear()
@@ -375,6 +423,7 @@ internal class RemoteProjectWorkspace(
         val depth: Int,
         val directory: Boolean,
         val expanded: Boolean,
+        val info: RemoteProjectEntry? = null,
     ) {
         val parent: String get() = if (directory) path else projectPathParent(path)
     }

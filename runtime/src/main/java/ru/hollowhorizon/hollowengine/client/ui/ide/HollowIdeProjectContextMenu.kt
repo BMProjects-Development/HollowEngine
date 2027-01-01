@@ -6,10 +6,7 @@ import ru.hollowhorizon.hollowengine.client.keymap.HollowKeys
 import ru.hollowhorizon.hollowengine.client.ui.*
 import ru.hollowhorizon.hollowengine.client.ui.layout.UiRect
 import ru.hollowhorizon.hollowengine.client.ui.notification.HollowNotifications
-import ru.hollowhorizon.hollowengine.client.ui.widgets.ContextMenu
 import ru.hollowhorizon.hollowengine.client.ui.widgets.TextFieldState
-import ru.hollowhorizon.hollowengine.client.ui.widgets.UiDropdownItem
-import ru.hollowhorizon.hollowengine.client.ui.widgets.UiMenuParts
 import ru.hollowhorizon.hollowengine.client.utils.IconHelper
 import ru.hollowhorizon.hollowengine.client.utils.lang
 
@@ -17,162 +14,62 @@ private const val MENU_LANG = "hollowengine.gui.ide.project.menu"
 
 @Composable
 internal fun HollowIdeProjectContextMenu(
-    menu: ProjectContextMenu?,
-    onCreateFile: (String) -> Unit,
-    onCreateFolder: (String) -> Unit,
-    onCreateScript: (String, HollowIdeScriptTemplate) -> Unit,
-    onCreateSoundEvents: (String) -> Unit,
-    onRename: (String) -> Unit,
-    onCopy: (String) -> Unit,
-    onCopyPath: (String) -> Unit,
-    onCut: (String) -> Unit,
-    onPaste: (String) -> Unit,
-    onShowInExplorer: (String) -> Unit,
-    onDelete: (String) -> Unit,
-    onDismiss: () -> Unit,
-    contributedActions: (ProjectContextMenu) -> List<HollowIdeProjectActionEntry> = { emptyList() },
+    project: HollowIdeProjectController,
+    contributedActions: (ProjectContextMenu) -> List<HollowIdeProjectActionEntry>,
+    navigation: ExplorerMenuBuilder.() -> Unit,
 ) {
-    if (menu == null) return
+    val menu = project.contextMenu ?: return
+    val path = menu.path
     val contributed = contributedActions(menu)
-    val items = if (menu.isVirtual) {
-        buildList {
-            contributed.forEach { add(it.toDropdownItem()) }
-            add(
-                UiDropdownItem(
-                    label = "hollowengine.gui.ide.project.copy_path".lang,
-                    mark = UiMenuParts.icon(ProjectMenuIcons.COPY),
-                    separatorBefore = isNotEmpty(),
-                ) { onCopyPath(menu.path) },
-            )
-        }
-    } else {
-        val createContributions = contributed.filter { it.section == HollowIdeProjectActionSection.CREATE }
-        val generalContributions = contributed.filter { it.section == HollowIdeProjectActionSection.GENERAL }
-        val createItems = buildList {
-            add(
-                UiDropdownItem(
-                    label = "$MENU_LANG.file".lang,
-                    mark = UiMenuParts.icon(ProjectMenuIcons.NEW_FILE),
-                    tail = UiMenuParts.shortcut("Alt+Insert"),
-                ) { onCreateFile(menu.path) },
-            )
-            add(
-                UiDropdownItem(
-                    label = "$MENU_LANG.folder".lang,
-                    mark = UiMenuParts.icon(ProjectMenuIcons.NEW_FOLDER),
-                    tail = UiMenuParts.shortcut("Alt+Shift+Insert"),
-                ) { onCreateFolder(menu.path) },
-            )
-            if (menu.canCreateScripts) {
-                add(
-                    UiDropdownItem(
-                        label = "$MENU_LANG.script".lang,
-                        mark = UiMenuParts.icon(IconHelper.forFile("script.kts").toString()),
-                        separatorBefore = true,
-                        children = scriptTemplates().map { template ->
-                            UiDropdownItem(
-                                label = template.label,
-                                mark = UiMenuParts.icon(template.icon),
-                                tail = UiMenuParts.shortcut(template.extension),
-                            ) { onCreateScript(menu.path, template) }
-                        },
-                    ),
-                )
-            }
-            val assetItems = buildList {
-                if (menu.canCreateSoundEvents) {
-                    add(
-                        UiDropdownItem(
-                            label = "$MENU_LANG.sound_events".lang,
-                            mark = UiMenuParts.icon(IconHelper.forFile("sounds.ogg").toString()),
-                        ) { onCreateSoundEvents(menu.path) },
-                    )
+    ExplorerContextMenu(UiRect(menu.x, menu.y, 0f, 0f), project::dismissMenu) {
+        section(navigation)
+        if (menu.isVirtual) {
+            section { contributed.forEach(::contribution) }
+        } else {
+            submenu("$MENU_LANG.create".lang, ProjectMenuIcons.NEW_FILE) {
+                action("$MENU_LANG.file".lang, ProjectMenuIcons.NEW_FILE, "Alt+Insert") { project.openCreateFileDialog(path) }
+                action("$MENU_LANG.folder".lang, ProjectMenuIcons.NEW_FOLDER, "Alt+Shift+Insert") { project.openCreateFolderDialog(path) }
+                if (menu.canCreateScripts) section {
+                    submenu("$MENU_LANG.script".lang, IconHelper.forFile("script.kts").toString()) {
+                        scriptTemplates().forEach { template ->
+                            action(template.label, template.icon, template.extension) { project.openCreateScriptDialog(path, template) }
+                        }
+                    }
                 }
-                createContributions.forEach { add(it.toDropdownItem()) }
-            }
-            assetItems.forEachIndexed { index, item ->
-                add(if (index == 0) item.copy(separatorBefore = true) else item)
+                section {
+                    if (menu.canCreateSoundEvents) {
+                        action("$MENU_LANG.sound_events".lang, IconHelper.forFile("sounds.ogg").toString()) {
+                            project.createSoundEvents(path)
+                        }
+                    }
+                    contributed.filter { it.section == HollowIdeProjectActionSection.CREATE }.forEach(::contribution)
+                }
             }
         }
-        buildList {
-            add(
-                UiDropdownItem(
-                    label = "$MENU_LANG.create".lang,
-                    mark = UiMenuParts.icon(ProjectMenuIcons.NEW_FILE),
-                    children = createItems,
-                ),
-            )
-            add(
-                UiDropdownItem(
-                    label = "$MENU_LANG.rename".lang,
-                    mark = UiMenuParts.icon(ProjectMenuIcons.RENAME),
-                    tail = UiMenuParts.shortcut(HollowKeys.RENAME.shortcut),
-                    separatorBefore = true,
-                ) { onRename(menu.path) },
-            )
-            add(
-                UiDropdownItem(
-                    label = "$MENU_LANG.copy".lang,
-                    mark = UiMenuParts.icon(ProjectMenuIcons.COPY),
-                    tail = UiMenuParts.shortcut(HollowKeys.COPY.shortcut),
-                ) { onCopy(menu.path) },
-            )
-            add(
-                UiDropdownItem(
-                    label = "hollowengine.gui.ide.project.copy_path".lang,
-                    mark = UiMenuParts.icon(ProjectMenuIcons.COPY),
-                ) { onCopyPath(menu.path) },
-            )
-            add(
-                UiDropdownItem(
-                    label = "$MENU_LANG.cut".lang,
-                    mark = UiMenuParts.icon(ProjectMenuIcons.CUT),
-                    tail = UiMenuParts.shortcut(HollowKeys.CUT.shortcut),
-                ) { onCut(menu.path) },
-            )
-            add(
-                UiDropdownItem(
-                    label = "$MENU_LANG.paste".lang,
-                    mark = UiMenuParts.icon(ProjectMenuIcons.PASTE),
-                    tail = UiMenuParts.shortcut(HollowKeys.PASTE.shortcut),
-                ) { onPaste(menu.path) },
-            )
-            add(
-                UiDropdownItem(
-                    label = "hollowengine.gui.ide.project.show_in_explorer".lang,
-                    mark = UiMenuParts.icon(ProjectMenuIcons.REVEAL),
-                    separatorBefore = true,
-                ) { onShowInExplorer(menu.path) },
-            )
-            add(
-                UiDropdownItem(
-                    label = "$MENU_LANG.delete".lang,
-                    mark = UiMenuParts.icon(ProjectMenuIcons.DELETE),
-                    tail = UiMenuParts.shortcut(HollowKeys.DELETE.shortcut),
-                ) { onDelete(menu.path) },
-            )
-            generalContributions.forEachIndexed { index, entry ->
-                val item = entry.toDropdownItem()
-                add(if (index == 0) item.copy(separatorBefore = true) else item)
+        section {
+            if (!menu.isVirtual && path.isNotEmpty()) {
+                action("$MENU_LANG.rename".lang, ProjectMenuIcons.RENAME, HollowKeys.RENAME.shortcut) { project.openRenameDialog(path) }
+                action("$MENU_LANG.copy".lang, ProjectMenuIcons.COPY, HollowKeys.COPY.shortcut) { project.copy(path, false) }
             }
+            action("hollowengine.gui.ide.project.copy_path".lang, ProjectMenuIcons.COPY) { project.copyPath(path) }
+            if (!menu.isVirtual) {
+                if (path.isNotEmpty()) action("$MENU_LANG.cut".lang, ProjectMenuIcons.CUT, HollowKeys.CUT.shortcut) {
+                    project.copy(path, true)
+                }
+                action("$MENU_LANG.paste".lang, ProjectMenuIcons.PASTE, HollowKeys.PASTE.shortcut) { project.pasteInto(path) }
+            }
+        }
+        if (!menu.isVirtual) {
+            section {
+                action("hollowengine.gui.ide.project.show_in_explorer".lang, ProjectMenuIcons.REVEAL) { project.showInExplorer(path) }
+                if (path.isNotEmpty()) action("$MENU_LANG.delete".lang, ProjectMenuIcons.DELETE, HollowKeys.DELETE.shortcut) {
+                    project.delete(path)
+                }
+            }
+            section { contributed.filter { it.section == HollowIdeProjectActionSection.GENERAL }.forEach(::contribution) }
         }
     }
-
-    ContextMenu(
-        id = "project-context-menu",
-        anchorBounds = UiRect(menu.x, menu.y, 0f, 0f),
-        items = items,
-        alignment = UiPopupAlignment.Cursor,
-        onExpandedChange = { expanded -> if (!expanded) onDismiss() },
-    )
 }
-
-private fun HollowIdeProjectActionEntry.toDropdownItem(): UiDropdownItem = UiDropdownItem(
-    label = label,
-    mark = UiMenuParts.icon(icon),
-    children = children.takeIf { it.isNotEmpty() }?.map { it.toDropdownItem() },
-    onClick = run,
-)
 
 internal const val ProjectNameDialogInputId = "project-name-dialog-input"
 

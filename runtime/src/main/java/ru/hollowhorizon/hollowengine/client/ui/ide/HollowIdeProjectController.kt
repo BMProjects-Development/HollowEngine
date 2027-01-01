@@ -31,13 +31,17 @@ internal class HollowIdeProjectController(
     private var lastClickPath: String = ""
     private var lastClickAtMillis: Long = 0L
 
+    fun dismissMenu() {
+        contextMenu = null
+    }
+
     fun toggle(item: UiTreeItem<HollowIdeFileNode>) {
         focusProjectTree()
         contextMenu = null
         model.toggle(item.payload)
     }
 
-    fun select(item: UiTreeItem<HollowIdeFileNode>, event: UiEvent) {
+    fun select(item: UiTreeItem<HollowIdeFileNode>, event: UiEvent, enter: (() -> Unit)? = null) {
         focusProjectTree()
         val additive = event.modifiers and GLFW.GLFW_MOD_CONTROL != 0
         if (event.button == 1) {
@@ -72,6 +76,7 @@ internal class HollowIdeProjectController(
         else model.select(item.payload)
         if (!doubleClick) return
         rememberClick("")
+        if (item.payload.isDirectory && enter != null) return enter()
         when (val result = model.open(item.payload)) {
             HollowIdeOpenResult.Directory -> Unit
             HollowIdeOpenResult.Unsupported -> HollowNotifications.warning("hollowengine.gui.ide.file.unsupported".lang(item.payload.path))

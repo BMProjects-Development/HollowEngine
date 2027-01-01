@@ -911,7 +911,8 @@ private fun PopupNodeEmitter(
 @Composable
 fun OverlayHost() {
     val manager = LocalOverlayManager.current ?: return
-    if (manager.popups.isEmpty()) return
+    val popups = manager.popupSnapshot
+    if (popups.isEmpty()) return
     Box(modifier = Modifier.size(100.percent, 100.percent).layer(OverlayLayer)) {
         if (manager.hasModal) {
             Box(
@@ -934,13 +935,13 @@ fun OverlayHost() {
         }
         Layout(
             content = {
-                for (entry in manager.popups.sortedBy { it.layer }) {
+                for (entry in popups.sortedBy { it.layer }) {
                     key(entry.key) {
                         entry.content()
                         if (entry.exiting) {
                             LaunchedEffect(entry) {
                                 delay(PopupAppearMillis)
-                                manager.remove(entry)
+                                withFrameNanos { manager.remove(entry) }
                             }
                         }
                     }

@@ -16,12 +16,15 @@ import ru.hollowhorizon.hollowengine.client.ui.shape.SvgFileParser
 import ru.hollowhorizon.hollowengine.client.ui.shape.UiSvgPathDocument
 import ru.hollowhorizon.hollowengine.common.events.LogicalSide
 import ru.hollowhorizon.hollowengine.common.files.EngineAssets
+import java.awt.RenderingHints
+import java.awt.image.BufferedImage
 import java.io.InputStream
 import java.net.InetAddress
 import java.net.URI
 import java.net.UnknownHostException
 import kotlin.coroutines.resumeWithException
 import kotlin.math.ceil
+import kotlin.math.roundToInt
 
 internal const val MarkdownImageByteLimit = MaxImageBytes
 private val imageIo = Dispatchers.IO.limitedParallelism(4)
@@ -60,30 +63,53 @@ internal class MarkdownImages(
     private val projectFile: (suspend (String) -> ByteArray?)? = null,
     private val allowRemote: Boolean = true,
 ) : MarkdownImageLoader {
-    override suspend fun load(source: String): MarkdownImageContent? {
-        val client = Minecraft.getInstance() ?: return null
-        var pending: NativeImage? = null
-        try {
-            val vector = withContext(imageIo) {
-                val bytes = when {
-                    source.startsWith("https://", true) && allowRemote -> downloadImage(URI(source))
-                    ':' !in source -> projectFile?.invoke(source)
-                    else -> ResourceLocation.tryParse(source)?.let(::readMarkdownAsset)
-                } ?: return@withContext null
-                ensureActive()
-                val header = bytes.decodeToString(0, minOf(bytes.size, 256)).trimStart('\uFEFF', ' ', '\n', '\t', '\r')
-                if (header.startsWith('<')) return@withContext markdownVector(bytes.decodeToString())
-                pending = UiBitmapDecoder().decode(bytes)?.toNativeImage { ensureActive() }
-                null
-            }
-            if (vector != null) return vector
-            val pixels = pending ?: return null
-            pending = null
-            return client.upload(pixels)
-        } finally {
-            pending?.close()
+    override suspend fun load(source: String): MarkdownImageContent? = loadUiImage {
+        when {
+            source.startsWith("https://", true) && allowRemote -> downloadImage(URI(source))
+            ':' !in source -> projectFile?.invoke(source)
+            else -> ResourceLocation.tryParse(source)?.let(::readMarkdownAsset)
         }
     }
+}
+
+/** Decodes on the bounded image dispatcher and transfers texture ownership to the caller. */
+internal suspend fun loadUiImage(maxSide: Int = MaxImageSide, read: suspend () -> ByteArray?): MarkdownImageContent? {
+    val client = Minecraft.getInstance() ?: return null
+    var pending: NativeImage? = null
+    try {
+        val vector = withContext(imageIo) {
+            val bytes = read() ?: return@withContext null
+            ensureActive()
+            val header = bytes.decodeToString(0, minOf(bytes.size, 256)).trimStart('\uFEFF', ' ', '\n', '\t', '\r')
+            if (header.startsWith('<')) return@withContext markdownVector(bytes.decodeToString())
+            pending = UiBitmapDecoder().decode(bytes)?.fitInside(maxSide)?.toNativeImage { ensureActive() }
+            null
+        }
+        if (vector != null) return vector
+        val pixels = pending ?: return null
+        pending = null
+        return client.upload(pixels)
+    } finally {
+        pending?.close()
+    }
+}
+
+private fun BufferedImage.fitInside(maxSide: Int): BufferedImage {
+    val scale = maxSide.toDouble() / maxOf(width, height)
+    if (scale >= 1.0) return this
+    val scaled = BufferedImage(
+        (width * scale).roundToInt().coerceAtLeast(1),
+        (height * scale).roundToInt().coerceAtLeast(1),
+        BufferedImage.TYPE_INT_ARGB,
+    )
+    val graphics = scaled.createGraphics()
+    try {
+        graphics.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BILINEAR)
+        graphics.drawImage(this, 0, 0, scaled.width, scaled.height, null)
+    } finally {
+        graphics.dispose()
+    }
+    return scaled
 }
 
 internal fun readMarkdownAsset(location: ResourceLocation): ByteArray? {

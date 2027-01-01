@@ -1,6 +1,7 @@
 package ru.hollowhorizon.hollowengine.client.ui.ide.asset
 
 import net.minecraft.resources.ResourceLocation
+import ru.hollowhorizon.hollowengine.client.ui.ide.ExplorerGridStates
 import kotlin.test.Test
 import kotlin.test.assertFalse
 import kotlin.test.assertSame
@@ -9,26 +10,26 @@ import kotlin.test.assertTrue
 class AssetManagerStateTest {
     @Test
     fun `keeps independent grid scroll state for each directory`() {
-        val state = AssetManagerState()
-        val recipes = AssetDirectory("minecraft", "recipe")
-        val tags = AssetDirectory("minecraft", "tags/item")
+        val grids = ExplorerGridStates()
+        val path = "minecraft:recipe"
 
-        assertSame(state.gridState(AssetResourceScope.SERVER, recipes), state.gridState(AssetResourceScope.SERVER, recipes))
-        assertFalse(state.gridState(AssetResourceScope.SERVER, recipes) === state.gridState(AssetResourceScope.SERVER, tags))
+        assertSame(grids["server:$path"], grids["server:$path"])
+        assertFalse(grids["server:$path"] === grids["client:$path"])
+        assertFalse(grids["server:$path"] === grids["server:minecraft:tags/item"])
     }
 
     @Test
-    fun `recipe filters keep directories navigable and filter files by state`() {
-        val directory = AssetGridEntry.Directory(AssetDirectory("minecraft", "recipe/tools"))
-        val hidden = AssetGridEntry.File(
+    fun `resource filters keep directories navigable and filter files by state`() {
+        val directory = AssetEntry.Directory(AssetDirectory("minecraft", "recipe/tools"))
+        val hidden = AssetEntry.File(
             AssetFile(ResourceLocation.parse("minecraft:recipe/hidden.json"), "test", AssetResourceState.HIDDEN),
         )
-        val untouched = AssetGridEntry.File(
+        val untouched = AssetEntry.File(
             AssetFile(ResourceLocation.parse("minecraft:recipe/base.json"), "test", AssetResourceState.UNTOUCHED),
         )
 
-        assertTrue(AssetRecipeFilter.HIDDEN.accepts(directory))
-        assertTrue(AssetRecipeFilter.HIDDEN.accepts(hidden))
-        assertFalse(AssetRecipeFilter.HIDDEN.accepts(untouched))
+        assertTrue(AssetResourceFilter.HIDDEN.accepts(directory))
+        assertTrue(AssetResourceFilter.HIDDEN.accepts(hidden))
+        assertFalse(AssetResourceFilter.HIDDEN.accepts(untouched))
     }
 }

@@ -81,7 +81,13 @@ internal sealed interface RemoteProjectReply {
 }
 
 @Serializable
-internal data class RemoteProjectEntry(val name: String, val directory: Boolean)
+internal data class RemoteProjectEntry(
+    val name: String,
+    val directory: Boolean,
+    val size: Long? = null,
+    val created: Long? = null,
+    val modified: Long? = null,
+)
 
 @Serializable
 internal enum class RemoteProjectError {

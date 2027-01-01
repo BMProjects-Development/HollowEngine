@@ -79,6 +79,8 @@ fun <T> UiTreeView(
     reveal: UiTreeReveal? = null,
     onRevealed: (() -> Unit)? = null,
     rowIdPrefix: String = "tree-item",
+    scrollModifier: Modifier = Modifier,
+    rowModifier: (@Composable (UiTreeItem<T>) -> Modifier)? = null,
     rowTail: (@Composable (UiTreeItem<T>) -> Unit)? = null,
 ) {
     val latestItems by rememberUpdatedState(items)
@@ -112,7 +114,7 @@ fun <T> UiTreeView(
         var treeWidth by remember { mutableStateOf(0f) }
         Column(
             tags = listOf("tree-view-scroll"),
-            modifier = Modifier.size(100.percent, 0.px).grow(1f).scrollable(state = scrollState)
+            modifier = scrollModifier.size(100.percent, 0.px).grow(1f).scrollable(state = scrollState)
                 .onPlaced { treeWidth = it.width }.then(
                 if (onBackgroundClick == null && onBackgroundContextMenu == null) Modifier else Modifier.input(clickable = true)
                     .onClick { event ->
@@ -146,6 +148,7 @@ fun <T> UiTreeView(
                         draggable = dragItem != null,
                         virtual = virtual,
                         tail = rowTail,
+                        rowModifier = rowModifier?.invoke(item) ?: Modifier,
                     ) {
                         dragItem?.invoke(item)
                     }
@@ -222,6 +225,7 @@ private fun <T> UiTreeRow(
     draggable: Boolean,
     virtual: Boolean,
     tail: (@Composable (UiTreeItem<T>) -> Unit)?,
+    rowModifier: Modifier,
     drag: () -> UiDragItem?,
 ) {
     val dragAndDrop = LocalDragAndDrop.current
@@ -261,7 +265,7 @@ private fun <T> UiTreeRow(
             dragAndDrop,
             virtual,
             tail,
-            Modifier.then(if (dragSource != null) Modifier.onPress { onSelect(item, it) } else Modifier.onClick(select))
+            rowModifier.then(if (dragSource != null) Modifier.onPress { onSelect(item, it) } else Modifier.onClick(select))
                 .dragSource(dragSource, drag).then(dropModifier))
     }
 }

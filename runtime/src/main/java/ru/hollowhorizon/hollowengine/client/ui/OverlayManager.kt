@@ -22,7 +22,7 @@ class PopupEntry(val key: Any, val id: String? = null) {
     var exiting by mutableStateOf(false)
         internal set
 
-    var onDismiss: (() -> Unit)? = null
+    var onDismiss by mutableStateOf<(() -> Unit)?>(null)
     var content by mutableStateOf<@Composable () -> Unit>({})
 }
 
@@ -34,18 +34,25 @@ class PopupEntry(val key: Any, val id: String? = null) {
 class OverlayManager {
     val popups = mutableStateListOf<PopupEntry>()
 
+    /** Pointer routing can overlap frame composition. Pin the backing list for each traversal. */
+    internal val popupSnapshot: List<PopupEntry> get() = popups.toList()
+
     val hasDismissable: Boolean
-        get() = popups.any { it.visible && !it.exiting && it.dismissOnOutside && it.onDismiss != null }
+        get() = popupSnapshot.any { it.visible && !it.exiting && it.dismissOnOutside && it.onDismiss != null }
 
     val hasModal: Boolean
-        get() = popups.any { it.visible && !it.exiting && it.modal }
+        get() = popupSnapshot.any { it.modal && it.visible && !it.exiting }
 
     /**
      * Registers an overlay; returns its dispose handle. Animated entries stay until the host
      * finishes the exit transition; immediate entries are removed on disposal.
      */
     fun register(entry: PopupEntry): () -> Unit {
-        entry.id?.let { id -> popups.removeAll { it.exiting && it.id == id } }
+        entry.id?.let { id ->
+            for (previous in popupSnapshot) {
+                if (previous.exiting && previous.id == id) remove(previous)
+            }
+        }
         entry.exiting = false
         popups += entry
         return {
@@ -62,7 +69,7 @@ class OverlayManager {
     }
 
     fun dismissAll() {
-        popups.toList().forEach { if (it.visible && !it.exiting && it.dismissOnOutside) it.onDismiss?.invoke() }
+        popupSnapshot.forEach { if (it.visible && !it.exiting && it.dismissOnOutside) it.onDismiss?.invoke() }
     }
 }
 

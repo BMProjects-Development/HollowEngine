@@ -48,7 +48,10 @@ internal class RemoteProjectStorage(
                     null
                 } ?: continue
                 if (!attributes.isDirectory && !attributes.isRegularFile) continue
-                entries[name] = RemoteProjectEntry(name, attributes.isDirectory)
+                entries[name] = RemoteProjectEntry(
+                    name, attributes.isDirectory, attributes.size().takeIf { attributes.isRegularFile },
+                    attributes.creationTime().toMillis(), attributes.lastModifiedTime().toMillis(),
+                )
                 if (entries.size > RemoteProjectDirectoryPageSize + 1) entries.pollLastEntry()
             }
         }

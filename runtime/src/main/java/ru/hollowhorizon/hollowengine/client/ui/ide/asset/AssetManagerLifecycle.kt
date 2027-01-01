@@ -33,6 +33,8 @@ internal object AssetManagerLifecycle : ResourceManagerReloadListener {
     var serverRevision by mutableIntStateOf(0)
         private set
 
+    var serverAvailable by mutableStateOf(false)
+        private set
     var operator by mutableStateOf(false)
         private set
 
@@ -57,6 +59,7 @@ internal object AssetManagerLifecycle : ResourceManagerReloadListener {
             observedConnection = connection
             observedOperator = operator
             this.operator = operator
+            serverAvailable = serverManager != null || connection != null && operator
             serverRevision++
         }
         initialized = true
