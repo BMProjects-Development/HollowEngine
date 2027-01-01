@@ -138,21 +138,37 @@ object AnimationNla {
      */
     fun evaluateRow(rowClips: List<AnimationClipPlacement>, time: Float): List<EvaluatedClipPlacement> {
         if (rowClips.isEmpty()) return emptyList()
-        val ordered = rowClips.filter { it.length > AnimationClipPlacement.DURATION_EPSILON }
-            .sortedWith(compareBy<AnimationClipPlacement> { it.start }.thenBy { it.end })
+        val ordered = rowClips.filterTo(ArrayList()) { clip ->
+            clip.length > AnimationClipPlacement.DURATION_EPSILON &&
+                !(time < clip.start - AnimationClipPlacement.TIME_EPSILON || time > clip.end + AnimationClipPlacement.TIME_EPSILON)
+        }
         if (ordered.isEmpty()) return emptyList()
+        if (ordered.size == 1) {
+            val clip = ordered.single()
+            val weight = clip.weightAt(time)
+            return if (weight > WEIGHT_EPSILON) listOf(EvaluatedClipPlacement(clip, weight)) else emptyList()
+        }
+        ordered.sortWith(compareBy<AnimationClipPlacement> { it.start }.thenBy { it.end })
 
         val weights = FloatArray(ordered.size)
         for (i in ordered.indices) {
             val clip = ordered[i]
-            if (time < clip.start - AnimationClipPlacement.TIME_EPSILON || time > clip.end + AnimationClipPlacement.TIME_EPSILON) {
-                continue
-            }
             // At an exact butt-splice (A.end == B.start), yield cleanly to B so the boundary frame is not double-counted.
-            val buttSplicedNext =
-                time >= clip.end - AnimationClipPlacement.TIME_EPSILON && ordered.drop(i + 1).any { next ->
-                    next.start <= clip.end + AnimationClipPlacement.TIME_EPSILON && next.start >= clip.end - OVERLAP_EPSILON && time >= next.start - AnimationClipPlacement.TIME_EPSILON && next.end > clip.end + OVERLAP_EPSILON
+            var buttSplicedNext = false
+            if (time >= clip.end - AnimationClipPlacement.TIME_EPSILON) {
+                for (j in i + 1..ordered.lastIndex) {
+                    val next = ordered[j]
+                    if (next.start > clip.end + AnimationClipPlacement.TIME_EPSILON) break
+                    if (next.start <= clip.end + AnimationClipPlacement.TIME_EPSILON &&
+                        next.start >= clip.end - OVERLAP_EPSILON &&
+                        time >= next.start - AnimationClipPlacement.TIME_EPSILON &&
+                        next.end > clip.end + OVERLAP_EPSILON
+                    ) {
+                        buttSplicedNext = true
+                        break
+                    }
                 }
+            }
             if (buttSplicedNext) continue
             weights[i] = clip.weightAt(time)
         }

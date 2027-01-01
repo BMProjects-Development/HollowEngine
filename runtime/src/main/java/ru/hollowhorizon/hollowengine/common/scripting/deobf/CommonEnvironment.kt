@@ -23,7 +23,7 @@ object CommonEnvironment {
 
     fun setup(compilerJar: File): Pair<Mappings, MutableList<File>> {
         if (outputDir.exists()) {
-            outputDir.deleteRecursively()
+            CacheCleanup.delete(outputDir)
             outputDir.mkdirs()
         }
         if (earlyOutputDir.exists()) CacheCleanup.delete(earlyOutputDir)

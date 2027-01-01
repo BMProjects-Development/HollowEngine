@@ -178,13 +178,8 @@ object ScriptCache {
         var freed = CacheCleanup.Freed()
         known.mapTo(HashSet(), ScriptId::namespace).forEach { namespace ->
             val namespaceRoot = root.resolve(namespace)
-            if (!namespaceRoot.isDirectory) return@forEach
-            namespaceRoot.walkBottomUp().forEach { file ->
-                when {
-                    file.isFile && file.extension == "tmp" -> freed += CacheCleanup.delete(file)
-                    file.isFile && file.extension == "jar" && file.canonicalPath !in expected -> freed += CacheCleanup.delete(file)
-                    file.isDirectory && file != namespaceRoot && file.list()?.isEmpty() == true -> file.delete()
-                }
+            freed += CacheCleanup.prune(namespaceRoot) { file ->
+                file.extension == "tmp" || file.extension == "jar" && file.canonicalPath !in expected
             }
         }
         CacheCleanup.report(root, freed)
