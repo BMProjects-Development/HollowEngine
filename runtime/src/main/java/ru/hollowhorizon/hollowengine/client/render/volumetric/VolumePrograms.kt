@@ -1,5 +1,6 @@
 package ru.hollowhorizon.hollowengine.client.render.volumetric
 
+import net.minecraft.client.Minecraft
 import org.joml.Matrix4fc
 import org.joml.Vector3f
 import org.joml.Vector4fc
@@ -8,6 +9,8 @@ import org.lwjgl.opengl.GL33.*
 import org.lwjgl.opengl.GL43.GL_COMPUTE_SHADER
 import org.lwjgl.system.MemoryStack
 import ru.hollowhorizon.hollowengine.HollowEngine
+import ru.hollowhorizon.hollowengine.client.models.internal.manager.HollowModelManager
+import ru.hollowhorizon.hollowengine.client.render.WorldViews
 import ru.hollowhorizon.hollowengine.client.render.lighting.LocalLightInputs
 import ru.hollowhorizon.hollowengine.client.render.lighting.SceneLightFrame
 import ru.hollowhorizon.hollowengine.client.render.shaderpatch.*
@@ -95,7 +98,11 @@ internal class VolumeProgram(
     override fun close() = glDeleteProgram(id)
 }
 
-internal class VolumeInjection(code: ShaderGraphCode, mesh: Boolean, selfShadow: Boolean) : AutoCloseable {
+internal class VolumeInjection(code: ShaderGraphCode?, mesh: Boolean, selfShadow: Boolean) : AutoCloseable {
+    private val world = VolumeSampler("he_WorldLevels")
+    private val lightmap = TextureSampler("he_Lightmap")
+    private val bakedInputs = if (code == null) listOf(VolumeSampler("he_Scattering"), VolumeSampler("he_Radiance"),
+        VolumeSampler("he_BakedLight")) else emptyList()
     private val depth = TextureSampler("he_DepthLimit")
     private val depthUnit: Int
     private var noiseUploaded = false
@@ -109,10 +116,15 @@ internal class VolumeInjection(code: ShaderGraphCode, mesh: Boolean, selfShadow:
     private val linked: ShaderBindings
 
     init {
-        bindings.properties(code)
-        if (GraphInput.MAIN_TEXTURE in code.inputs) bindings.sampler("Sampler0", ModelProperties.ALBEDO)
+        if (code != null) {
+            bindings.properties(code)
+            if (GraphInput.MAIN_TEXTURE in code.inputs) bindings.sampler("Sampler0", ModelProperties.ALBEDO)
+        }
         val materialInputs = bindings.standaloneInputs()
         val inputs = buildList {
+            add(world)
+            add(lightmap)
+            addAll(bakedInputs)
             add(depth)
             addAll(materialInputs)
             addAll(LocalLightInputs.inputs)
@@ -125,6 +137,7 @@ internal class VolumeInjection(code: ShaderGraphCode, mesh: Boolean, selfShadow:
         val grid = shaderSource("volumetric/grid.glsl")
         val glsl = buildString {
             appendLine("#version 330 core")
+            if (code == null) appendLine("#define HE_BAKED")
             if (selfShadow) appendLine("#define HE_SELF_SHADOW")
             for (input in inputs) appendLine("uniform ${input.type} ${input.name};")
             for (shape in VolumeShape.entries) appendLine("#define HE_${shape.name} ${shape.ordinal}")
@@ -136,7 +149,8 @@ internal class VolumeInjection(code: ShaderGraphCode, mesh: Boolean, selfShadow:
             appendLine(grid)
             appendLine(shaderSource("volumetric/shape.glsl"))
             appendLine(shaderSource("lighting/local_lights.glsl"))
-            appendLine(code.volumeFunction())
+            if (code != null) appendLine(code.volumeFunction())
+            if (selfShadow && code != null) appendLine(shaderSource("volumetric/self_shadow.glsl"))
             appendLine(shaderSource("volumetric/scatter.glsl"))
         }
         val layers = if (!mesh) LAYERS else buildString {
@@ -150,6 +164,11 @@ internal class VolumeInjection(code: ShaderGraphCode, mesh: Boolean, selfShadow:
         try {
             val testDepth = program[depth.name] >= 0
             val resources = buildList<ShaderResource> {
+                if (program[world.name] >= 0) {
+                    add(world)
+                    add(lightmap)
+                }
+                addAll(bakedInputs)
                 if (testDepth) add(depth)
                 addAll(materialInputs)
                 add(bindings)
@@ -171,7 +190,7 @@ internal class VolumeInjection(code: ShaderGraphCode, mesh: Boolean, selfShadow:
 
     fun draw(
         frame: SceneLightFrame, grid: FroxelGrid, part: VolumePart, mesh: VolumeMeshField?,
-        ambient: Vector3f, crop: FroxelBounds?, limits: Int,
+        ambient: Vector3f, direction: Vector3f, crop: FroxelBounds?, limits: Int,
     ) {
         program.use()
         updates?.run()
@@ -190,16 +209,28 @@ internal class VolumeInjection(code: ShaderGraphCode, mesh: Boolean, selfShadow:
         val eye = frame.eye
         glUniform3f(program["he_Eye"], eye.x().toFloat(), eye.y().toFloat(), eye.z().toFloat())
         glUniform3f(program["he_Ambient"], ambient.x, ambient.y, ambient.z)
-        val skyDirection = program["he_SkyDirection"]
-        if (skyDirection >= 0) {
-            val sky = frame.sky
-            val light = if (sky == null) Vector3f(-0.45f, 0.85f, 0.25f)
-            else Vector3f(sky.sunX, sky.sunY, 0f).also {
-                if (sky.sunY < 0f) it.negate()
-                it.y += 0.35f
+        glUniform3f(program["he_SkyDirection"], direction.x, direction.y, direction.z)
+        if (program[world.name] >= 0) {
+            val level = Minecraft.getInstance().level
+            val box = if (VolumeStatistics.worldLight && !frame.studio && WorldViews.current.visibility.world)
+                part.lightBox else null
+            glUniform1i(program["he_UseWorld"], if (box != null && level != null) 1 else 0)
+            if (box != null && level != null) {
+                glActiveTexture(GL_TEXTURE0 + linked.textureUnit(world))
+                VolumeWorldLight.bind(level, frame, part, box, program["he_LightOrigin"])
+                glActiveTexture(GL_TEXTURE0 + linked.textureUnit(lightmap))
+                glBindTexture(GL_TEXTURE_2D, HollowModelManager.lightTexture.id)
             }
-            frame.viewMatrix.transformDirection(light).normalize()
-            glUniform3f(skyDirection, light.x, light.y, light.z)
+        }
+        part.baked?.let { volume ->
+            for (i in bakedInputs.indices) {
+                glActiveTexture(GL_TEXTURE0 + linked.textureUnit(bakedInputs[i]))
+                glBindTexture(GL_TEXTURE_3D, when (i) {
+                    0 -> volume.scattering
+                    1 -> volume.radiance
+                    else -> volume.lighting
+                })
+            }
         }
         glUniform2f(program["he_Viewport"], grid.x.toFloat(), grid.y.toFloat())
         glUniform1f(program["he_Shell"], part.shell)
@@ -243,11 +274,14 @@ internal class VolumeInjection(code: ShaderGraphCode, mesh: Boolean, selfShadow:
 }
 
 internal object VolumePrograms {
-    private val programs = mutableMapOf<Pair<String, Boolean>, VolumeInjection?>()
+    private data class Variant(val graph: String, val mesh: Boolean)
+    private val programs = mutableMapOf<Variant, VolumeInjection?>()
+    private val bakedPrograms = mutableMapOf<Boolean, VolumeInjection?>()
+    private val bakers = mutableMapOf<String, VolumeBakeProgram?>()
     private val builtin = mutableMapOf<String, VolumeProgram>()
     var revision = 0L
         private set
-    private var computeUnavailable = false
+    private val computeUnavailable = mutableSetOf<String>()
     private var array = 0
 
     init {
@@ -259,8 +293,9 @@ internal object VolumePrograms {
             }
             revision++
             VolumeMeshFields.invalidate(paths)
+            for (path in paths) bakers.remove(path)?.close()
             programs.entries.removeIf { (key, value) ->
-                if (key.first !in paths) false else {
+                if (key.graph !in paths) false else {
                     value?.close()
                     true
                 }
@@ -273,10 +308,40 @@ internal object VolumePrograms {
         glBindVertexArray(array)
     }
 
+    fun baker(part: VolumePart): VolumeBakeProgram? {
+        val name = part.material.surface.graph
+        if (name !in bakers) {
+            bakers[name] = try {
+                val shadow = ShaderMaterials.read(name)?.volumeSelfShadow == true
+                ShaderMaterials.inspectVolume(name)?.takeIf {
+                    it.localVolume() && (shadow || GraphInput.GENERATED_STEP in it.inputs)
+                }?.let { VolumeBakeProgram(it, shadow) }
+            } catch (failure: Exception) {
+                ShaderMaterials.warn(name, failure.message ?: "Cannot bake volume graph")
+                null
+            }
+        }
+        return bakers[name]
+    }
+
+    /** Baked fields share their layout across all graphs. Compile before allocating any textures. */
+    fun baked(shadow: Boolean): VolumeInjection? {
+        if (shadow !in bakedPrograms) {
+            bakedPrograms[shadow] = try {
+                VolumeInjection(null, false, shadow)
+            } catch (failure: Exception) {
+                HollowEngine.LOGGER.warn("Could not compile baked volume shading, using direct evaluation", failure)
+                null
+            }
+        }
+        return bakedPrograms[shadow]
+    }
+
     fun material(part: VolumePart): VolumeInjection? {
+        part.baked?.let { return baked(it.shadow) }
         val name = part.material.surface.graph
         val field = part.field != null
-        val key = name to field
+        val key = Variant(name, field)
         if (key !in programs) {
             programs[key] = try {
                 ShaderMaterials.inspectVolume(name)?.let {
@@ -293,9 +358,9 @@ internal object VolumePrograms {
     fun builtin(name: String, create: () -> VolumeProgram) = builtin.getOrPut(name, create)
 
     /** A 3.3 context can still expose all compute and image operations through ARB. */
-    fun columns(): VolumeProgram? {
-        if (computeUnavailable) return null
-        builtin["columns"]?.let { return it }
+    fun compute(name: String): VolumeProgram? {
+        if (name in computeUnavailable) return null
+        builtin[name]?.let { return it }
         val caps = GL.getCapabilities()
         val preamble = when {
             caps.OpenGL43 -> "#version 430 core"
@@ -308,18 +373,18 @@ internal object VolumePrograms {
                     #extension GL_ARB_shading_language_420pack : require
                 """.trimIndent()
             else -> {
-                computeUnavailable = true
+                computeUnavailable.add(name)
                 return null
             }
         }
         return try {
-            builtin("columns") {
-                val source = preamble + "\n#define HE_COMPUTE\n" + shaderSource("volumetric/integrate.glsl")
+            builtin(name) {
+                val source = preamble + "\n#define HE_COMPUTE\n" + shaderSource("volumetric/$name.glsl")
                 VolumeProgram(source, compute = true)
             }
         } catch (failure: Exception) {
-            computeUnavailable = true
-            HollowEngine.LOGGER.warn("Could not compile volume integration, using the raster pass", failure)
+            computeUnavailable.add(name)
+            HollowEngine.LOGGER.warn("Could not compile volume $name, using the raster pass", failure)
             null
         }
     }
@@ -328,9 +393,13 @@ internal object VolumePrograms {
         revision++
         programs.values.forEach { it?.close() }
         programs.clear()
+        bakedPrograms.values.forEach { it?.close() }
+        bakedPrograms.clear()
+        bakers.values.forEach { it?.close() }
+        bakers.clear()
         builtin.values.forEach { it.close() }
         builtin.clear()
-        computeUnavailable = false
+        computeUnavailable.clear()
         if (array != 0) glDeleteVertexArrays(array)
         array = 0
         VolumeMeshFields.clear()

@@ -19,12 +19,14 @@ import ru.hollowhorizon.hollowengine.fabric.internal.rendering.IrisShaderPatches
 
 data class VolumeStatistics(
     val groups: Int = 0, val parts: Int = 0, val x: Int = 0, val y: Int = 0, val z: Int = 0,
-    val bytes: Long = 0, val submitNanos: Long = 0, val compute: Boolean = false,
+    val bytes: Long = 0, val submitNanos: Long = 0, val compute: Boolean = false, val baked: Int = 0,
 ) {
     companion object {
         val current get() = WorldViews.primary.lightBuffers.volumes.statistics
         /** Render-thread diagnostic for comparing integration on OpenGL 3.3 and 4.3. */
         var forceRasterIntegration = false
+        var baking = true
+        var worldLight = true
 
         /** Render-thread controls for comparing jitter and depth distribution at a fixed quality. */
         var temporal = true
@@ -43,6 +45,8 @@ internal class VolumeRenderer : AutoCloseable {
     private val targets = VolumeTargets()
     private val depth = FroxelDepth()
     private val history = VolumeHistory()
+    private val baking = VolumeBaking()
+    private val direction = Vector3f()
     private val scratch = SceneTextureCopy()
     private var compositeError: String? = null
     private var frameId = -1L
@@ -94,8 +98,17 @@ internal class VolumeRenderer : AutoCloseable {
             val temporal = history.takeIf { VolumeStatistics.temporal && !frame.studio }
             temporal?.prepare(frame, layout, packComposite)
             val ambient = ambient(frame)
+            val sky = frame.sky
+            if (sky == null) direction.set(-0.45f, 0.85f, 0.25f)
+            else {
+                direction.set(sky.sunX, sky.sunY, 0f)
+                if (sky.sunY < 0f) direction.negate()
+                direction.y += 0.35f
+            }
+            frame.viewMatrix.transformDirection(direction).normalize()
             val source = if (packComposite) IrisShaderPatches.volumeDepth(target) else target.depthTextureId
             volumePass {
+                baking.prepare(groups.values, quality, direction)
                 val limits = depth.reduce(layout, source)
                 targets.begin(layout)
                 for (group in groups.values) {
@@ -114,7 +127,8 @@ internal class VolumeRenderer : AutoCloseable {
                 frameId = TickHandler.renderFrame
             }
             statistics = VolumeStatistics(groups.size, groups.values.sumOf { it.size }, layout.x, layout.y, layout.layers,
-                targets.bytes + depth.bytes + history.bytes, System.nanoTime() - start, targets.usedCompute)
+                targets.bytes + depth.bytes + history.bytes + baking.bytes + VolumeWorldLight.bytes,
+                System.nanoTime() - start, targets.usedCompute, baking.count)
             lastError = null
         } catch (failure: Exception) {
             if (failure.message != lastError) HollowEngine.LOGGER.error("Could not render participating media", failure)
@@ -176,7 +190,7 @@ internal class VolumeRenderer : AutoCloseable {
                 part.shell * localReach, part.shell == 0f, layout.quality.fieldSize,
                 source.displacement, part.matrix, source.uvWindow) ?: return
         }
-        program.draw(frame, layout, part, field, ambient, crop, limits)
+        program.draw(frame, layout, part, field, ambient, direction, crop, limits)
     }
 
     /** Sample the main attachments directly. The snapshot for later surface passes stays intact. */
@@ -206,6 +220,7 @@ internal class VolumeRenderer : AutoCloseable {
         sources.clear()
         targets.close()
         history.close()
+        baking.close()
         depth.close()
         scratch.close()
     }

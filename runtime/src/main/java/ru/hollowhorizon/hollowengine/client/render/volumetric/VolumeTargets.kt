@@ -119,7 +119,7 @@ internal class VolumeTargets : AutoCloseable {
         glDisablei(GL_BLEND, 0)
         glDisable(GL_SCISSOR_TEST)
         glBindFramebuffer(GL_DRAW_FRAMEBUFFER, 0)
-        val compute = if (forceRaster) null else VolumePrograms.columns()
+        val compute = if (forceRaster) null else VolumePrograms.compute("integrate")
         val pass = compute ?: VolumePrograms.builtin("scan") {
             val source = shaderSource("volumetric/integrate.glsl")
             VolumeProgram("#version 330 core\n" + source, "#version 330 core\n#define HE_SCAN_LAYERS\n" + source)
@@ -141,20 +141,10 @@ internal class VolumeTargets : AutoCloseable {
         return cells
     }
 
-    private fun integrateColumns() {
-        val previous = glGetIntegeri(GL_IMAGE_BINDING_NAME, 0)
-        val level = glGetIntegeri(GL_IMAGE_BINDING_LEVEL, 0)
-        val layered = glGetIntegeri(GL_IMAGE_BINDING_LAYERED, 0) == GL_TRUE
-        val layer = glGetIntegeri(GL_IMAGE_BINDING_LAYER, 0)
-        val access = glGetIntegeri(GL_IMAGE_BINDING_ACCESS, 0)
-        val format = glGetIntegeri(GL_IMAGE_BINDING_FORMAT, 0)
-        try {
-            glBindImageTexture(0, cells, 0, true, 0, GL_READ_WRITE, GL_RGBA16F)
-            glDispatchCompute((width + 7) / 8, (height + 7) / 8, 1)
-            glMemoryBarrier(GL_TEXTURE_FETCH_BARRIER_BIT or GL_FRAMEBUFFER_BARRIER_BIT or GL_SHADER_IMAGE_ACCESS_BARRIER_BIT)
-        } finally {
-            glBindImageTexture(0, previous, level, layered, layer, access, format)
-        }
+    private fun integrateColumns() = withVolumeImage(0) {
+        glBindImageTexture(0, cells, 0, true, 0, GL_READ_WRITE, GL_RGBA16F)
+        glDispatchCompute((width + 7) / 8, (height + 7) / 8, 1)
+        glMemoryBarrier(GL_TEXTURE_FETCH_BARRIER_BIT or GL_FRAMEBUFFER_BARRIER_BIT or GL_SHADER_IMAGE_ACCESS_BARRIER_BIT)
     }
 
     private fun parallelScan(pass: VolumeProgram, grid: FroxelGrid) {
@@ -220,4 +210,18 @@ internal fun allocateVolume(width: Int, height: Int, layers: Int, depth: Boolean
     glTexParameteri(target, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE)
     glTexParameteri(target, GL_TEXTURE_WRAP_R, GL_CLAMP_TO_EDGE)
     return id
+}
+
+internal inline fun withVolumeImage(unit: Int, block: () -> Unit) {
+    val previous = glGetIntegeri(GL_IMAGE_BINDING_NAME, unit)
+    val level = glGetIntegeri(GL_IMAGE_BINDING_LEVEL, unit)
+    val layered = glGetIntegeri(GL_IMAGE_BINDING_LAYERED, unit) == GL_TRUE
+    val layer = glGetIntegeri(GL_IMAGE_BINDING_LAYER, unit)
+    val access = glGetIntegeri(GL_IMAGE_BINDING_ACCESS, unit)
+    val format = glGetIntegeri(GL_IMAGE_BINDING_FORMAT, unit)
+    try {
+        block()
+    } finally {
+        glBindImageTexture(unit, previous, level, layered, layer, access, format)
+    }
 }

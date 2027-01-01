@@ -3,6 +3,8 @@ uniform bool he_TestDepth;
 uniform vec3 he_Eye;
 uniform mat3 he_ViewToWorld;
 uniform vec3 he_Ambient;
+uniform vec4 he_LightOrigin;
+uniform bool he_UseWorld;
 uniform vec3 he_SkyDirection;
 flat in int he_Slice;
 layout(location = 0) out vec4 he_Medium;
@@ -49,12 +51,24 @@ vec3 he_GeneratedScale() {
 #endif
 }
 
-#ifdef HE_SELF_SHADOW
+vec3 he_WorldFill(vec3 relative, float skyVisibility) {
+    if (!he_UseWorld) return he_Ambient * skyVisibility;
+    vec3 address = (relative + he_LightOrigin.xyz) * he_LightOrigin.w + 0.5;
+    vec2 levels = he_LightOrigin.w == 0.0 ? he_LightOrigin.xy :
+        textureLod(he_WorldLevels, address / vec3(textureSize(he_WorldLevels, 0)), 0.0).rg;
+    vec2 uv = (levels * 15.0 + 0.5) / 16.0;
+    vec3 total = pow(textureLod(he_Lightmap, uv, 0.0).rgb, vec3(2.2));
+    if (skyVisibility == 1.0) return total;
+    vec3 block = pow(textureLod(he_Lightmap, vec2(uv.x, 0.5 / 16.0), 0.0).rgb, vec3(2.2));
+    return block + max(total - block, vec3(0.0)) * skyVisibility;
+}
+
+#if defined(HE_SELF_SHADOW) && !defined(HE_BAKED)
 float he_Transmittance(vec3 pos, vec3 direction, vec3 metric, vec3 cell) {
     vec3 delta = (mat3(he_Local) * direction) * metric;
-    float stepLength = 0.06 / max(length(delta), 1e-6);
+    float stepLength = he_ShadowStep(delta);
     float tau = 0.0, travel = 0.0;
-    for (int i = 0; i < 3; ++i) {
+    for (int i = 0; i < HE_SHADOW_STEPS; ++i) {
         vec3 probe = pos + direction * (travel + 0.5 * stepLength);
         HePoint point;
         float distanceToSurface = he_Distance(probe, point, he_Shell);
@@ -70,7 +84,7 @@ float he_Transmittance(vec3 pos, vec3 direction, vec3 metric, vec3 cell) {
             tau += density * point.tint.a * stepLength;
         }
         travel += stepLength;
-        stepLength *= 2.0;
+        stepLength *= HE_SHADOW_GROWTH;
     }
     return exp(-tau);
 }
@@ -111,22 +125,45 @@ vec4 he_Sample(vec3 pos, vec3 ray, float ds, HeLightReceiver footprint) {
     vec3 cell = metric * sqrt(3.0 * (dx * dx + dy * dy) + dz * dz);
     float density, g;
     vec3 color, emission;
+#ifdef HE_BAKED
+    vec3 size = vec3(textureSize(he_Scattering, 0));
+    vec3 texels = cell * size;
+    float lod = log2(max(1.0, max(texels.x, max(texels.y, texels.z))));
+    vec3 uvw = clamp(point.generated, vec3(0.0), vec3(1.0));
+    if (lod <= 1.0) {
+        ivec3 dims = textureSize(he_BakedLight, 0);
+        ivec3 tile = min(ivec3(uvw * vec3(dims)), dims - 1);
+        if (texelFetch(he_BakedLight, tile, 0).g == 0.0) return vec4(0.0);
+    }
+    vec4 medium = textureLod(he_Scattering, uvw, lod);
+    vec4 glow = textureLod(he_Radiance, uvw, lod);
+    density = medium.a;
+    color = medium.rgb / max(density, 1e-8);
+    emission = glow.rgb;
+    g = clamp(glow.a / max(density, 1e-8), -0.99, 0.99);
+#else
     sg_volume(point.local, point.generated, he_Eye + relative, relative, -(he_ViewToWorld * ray),
               max(edge, 0.0), distanceSample, he_ViewToWorld * normal, point.uv, point.age,
               point.along, point.tint, cell, density, color, g, emission);
+#endif
     if (density <= 0.0 && all(lessThanEqual(emission, vec3(0.0)))) return vec4(0.0);
     vec3 source = emission;
     if (density > 0.0) {
         vec3 incident = he_Incident(pos, ray, footprint, g, ds);
-        vec3 fill = he_Beam < 0 ? he_Ambient : vec3(0.0);
+        float skyVisibility = 1.0;
 #ifdef HE_SELF_SHADOW
+#ifdef HE_BAKED
+        float visibility = textureLod(he_BakedLight, uvw, 0.0).r;
+#else
         vec3 lightDir = he_Beam < 0 ? he_SkyDirection :
                         he_Direction(texelFetch(he_Lights, he_Beam * 3).xyz - pos);
         float visibility = he_Transmittance(pos, lightDir, metric, cell);
-        if (he_Beam >= 0) incident *= visibility;
-        else fill *= mix(0.23, 2.45, visibility);
 #endif
-        source += density * color * (incident + fill);
+        if (he_Beam >= 0) incident *= visibility;
+        else skyVisibility = mix(0.23, he_UseWorld ? 1.0 : 2.45, visibility);
+#endif
+        if (he_Beam < 0) incident += he_WorldFill(relative, skyVisibility);
+        source += density * color * incident;
     }
     float thickness = ds * coverage * point.tint.a;
     vec4 result = vec4(source * point.tint.rgb, he_Beam >= 0 ? 0.0 : density) * thickness;

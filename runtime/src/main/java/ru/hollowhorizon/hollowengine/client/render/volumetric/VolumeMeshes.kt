@@ -48,6 +48,9 @@ internal class VolumePart(
     val scale = Vector3f(matrix.getColumn(0, Vector3f()).length(), matrix.getColumn(1, Vector3f()).length(),
         matrix.getColumn(2, Vector3f()).length())
     lateinit var bounds: FroxelBounds
+    var baked: BakedVolume? = null
+    var lightBox: LightBox? = null
+        private set
 
     fun project(grid: FroxelGrid): Boolean {
         if (!inverse.isFinite || !matrix.isFinite || !shell.isFinite() || shell < 0f) return false
@@ -62,12 +65,15 @@ internal class VolumePart(
                     return false
                 }
                 val box = if (mesh.pose != null) mesh.pose.posedBounds() else mesh.primitive.localBounds
+                if (box != null) {
+                    lo.set(box.min.x, box.min.y, box.min.z)
+                    hi.set(box.max.x, box.max.y, box.max.z)
+                }
                 if (box == null || mesh.displacement != null) {
+                    lightBox = LightBox(lo, hi, shell)
                     bounds = grid.coverView()
                     return true
                 }
-                lo.set(box.min.x, box.min.y, box.min.z)
-                hi.set(box.max.x, box.max.y, box.max.z)
             }
             VolumeShape.PLANE -> { lo.z = 0f; hi.z = 0f }
             VolumeShape.LIGHT -> {
@@ -89,6 +95,7 @@ internal class VolumePart(
             else -> Unit
         }
         bounds = grid.project(matrix, lo, hi, shell) ?: return false
+        if (beam < 0) lightBox = LightBox(lo, hi, shell)
         return true
     }
 

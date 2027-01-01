@@ -100,23 +100,24 @@ internal fun <T> volumePass(block: () -> T): T = MemoryStack.stackPush().use { s
     val polygon = stack.mallocInt(2)
     glGetIntegerv(GL_POLYGON_MODE, polygon)
     val unpack = glGetInteger(GL_PIXEL_UNPACK_BUFFER_BINDING)
-    val textures = stack.mallocInt(3)
-    val samplers = stack.mallocInt(3)
-    for (unit in 2 downTo 0) {
+    val secondMask = stack.malloc(4)
+    glGetBooleani_v(GL_COLOR_WRITEMASK, 1, secondMask)
+    val secondBlend = glIsEnabledi(GL_BLEND, 1)
+    val textures = stack.mallocInt(6)
+    val volumes = stack.mallocInt(textures.capacity())
+    val samplers = stack.mallocInt(textures.capacity())
+    for (unit in textures.capacity() - 1 downTo 0) {
         glActiveTexture(GL_TEXTURE0 + unit)
+        volumes.put(unit, glGetInteger(GL_TEXTURE_BINDING_3D))
         textures.put(unit, glGetInteger(GL_TEXTURE_BINDING_2D))
         samplers.put(unit, glGetInteger(GL_SAMPLER_BINDING))
     }
-    glActiveTexture(GL_TEXTURE2)
-    val filtered = glGetInteger(GL_TEXTURE_BINDING_3D)
-    glActiveTexture(GL_TEXTURE0)
-    val old3D = glGetInteger(GL_TEXTURE_BINDING_3D)
     val oldArray = glGetInteger(GL_TEXTURE_BINDING_2D_ARRAY)
     try {
         for (cap in enabled) glDisable(cap)
         glDisable(GL_SCISSOR_TEST)
         glBindBuffer(GL_PIXEL_UNPACK_BUFFER, 0)
-        for (unit in 0..2) glBindSampler(unit, 0)
+        for (unit in 0 until textures.capacity()) glBindSampler(unit, 0)
         glDepthMask(false)
         glDepthFunc(GL_LESS)
         glColorMaski(0, true, true, true, true)
@@ -128,16 +129,16 @@ internal fun <T> volumePass(block: () -> T): T = MemoryStack.stackPush().use { s
         block()
     } finally {
         glBindBuffer(GL_PIXEL_UNPACK_BUFFER, unpack)
-        for (unit in 2 downTo 0) {
+        for (unit in textures.capacity() - 1 downTo 0) {
             glActiveTexture(GL_TEXTURE0 + unit)
             glBindSampler(unit, samplers[unit])
             glBindTexture(GL_TEXTURE_2D, textures[unit])
+            glBindTexture(GL_TEXTURE_3D, volumes[unit])
         }
-        glActiveTexture(GL_TEXTURE2)
-        glBindTexture(GL_TEXTURE_3D, filtered)
-        glActiveTexture(GL_TEXTURE0)
-        glBindTexture(GL_TEXTURE_3D, old3D)
         glBindTexture(GL_TEXTURE_2D_ARRAY, oldArray)
+        glColorMaski(1, secondMask[0].toInt() != 0, secondMask[1].toInt() != 0,
+            secondMask[2].toInt() != 0, secondMask[3].toInt() != 0)
+        if (secondBlend) glEnablei(GL_BLEND, 1) else glDisablei(GL_BLEND, 1)
         glActiveTexture(active)
         glBindVertexArray(vao)
         glUseProgram(program)
