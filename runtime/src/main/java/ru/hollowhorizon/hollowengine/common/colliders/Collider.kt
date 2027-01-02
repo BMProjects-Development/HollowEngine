@@ -15,18 +15,19 @@ import ru.hollowhorizon.hollowengine.common.scene.Component
 import ru.hollowhorizon.hollowengine.common.scene.RequiresExtension
 import ru.hollowhorizon.hollowengine.common.scene.SceneWorldSpace
 import ru.hollowhorizon.hollowengine.common.utils.math.*
+import ru.hollowhorizon.hollowengine.generated.Assets
+import ru.hollowhorizon.hollowengine.generated.Lang
 
-private const val LANG = "hollowengine.gui.rig_editor.collider"
 
 /** How a collider turns. */
 @Serializable
 enum class ColliderAlignment {
     /** Turns with its bone and with the entity: an oriented box. */
-    @EditorName("$LANG.alignment.oriented")
+    @EditorName(Lang.Hollowengine.Gui.RigEditor.Collider.Alignment.ORIENTED)
     ORIENTED,
 
     /** Stays square to the world, only its center follows the bone: an axis-aligned box. */
-    @EditorName("$LANG.alignment.world")
+    @EditorName(Lang.Hollowengine.Gui.RigEditor.Collider.Alignment.WORLD)
     WORLD,
 }
 
@@ -34,17 +35,17 @@ enum class ColliderAlignment {
 @Serializable
 @SchemaType
 data class ColliderModes(
-    @EditorName("$LANG.modes.hit")
-    @EditorDescription("$LANG.modes.hit.hint")
+    @EditorName(Lang.Hollowengine.Gui.RigEditor.Collider.Modes.HIT)
+    @EditorDescription(Lang.Hollowengine.Gui.RigEditor.Collider.Modes.Hit.HINT)
     val hit: Boolean = true,
-    @EditorName("$LANG.modes.interact")
-    @EditorDescription("$LANG.modes.interact.hint")
+    @EditorName(Lang.Hollowengine.Gui.RigEditor.Collider.Modes.INTERACT)
+    @EditorDescription(Lang.Hollowengine.Gui.RigEditor.Collider.Modes.Interact.HINT)
     val interact: Boolean = false,
-    @EditorName("$LANG.modes.contact")
-    @EditorDescription("$LANG.modes.contact.hint")
+    @EditorName(Lang.Hollowengine.Gui.RigEditor.Collider.Modes.CONTACT)
+    @EditorDescription(Lang.Hollowengine.Gui.RigEditor.Collider.Modes.Contact.HINT)
     val contact: ColliderContact = ColliderContact.NONE,
-    @EditorName("$LANG.modes.force")
-    @EditorDescription("$LANG.modes.force.hint")
+    @EditorName(Lang.Hollowengine.Gui.RigEditor.Collider.Modes.FORCE)
+    @EditorDescription(Lang.Hollowengine.Gui.RigEditor.Collider.Modes.Force.HINT)
     @EditorRange(min = 0.0)
     val force: Float = 1f,
 ) {
@@ -62,15 +63,15 @@ data class ColliderModes(
 @Serializable
 enum class ColliderContact {
     /** Nothing: it is walked through. */
-    @EditorName("$LANG.contact.none")
+    @EditorName(Lang.Hollowengine.Gui.RigEditor.Collider.Contact.NONE)
     NONE,
 
     /** Shoves it aside, the way mobs shove each other. */
-    @EditorName("$LANG.contact.push")
+    @EditorName(Lang.Hollowengine.Gui.RigEditor.Collider.Contact.PUSH)
     PUSH,
 
     /** Stops it, and can be stood on; moving, it carries what stands on it. */
-    @EditorName("$LANG.contact.solid")
+    @EditorName(Lang.Hollowengine.Gui.RigEditor.Collider.Contact.SOLID)
     SOLID,
 }
 
@@ -81,29 +82,29 @@ enum class ColliderContact {
 @AllowMultiple
 @Syncable
 @SerialName(Collider.TYPE_ID)
-@EditorName("hollowengine.gui.rig_editor.kind_collider")
-@EditorIcon("hollowengine:textures/gui/icons/rig/colliders.svg")
-@EditorCategory("hollowengine.gui.component_categories.physics")
+@EditorName(Lang.Hollowengine.Gui.RigEditor.KIND_COLLIDER)
+@EditorIcon(Assets.Hollowengine.Textures.Gui.Icons.Rig.COLLIDERS_ID)
+@EditorCategory(Lang.Hollowengine.Gui.ComponentCategories.PHYSICS)
 @RequiresExtension(SceneWorldSpace::class)
 class Collider(
-    @EditorName("$LANG.name")
-    @EditorDescription("$LANG.name.hint")
+    @EditorName(Lang.Hollowengine.Gui.RigEditor.Collider.NAME)
+    @EditorDescription(Lang.Hollowengine.Gui.RigEditor.Collider.Name.HINT)
     var id: String = "collider",
-    @EditorName("$LANG.alignment")
-    @EditorDescription("$LANG.alignment.hint")
+    @EditorName(Lang.Hollowengine.Gui.RigEditor.Collider.ALIGNMENT)
+    @EditorDescription(Lang.Hollowengine.Gui.RigEditor.Collider.Alignment.HINT)
     var alignment: ColliderAlignment = ColliderAlignment.ORIENTED,
-    @EditorName("$LANG.offset")
+    @EditorName(Lang.Hollowengine.Gui.RigEditor.Collider.OFFSET)
     var offset: Vec3f = Vec3f.ZERO,
     /** Euler degrees, applied X, then Y, then Z. */
-    @EditorName("$LANG.rotation")
-    @EditorDescription("$LANG.rotation.hint")
+    @EditorName(Lang.Hollowengine.Gui.RigEditor.Collider.ROTATION)
+    @EditorDescription(Lang.Hollowengine.Gui.RigEditor.Collider.Rotation.HINT)
     var rotation: Vec3f = Vec3f.ZERO,
-    @EditorName("$LANG.size")
+    @EditorName(Lang.Hollowengine.Gui.RigEditor.Collider.SIZE)
     var size: Vec3f = Vec3f(DEFAULT_SIZE, DEFAULT_SIZE, DEFAULT_SIZE),
-    @EditorName("$LANG.shape")
-    @EditorDescription("$LANG.shape.hint")
+    @EditorName(Lang.Hollowengine.Gui.RigEditor.Collider.SHAPE)
+    @EditorDescription(Lang.Hollowengine.Gui.RigEditor.Collider.Shape.HINT)
     var shape: ColliderShapeSpec = BoxShapeSpec,
-    @EditorName("$LANG.modes")
+    @EditorName(Lang.Hollowengine.Gui.RigEditor.Collider.MODES)
     var modes: ColliderModes = ColliderModes(),
 ) : Component() {
     /** A collider builds nothing on the drawn model, so moving or resizing one never rebuilds it. */

@@ -12,6 +12,9 @@ import ru.hollowhorizon.hollowengine.client.ui.graph.GraphNodeFrame
 import ru.hollowhorizon.hollowengine.client.ui.graph.GraphNodeHeader
 import ru.hollowhorizon.hollowengine.client.ui.graph.GraphPinView
 import ru.hollowhorizon.hollowengine.client.ui.widgets.tooltipOnHover
+import ru.hollowhorizon.hollowengine.client.utils.lang
+import ru.hollowhorizon.hollowengine.generated.Assets
+import ru.hollowhorizon.hollowengine.generated.Lang
 
 internal const val ShaderGraphCanvasId = "shader-graph-canvas"
 
@@ -118,10 +121,10 @@ private fun NodeRow(
                     modifier = Modifier.size(0.px, UiLength.Fit).grow(1f))
                 if (row.inherited) {
                     Text(
-                        graphText("socket.inherited"), id = "gn-inherit-${node.id}-${row.pin.name}",
+                        Lang.Hollowengine.Gui.Shadergraph.Socket.INHERITED.lang, id = "gn-inherit-${node.id}-${row.pin.name}",
                         tags = if (model.editable) listOf("gn-inherited", "editable") else listOf("gn-inherited"),
                         modifier = if (!model.editable) Modifier else Modifier.input(hoverable = true, clickable = true)
-                            .tooltipOnHover(graphText("socket.override")).onPress { event ->
+                            .tooltipOnHover(Lang.Hollowengine.Gui.Shadergraph.Socket.OVERRIDE.lang).onPress { event ->
                                 if (event.button == GLFW.GLFW_MOUSE_BUTTON_LEFT) actions.overrideInput(node.id, row.pin, true)
                                 event.consume()
                             },
@@ -139,12 +142,12 @@ private fun NodeRow(
                     if (row.reset) Box(
                         id = "gn-reset-${node.id}-${row.pin.name}", tags = listOf("gn-node-toggle"),
                         modifier = Modifier.input(hoverable = true, clickable = true)
-                            .tooltipOnHover(graphText("socket.reset")).onPress { event ->
+                            .tooltipOnHover(Lang.Hollowengine.Gui.Shadergraph.Socket.RESET.lang).onPress { event ->
                                 if (event.button == GLFW.GLFW_MOUSE_BUTTON_LEFT) actions.overrideInput(node.id, row.pin, false)
                                 event.consume()
                             },
                     ) {
-                        Image("hollowengine:textures/gui/icons/undo.svg", tags = listOf("gn-reset-icon"))
+                        Image(Assets.Hollowengine.Textures.Gui.Icons.UNDO_ID, tags = listOf("gn-reset-icon"))
                     }
                 } else StaticField(node.pinLabel(row.pin.name, false), displayValue(values, row.components))
             }
@@ -152,7 +155,7 @@ private fun NodeRow(
             is ShaderNodeRow.Extend -> {
                 if (row.side == SocketSide.OUTPUT) Box(modifier = Modifier.size(0.px, 1.px).grow(1f))
                 Text(
-                    graphText("socket.add"), id = "gn-extend-${node.id}", tags = listOf("gn-add-socket"),
+                    Lang.Hollowengine.Gui.Shadergraph.Socket.ADD.lang, id = "gn-extend-${node.id}", tags = listOf("gn-add-socket"),
                     modifier = if (!model.editable) Modifier else Modifier.input(hoverable = true, clickable = true)
                         .onPress { event ->
                             if (event.button == GLFW.GLFW_MOUSE_BUTTON_LEFT) {

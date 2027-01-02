@@ -6,6 +6,7 @@ import ru.hollowhorizon.hollowengine.client.ui.*
 import ru.hollowhorizon.hollowengine.client.ui.style.UiTextOverflow
 import ru.hollowhorizon.hollowengine.client.ui.widgets.IconButton
 import ru.hollowhorizon.hollowengine.client.utils.lang
+import ru.hollowhorizon.hollowengine.generated.Lang
 
 private const val SplitterWidth = 2f
 private const val MinSplit = 0.15f
@@ -103,7 +104,7 @@ internal fun HollowIdeViewModeSwitch(view: HollowIdeFileView, id: String) {
 @Composable
 fun HollowIdePreviewError(error: Throwable?) {
     Column(tags = listOf("ide-preview-error")) {
-        Text("hollowengine.gui.ide.preview.unreadable".lang, tags = listOf("ide-preview-error-title"))
+        Text(Lang.Hollowengine.Gui.Ide.Preview.UNREADABLE.lang, tags = listOf("ide-preview-error-title"))
         error?.let { Text(it.message ?: it.javaClass.simpleName, tags = listOf("ide-preview-error-message")) }
     }
 }

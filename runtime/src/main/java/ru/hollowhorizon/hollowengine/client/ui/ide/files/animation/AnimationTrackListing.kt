@@ -7,6 +7,7 @@ import ru.hollowhorizon.hollowengine.client.ui.ide.timeline.*
 import ru.hollowhorizon.hollowengine.client.ui.ide.timeline.ui.TimelineLang
 import ru.hollowhorizon.hollowengine.common.animation.*
 import ru.hollowhorizon.hollowengine.common.scene.*
+import ru.hollowhorizon.hollowengine.generated.Lang
 
 internal class AnimationTrackListing(
     private val timeline: TimelineController,
@@ -30,7 +31,7 @@ internal class AnimationTrackListing(
 
     override val scopes: List<TrackScopeOption> = listOf(
         TrackScopeOption(TrackListing.ALL_SCOPE, TimelineLang.TRACKS_SCOPE_ALL),
-        TrackScopeOption(AUDIO, animationKey("audio")),
+        TrackScopeOption(AUDIO, Lang.Hollowengine.Gui.MontageEditor.AUDIO),
         TrackScopeOption(SCOPE_CLIPS, TimelineLang.TRACKS_SCOPE_CLIPS),
         TrackScopeOption(SCOPE_PLAYBACK, TimelineLang.TRACKS_SCOPE_PLAYBACK),
         TrackScopeOption(SCOPE_BONES, TimelineLang.TRACKS_SCOPE_BONES),

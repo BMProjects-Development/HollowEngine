@@ -34,9 +34,10 @@ import ru.hollowhorizon.hollowengine.common.scene.calculateBounds
 import ru.hollowhorizon.hollowengine.common.utils.math.Bounds3f
 import ru.hollowhorizon.hollowengine.common.utils.math.deg
 import kotlin.math.hypot
+import ru.hollowhorizon.hollowengine.generated.Assets
 
-internal const val EntityEditorStylesheet = "hollowengine:ui/styles/entity-editor.hss"
-internal const val WidgetStylesheet = "hollowengine:ui/styles/widgets.hss"
+internal const val EntityEditorStylesheet = Assets.Hollowengine.Ui.Styles.ENTITY_EDITOR_ID
+internal const val WidgetStylesheet = Assets.Hollowengine.Ui.Styles.WIDGETS_ID
 internal const val EntityEditorSearchInput = "ee-search-input"
 
 private const val SidebarMinWidth = 240f
@@ -319,7 +320,7 @@ private fun ViewportInfo(session: EntityEditorSession) {
             }
         },
     ) {
-        Image("hollowengine:textures/gui/icons/info.svg", tags = listOf("ee-chip-icon"))
+        Image(Assets.Hollowengine.Textures.Gui.Icons.INFO_ID, tags = listOf("ee-chip-icon"))
     }
 }
 

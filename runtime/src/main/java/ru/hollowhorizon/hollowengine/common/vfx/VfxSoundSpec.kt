@@ -7,6 +7,8 @@ import ru.hollowhorizon.hollowengine.api.Syncable
 import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorIcon
 import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorName
 import ru.hollowhorizon.hollowengine.common.sounds.SoundPlayback
+import ru.hollowhorizon.hollowengine.generated.Assets
+import ru.hollowhorizon.hollowengine.generated.Lang
 
 /**
  * A sound the effect plays where the node is, from the moment the node turns on. It keeps time with the effect: it
@@ -16,10 +18,10 @@ import ru.hollowhorizon.hollowengine.common.sounds.SoundPlayback
  */
 @Registerable
 @Syncable
-@EditorName("hollowengine.gui.vfx.node_sound")
-@EditorIcon("hollowengine:textures/gui/icons/vfx/node_sound.svg")
+@EditorName(Lang.Hollowengine.Gui.Vfx.NODE_SOUND)
+@EditorIcon(Assets.Hollowengine.Textures.Gui.Icons.Vfx.NODE_SOUND_ID)
 @SerialName("hollowengine:vfx/sound")
-@EditorCategory("hollowengine.gui.component_categories.effects")
+@EditorCategory(Lang.Hollowengine.Gui.ComponentCategories.EFFECTS)
 class VfxSoundSpec(
     var source: String = "",
     var volume: VfxValue = VfxValue.ONE,

@@ -12,8 +12,8 @@ import ru.hollowhorizon.hollowengine.client.ui.widgets.*
 import ru.hollowhorizon.hollowengine.client.utils.lang
 import ru.hollowhorizon.hollowengine.common.scene.ComponentConfig
 import ru.hollowhorizon.hollowengine.common.scene.LightSource
+import ru.hollowhorizon.hollowengine.generated.Lang
 
-private const val RANGE_LANG = "hollowengine.component.hollowengine.light.range"
 
 internal class LightRangeEdit(private val config: ComponentConfig) {
     private val range = config.type.schema.property(LightSource::range.name)
@@ -59,8 +59,8 @@ private fun InspectorComponentField.RangeRow() {
     val edit = LightRangeEdit(config)
     val history = LocalNumberFieldHistory.current
     val hint = if (edit.automatic) {
-        "$RANGE_LANG.automatic_hint".lang(formatUiNumber(edit.calculated.toDouble(), false))
-    } else "$RANGE_LANG.manual_hint".lang
+        Lang.Hollowengine.Component.Hollowengine.Light.Range.AUTOMATIC_HINT.lang(formatUiNumber(edit.calculated.toDouble(), false))
+    } else Lang.Hollowengine.Component.Hollowengine.Light.Range.MANUAL_HINT.lang
 
     fun commit(next: ComponentConfig) {
         if (next === config) return
@@ -69,7 +69,7 @@ private fun InspectorComponentField.RangeRow() {
 
     LightNumberModeRow(path, label, hint, edit.automatic, { commit(edit.select(it)) }, trailing = {
         if (allowReset && edit.overridden) {
-            InspectorIconButton(InspectorIcons.REMOVE, "hollowengine.gui.inspector.reset_value".lang, id = "$path-reset") {
+            InspectorIconButton(InspectorIcons.REMOVE, Lang.Hollowengine.Gui.Inspector.RESET_VALUE.lang, id = "$path-reset") {
                 commit(edit.reset())
             }
         }
@@ -102,8 +102,8 @@ internal fun LightNumberModeRow(
 @Composable
 private fun NumberMode(path: String, auto: Boolean, compact: Boolean, onSelect: (Boolean) -> Unit) {
     var expanded by remember(path) { mutableStateOf(false) }
-    val automatic = "$RANGE_LANG.automatic".lang
-    val manual = "$RANGE_LANG.manual".lang
+    val automatic = Lang.Hollowengine.Component.Hollowengine.Light.Range.AUTOMATIC.lang
+    val manual = Lang.Hollowengine.Component.Hollowengine.Light.Range.MANUAL.lang
     UiDropdown(
         id = "insp-range-mode$path",
         label = if (compact) "" else if (auto) automatic else manual,

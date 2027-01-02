@@ -16,6 +16,8 @@ import ru.hollowhorizon.hollowengine.common.utils.Color
 import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
 import ru.hollowhorizon.hollowengine.common.vfx.*
 import kotlin.math.abs
+import ru.hollowhorizon.hollowengine.generated.Assets
+import ru.hollowhorizon.hollowengine.generated.Lang
 
 /**
  * What the inspector calls when a field of an animatable component property takes the focus,
@@ -55,13 +57,13 @@ class VfxDrivenValue(
  * expression one wide field, and a curve, the only one that cannot be typed, shows its shape.
  */
 private enum class VfxValueKind(val key: String, val icon: String) {
-    CONST("kind_const", "hollowengine:textures/gui/icons/vfx/value_const.svg"), RANGE(
+    CONST("kind_const", Assets.Hollowengine.Textures.Gui.Icons.Vfx.VALUE_CONST_ID), RANGE(
         "kind_range",
-        "hollowengine:textures/gui/icons/vfx/value_range.svg"
+        Assets.Hollowengine.Textures.Gui.Icons.Vfx.VALUE_RANGE_ID
     ),
-    CURVE("kind_curve", "hollowengine:textures/gui/icons/vfx/value_curve.svg"), EXPR(
+    CURVE("kind_curve", Assets.Hollowengine.Textures.Gui.Icons.Vfx.VALUE_CURVE_ID), EXPR(
         "kind_expr",
-        "hollowengine:textures/gui/icons/vfx/value_expr.svg"
+        Assets.Hollowengine.Textures.Gui.Icons.Vfx.VALUE_EXPR_ID
     );
 }
 
@@ -263,7 +265,7 @@ fun VfxScaleRow(
             IconButton(
                 id = "scale-lock-$key",
                 icon = if (uniformLock) ScaleLockIcon else ScaleUnlockIcon,
-                tooltip = "hollowengine.gui.rig_editor.scale_uniform_lock".lang,
+                tooltip = Lang.Hollowengine.Gui.RigEditor.SCALE_UNIFORM_LOCK.lang,
                 iconSize = 10f,
                 active = uniformLock,
                 tags = listOf("inline"),
@@ -276,8 +278,8 @@ fun VfxScaleRow(
     }
 }
 
-private const val ScaleLockIcon = "hollowengine:textures/gui/icons/timeline/lock.svg"
-private const val ScaleUnlockIcon = "hollowengine:textures/gui/icons/timeline/lock_open.svg"
+private const val ScaleLockIcon = Assets.Hollowengine.Textures.Gui.Icons.Timeline.LOCK_ID
+private const val ScaleUnlockIcon = Assets.Hollowengine.Textures.Gui.Icons.Timeline.LOCK_OPEN_ID
 
 /** One plain number, for the settings that are not values: a duration, a limit, a step. */
 @Composable
@@ -358,7 +360,7 @@ private fun DrivenMark(property: String?) {
     val focus = LocalVfxFieldFocus.current
     InspectorIconButton(
         KeyframeIcon,
-        vfxText("driven_show"),
+        Lang.Hollowengine.Gui.Vfx.DRIVEN_SHOW.lang,
         tags = listOf("insp-inline-icon")
     ) { if (property != null) focus(property) }
 }
@@ -388,7 +390,7 @@ private fun TextCell(text: String, property: String?, onChange: (String) -> Unit
     TextField(
         value = text,
         fontSize = 9f,
-        placeholder = vfxText("expression_placeholder"),
+        placeholder = Lang.Hollowengine.Gui.Vfx.EXPRESSION_PLACEHOLDER.lang,
         insight = UiCodeInsight(
             completions = VfxExpressionEditing.completions,
             highlighter = VfxExpressionEditing.highlighter,
@@ -396,7 +398,7 @@ private fun TextCell(text: String, property: String?, onChange: (String) -> Unit
         ),
         tags = listOf("insp-input", "insp-inline-input", "vfx-expression"),
         modifier = Modifier.size(0.px, UiLength.Fit).grow(1f).onFocus { if (property != null) focus(property) }
-            .then(if (diagnostics.isEmpty()) Modifier.tooltipOnHover(vfxText("expression_hint")) else Modifier),
+            .then(if (diagnostics.isEmpty()) Modifier.tooltipOnHover(Lang.Hollowengine.Gui.Vfx.EXPRESSION_HINT.lang) else Modifier),
         onChange = onChange,
     )
 }
@@ -425,7 +427,7 @@ private fun CurveCell(value: VfxValue.OverTime, property: String?, onChange: (Vf
     VfxCurvePreview(
         curve = value.curve,
         modifier = Modifier.size(0.px, CurveCellHeight.px).grow(1f).input(hoverable = true, clickable = true)
-            .cursor(UiCursorShape.HAND).tooltipOnHover(vfxText("curve_open")).onPress { event ->
+            .cursor(UiCursorShape.HAND).tooltipOnHover(Lang.Hollowengine.Gui.Vfx.CURVE_OPEN.lang).onPress { event ->
                 editing = true
                 if (property != null) focus(property)
                 event.consume()
@@ -532,7 +534,7 @@ internal const val VectorLabelWidth = 64f
 
 internal const val CurveCellHeight = 15f
 private const val CurvePreviewSteps = 40
-private const val KeyframeIcon = "hollowengine:textures/gui/icons/vfx/key.svg"
+private const val KeyframeIcon = Assets.Hollowengine.Textures.Gui.Icons.Vfx.KEY_ID
 
 internal val HintTint = Color(0.55f, 0.58f, 0.65f, 1f)
 internal val CurveBackground = Color(0.09f, 0.1f, 0.11f, 1f)

@@ -12,6 +12,8 @@ import ru.hollowhorizon.hollowengine.common.attachments.api.componentOrNull
 import ru.hollowhorizon.hollowengine.common.scene.Component
 import ru.hollowhorizon.hollowengine.common.scene.RequiresExtension
 import ru.hollowhorizon.hollowengine.common.scene.RootOnly
+import ru.hollowhorizon.hollowengine.generated.Assets
+import ru.hollowhorizon.hollowengine.generated.Lang
 
 @Serializable
 enum class NameplateMode {
@@ -25,8 +27,8 @@ enum class NameplateMode {
 @RequiresExtension(Entity::class)
 @Syncable
 @SerialName("hollowengine:entity/nameplate")
-@EditorCategory("hollowengine.gui.component_categories.entities")
-@EditorIcon("hollowengine:textures/gui/icons/view/text.svg")
+@EditorCategory(Lang.Hollowengine.Gui.ComponentCategories.ENTITIES)
+@EditorIcon(Assets.Hollowengine.Textures.Gui.Icons.View.TEXT_ID)
 class NameplateComponent(@Persistent var mode: NameplateMode = NameplateMode.SHOW) : Component()
 
 val Entity.nameplateComponent: NameplateComponent?

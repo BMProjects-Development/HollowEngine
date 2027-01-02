@@ -6,27 +6,27 @@ import ru.hollowhorizon.hollowengine.api.SchemaType
 import ru.hollowhorizon.hollowengine.common.attachments.editor.*
 import kotlin.math.max
 import net.minecraft.sounds.SoundSource as SoundCategory
+import ru.hollowhorizon.hollowengine.generated.Lang
 
-private const val LANG = "hollowengine.gui.sound_playback"
 
 @Serializable
 sealed interface SoundRepeat : SchemaCopyable {
     override fun copyForSchema(): SoundRepeat = this
 
     @Serializable
-    @EditorName("$LANG.repeat.once")
+    @EditorName(Lang.Hollowengine.Gui.SoundPlayback.Repeat.ONCE)
     data object Once : SoundRepeat
     @Serializable
-    @EditorName("$LANG.repeat.count")
+    @EditorName(Lang.Hollowengine.Gui.SoundPlayback.Repeat.COUNT)
     data class Count(
-        @EditorName("$LANG.repeat.plays")
+        @EditorName(Lang.Hollowengine.Gui.SoundPlayback.Repeat.PLAYS)
         @EditorRange(min = 1.0)
         val plays: Int = 1,
     ) : SoundRepeat {
         init { require(plays > 0) { "The number of plays must be positive" } }
     }
     @Serializable
-    @EditorName("$LANG.repeat.forever")
+    @EditorName(Lang.Hollowengine.Gui.SoundPlayback.Repeat.FOREVER)
     data object Forever : SoundRepeat
 
     fun hasNext(completed: Long): Boolean = when (this) {
@@ -40,30 +40,30 @@ sealed interface SoundRepeat : SchemaCopyable {
 @Serializable
 enum class SoundMode {
     /** Comes from where it is: turned toward it and quieter away from it. */
-    @EditorName("$LANG.mode.spatial")
+    @EditorName(Lang.Hollowengine.Gui.SoundPlayback.Mode.SPATIAL)
     SPATIAL,
 
     /** Not turned anywhere, as music is, yet quieter away from where it is. */
-    @EditorName("$LANG.mode.fixed")
+    @EditorName(Lang.Hollowengine.Gui.SoundPlayback.Mode.FIXED)
     FIXED,
 
     /** Not turned anywhere and as loud everywhere, as long as it plays. */
-    @EditorName("$LANG.mode.global")
+    @EditorName(Lang.Hollowengine.Gui.SoundPlayback.Mode.GLOBAL)
     GLOBAL,
 }
 
 /** How the volume goes from full to nothing across a [SoundFalloff]. */
 @Serializable
 enum class SoundCurve {
-    @EditorName("$LANG.curve.linear")
+    @EditorName(Lang.Hollowengine.Gui.SoundPlayback.Curve.LINEAR)
     LINEAR,
 
     /** Starts and ends gently. */
-    @EditorName("$LANG.curve.smooth")
+    @EditorName(Lang.Hollowengine.Gui.SoundPlayback.Curve.SMOOTH)
     SMOOTH,
 
     /** Drops fast near the source and lingers far from it, as sound in the open does. */
-    @EditorName("$LANG.curve.natural")
+    @EditorName(Lang.Hollowengine.Gui.SoundPlayback.Curve.NATURAL)
     NATURAL,
     ;
 
@@ -85,15 +85,15 @@ enum class SoundCurve {
 @Serializable
 @SchemaType
 data class SoundFalloff(
-    @EditorName("$LANG.falloff.distance")
-    @EditorDescription("$LANG.falloff.distance.hint")
+    @EditorName(Lang.Hollowengine.Gui.SoundPlayback.Falloff.DISTANCE)
+    @EditorDescription(Lang.Hollowengine.Gui.SoundPlayback.Falloff.Distance.HINT)
     @EditorDefault("16.0")
     val distance: Float? = null,
-    @EditorName("$LANG.falloff.inside")
-    @EditorDescription("$LANG.falloff.inside.hint")
+    @EditorName(Lang.Hollowengine.Gui.SoundPlayback.Falloff.INSIDE)
+    @EditorDescription(Lang.Hollowengine.Gui.SoundPlayback.Falloff.Inside.HINT)
     @EditorNotAnimated
     val inside: Boolean = false,
-    @EditorName("$LANG.falloff.curve")
+    @EditorName(Lang.Hollowengine.Gui.SoundPlayback.Falloff.CURVE)
     @EditorNotAnimated
     val curve: SoundCurve = SoundCurve.LINEAR,
 ) {
@@ -122,40 +122,40 @@ private const val MIN_FALLOFF = 0.01f
 @Serializable
 @SchemaType
 data class SoundPlayback(
-    @EditorName("$LANG.repeat")
+    @EditorName(Lang.Hollowengine.Gui.SoundPlayback.REPEAT)
     @EditorNotAnimated
     val repeat: SoundRepeat = SoundRepeat.Once,
-    @EditorName("$LANG.fade_in")
+    @EditorName(Lang.Hollowengine.Gui.SoundPlayback.FADE_IN)
     @EditorRange(min = 0.0)
     @EditorNotAnimated
     val fadeIn: Float = 0f,
-    @EditorName("$LANG.fade_out")
+    @EditorName(Lang.Hollowengine.Gui.SoundPlayback.FADE_OUT)
     @EditorRange(min = 0.0)
     @EditorNotAnimated
     val fadeOut: Float = 0f,
-    @EditorName("$LANG.fade_each_cycle")
+    @EditorName(Lang.Hollowengine.Gui.SoundPlayback.FADE_EACH_CYCLE)
     @EditorNotAnimated
     val fadeEachCycle: Boolean = false,
-    @EditorName("$LANG.volume")
+    @EditorName(Lang.Hollowengine.Gui.SoundPlayback.VOLUME)
     @EditorRange(min = 0.0)
     val volume: Float = 1f,
-    @EditorName("$LANG.pitch")
+    @EditorName(Lang.Hollowengine.Gui.SoundPlayback.PITCH)
     @EditorRange(min = 0.01)
     val pitch: Float = 1f,
-    @EditorName("$LANG.category")
+    @EditorName(Lang.Hollowengine.Gui.SoundPlayback.CATEGORY)
     val category: SoundCategory = SoundCategory.MASTER,
-    @EditorName("$LANG.mode")
-    @EditorDescription("$LANG.mode.hint")
+    @EditorName(Lang.Hollowengine.Gui.SoundPlayback.MODE)
+    @EditorDescription(Lang.Hollowengine.Gui.SoundPlayback.Mode.HINT)
     @EditorNotAnimated
     val mode: SoundMode = SoundMode.SPATIAL,
-    @EditorName("$LANG.falloff")
+    @EditorName(Lang.Hollowengine.Gui.SoundPlayback.FALLOFF)
     val falloff: SoundFalloff = SoundFalloff(),
-    @EditorName("$LANG.doppler")
-    @EditorDescription("$LANG.doppler.hint")
+    @EditorName(Lang.Hollowengine.Gui.SoundPlayback.DOPPLER)
+    @EditorDescription(Lang.Hollowengine.Gui.SoundPlayback.Doppler.HINT)
     @EditorRange(min = 0.0)
     val doppler: Float = 1f,
-    @EditorName("$LANG.filters")
-    @EditorDescription("$LANG.filters.hint")
+    @EditorName(Lang.Hollowengine.Gui.SoundPlayback.FILTERS)
+    @EditorDescription(Lang.Hollowengine.Gui.SoundPlayback.Filters.HINT)
     val filters: List<SoundFilter> = emptyList(),
 ) {
     init {

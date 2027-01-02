@@ -34,6 +34,7 @@ import ru.hollowhorizon.hollowengine.common.vfx.VfxFormat
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
+import ru.hollowhorizon.hollowengine.generated.Lang
 
 /** Models, effects, sounds and pictures dragged from the project or the asset manager onto the game panel become world objects. */
 internal object GameViewportDrop {
@@ -76,7 +77,7 @@ internal object GameViewportDrop {
         val file = placeableFile(item) ?: return false
         val hit = panel?.let { hitAt(it, x, y) } ?: return false
         val prefab = runCatching { prefabFor(file.path, hit.face) }.getOrElse { error ->
-            HollowNotifications.info("hollowengine.gui.ide.objects.prefab_read_failed".lang(error.message.orEmpty()))
+            HollowNotifications.info(Lang.Hollowengine.Gui.Ide.Objects.PREFAB_READ_FAILED.lang(error.message.orEmpty()))
             return false
         }
         WorldObjectEditing.spawn(prefab, hit.point, file.path.substringAfterLast('/').substringBeforeLast('.'))
@@ -85,7 +86,7 @@ internal object GameViewportDrop {
 
     private fun prefabFor(path: String, face: Direction): ScenePrefab {
         if (path.endsWith(VfxFormat.EXTENSION, ignoreCase = true)) {
-            val id = requireNotNull(SceneAssetDrop.effectReference(path)) { "hollowengine.gui.ide.objects.effect_needs_asset_path".lang }
+            val id = requireNotNull(SceneAssetDrop.effectReference(path)) { Lang.Hollowengine.Gui.Ide.Objects.EFFECT_NEEDS_ASSET_PATH.lang }
             return ScenePrefab.of(base = id.toString())
         }
         SceneAssetDrop.read(path)?.let { prefab ->

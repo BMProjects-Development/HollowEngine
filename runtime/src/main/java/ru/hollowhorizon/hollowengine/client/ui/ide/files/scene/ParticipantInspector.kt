@@ -17,8 +17,7 @@ import ru.hollowhorizon.hollowengine.common.scene.*
 import ru.hollowhorizon.hollowengine.common.scripting.nodes.NodeTypes
 import ru.hollowhorizon.hollowengine.common.utils.math.TrsTransformF
 import java.util.UUID
-
-private fun participantText(key: String) = "hollowengine.gui.ide.objects.participant.$key".lang
+import ru.hollowhorizon.hollowengine.generated.Lang
 
 internal fun participantMenu(state: SceneEditorState, address: SceneAddress?): List<UiDropdownItem> = buildList {
     val document = state.animations.embedded ?: return@buildList
@@ -27,7 +26,7 @@ internal fun participantMenu(state: SceneEditorState, address: SceneAddress?): L
         add(it.audio.addMenu(address, it.time))
     }
     val actor = state.animations.participants.actors[address?.owner] ?: return@buildList
-    add(UiDropdownItem(participantText("copy")) { state.copyParticipant(actor) })
+    add(UiDropdownItem(Lang.Hollowengine.Gui.Ide.Objects.Participant.COPY.lang) { state.copyParticipant(actor) })
 }
 
 internal fun ScenePrefab.visualCopy(transform: TrsTransformF, original: UUID? = null): ScenePrefab {
@@ -75,7 +74,7 @@ internal fun participantInspector(state: SceneEditorState, address: SceneAddress
         if (actor.root.isRemoved || actor.rest.isRemoved) return@InspectorTarget
         val node = actor.root.resolveRelative(address.path) ?: return@InspectorTarget
         val owner = if (address.isScene) node.scene else node
-        Section(participantText("timeline"), id = "participant-timeline") {
+        Section(Lang.Hollowengine.Gui.Ide.Objects.Participant.TIMELINE.lang, id = "participant-timeline") {
             if (component == null) {
                 val id = address.storageKey()
                 AnimationKeyStatusBanner(session.isRecording, session.hasHeldBone(address), session.time) {
@@ -96,7 +95,7 @@ internal fun participantInspector(state: SceneEditorState, address: SceneAddress
                 val choices = sceneComponentChoices(owner, syncOnly = false)
                 if (choices.isNotEmpty()) {
                     var expanded by remember(address) { mutableStateOf(false) }
-                    UiDropdown("participant-attach-$id", participantText("attach"), expanded, { expanded = it },
+                    UiDropdown("participant-attach-$id", Lang.Hollowengine.Gui.Ide.Objects.Participant.ATTACH.lang, expanded, { expanded = it },
                         componentTypeItems(choices) { spec ->
                             session.addComponent(address.path, spec, address.isScene, source.id)?.let {
                                 state.expanded.add("participant/$id")
@@ -109,11 +108,11 @@ internal fun participantInspector(state: SceneEditorState, address: SceneAddress
                 AnimationComponentFields(session, entry, node, actor.root) { state.selectNode(address) }
             }
         }
-        if (address.isScene && component == null) Section(participantText("world"), id = "participant-world", boxed = true) {
+        if (address.isScene && component == null) Section(Lang.Hollowengine.Gui.Ide.Objects.Participant.WORLD.lang, id = "participant-world", boxed = true) {
             var unavailable by remember(actor) { mutableStateOf(false) }
-            if (unavailable) Hint(participantText("unloaded"))
+            if (unavailable) Hint(Lang.Hollowengine.Gui.Ide.Objects.Participant.UNLOADED.lang)
             Row(tags = listOf("insp-input-row", "insp-compact-actions")) {
-                if (source.loaded) Button(participantText("edit"), id = "participant-world-edit", tooltip = participantText("permanent")) {
+                if (source.loaded) Button(Lang.Hollowengine.Gui.Ide.Objects.Participant.EDIT.lang, id = "participant-world-edit", tooltip = Lang.Hollowengine.Gui.Ide.Objects.Participant.PERMANENT.lang) {
                     val entity = Minecraft.getInstance().level?.entitiesForRendering()?.firstOrNull {
                         it.uuid == source.id && !it.isRemoved && it.isAlive
                     }
@@ -123,7 +122,7 @@ internal fun participantInspector(state: SceneEditorState, address: SceneAddress
                         EntityEditorClient.request(entity, EntityEditorClient.Destination.INSPECTOR)
                     }
                 }
-                Button(participantText("copy"), id = "participant-copy") { state.copyParticipant(actor) }
+                Button(Lang.Hollowengine.Gui.Ide.Objects.Participant.COPY.lang, id = "participant-copy") { state.copyParticipant(actor) }
             }
         }
     }

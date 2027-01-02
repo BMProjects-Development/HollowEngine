@@ -7,6 +7,7 @@ import ru.hollowhorizon.hollowengine.common.animation.CurveKey
 import ru.hollowhorizon.hollowengine.common.utils.Color
 import ru.hollowhorizon.hollowengine.common.utils.math.*
 import kotlin.math.sqrt
+import ru.hollowhorizon.hollowengine.generated.Lang
 
 /** Axis colors shared by every property type. */
 object ChannelColors {
@@ -155,8 +156,8 @@ internal object TogglePropertyType : PropertyType<Float> {
             color = ChannelColors.SCALAR,
             sampling = ChannelSampling.DISCRETE,
             valueOptions = listOf(
-                ChannelValueOption(0f, "hollowengine.gui.vfx.off"),
-                ChannelValueOption(1f, "hollowengine.gui.vfx.on"),
+                ChannelValueOption(0f, Lang.Hollowengine.Gui.Vfx.OFF),
+                ChannelValueOption(1f, Lang.Hollowengine.Gui.Vfx.ON),
             ),
         ),
     )

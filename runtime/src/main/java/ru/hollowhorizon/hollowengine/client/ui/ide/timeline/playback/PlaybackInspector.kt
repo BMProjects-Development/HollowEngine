@@ -4,8 +4,7 @@ import androidx.compose.runtime.Composable
 import ru.hollowhorizon.hollowengine.client.history.UndoHistory
 import ru.hollowhorizon.hollowengine.client.ui.*
 import ru.hollowhorizon.hollowengine.client.ui.inspector.*
-
-private const val EventIcon = "hollowengine:textures/gui/icons/timeline/key_add.svg"
+import ru.hollowhorizon.hollowengine.generated.Assets
 
 internal fun playbackInspectorTarget(
     lanes: PlaybackLanes,
@@ -16,7 +15,7 @@ internal fun playbackInspectorTarget(
 ): InspectorTarget = InspectorTarget(
     id = "playback-event-${pick.index}",
     title = lanes.events.getOrNull(pick.index)?.name.orEmpty(),
-    icon = EventIcon,
+    icon = Assets.Hollowengine.Textures.Gui.Icons.Timeline.KEY_ADD_ID,
     subtitle = playbackText("event"),
     history = history,
 ) { EventFields(lanes, pick.index, eventHint, onRemoved) }

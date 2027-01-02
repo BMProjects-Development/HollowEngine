@@ -20,8 +20,10 @@ import ru.hollowhorizon.hollowengine.common.scene.createDefaultComponent
 import ru.hollowhorizon.hollowengine.common.scene.hasDefaultComponent
 import ru.hollowhorizon.hollowengine.common.textures.*
 import ru.hollowhorizon.hollowengine.common.utils.Color
+import ru.hollowhorizon.hollowengine.generated.Assets
+import ru.hollowhorizon.hollowengine.generated.Lang
 
-const val DEFAULT_MODEL_MATERIAL = "hollowengine:materials/pbr.material"
+const val DEFAULT_MODEL_MATERIAL = Assets.Hollowengine.Materials.PBR_ID
 
 @Serializable
 enum class MaterialBlend { OPAQUE, BLEND, ADDITIVE, MULTIPLY }
@@ -30,12 +32,12 @@ enum class MaterialBlend { OPAQUE, BLEND, ADDITIVE, MULTIPLY }
 @Serializable
 @SchemaType
 data class MaterialState(
-    @EditorName("hollowengine.gui.material_ref.blend") val blend: MaterialBlend? = null,
-    @EditorName("hollowengine.gui.material_ref.cull") val cull: Boolean? = null,
-    @EditorName("hollowengine.gui.material_ref.depth_test") val depthTest: Boolean? = null,
-    @EditorName("hollowengine.gui.material_ref.depth_write") val depthWrite: Boolean? = null,
-    @EditorName("hollowengine.gui.material_ref.alpha_cutoff") @EditorRange(min = 0.0, max = 1.0) val alphaCutoff: Float? = null,
-    @EditorName("hollowengine.gui.material_ref.cast_shadow") val castShadow: Boolean? = null,
+    @EditorName(Lang.Hollowengine.Gui.MaterialRef.BLEND) val blend: MaterialBlend? = null,
+    @EditorName(Lang.Hollowengine.Gui.MaterialRef.CULL) val cull: Boolean? = null,
+    @EditorName(Lang.Hollowengine.Gui.MaterialRef.DEPTH_TEST) val depthTest: Boolean? = null,
+    @EditorName(Lang.Hollowengine.Gui.MaterialRef.DEPTH_WRITE) val depthWrite: Boolean? = null,
+    @EditorName(Lang.Hollowengine.Gui.MaterialRef.ALPHA_CUTOFF) @EditorRange(min = 0.0, max = 1.0) val alphaCutoff: Float? = null,
+    @EditorName(Lang.Hollowengine.Gui.MaterialRef.CAST_SHADOW) val castShadow: Boolean? = null,
 )
 
 /** Only overrides live in the scene. Their keys and types are available to animation on both sides. */
@@ -43,13 +45,13 @@ data class MaterialState(
 @SchemaType
 @EditorWidget(EditorWidgets.MATERIAL)
 data class MaterialSpec(
-    @EditorName("hollowengine.gui.material_ref.graph") @EditorNotAnimated @EditorAsset("material")
+    @EditorName(Lang.Hollowengine.Gui.MaterialRef.GRAPH) @EditorNotAnimated @EditorAsset("material")
     val graph: String = DEFAULT_MODEL_MATERIAL,
     val arguments: Map<String, Float> = emptyMap(),
     val colors: Map<String, Color> = emptyMap(),
     val vectors: Map<String, List<Float>> = emptyMap(),
     val textures: Map<String, TextureSource> = emptyMap(),
-    @EditorName("hollowengine.gui.material_ref.state") val state: MaterialState = MaterialState(),
+    @EditorName(Lang.Hollowengine.Gui.MaterialRef.STATE) val state: MaterialState = MaterialState(),
 ) {
     companion object {
         const val ALBEDO = "Albedo"
@@ -62,11 +64,11 @@ data class MaterialSpec(
 @Syncable
 @SerialName("hollowengine:material_instance")
 @TextureOutputs(MaterialInstance.COLOR, MaterialInstance.NORMAL, MaterialInstance.SURFACE, MaterialInstance.EMISSION)
-@EditorName("hollowengine.gui.material_ref.instance")
-@EditorCategory("hollowengine.gui.component_categories.geometry")
+@EditorName(Lang.Hollowengine.Gui.MaterialRef.INSTANCE)
+@EditorCategory(Lang.Hollowengine.Gui.ComponentCategories.GEOMETRY)
 class MaterialInstance(
-    @EditorName("hollowengine.gui.material_ref.name") @EditorNotAnimated var name: String = "",
-    @EditorName("hollowengine.gui.material_ref.material") var material: MaterialSpec = MaterialSpec(),
+    @EditorName(Lang.Hollowengine.Gui.MaterialRef.NAME) @EditorNotAnimated var name: String = "",
+    @EditorName(Lang.Hollowengine.Gui.MaterialRef.MATERIAL) var material: MaterialSpec = MaterialSpec(),
 ) : Component(), SharedTemplateComponent, ClipTimed, TextureConsumer, TextureProvider {
     override fun textureInputs() = material.textures.values
 
@@ -113,23 +115,23 @@ class MaterialInstance(
 sealed interface MaterialRef : SchemaCopyable {
     @Serializable
     @SerialName("default")
-    @EditorName("hollowengine.gui.material_ref.default")
+    @EditorName(Lang.Hollowengine.Gui.MaterialRef.DEFAULT)
     data object Default : MaterialRef {
         override fun copyForSchema() = this
     }
 
     @Serializable
     @SerialName("instance")
-    @EditorName("hollowengine.gui.material_ref.instance")
+    @EditorName(Lang.Hollowengine.Gui.MaterialRef.INSTANCE)
     data class Instance(val target: ComponentAddress) : MaterialRef {
         override fun copyForSchema() = copy(target = target.copyForSchema())
     }
 
     @Serializable
     @SerialName("resource")
-    @EditorName("hollowengine.gui.material_ref.resource")
+    @EditorName(Lang.Hollowengine.Gui.MaterialRef.RESOURCE)
     data class Resource(
-        @EditorName("hollowengine.gui.material_ref.graph") @EditorAsset("material")
+        @EditorName(Lang.Hollowengine.Gui.MaterialRef.GRAPH) @EditorAsset("material")
         val id: String = DEFAULT_MODEL_MATERIAL,
     ) : MaterialRef {
         override fun copyForSchema() = this
@@ -137,7 +139,7 @@ sealed interface MaterialRef : SchemaCopyable {
 
     @Serializable
     @SerialName("inline")
-    @EditorName("hollowengine.gui.material_ref.inline")
+    @EditorName(Lang.Hollowengine.Gui.MaterialRef.INLINE)
     @SchemaType
     data class Inline(val material: MaterialSpec = MaterialSpec()) : MaterialRef
 }

@@ -2,8 +2,8 @@ package ru.hollowhorizon.hollowengine.client.utils
 
 import net.minecraft.resources.ResourceLocation
 import ru.hollowhorizon.hollowengine.common.sounds.SoundSource
-import ru.hollowhorizon.hollowengine.common.utils.rl
 import ru.hollowhorizon.hollowengine.generated.Assets
+import ru.hollowhorizon.hollowengine.generated.Assets.Hollowengine.Textures.Gui.Icons.Files as FileIcon
 
 object IconHelper {
     val Icons = Assets.Hollowengine.Textures.Gui.Icons
@@ -42,32 +42,33 @@ object IconHelper {
      */
     fun forFile(path: String): ResourceLocation {
         val name = path.substringAfterLast('/').lowercase()
-        val icon = FileIcons.firstOrNull { (suffixes, _) -> suffixes.any(name::endsWith) }?.second ?: if (name.substringAfterLast('.') in SoundSource.fileExtensions) "sound" else "file"
-        return "hollowengine:textures/gui/icons/files/$icon.svg".rl
+        return FileIcons.firstOrNull { (suffixes, _) -> suffixes.any(name::endsWith) }?.second
+            ?: if (name.substringAfterLast('.') in SoundSource.fileExtensions) FileIcon.SOUND
+            else FileIcon.FILE
     }
 
-    private val FileIcons: List<Pair<List<String>, String>> = listOf(
-        listOf(".node.kts") to "script_node",
-        listOf(".ui.kts") to "script_ui",
-        listOf(".startup.kts") to "script_startup",
-        listOf(".reload.kts") to "script_reload",
-        listOf(".mixin.kts") to "script_mixin",
-        listOf(".kts", ".kt") to "script",
-        listOf(".vfx") to "effect",
-        listOf(".prefab") to "prefab",
-        listOf(".cut") to "cutscene",
-        listOf(".anim") to "anim",
-        listOf(".material", ".post", ".shaderfunc") to "shader",
-        listOf(".animator") to "animator",
-        listOf(".story") to "story",
-        listOf(".hss") to "style",
-        listOf(".bc") to "blocks",
-        listOf(".gltf", ".glb", ".fbx", ".geo.json", ".obj", ".bbmodel") to "model",
-        listOf(".json", ".json5", ".mcmeta") to "data",
-        listOf(".png", ".jpg", ".jpeg", ".gif") to "image",
-        listOf(".ogg", ".mp3", ".wav") to "sound",
-        listOf(".mp4", ".avi", ".mov") to "video",
-        listOf(".zip", ".rar", ".jar") to "archive",
-        listOf(".txt", ".md", ".yml", ".yaml", ".toml", ".properties", ".lang", ".cfg") to "text",
+    private val FileIcons: List<Pair<List<String>, ResourceLocation>> = listOf(
+        listOf(".node.kts") to FileIcon.SCRIPT_NODE,
+        listOf(".ui.kts") to FileIcon.SCRIPT_UI,
+        listOf(".startup.kts") to FileIcon.SCRIPT_STARTUP,
+        listOf(".reload.kts") to FileIcon.SCRIPT_RELOAD,
+        listOf(".mixin.kts") to FileIcon.SCRIPT_MIXIN,
+        listOf(".kts", ".kt") to FileIcon.SCRIPT,
+        listOf(".vfx") to FileIcon.EFFECT,
+        listOf(".prefab") to FileIcon.PREFAB,
+        listOf(".cut") to FileIcon.CUTSCENE,
+        listOf(".anim") to FileIcon.ANIM,
+        listOf(".material", ".post", ".shaderfunc") to FileIcon.SHADER,
+        listOf(".animator") to FileIcon.ANIMATOR,
+        listOf(".story") to FileIcon.STORY,
+        listOf(".hss") to FileIcon.STYLE,
+        listOf(".bc") to FileIcon.BLOCKS,
+        listOf(".gltf", ".glb", ".fbx", ".geo.json", ".obj", ".bbmodel") to FileIcon.MODEL,
+        listOf(".json", ".json5", ".mcmeta") to FileIcon.DATA,
+        listOf(".png", ".jpg", ".jpeg", ".gif") to FileIcon.IMAGE,
+        listOf(".ogg", ".mp3", ".wav") to FileIcon.SOUND,
+        listOf(".mp4", ".avi", ".mov") to FileIcon.VIDEO,
+        listOf(".zip", ".rar", ".jar") to FileIcon.ARCHIVE,
+        listOf(".txt", ".md", ".yml", ".yaml", ".toml", ".properties", ".lang", ".cfg") to FileIcon.TEXT,
     )
 }

@@ -10,13 +10,15 @@ import ru.hollowhorizon.hollowengine.common.ui.scene.SurfaceResolution
 import ru.hollowhorizon.hollowengine.common.textures.TextureContext
 import ru.hollowhorizon.hollowengine.common.textures.TextureProvider
 import kotlin.math.roundToInt
+import ru.hollowhorizon.hollowengine.generated.Assets
+import ru.hollowhorizon.hollowengine.generated.Lang
 
 /** Node-local -Z is forward. FOV is vertical in degrees, clipping distances are in scene units. */
 @Registerable
 @Syncable
 @SerialName("hollowengine:camera")
-@EditorCategory("hollowengine.gui.component_categories.environment")
-@EditorIcon("hollowengine:textures/gui/icons/camera.svg")
+@EditorCategory(Lang.Hollowengine.Gui.ComponentCategories.ENVIRONMENT)
+@EditorIcon(Assets.Hollowengine.Textures.Gui.Icons.CAMERA_ID)
 class SceneCamera(
     var fov: Float = 50f,
     var near: Float = 0.05f,
@@ -50,8 +52,8 @@ enum class SceneWeather { INHERIT, CLEAR, RAIN, THUNDER }
 @Registerable
 @Syncable
 @SerialName("hollowengine:environment")
-@EditorCategory("hollowengine.gui.component_categories.environment")
-@EditorIcon("hollowengine:textures/gui/icons/view/preview.svg")
+@EditorCategory(Lang.Hollowengine.Gui.ComponentCategories.ENVIRONMENT)
+@EditorIcon(Assets.Hollowengine.Textures.Gui.Icons.View.PREVIEW_ID)
 @RequiresComponent(SceneCamera::class)
 class SceneEnvironment(
     var overrideTime: Boolean = false,
@@ -63,8 +65,8 @@ class SceneEnvironment(
 @Registerable
 @Syncable
 @SerialName("hollowengine:camera_visibility")
-@EditorCategory("hollowengine.gui.component_categories.environment")
-@EditorIcon("hollowengine:textures/gui/icons/view/preview.svg")
+@EditorCategory(Lang.Hollowengine.Gui.ComponentCategories.ENVIRONMENT)
+@EditorIcon(Assets.Hollowengine.Textures.Gui.Icons.View.PREVIEW_ID)
 @RequiresComponent(SceneCamera::class)
 class SceneCameraVisibility(
     var viewer: Boolean = true,
@@ -86,8 +88,8 @@ val SceneCamera.needsWorldChunks: Boolean
 @Registerable
 @Syncable
 @SerialName("hollowengine:audio_listener")
-@EditorCategory("hollowengine.gui.component_categories.environment")
-@EditorIcon("hollowengine:textures/gui/icons/vfx/node_sound.svg")
+@EditorCategory(Lang.Hollowengine.Gui.ComponentCategories.ENVIRONMENT)
+@EditorIcon(Assets.Hollowengine.Textures.Gui.Icons.Vfx.NODE_SOUND_ID)
 @RequiresComponent(SceneCamera::class)
 class AudioListener(var volume: Float = 1f) : Component()
 

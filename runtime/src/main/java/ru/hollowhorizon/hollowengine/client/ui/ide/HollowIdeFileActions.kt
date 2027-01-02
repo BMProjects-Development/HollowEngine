@@ -3,6 +3,7 @@ package ru.hollowhorizon.hollowengine.client.ui.ide
 import ru.hollowhorizon.hollowengine.HollowEngine
 import ru.hollowhorizon.hollowengine.client.keymap.HollowKeyAction
 import ru.hollowhorizon.hollowengine.client.keymap.HollowKeys
+import ru.hollowhorizon.hollowengine.generated.Assets
 
 /**
  * Command of a file's context menu. [keyAction] is the keymap action that does the same, whose chord the menu shows
@@ -153,8 +154,8 @@ private fun HollowIdeFileAction.withSeparator() = HollowIdeFileAction(
     run = run,
 )
 
-private const val SaveIcon = "hollowengine:textures/gui/icons/save.svg"
-private const val ReformatIcon = "hollowengine:textures/gui/icons/code_editor.svg"
-private const val CloseIcon = "hollowengine:textures/gui/icons/cross.svg"
-private const val CopyIcon = "hollowengine:textures/gui/icons/copy.svg"
-private const val FolderIcon = "hollowengine:textures/gui/icons/folder_open.svg"
+private const val SaveIcon = Assets.Hollowengine.Textures.Gui.Icons.SAVE_ID
+private const val ReformatIcon = Assets.Hollowengine.Textures.Gui.Icons.CODE_EDITOR_ID
+private const val CloseIcon = Assets.Hollowengine.Textures.Gui.Icons.CROSS_ID
+private const val CopyIcon = Assets.Hollowengine.Textures.Gui.Icons.COPY_ID
+private const val FolderIcon = Assets.Hollowengine.Textures.Gui.Icons.FOLDER_OPEN_ID

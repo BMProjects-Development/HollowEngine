@@ -1,5 +1,6 @@
 package ru.hollowhorizon.hollowengine.addons.narrative.ide.graph
 
+import ru.hollowhorizon.hollowengine.addons.narrative.generated.Lang
 import ru.hollowhorizon.hollowengine.addons.narrative.graph.StoryFieldForm
 import ru.hollowhorizon.hollowengine.addons.narrative.graph.StoryNode
 import ru.hollowhorizon.hollowengine.addons.narrative.graph.StoryPinType
@@ -8,7 +9,7 @@ import ru.hollowhorizon.hollowengine.addons.narrative.graph.StoryTypedName
 import ru.hollowhorizon.hollowengine.addons.narrative.graph.definition
 import ru.hollowhorizon.hollowengine.addons.narrative.ide.StorySignatureEditor
 import ru.hollowhorizon.hollowengine.addons.narrative.ide.StorySignaturePart
-import ru.hollowhorizon.hollowengine.addons.narrative.ide.storyLang
+import ru.hollowhorizon.hollowengine.client.utils.lang
 import ru.hollowhorizon.hollowengine.common.scripting.source.ScriptId
 import ru.hollowhorizon.hollowengine.common.scripting.source.ScriptRegistry
 
@@ -24,9 +25,9 @@ private fun StoryNodeLayout.Rows.ownerOf(node: StoryNode): StoryNode.Function? =
 internal fun StoryNodeLayout.Rows.signature(function: StoryNode.Function) {
     val signature = StorySignatureEditor(layout.state, function)
     row(
-        storyLang("function.name"),
+        Lang.Hollowengine.Gui.Ide.Story.Function.NAME.lang,
         field = StoryRowField("name", function.name, write = signature::rename),
-        hint = storyLang("function.open"),
+        hint = Lang.Hollowengine.Gui.Ide.Story.Function.OPEN.lang,
     )
     StorySignaturePart.entries.forEach { part(signature, it) }
 }
@@ -52,7 +53,7 @@ private fun StoryNodeLayout.Rows.part(signature: StorySignatureEditor, part: Sto
 internal fun StoryNodeLayout.Rows.signal(node: StoryNode.Signal) {
     flow()
     row(
-        storyLang("signal.flow"),
+        Lang.Hollowengine.Gui.Ide.Story.Signal.FLOW.lang,
         field = StoryRowField("flow", node.flow, choices = ownerOf(node)?.flows.orEmpty()) { typed ->
             layout.state.editNode(node.id, "flow") { (it as StoryNode.Signal).copy(flow = typed.trim()) }
         },
@@ -62,7 +63,7 @@ internal fun StoryNodeLayout.Rows.signal(node: StoryNode.Signal) {
 /** Where a function starts: the flow on, and a pin per parameter. */
 internal fun StoryNodeLayout.Rows.parameters(node: StoryNode.Parameters) {
     val function = ownerOf(node)
-    row(storyLang("function.entry"), output = StoryPinSpec(StoryPins.NEXT, StoryPinType.FLOW))
+    row(Lang.Hollowengine.Gui.Ide.Story.Function.ENTRY.lang, output = StoryPinSpec(StoryPins.NEXT, StoryPinType.FLOW))
     function?.params.orEmpty().forEach { row(it.name, output = pinOf(it)) }
 }
 
@@ -102,7 +103,7 @@ internal fun StoryNodeLayout.Rows.invoke(node: StoryNode.Invoke) {
     flow()
     node.file?.let { file ->
         val display = runCatching { ScriptRegistry.display(ScriptRegistry.parse(file)) }.getOrDefault(file)
-        row(storyLang("invoke.from", display))
+        row(Lang.Hollowengine.Gui.Ide.Story.Invoke.FROM.lang( display))
     }
     function?.params.orEmpty().forEach { param ->
         val written = node.arguments[param.name].orEmpty()

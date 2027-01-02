@@ -11,6 +11,7 @@ import ru.hollowhorizon.hollowengine.client.utils.lang
 import kotlin.math.abs
 import kotlin.math.hypot
 import kotlin.time.Duration.Companion.milliseconds
+import ru.hollowhorizon.hollowengine.generated.Lang
 
 /** Edge of a stripe button. */
 private const val StripeButtonSize = 22f
@@ -494,29 +495,29 @@ private val DockSide.asideAlignment: UiPopupAlignment
     }
 
 internal object DockLang {
-    private const val Root = "hollowengine.gui.docking"
 
-    val PinLeft: String get() = "$Root.pin_left".lang
-    val PinRight: String get() = "$Root.pin_right".lang
-    val PinLeftBottom: String get() = "$Root.pin_left_bottom".lang
-    val PinRightBottom: String get() = "$Root.pin_right_bottom".lang
-    val PinLeftSplit: String get() = "$Root.pin_left_split".lang
-    val PinRightSplit: String get() = "$Root.pin_right_split".lang
-    val Undock: String get() = "$Root.undock".lang
-    val Detach: String get() = "$Root.detach".lang
-    val ReturnToIde: String get() = "$Root.return_to_ide".lang
-    val Close: String get() = "$Root.close".lang
-    val HideStripes: String get() = "$Root.hide_stripes".lang
-    val ShowStripes: String get() = "$Root.show_stripes".lang
-    val ParkHere: String get() = "$Root.park_here".lang
+
+    val PinLeft: String get() = Lang.Hollowengine.Gui.Docking.PIN_LEFT.lang
+    val PinRight: String get() = Lang.Hollowengine.Gui.Docking.PIN_RIGHT.lang
+    val PinLeftBottom: String get() = Lang.Hollowengine.Gui.Docking.PIN_LEFT_BOTTOM.lang
+    val PinRightBottom: String get() = Lang.Hollowengine.Gui.Docking.PIN_RIGHT_BOTTOM.lang
+    val PinLeftSplit: String get() = Lang.Hollowengine.Gui.Docking.PIN_LEFT_SPLIT.lang
+    val PinRightSplit: String get() = Lang.Hollowengine.Gui.Docking.PIN_RIGHT_SPLIT.lang
+    val Undock: String get() = Lang.Hollowengine.Gui.Docking.UNDOCK.lang
+    val Detach: String get() = Lang.Hollowengine.Gui.Docking.DETACH.lang
+    val ReturnToIde: String get() = Lang.Hollowengine.Gui.Docking.RETURN_TO_IDE.lang
+    val Close: String get() = Lang.Hollowengine.Gui.Docking.CLOSE.lang
+    val HideStripes: String get() = Lang.Hollowengine.Gui.Docking.HIDE_STRIPES.lang
+    val ShowStripes: String get() = Lang.Hollowengine.Gui.Docking.SHOW_STRIPES.lang
+    val ParkHere: String get() = Lang.Hollowengine.Gui.Docking.PARK_HERE.lang
 
     fun pinTo(side: DockSide): String = if (side == DockSide.LEFT) PinLeft else PinRight
 
-    val SwapPanels: String get() = "$Root.swap_panels".lang
+    val SwapPanels: String get() = Lang.Hollowengine.Gui.Docking.SWAP_PANELS.lang
 
     fun moveTo(group: DockStripeGroup): String = when (group) {
-        DockStripeGroup.TOP -> "$Root.move_to_top".lang
-        DockStripeGroup.SPLIT -> "$Root.move_to_split".lang
-        DockStripeGroup.BOTTOM -> "$Root.move_to_bottom".lang
+        DockStripeGroup.TOP -> Lang.Hollowengine.Gui.Docking.MOVE_TO_TOP.lang
+        DockStripeGroup.SPLIT -> Lang.Hollowengine.Gui.Docking.MOVE_TO_SPLIT.lang
+        DockStripeGroup.BOTTOM -> Lang.Hollowengine.Gui.Docking.MOVE_TO_BOTTOM.lang
     }
 }

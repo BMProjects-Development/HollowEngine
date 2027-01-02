@@ -15,6 +15,7 @@ import ru.hollowhorizon.hollowengine.common.animation.sceneTargetOf
 import ru.hollowhorizon.hollowengine.common.models.*
 import ru.hollowhorizon.hollowengine.common.scene.SceneAddress
 import kotlin.math.abs
+import ru.hollowhorizon.hollowengine.generated.Lang
 
 internal fun clipMenuItems(choices: List<String>, select: (String) -> Unit): List<UiDropdownItem> {
     val labels = choices.groupingBy(AnimationClipCatalog::clipLabel).eachCount()
@@ -361,7 +362,7 @@ private fun BoneMaskEditor(
             Pill("X", mask.sceneX, id = "nla-motion-x-$clipId") { onChange(mask.copy(sceneX = !mask.sceneX)) }
             Pill("Y", mask.sceneY, id = "nla-motion-y-$clipId") { onChange(mask.copy(sceneY = !mask.sceneY)) }
             Pill("Z", mask.sceneZ, id = "nla-motion-z-$clipId") { onChange(mask.copy(sceneZ = !mask.sceneZ)) }
-            Pill("hollowengine.component.hollowengine.animator.layer.mask.scene_rotation".lang, mask.sceneRotation,
+            Pill(Lang.Hollowengine.Component.Hollowengine.Animator.Layer.Mask.SCENE_ROTATION.lang, mask.sceneRotation,
                 id = "nla-motion-rotation-$clipId") { onChange(mask.copy(sceneRotation = !mask.sceneRotation)) }
         }
     }
@@ -400,15 +401,15 @@ private fun parseBoneMask(raw: String): BoneMask {
 }
 
 private fun playModeLabel(mode: AnimationPlayMode): String = when (mode) {
-    AnimationPlayMode.Loop -> "hollowengine.component.hollowengine.animator.layer.play_mode.loop".lang
-    AnimationPlayMode.Once -> "hollowengine.component.hollowengine.animator.layer.play_mode.once".lang
-    AnimationPlayMode.ClampForever -> "hollowengine.component.hollowengine.animator.layer.play_mode.clamp_forever".lang
-    AnimationPlayMode.PingPong -> "hollowengine.component.hollowengine.animator.layer.play_mode.ping_pong".lang
+    AnimationPlayMode.Loop -> Lang.Hollowengine.Component.Hollowengine.Animator.Layer.PlayMode.LOOP.lang
+    AnimationPlayMode.Once -> Lang.Hollowengine.Component.Hollowengine.Animator.Layer.PlayMode.ONCE.lang
+    AnimationPlayMode.ClampForever -> Lang.Hollowengine.Component.Hollowengine.Animator.Layer.PlayMode.CLAMP_FOREVER.lang
+    AnimationPlayMode.PingPong -> Lang.Hollowengine.Component.Hollowengine.Animator.Layer.PlayMode.PING_PONG.lang
 }
 
 private fun blendModeLabel(mode: LayerBlendMode): String = when (mode) {
-    LayerBlendMode.Override -> "hollowengine.component.hollowengine.animator.layer.blend_mode.override".lang
-    LayerBlendMode.Additive -> "hollowengine.component.hollowengine.animator.layer.blend_mode.additive".lang
+    LayerBlendMode.Override -> Lang.Hollowengine.Component.Hollowengine.Animator.Layer.BlendMode.OVERRIDE.lang
+    LayerBlendMode.Additive -> Lang.Hollowengine.Component.Hollowengine.Animator.Layer.BlendMode.ADDITIVE.lang
 }
 
 internal fun initialWeightCurveKeys(placement: AnimationClipPlacement): List<CurveKey> = listOf(

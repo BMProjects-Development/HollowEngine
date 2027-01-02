@@ -6,6 +6,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.launch
 import net.minecraft.client.Minecraft
+import ru.hollowhorizon.hollowengine.addons.narrative.generated.Lang
 import ru.hollowhorizon.hollowengine.common.coroutines.coroutineScope
 import ru.hollowhorizon.hollowengine.common.utils.mcTranslate
 import net.minecraft.client.multiplayer.ClientLevel
@@ -98,7 +99,7 @@ object CutscenePlayer {
                 throw cancelled
             } catch (failure: Exception) {
                 if (mc.level === level) {
-                    mc.player?.displayClientMessage("hollowengine.commands.cutscene.mismatch".mcTranslate(path), false)
+                    mc.player?.displayClientMessage(Lang.Hollowengine.Commands.Cutscene.MISMATCH.mcTranslate(path), false)
                     stream?.let { CutsceneProgressPacket(it.id, null, result = CutsceneResult.FAILED).send() }
                 }
                 HollowEngine.LOGGER.error("Could not start cutscene {}", path, failure)

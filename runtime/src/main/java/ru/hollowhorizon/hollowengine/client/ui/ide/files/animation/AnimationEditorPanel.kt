@@ -37,17 +37,19 @@ import ru.hollowhorizon.hollowengine.common.models.modelSource
 import ru.hollowhorizon.hollowengine.common.scene.*
 import ru.hollowhorizon.hollowengine.common.sounds.Sound
 import kotlin.time.Duration.Companion.milliseconds
+import ru.hollowhorizon.hollowengine.generated.Assets
+import ru.hollowhorizon.hollowengine.generated.Lang
 
 private const val AutoSaveDelayMillis = 900L
 private const val BONE_PICK_DRAG_THRESHOLD_SQ = 16f
 
-private const val PlayIcon = "hollowengine:textures/gui/icons/timeline/play.svg"
-private const val PauseIcon = "hollowengine:textures/gui/icons/timeline/pause.svg"
-private const val RecordIcon = "hollowengine:textures/gui/icons/timeline/record.svg"
-private const val SkeletonIcon = "hollowengine:textures/gui/icons/rig/skeleton.svg"
-private const val ColliderIcon = "hollowengine:textures/gui/icons/rig/colliders.svg"
-private const val KeyIcon = "hollowengine:textures/gui/icons/timeline/key_add.svg"
-private const val ImportIcon = "hollowengine:textures/gui/icons/vfx/add.svg"
+private const val PlayIcon = Assets.Hollowengine.Textures.Gui.Icons.Timeline.PLAY_ID
+private const val PauseIcon = Assets.Hollowengine.Textures.Gui.Icons.Timeline.PAUSE_ID
+private const val RecordIcon = Assets.Hollowengine.Textures.Gui.Icons.Timeline.RECORD_ID
+private const val SkeletonIcon = Assets.Hollowengine.Textures.Gui.Icons.Rig.SKELETON_ID
+private const val ColliderIcon = Assets.Hollowengine.Textures.Gui.Icons.Rig.COLLIDERS_ID
+private const val KeyIcon = Assets.Hollowengine.Textures.Gui.Icons.Timeline.KEY_ADD_ID
+private const val ImportIcon = Assets.Hollowengine.Textures.Gui.Icons.Vfx.ADD_ID
 
 /**
  * Editor panel for a `.anim` file.
@@ -403,7 +405,7 @@ private fun Toolbar(state: AnimationEditorState) {
         }
         IconButton(
             SkeletonIcon,
-            "hollowengine.gui.rig_editor.toggle_skeleton".lang,
+            Lang.Hollowengine.Gui.RigEditor.TOGGLE_SKELETON.lang,
             iconSize = 12f,
             active = state.showSkeleton,
         ) {
@@ -411,7 +413,7 @@ private fun Toolbar(state: AnimationEditorState) {
         }
         IconButton(
             ColliderIcon,
-            "hollowengine.gui.rig_editor.toggle_colliders".lang,
+            Lang.Hollowengine.Gui.RigEditor.TOGGLE_COLLIDERS.lang,
             iconSize = 12f,
             active = state.showColliders,
         ) {
@@ -558,8 +560,8 @@ private const val ClipsItem = "anim-clips"
 private const val EventsItem = "anim-events"
 private const val NodePrefix = "node:"
 private const val CompPrefix = "comp:"
-private const val ClipsIcon = "hollowengine:textures/gui/icons/timeline/film.svg"
-private const val EventsIcon = "hollowengine:textures/gui/icons/timeline/key_add.svg"
+private const val ClipsIcon = Assets.Hollowengine.Textures.Gui.Icons.Timeline.FILM_ID
+private const val EventsIcon = Assets.Hollowengine.Textures.Gui.Icons.Timeline.KEY_ADD_ID
 
 /**
  * The scene tree of the animation editor: clips, events, and the preview model's scene nodes and components.
@@ -679,7 +681,7 @@ private fun animationSceneTarget(state: AnimationEditorState, filePath: String, 
                     if (path.isEmpty()) {
                         val sceneTypes = sceneComponentChoices(node.scene, syncOnly = false)
                         if (sceneTypes.isNotEmpty()) add(UiDropdownItem(
-                            "hollowengine.gui.rig_editor.attach_scene".lang,
+                            Lang.Hollowengine.Gui.RigEditor.ATTACH_SCENE.lang,
                             mark = UiMenuParts.icon(PartIcons.ADD),
                             children = componentTypeItems(sceneTypes) { spec ->
                                 session.addComponent(path, spec, isScene = true)?.let { state.select(path, it) }
@@ -690,7 +692,7 @@ private fun animationSceneTarget(state: AnimationEditorState, filePath: String, 
                     if (choices.isNotEmpty()) {
                         add(
                             UiDropdownItem(
-                                "hollowengine.gui.rig_editor.attach".lang,
+                                Lang.Hollowengine.Gui.RigEditor.ATTACH.lang,
                                 mark = UiMenuParts.icon(PartIcons.ADD),
                                 children = componentTypeItems(choices) { spec ->
                                     session.addComponent(path, spec)?.let { key -> state.select(path, key) }

@@ -4,6 +4,7 @@ import ru.hollowhorizon.hollowengine.client.ui.inspector.ComponentLabels
 import ru.hollowhorizon.hollowengine.client.ui.widgets.UiDropdownItem
 import ru.hollowhorizon.hollowengine.client.ui.widgets.UiMenuParts
 import ru.hollowhorizon.hollowengine.common.scene.ComponentType
+import ru.hollowhorizon.hollowengine.generated.Lang
 
 internal fun componentTypeItems(
     choices: List<ComponentType<*>>, enabled: Boolean = true, onPick: (ComponentType<*>) -> Unit,
@@ -12,7 +13,7 @@ internal fun componentTypeItems(
     for (type in choices) {
         val descriptor = type.codec.descriptor
         if (ComponentLabels.isHidden(descriptor)) continue
-        val group = ComponentLabels.category(descriptor) ?: "hollowengine.gui.component_categories.other"
+        val group = ComponentLabels.category(descriptor) ?: Lang.Hollowengine.Gui.ComponentCategories.OTHER
         val icon = ComponentLabels.componentIcon(descriptor) ?: PartIcons.ATTACHMENT
         groups.getOrPut(group) { mutableListOf() } += UiDropdownItem(
             ComponentLabels.componentName(type.id, descriptor), mark = UiMenuParts.icon(icon), enabled = enabled,

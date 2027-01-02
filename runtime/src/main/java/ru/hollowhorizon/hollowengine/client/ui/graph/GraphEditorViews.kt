@@ -12,8 +12,10 @@ import ru.hollowhorizon.hollowengine.client.ui.widgets.ContextMenu
 import ru.hollowhorizon.hollowengine.client.ui.widgets.tooltipOnHover
 import ru.hollowhorizon.hollowengine.client.utils.lang
 import ru.hollowhorizon.hollowengine.common.utils.Color
+import ru.hollowhorizon.hollowengine.generated.Assets
+import ru.hollowhorizon.hollowengine.generated.Lang
 
-const val GraphNodesStylesheet = "hollowengine:ui/styles/graph-nodes.hss"
+const val GraphNodesStylesheet = Assets.Hollowengine.Ui.Styles.GRAPH_NODES_ID
 
 val GraphLinkColor = Color.fromArgb(0xFFA5ABC0.toInt())
 val GraphSelectedColor = Color(0.43f, 0.61f, 0.86f)
@@ -126,7 +128,7 @@ fun GraphEditorCanvas(
                     id = "${controller.canvasId}-menu",
                     anchorBounds = UiRect(open.x, open.y, 0f, 0f),
                     items = open.items,
-                    search = graphEditorText("search_items").takeIf { open.search },
+                    search = Lang.Hollowengine.Gui.Graph.Editor.SEARCH_ITEMS.lang.takeIf { open.search },
                     onExpandedChange = { if (!it) controller.menu = null },
                 )
             }
@@ -460,11 +462,11 @@ private fun CardRow(pin: GraphPin, name: String, owner: String, y: Float, width:
     }
 }
 
-private const val ArrowIcon = "hollowengine:textures/gui/icons/graph/arrow.svg"
-private const val EnterIcon = "hollowengine:textures/gui/icons/graph/enter.svg"
-private const val GroupIcon = "hollowengine:textures/gui/icons/actions/group.svg"
-private const val ErrorIcon = "hollowengine:textures/gui/icons/error.svg"
-private const val WarningIcon = "hollowengine:textures/gui/icons/warn.svg"
+private const val ArrowIcon = Assets.Hollowengine.Textures.Gui.Icons.Graph.ARROW_ID
+private const val EnterIcon = Assets.Hollowengine.Textures.Gui.Icons.Graph.ENTER_ID
+private const val GroupIcon = Assets.Hollowengine.Textures.Gui.Icons.Actions.GROUP_ID
+private const val ErrorIcon = Assets.Hollowengine.Textures.Gui.Icons.ERROR_ID
+private const val WarningIcon = Assets.Hollowengine.Textures.Gui.Icons.WARN_ID
 
 /** How tall the strip is that squares off the bottom corners of the title bar of an open node. */
 private const val SquaredStrip = 8f

@@ -6,8 +6,9 @@ import net.minecraft.world.entity.ai.attributes.Attributes
 import ru.hollowhorizon.hollowengine.api.SchemaType
 import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorDescription
 import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorRange
+import ru.hollowhorizon.hollowengine.generated.Lang
 
-private const val LANG = "hollowengine.component.hollowengine.entity.navigation"
+private const val LANG = Lang.Hollowengine.Component.Hollowengine.Entity.NAVIGATION
 
 /** Whether an NPC flies. */
 @Serializable
@@ -53,44 +54,44 @@ enum class FlightStyle {
 @Serializable
 @SchemaType
 data class FlightSettings(
-    @EditorDescription("$LANG.flies.hint")
+    @EditorDescription(Lang.Hollowengine.Component.Hollowengine.Entity.Navigation.Flies.HINT)
     val flies: FlightMode = FlightMode.NEVER,
-    @EditorDescription("$LANG.style.hint")
+    @EditorDescription(Lang.Hollowengine.Component.Hollowengine.Entity.Navigation.Style.HINT)
     val style: FlightStyle = FlightStyle.HOVER,
-    @EditorDescription("$LANG.flightCost.hint")
+    @EditorDescription(Lang.Hollowengine.Component.Hollowengine.Entity.Navigation.FlightCost.HINT)
     @EditorRange(min = 1.0)
     val flightCost: Float = 2f,
-    @EditorDescription("$LANG.takeoffCost.hint")
+    @EditorDescription(Lang.Hollowengine.Component.Hollowengine.Entity.Navigation.TakeoffCost.HINT)
     @EditorRange(min = 0.0)
     val takeoffCost: Float = 4f,
-    @EditorDescription("$LANG.cruiseHeight.hint")
+    @EditorDescription(Lang.Hollowengine.Component.Hollowengine.Entity.Navigation.CruiseHeight.HINT)
     @EditorRange(0.0, 64.0)
     val cruiseHeight: Float = 3f,
-    @EditorDescription("$LANG.heightCost.hint")
+    @EditorDescription(Lang.Hollowengine.Component.Hollowengine.Entity.Navigation.HeightCost.HINT)
     @EditorRange(min = 0.0)
     val heightCost: Float = 0.1f,
-    @EditorDescription("$LANG.maxHeight.hint")
+    @EditorDescription(Lang.Hollowengine.Component.Hollowengine.Entity.Navigation.MaxHeight.HINT)
     @EditorRange(0.0, 64.0)
     val maxHeight: Float = 0f,
-    @EditorDescription("$LANG.flightAcceleration.hint")
+    @EditorDescription(Lang.Hollowengine.Component.Hollowengine.Entity.Navigation.FlightAcceleration.HINT)
     @EditorRange(0.0, 5.0)
     val flightAcceleration: Float = 0.5f,
-    @EditorDescription("$LANG.turnRate.hint")
+    @EditorDescription(Lang.Hollowengine.Component.Hollowengine.Entity.Navigation.TurnRate.HINT)
     @EditorRange(10.0, 1080.0)
     val turnRate: Float = 360f,
-    @EditorDescription("$LANG.climbAngle.hint")
+    @EditorDescription(Lang.Hollowengine.Component.Hollowengine.Entity.Navigation.ClimbAngle.HINT)
     @EditorRange(10.0, 90.0, slider = true)
     val climbAngle: Float = 90f,
-    @EditorDescription("$LANG.smoothing.hint")
+    @EditorDescription(Lang.Hollowengine.Component.Hollowengine.Entity.Navigation.Smoothing.HINT)
     @EditorRange(0.0, 1.0, slider = true)
     val smoothing: Float = 0.5f,
-    @EditorDescription("$LANG.wobble.hint")
+    @EditorDescription(Lang.Hollowengine.Component.Hollowengine.Entity.Navigation.Wobble.HINT)
     @EditorRange(0.0, 4.0)
     val wobble: Float = 0f,
-    @EditorDescription("$LANG.wobbleRate.hint")
+    @EditorDescription(Lang.Hollowengine.Component.Hollowengine.Entity.Navigation.WobbleRate.HINT)
     @EditorRange(0.05, 5.0)
     val wobbleRate: Float = 1f,
-    @EditorDescription("$LANG.landAtGoal.hint")
+    @EditorDescription(Lang.Hollowengine.Component.Hollowengine.Entity.Navigation.LandAtGoal.HINT)
     val landAtGoal: Boolean = false,
 ) {
     val enabled: Boolean get() = flies != FlightMode.NEVER

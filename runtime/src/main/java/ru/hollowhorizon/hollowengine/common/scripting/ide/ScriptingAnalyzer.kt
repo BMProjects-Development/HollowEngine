@@ -1,5 +1,7 @@
 package ru.hollowhorizon.hollowengine.common.scripting.ide
 
+import ru.hollowhorizon.hollowengine.generated.Assets
+
 interface ScriptingAnalyzer {
     fun highlight(name: String, text: String, offset: Int): List<TextLine>
 
@@ -300,8 +302,8 @@ object InlayTags {
 
 /** Icons the IDE draws inside its hints. */
 object InlayIcons {
-    const val PICK_TEXTURE = "hollowengine:textures/gui/icons/folder.svg"
-    const val OPEN_RESOURCE = "hollowengine:textures/gui/icons/link.svg"
+    const val PICK_TEXTURE = Assets.Hollowengine.Textures.Gui.Icons.FOLDER_ID
+    const val OPEN_RESOURCE = Assets.Hollowengine.Textures.Gui.Icons.LINK_ID
 }
 
 /**

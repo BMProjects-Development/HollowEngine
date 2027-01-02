@@ -1,25 +1,28 @@
 package ru.hollowhorizon.hollowengine.addons.narrative.ide
 
 import androidx.compose.runtime.*
+import ru.hollowhorizon.hollowengine.addons.narrative.generated.Lang
 import ru.hollowhorizon.hollowengine.addons.narrative.graph.StoryNode
 import ru.hollowhorizon.hollowengine.client.ui.*
 import ru.hollowhorizon.hollowengine.client.ui.inspector.CollapsibleSection
 import ru.hollowhorizon.hollowengine.client.ui.inspector.InspectorButton
 import ru.hollowhorizon.hollowengine.client.ui.inspector.InspectorIconButton
 import ru.hollowhorizon.hollowengine.client.ui.inspector.TextRow
+import ru.hollowhorizon.hollowengine.client.utils.lang
+import ru.hollowhorizon.hollowengine.generated.Assets as CoreAssets
 
-private const val AddIcon = "hollowengine:textures/gui/icons/add.svg"
-private const val RemoveIcon = "hollowengine:textures/gui/icons/remove.svg"
+private const val AddIcon = CoreAssets.Hollowengine.Textures.Gui.Icons.ADD_ID
+private const val RemoveIcon = CoreAssets.Hollowengine.Textures.Gui.Icons.REMOVE_ID
 
 /** The signature of [function]: its name, then its parameters, results and flows, a folding section each. */
 @Composable
 internal fun FunctionInspector(state: StoryEditorState, function: StoryNode.Function) {
     val signature = StorySignatureEditor(state, function)
     TextRow(
-        storyLang("function.name"),
+        Lang.Hollowengine.Gui.Ide.Story.Function.NAME.lang,
         function.name,
         id = "st-${function.id}-name",
-        help = storyLang("function.open"),
+        help = Lang.Hollowengine.Gui.Ide.Story.Function.OPEN.lang,
         onChange = signature::rename,
     )
     StorySignaturePart.entries.forEach { part ->
@@ -86,7 +89,7 @@ private fun EntryRow(
         }
         InspectorIconButton(
             RemoveIcon,
-            storyLang("function.value.remove"),
+            Lang.Hollowengine.Gui.Ide.Story.Function.Value.REMOVE.lang,
             id = "$id-remove-${entry.index}",
             onClick = entry.remove
         )

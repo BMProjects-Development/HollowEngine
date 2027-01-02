@@ -1,6 +1,7 @@
 package ru.hollowhorizon.hollowengine.client.history
 
 import ru.hollowhorizon.hollowengine.client.utils.lang
+import ru.hollowhorizon.hollowengine.generated.Lang
 
 /** What a step is called in the history window: a lang key and what it names, read when shown. */
 class UndoLabel(val key: String, vararg val args: String) {
@@ -10,7 +11,7 @@ class UndoLabel(val key: String, vararg val args: String) {
         const val LANG = "hollowengine.gui.history"
 
         /** A change nothing more is known about. */
-        val EDIT = UndoLabel("$LANG.edit")
+        val EDIT = UndoLabel(Lang.Hollowengine.Gui.History.EDIT)
     }
 }
 

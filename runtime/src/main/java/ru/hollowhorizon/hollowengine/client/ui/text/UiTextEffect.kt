@@ -7,6 +7,7 @@ import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorName
 import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorHidden
 import ru.hollowhorizon.hollowengine.common.utils.Color
 import kotlin.math.cos
+import ru.hollowhorizon.hollowengine.generated.Lang
 
 @Serializable
 sealed interface UiTextEffect : SchemaCopyable {
@@ -20,7 +21,7 @@ sealed interface UiTextEffect : SchemaCopyable {
  * same value is added to every advance, so a bold run measures exactly as wide as it draws.
  */
 @Serializable
-@EditorName("hollowengine.gui.scene_ui.effect_bold")
+@EditorName(Lang.Hollowengine.Gui.SceneUi.EFFECT_BOLD)
 @SchemaType
 data class Bold(val weight: Float = DefaultBoldWeight) : UiTextEffect {
     override val tag: String get() = "bold"
@@ -32,7 +33,7 @@ data class Bold(val weight: Float = DefaultBoldWeight) : UiTextEffect {
  * the upright text's layout and only the last glyph overhangs its box.
  */
 @Serializable
-@EditorName("hollowengine.gui.scene_ui.effect_italic")
+@EditorName(Lang.Hollowengine.Gui.SceneUi.EFFECT_ITALIC)
 @SchemaType
 data class Italic(val skewDegrees: Float = DefaultItalicSkew) : UiTextEffect {
     override val tag: String get() = "italic"
@@ -44,7 +45,7 @@ data class Italic(val skewDegrees: Float = DefaultItalicSkew) : UiTextEffect {
  * to the color the run is drawn in.
  */
 @Serializable
-@EditorName("hollowengine.gui.scene_ui.effect_underline")
+@EditorName(Lang.Hollowengine.Gui.SceneUi.EFFECT_UNDERLINE)
 @SchemaType
 data class Underline(
     val thickness: Float = 0f,
@@ -56,7 +57,7 @@ data class Underline(
 
 /** A rule through the text, positioned around the x-height. Parameters mirror [Underline]. */
 @Serializable
-@EditorName("hollowengine.gui.scene_ui.effect_strikethrough")
+@EditorName(Lang.Hollowengine.Gui.SceneUi.EFFECT_STRIKETHROUGH)
 @SchemaType
 data class Strikethrough(
     val thickness: Float = 0f,
@@ -74,7 +75,7 @@ const val DefaultItalicSkew = 12f
 
 @Serializable
 @EditorHidden
-@EditorName("hollowengine.gui.scene_ui.effect_code")
+@EditorName(Lang.Hollowengine.Gui.SceneUi.EFFECT_CODE)
 data object Code : UiTextEffect {
     override fun copyForSchema() = this
     override val tag: String get() = "code"
@@ -82,7 +83,7 @@ data object Code : UiTextEffect {
 
 @Serializable
 @EditorHidden
-@EditorName("hollowengine.gui.scene_ui.effect_link")
+@EditorName(Lang.Hollowengine.Gui.SceneUi.EFFECT_LINK)
 @SchemaType
 data class Link(val url: String) : UiTextEffect {
     override val tag: String get() = "link"
@@ -90,7 +91,7 @@ data class Link(val url: String) : UiTextEffect {
 
 @Serializable
 @EditorHidden
-@EditorName("hollowengine.gui.scene_ui.effect_textcolor")
+@EditorName(Lang.Hollowengine.Gui.SceneUi.EFFECT_TEXTCOLOR)
 @SchemaType
 data class TextColor(val value: Color) : UiTextEffect {
     override val tag: String get() = "color"
@@ -98,7 +99,7 @@ data class TextColor(val value: Color) : UiTextEffect {
 
 @Serializable
 @EditorHidden
-@EditorName("hollowengine.gui.scene_ui.effect_textsize")
+@EditorName(Lang.Hollowengine.Gui.SceneUi.EFFECT_TEXTSIZE)
 @SchemaType
 data class TextSize(val value: Float) : UiTextEffect {
     override val tag: String get() = "fontSize"
@@ -106,7 +107,7 @@ data class TextSize(val value: Float) : UiTextEffect {
 
 @Serializable
 @EditorHidden
-@EditorName("hollowengine.gui.scene_ui.effect_textfont")
+@EditorName(Lang.Hollowengine.Gui.SceneUi.EFFECT_TEXTFONT)
 @SchemaType
 data class TextFont(val name: String) : UiTextEffect {
     override val tag: String get() = "fontFamily"
@@ -114,14 +115,14 @@ data class TextFont(val name: String) : UiTextEffect {
 
 @Serializable
 @EditorHidden
-@EditorName("hollowengine.gui.scene_ui.effect_typewriter")
+@EditorName(Lang.Hollowengine.Gui.SceneUi.EFFECT_TYPEWRITER)
 data object Typewriter : UiTextEffect {
     override fun copyForSchema() = this
     override val tag: String get() = "typewriter"
 }
 
 @Serializable
-@EditorName("hollowengine.gui.scene_ui.effect_shadow")
+@EditorName(Lang.Hollowengine.Gui.SceneUi.EFFECT_SHADOW)
 @SchemaType
 data class Shadow(
     val offsetX: Float = 1.5f,
@@ -133,7 +134,7 @@ data class Shadow(
 }
 
 @Serializable
-@EditorName("hollowengine.gui.scene_ui.effect_outline")
+@EditorName(Lang.Hollowengine.Gui.SceneUi.EFFECT_OUTLINE)
 @SchemaType
 data class Outline(
     val width: Float = 1.5f,
@@ -143,7 +144,7 @@ data class Outline(
 }
 
 @Serializable
-@EditorName("hollowengine.gui.scene_ui.effect_glow")
+@EditorName(Lang.Hollowengine.Gui.SceneUi.EFFECT_GLOW)
 @SchemaType
 data class Glow(
     val radius: Float = 3f,
@@ -157,7 +158,7 @@ data class Glow(
 enum class GradientMode { HORIZONTAL, VERTICAL }
 
 @Serializable
-@EditorName("hollowengine.gui.scene_ui.effect_gradient")
+@EditorName(Lang.Hollowengine.Gui.SceneUi.EFFECT_GRADIENT)
 @SchemaType
 data class Gradient(
     val colors: List<Color> = listOf(
@@ -176,7 +177,7 @@ data class Gradient(
 }
 
 @Serializable
-@EditorName("hollowengine.gui.scene_ui.effect_rainbow")
+@EditorName(Lang.Hollowengine.Gui.SceneUi.EFFECT_RAINBOW)
 @SchemaType
 data class Rainbow(
     val frequency: Float = 0.5f,
@@ -189,7 +190,7 @@ data class Rainbow(
 }
 
 @Serializable
-@EditorName("hollowengine.gui.scene_ui.effect_pulse")
+@EditorName(Lang.Hollowengine.Gui.SceneUi.EFFECT_PULSE)
 @SchemaType
 data class Pulse(
     val frequency: Float = 1.5f,
@@ -200,7 +201,7 @@ data class Pulse(
 }
 
 @Serializable
-@EditorName("hollowengine.gui.scene_ui.effect_wave")
+@EditorName(Lang.Hollowengine.Gui.SceneUi.EFFECT_WAVE)
 @SchemaType
 data class Wave(
     val amplitude: Float = 3f,
@@ -212,7 +213,7 @@ data class Wave(
 }
 
 @Serializable
-@EditorName("hollowengine.gui.scene_ui.effect_shake")
+@EditorName(Lang.Hollowengine.Gui.SceneUi.EFFECT_SHAKE)
 @SchemaType
 data class Shake(
     val amplitude: Float = 2f,
@@ -223,7 +224,7 @@ data class Shake(
 }
 
 @Serializable
-@EditorName("hollowengine.gui.scene_ui.effect_wiggle")
+@EditorName(Lang.Hollowengine.Gui.SceneUi.EFFECT_WIGGLE)
 @SchemaType
 data class Wiggle(
     val amplitude: Float = 2f,
@@ -235,7 +236,7 @@ data class Wiggle(
 }
 
 @Serializable
-@EditorName("hollowengine.gui.scene_ui.effect_swing")
+@EditorName(Lang.Hollowengine.Gui.SceneUi.EFFECT_SWING)
 @SchemaType
 data class Swing(
     val amplitude: Float = 5f,
@@ -246,7 +247,7 @@ data class Swing(
 }
 
 @Serializable
-@EditorName("hollowengine.gui.scene_ui.effect_scroll")
+@EditorName(Lang.Hollowengine.Gui.SceneUi.EFFECT_SCROLL)
 @SchemaType
 data class Scroll(
     val speed: Float = 30f,
@@ -257,7 +258,7 @@ data class Scroll(
 }
 
 @Serializable
-@EditorName("hollowengine.gui.scene_ui.effect_glitch")
+@EditorName(Lang.Hollowengine.Gui.SceneUi.EFFECT_GLITCH)
 @SchemaType
 data class Glitch(
     val frequency: Float = 3f,

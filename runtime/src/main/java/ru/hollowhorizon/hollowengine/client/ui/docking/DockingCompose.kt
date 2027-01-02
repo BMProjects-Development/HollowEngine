@@ -10,6 +10,8 @@ import ru.hollowhorizon.hollowengine.client.ui.widgets.IconButton
 import ru.hollowhorizon.hollowengine.client.ui.widgets.UiDropdownItem
 import ru.hollowhorizon.hollowengine.client.ui.widgets.tooltipOnHover
 import ru.hollowhorizon.hollowengine.client.utils.lang
+import ru.hollowhorizon.hollowengine.generated.Assets
+import ru.hollowhorizon.hollowengine.generated.Lang
 
 private const val DockTabMinWidth = 72f
 private const val DockTabMaxWidth = 180f
@@ -24,7 +26,7 @@ private const val DockTabMargin = 2f
 private const val DockTabCloseWidth = 22f
 private const val DockTabUnsavedWidth = 8f
 private const val DockTabCloseSize = 16f
-private const val DockCloseIcon = "hollowengine:textures/gui/icons/cross.svg"
+private const val DockCloseIcon = Assets.Hollowengine.Textures.Gui.Icons.CROSS_ID
 
 /** A dragged tab lifts slightly off the bar, and forward, so it draws over its neighbours. */
 private const val DockTabDragLift = -2f
@@ -61,7 +63,7 @@ internal fun DockSpace(
     Box(
         id = id,
         tags = listOf(DockTags.Space),
-        modifier = modifier.style("hollowengine:ui/styles/docking.hss").clip()
+        modifier = modifier.style(Assets.Hollowengine.Ui.Styles.DOCKING_ID).clip()
             .onPlaced { state.updateSpaceSize(it.width, it.height) },
     ) {
         Row(id = "$id-body", modifier = Modifier.size(100.percent, 100.percent)) {
@@ -461,7 +463,7 @@ private fun DockTab(
                 Box(
                     id = "dock-unsaved-${item.id}",
                     tags = listOf("dock-unsaved"),
-                    modifier = Modifier.tooltipOnHover("hollowengine.gui.ide.file.unsaved_indicator".lang),
+                    modifier = Modifier.tooltipOnHover(Lang.Hollowengine.Gui.Ide.File.UNSAVED_INDICATOR.lang),
                 )
             }
             CloseButton(item, state)

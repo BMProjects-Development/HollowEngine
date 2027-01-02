@@ -7,6 +7,8 @@ import ru.hollowhorizon.hollowengine.client.ui.particles.UiParticleEmitter
 import ru.hollowhorizon.hollowengine.client.ui.particles.particleBackground
 import ru.hollowhorizon.hollowengine.client.ui.particles.rememberUiParticleSystem
 import ru.hollowhorizon.hollowengine.client.utils.lang
+import ru.hollowhorizon.hollowengine.generated.Assets
+import ru.hollowhorizon.hollowengine.generated.Lang
 
 @Composable
 internal fun particlesDemo() {
@@ -26,15 +28,15 @@ internal fun particlesDemo() {
         )
     })
     var paused by remember { mutableStateOf(false) }
-    Column(modifier = Modifier.style("hollowengine:ui/styles/particles-demo.hss").scrollable(), tags = listOf("particles-demo")) {
-        Text("hollowengine.gui.particles.title".lang, tags = listOf("title"))
-        Text("hollowengine.gui.particles.description".lang, tags = listOf("body"))
+    Column(modifier = Modifier.style(Assets.Hollowengine.Ui.Styles.PARTICLES_DEMO_ID).scrollable(), tags = listOf("particles-demo")) {
+        Text(Lang.Hollowengine.Gui.Particles.TITLE.lang, tags = listOf("title"))
+        Text(Lang.Hollowengine.Gui.Particles.DESCRIPTION.lang, tags = listOf("body"))
         Row(tags = listOf("particle-previews")) {
             Box(id = "particle-smoke-preview", tags = listOf("particle-preview"), modifier = Modifier.particleBackground(smoke)) {
-                Text("hollowengine.gui.particles.smoke".lang, tags = listOf("card-title"))
+                Text(Lang.Hollowengine.Gui.Particles.SMOKE.lang, tags = listOf("card-title"))
             }
             Box(id = "particle-flame-preview", tags = listOf("particle-preview"), modifier = Modifier.drawBehind(flames) { drawParticles(flames) }) {
-                Text("hollowengine.gui.particles.flame".lang, tags = listOf("card-title"))
+                Text(Lang.Hollowengine.Gui.Particles.FLAME.lang, tags = listOf("card-title"))
             }
         }
         Box(id = "particle-pause", tags = listOf("particle-control"), modifier = Modifier
@@ -45,7 +47,7 @@ internal fun particlesDemo() {
                 flames.paused = paused
             },
         ) {
-            Text((if (paused) "hollowengine.gui.particles.resume" else "hollowengine.gui.particles.pause").lang)
+            Text((if (paused) Lang.Hollowengine.Gui.Particles.RESUME else Lang.Hollowengine.Gui.Particles.PAUSE).lang)
         }
     }
 }

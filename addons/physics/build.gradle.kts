@@ -25,3 +25,21 @@ dependencies {
     val serializationVersion = rootProject.property("serializationVersion") as String
     add("testImplementation", "org.jetbrains.kotlinx:kotlinx-serialization-core:$serializationVersion")
 }
+
+extra["resourcePackage"] = "ru.hollowhorizon.hollowengine.addons.physics.generated"
+extra["langModId"] = "hollowengine-physics"
+apply(from = rootProject.file("gradle/lang-merge.gradle"))
+
+apply(from = rootProject.file("gradle/assets-generator.gradle"))
+
+extensions.getByType<SourceSetContainer>().named("main") {
+    java.srcDir(layout.buildDirectory.dir("generated/sources/lang/kotlin"))
+    java.srcDir(layout.buildDirectory.dir("generated/sources/assets/kotlin"))
+}
+
+tasks.named("compileKotlin") {
+    dependsOn("generateLang", "generateAssets")
+}
+tasks.named("compileJava") {
+    dependsOn("generateLang", "generateAssets")
+}

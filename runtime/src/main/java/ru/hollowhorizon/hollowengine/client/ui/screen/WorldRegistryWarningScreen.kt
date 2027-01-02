@@ -21,6 +21,8 @@ import ru.hollowhorizon.hollowengine.common.registry.WorldRegistrySnapshotStore
 import ru.hollowhorizon.hollowengine.common.registry.WorldRegistryWarningEvent
 import ru.hollowhorizon.hollowengine.common.utils.mcTranslate
 import java.nio.file.Path
+import ru.hollowhorizon.hollowengine.generated.Assets
+import ru.hollowhorizon.hollowengine.generated.Lang
 
 private const val LANG = "hollowengine.gui.registry_warning"
 
@@ -118,7 +120,7 @@ class WorldRegistryWarningScreen(
     private val onContinue: (() -> Unit)? = null,
     private val onCancel: (() -> Unit)? = null,
     private val onAccept: (() -> Unit)? = null,
-) : HollowComposeUiScreen("$LANG.title".lang, MinecraftHssResourceLoader.load(STYLESHEET)) {
+) : HollowComposeUiScreen(Lang.Hollowengine.Gui.RegistryWarning.TITLE.lang, MinecraftHssResourceLoader.load(STYLESHEET)) {
 
     private var actionTaken = false
 
@@ -139,11 +141,11 @@ class WorldRegistryWarningScreen(
                 modifier = Modifier.align(UiAlign.CENTER, UiAlign.CENTER),
             ) {
                 Column(tags = listOf("rw-header")) {
-                    Text("$LANG.title".lang, tags = listOf("rw-title"))
-                    Text("$LANG.summary".lang.format(totalMissing, groups.size), tags = listOf("rw-summary"))
+                    Text(Lang.Hollowengine.Gui.RegistryWarning.TITLE.lang, tags = listOf("rw-title"))
+                    Text(Lang.Hollowengine.Gui.RegistryWarning.SUMMARY.lang.format(totalMissing, groups.size), tags = listOf("rw-summary"))
                 }
 
-                Text("$LANG.description".lang, tags = listOf("rw-description"))
+                Text(Lang.Hollowengine.Gui.RegistryWarning.DESCRIPTION.lang, tags = listOf("rw-description"))
 
                 Column(
                     id = "registry-warning-list",
@@ -173,7 +175,7 @@ class WorldRegistryWarningScreen(
                 Row(id = "registry-warning-actions", tags = listOf("rw-actions")) {
                     if (onCancel != null) {
                         Button(
-                            label = "$LANG.back".lang,
+                            label = Lang.Hollowengine.Gui.RegistryWarning.BACK.lang,
                             id = "registry-warning-back",
                             kind = UiButtonKind.NORMAL,
                         ) {
@@ -182,7 +184,7 @@ class WorldRegistryWarningScreen(
                     }
                     if (onAccept != null) {
                         Button(
-                            label = "$LANG.accept".lang,
+                            label = Lang.Hollowengine.Gui.RegistryWarning.ACCEPT.lang,
                             id = "registry-warning-accept",
                             kind = UiButtonKind.NORMAL,
                         ) {
@@ -190,7 +192,7 @@ class WorldRegistryWarningScreen(
                         }
                     }
                     Button(
-                        label = "$LANG.continue".lang,
+                        label = Lang.Hollowengine.Gui.RegistryWarning.CONTINUE.lang,
                         id = "registry-warning-continue",
                         kind = UiButtonKind.PRIMARY,
                     ) {
@@ -223,16 +225,16 @@ class WorldRegistryWarningScreen(
     }
 
     private fun registryLabel(registryId: String): String = when (registryId) {
-        WorldRegistrySnapshotSources.COMPONENT_DESCRIPTORS -> "$LANG.registry.components".lang
-        WorldRegistrySnapshotSources.ANIMATOR_LAYER_TYPES -> "$LANG.registry.animator_layers".lang
-        WorldRegistrySnapshotSources.ANIMATOR_STATE_TYPES -> "$LANG.registry.animator_states".lang
-        WorldRegistrySnapshotSources.COLLIDER_SHAPE_TYPES -> "$LANG.registry.collider_shapes".lang
-        WorldRegistrySnapshotSources.VFX_MODULE_TYPES -> "$LANG.registry.vfx_modules".lang
-        WorldRegistrySnapshotSources.SOUND_FILTER_TYPES -> "$LANG.registry.sound_filters".lang
+        WorldRegistrySnapshotSources.COMPONENT_DESCRIPTORS -> Lang.Hollowengine.Gui.RegistryWarning.Registry.COMPONENTS.lang
+        WorldRegistrySnapshotSources.ANIMATOR_LAYER_TYPES -> Lang.Hollowengine.Gui.RegistryWarning.Registry.ANIMATOR_LAYERS.lang
+        WorldRegistrySnapshotSources.ANIMATOR_STATE_TYPES -> Lang.Hollowengine.Gui.RegistryWarning.Registry.ANIMATOR_STATES.lang
+        WorldRegistrySnapshotSources.COLLIDER_SHAPE_TYPES -> Lang.Hollowengine.Gui.RegistryWarning.Registry.COLLIDER_SHAPES.lang
+        WorldRegistrySnapshotSources.VFX_MODULE_TYPES -> Lang.Hollowengine.Gui.RegistryWarning.Registry.VFX_MODULES.lang
+        WorldRegistrySnapshotSources.SOUND_FILTER_TYPES -> Lang.Hollowengine.Gui.RegistryWarning.Registry.SOUND_FILTERS.lang
         else -> registryId
     }
 
     private companion object {
-        const val STYLESHEET = "hollowengine:ui/styles/registry-warning.hss"
+        const val STYLESHEET = Assets.Hollowengine.Ui.Styles.REGISTRY_WARNING_ID
     }
 }

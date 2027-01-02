@@ -6,6 +6,7 @@ import ru.hollowhorizon.hollowengine.client.shadergraph.ShaderNodeLibrary.PROPER
 import ru.hollowhorizon.hollowengine.client.shadergraph.ShaderNodeLibrary.VOLUME_INFO
 import ru.hollowhorizon.hollowengine.client.shadergraph.ShaderPinType.FLOAT
 import ru.hollowhorizon.hollowengine.client.shadergraph.ShaderPinType.VEC3
+import ru.hollowhorizon.hollowengine.generated.Assets
 
 enum class VolumeMode(val key: String) {
     INTERIOR("interior"), SHELL("shell")
@@ -69,7 +70,7 @@ internal val volumeInputs = ShaderInput.volumeOnly + setOf(
 
 internal val volumeInfo = shaderNode(VOLUME_INFO, ShaderNodeCategory.INPUT) {
     group("volume")
-    icon(graphIcon("coordinates"))
+    icon(Assets.Hollowengine.Textures.Gui.Icons.Graph.COORDINATES_ID)
     noPreview()
     fun channel(name: String, input: ShaderInput) {
         output(name, ShaderPinType.of(input.type)) { read(input) }

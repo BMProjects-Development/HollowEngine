@@ -10,6 +10,7 @@ import ru.hollowhorizon.hollowengine.addons.mcp.client.screenshotTool
 import ru.hollowhorizon.hollowengine.addons.mcp.client.uiTestTool
 import ru.hollowhorizon.hollowengine.addons.mcp.client.recordClipTool
 import ru.hollowhorizon.hollowengine.addons.mcp.docs.DocsLibrary
+import ru.hollowhorizon.hollowengine.addons.mcp.generated.Lang
 import ru.hollowhorizon.hollowengine.addons.mcp.tools.codeTools
 import ru.hollowhorizon.hollowengine.addons.mcp.tools.docsTools
 import ru.hollowhorizon.hollowengine.addons.mcp.tools.runCommandTool
@@ -28,7 +29,7 @@ class HollowMcpAddon : HollowAddonEntrypoint {
     /** Why the server is not running, when it is not. */
     @Volatile
     private var status: Component = Component.translatableWithFallback(
-        "hollowengine_mcp.command.status.starting", "The MCP server has not started yet",
+        Lang.HollowengineMcp.Command.Status.STARTING, "The MCP server has not started yet",
     )
 
     override suspend fun load(context: HollowAddonContext, scope: CoroutineScope) {
@@ -65,7 +66,7 @@ class HollowMcpAddon : HollowAddonEntrypoint {
             server.reconfigure(settings)
             if (settings == null) {
                 status = Component.translatableWithFallback(
-                    "hollowengine_mcp.command.status.disabled",
+                    Lang.HollowengineMcp.Command.Status.DISABLED,
                     "MCP is off. Set enabled = true in config/hollowengine-mcp.toml and run /he mcp reload",
                 )
                 HollowEngine.LOGGER.info("The MCP server is off in config/hollowengine-mcp.toml")
@@ -75,7 +76,7 @@ class HollowMcpAddon : HollowAddonEntrypoint {
             throw error
         } catch (error: Exception) {
             val failure = Component.translatableWithFallback(
-                "hollowengine_mcp.command.status.config_failed",
+                Lang.HollowengineMcp.Command.Status.CONFIG_FAILED,
                 "MCP could not apply its configuration. See the game log for details.",
             )
             status = failure
@@ -91,7 +92,7 @@ class HollowMcpAddon : HollowAddonEntrypoint {
                 if (failure == null) {
                     source.sendSuccess({
                         Component.translatableWithFallback(
-                            "hollowengine_mcp.command.reloaded", "MCP configuration reloaded",
+                            Lang.HollowengineMcp.Command.RELOADED, "MCP configuration reloaded",
                         )
                     }, false)
                 } else {

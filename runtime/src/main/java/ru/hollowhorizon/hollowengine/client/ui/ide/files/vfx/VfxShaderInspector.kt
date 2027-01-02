@@ -1,5 +1,6 @@
 package ru.hollowhorizon.hollowengine.client.ui.ide.files.vfx
 
+import ru.hollowhorizon.hollowengine.client.utils.lang
 import ru.hollowhorizon.hollowengine.common.scene.*
 
 import androidx.compose.runtime.Composable
@@ -13,12 +14,13 @@ import ru.hollowhorizon.hollowengine.client.ui.inspector.InspectorIconButton
 import ru.hollowhorizon.hollowengine.client.vfx.render.VfxGraphMaterials
 import ru.hollowhorizon.hollowengine.client.vfx.render.VfxShaderDeclarations
 import ru.hollowhorizon.hollowengine.common.vfx.*
+import ru.hollowhorizon.hollowengine.generated.Lang
 
 @Composable
 internal fun PostEffectFields(document: VfxNodeEditing, state: VfxInspectorState, post: ComponentConfig) {
     ViewFields(document, state, post[VfxPostEffectSpec::view]) { document.replace(post.with(VfxPostEffectSpec::view, it)) }
-    Folding(state, "post", vfxText("section_post"), VfxIcons.POST) {
-        VfxShaderRow(post[VfxPostEffectSpec::shader], vfxText("shader_post_hint"), "vfx-post-shader", graphs = ShaderTarget.POST) { shader ->
+    Folding(state, "post", Lang.Hollowengine.Gui.Vfx.SECTION_POST.lang, VfxIcons.POST) {
+        VfxShaderRow(post[VfxPostEffectSpec::shader], Lang.Hollowengine.Gui.Vfx.SHADER_POST_HINT.lang, "vfx-post-shader", graphs = ShaderTarget.POST) { shader ->
             document.replace(post.with("shader", shader.orEmpty()).with("uniforms", alignUniforms(shader, post[VfxPostEffectSpec::uniforms])))
         }
         VfxShaderFields(
@@ -33,8 +35,8 @@ internal fun PostEffectFields(document: VfxNodeEditing, state: VfxInspectorState
 
 @Composable
 internal fun SkyFields(document: VfxNodeEditing, state: VfxInspectorState, sky: ComponentConfig) {
-    Folding(state, "sky", vfxText("section_sky"), VfxIcons.SKY) {
-        VfxShaderRow(sky[VfxSkySpec::shader], vfxText("shader_sky_hint"), "vfx-sky-shader") { shader ->
+    Folding(state, "sky", Lang.Hollowengine.Gui.Vfx.SECTION_SKY.lang, VfxIcons.SKY) {
+        VfxShaderRow(sky[VfxSkySpec::shader], Lang.Hollowengine.Gui.Vfx.SHADER_SKY_HINT.lang, "vfx-sky-shader") { shader ->
             document.replace(sky.with("shader", shader.orEmpty()).with("uniforms", alignUniforms(shader, sky[VfxSkySpec::uniforms])))
         }
         VfxShaderFields(
@@ -50,14 +52,14 @@ internal fun SkyFields(document: VfxNodeEditing, state: VfxInspectorState, sky: 
 @Composable
 internal fun CameraShakeFields(document: VfxNodeEditing, state: VfxInspectorState, shake: ComponentConfig) {
     ViewFields(document, state, shake[VfxCameraShakeSpec::view]) { document.replace(shake.with(VfxCameraShakeSpec::view, it)) }
-    Folding(state, "shake", vfxText("section_shake"), VfxIcons.SHAKE) {
-        VfxValueRow(vfxText("shake_strength"), shake[VfxCameraShakeSpec::strength], "strength", vfxText("shake_strength_hint")) {
+    Folding(state, "shake", Lang.Hollowengine.Gui.Vfx.SECTION_SHAKE.lang, VfxIcons.SHAKE) {
+        VfxValueRow(Lang.Hollowengine.Gui.Vfx.SHAKE_STRENGTH.lang, shake[VfxCameraShakeSpec::strength], "strength", Lang.Hollowengine.Gui.Vfx.SHAKE_STRENGTH_HINT.lang) {
             document.replace(shake.with(VfxCameraShakeSpec::strength, it))
         }
-        VfxValueRow(vfxText("shake_frequency"), shake[VfxCameraShakeSpec::frequency], "frequency", vfxText("shake_frequency_hint")) {
+        VfxValueRow(Lang.Hollowengine.Gui.Vfx.SHAKE_FREQUENCY.lang, shake[VfxCameraShakeSpec::frequency], "frequency", Lang.Hollowengine.Gui.Vfx.SHAKE_FREQUENCY_HINT.lang) {
             document.replace(shake.with(VfxCameraShakeSpec::frequency, it))
         }
-        VfxFloat3Row(vfxText("shake_amplitude"), shake[VfxCameraShakeSpec::amplitude], hint = vfxText("shake_amplitude_hint")) {
+        VfxFloat3Row(Lang.Hollowengine.Gui.Vfx.SHAKE_AMPLITUDE.lang, shake[VfxCameraShakeSpec::amplitude], hint = Lang.Hollowengine.Gui.Vfx.SHAKE_AMPLITUDE_HINT.lang) {
             document.replace(shake.with(VfxCameraShakeSpec::amplitude, it))
         }
     }
@@ -67,7 +69,7 @@ internal fun CameraShakeFields(document: VfxNodeEditing, state: VfxInspectorStat
 private fun ViewFields(
     document: VfxNodeEditing, state: VfxInspectorState, settings: VfxViewSettings, change: (VfxViewSettings) -> Unit,
 ) {
-    Folding(state, "view", vfxText("section_view"), VfxIcons.EFFECT) {
+    Folding(state, "view", Lang.Hollowengine.Gui.Vfx.SECTION_VIEW.lang, VfxIcons.EFFECT) {
         AutoFields(null, VfxViewSettings.serializer().descriptor, settings, "/vfx-view-${document.fieldKey}", onChange = change)
     }
 }
@@ -92,7 +94,7 @@ internal fun VfxShaderRow(
         id = id,
         candidates = { VfxShaderAssets.list(graphs) },
         exists = { VfxShaderAssets.exists(it, graphs) },
-        placeholder = vfxText("shader_placeholder"),
+        placeholder = Lang.Hollowengine.Gui.Vfx.SHADER_PLACEHOLDER.lang,
     ) { typed -> onChange(typed.trim().ifBlank { null }) }
 }
 
@@ -170,13 +172,13 @@ internal fun VfxShaderFields(
     if (stale.isNotEmpty()) {
         Row(modifier = Modifier.size(100.percent).gap(3.px).alignItems(vertical = UiAlign.CENTER)) {
             Text(
-                vfxText("uniforms_stale") + " " + stale.joinToString { it.name },
+                Lang.Hollowengine.Gui.Vfx.UNIFORMS_STALE.lang + " " + stale.joinToString { it.name },
                 tags = listOf("insp-hint"),
                 modifier = Modifier.size(0.px, UiLength.Fit).grow(1f),
             )
             InspectorIconButton(
                 VfxIcons.REMOVE,
-                vfxText("uniforms_drop"),
+                Lang.Hollowengine.Gui.Vfx.UNIFORMS_DROP.lang,
                 tags = listOf("insp-inline-icon", "danger"),
             ) { onUniforms(uniforms - stale.toSet()) }
         }

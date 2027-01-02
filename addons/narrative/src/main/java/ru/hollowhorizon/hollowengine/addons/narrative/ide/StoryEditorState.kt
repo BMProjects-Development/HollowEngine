@@ -3,6 +3,8 @@ package ru.hollowhorizon.hollowengine.addons.narrative.ide
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import ru.hollowhorizon.hollowengine.addons.narrative.generated.Assets
+import ru.hollowhorizon.hollowengine.addons.narrative.generated.Lang
 import ru.hollowhorizon.hollowengine.addons.narrative.graph.StoryFunctions
 import ru.hollowhorizon.hollowengine.addons.narrative.graph.StoryGraph
 import ru.hollowhorizon.hollowengine.addons.narrative.graph.StoryGraphEdits.edit
@@ -15,24 +17,22 @@ import ru.hollowhorizon.hollowengine.client.ui.ide.preview.HollowIdePreviewConte
 import ru.hollowhorizon.hollowengine.client.ui.ide.preview.HollowIdeTextModel
 import ru.hollowhorizon.hollowengine.client.utils.lang
 
-internal const val StoryEditorStylesheet = "hollowengine-narrative:ui/styles/story-editor.hss"
+internal const val StoryEditorStylesheet = Assets.HollowengineNarrative.Ui.Styles.STORY_EDITOR_ID
 
 internal fun storyLang(name: String) = "hollowengine.gui.ide.story.$name".lang
 
 internal fun storyLang(name: String, vararg arguments: Any) = "hollowengine.gui.ide.story.$name".lang(*arguments)
 
-internal fun storyIcon(name: String) = "hollowengine-narrative:textures/gui/icons/story/$name.svg"
-
 /** What the edits of a story are called in the history window. */
 internal object StoryUndo {
-    private const val LANG = "hollowengine.gui.history.story"
 
-    val EDIT = UndoLabel("$LANG.edit")
-    val ADD = UndoLabel("$LANG.add")
-    val REMOVE = UndoLabel("$LANG.remove")
-    val MOVE = UndoLabel("$LANG.move")
-    val DUPLICATE = UndoLabel("$LANG.duplicate")
-    val LINK = UndoLabel("$LANG.link")
+
+    val EDIT = UndoLabel(Lang.Hollowengine.Gui.History.Story.EDIT)
+    val ADD = UndoLabel(Lang.Hollowengine.Gui.History.Story.ADD)
+    val REMOVE = UndoLabel(Lang.Hollowengine.Gui.History.Story.REMOVE)
+    val MOVE = UndoLabel(Lang.Hollowengine.Gui.History.Story.MOVE)
+    val DUPLICATE = UndoLabel(Lang.Hollowengine.Gui.History.Story.DUPLICATE)
+    val LINK = UndoLabel(Lang.Hollowengine.Gui.History.Story.LINK)
 }
 
 /** A node of a story, or the branch of it that leaves by [pin]. */

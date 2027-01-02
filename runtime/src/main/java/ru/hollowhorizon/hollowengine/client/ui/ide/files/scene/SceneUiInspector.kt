@@ -16,6 +16,8 @@ import java.util.UUID
 import ru.hollowhorizon.hollowengine.client.render.DebugLines
 import ru.hollowhorizon.hollowengine.common.ui.panels.UiPanel
 import ru.hollowhorizon.hollowengine.common.utils.math.*
+import ru.hollowhorizon.hollowengine.generated.Assets
+import ru.hollowhorizon.hollowengine.generated.Lang
 
 internal fun DebugLines.Batch.surfaceGuides(node: SceneObject) {
     val owner = UiHierarchy.surfaceOf(node) ?: node
@@ -74,7 +76,7 @@ internal fun SceneComponentMenu(state: SceneEditorState, node: SceneObject) {
             add(if (index == 0 && existing.isNotEmpty()) item.copy(separatorBefore = true) else item)
         }
     } else emptyList()
-    UiDropdown(key, surfaceText("components"), expanded,
+    UiDropdown(key, Lang.Hollowengine.Gui.SceneUi.COMPONENTS.lang, expanded,
         { expanded = it }, entries, icon = PartIcons.ADD)
 }
 
@@ -119,7 +121,7 @@ internal fun SurfaceNodeSection(state: SceneEditorState, node: SceneObject) {
         val animKey = AnimationComponentKey(PrefabOpEditor.relativePath(state.root, node), id)
         val enabled = node.componentEnabled(id)
         CollapsibleSection(
-            title = if (spec.isType<UiSize>()) surfaceText("constraints") else title,
+            title = if (spec.isType<UiSize>()) Lang.Hollowengine.Gui.SceneUi.CONSTRAINTS.lang else title,
             expanded = expanded, id = "component-$id", icon = componentIcon(spec),
             iconTint = when (spec.type.type) {
                 UiPadding::class -> paddingTint
@@ -130,10 +132,10 @@ internal fun SurfaceNodeSection(state: SceneEditorState, node: SceneObject) {
             collapsible = !spec.isType<UiInputTransparent>(),
             trailing = {
                 if (index >= 0 && chain.size > 1) {
-                    if (index > 0) InspectorIconButton("hollowengine:textures/gui/icons/up.svg",
-                        surfaceText("earlier"), "filter-up-$id") { state.shiftFilter(node, id, -1) }
-                    if (index < chain.lastIndex) InspectorIconButton("hollowengine:textures/gui/icons/down.svg",
-                        surfaceText("later"), "filter-down-$id") { state.shiftFilter(node, id, 1) }
+                    if (index > 0) InspectorIconButton(Assets.Hollowengine.Textures.Gui.Icons.UP_ID,
+                        Lang.Hollowengine.Gui.SceneUi.EARLIER.lang, "filter-up-$id") { state.shiftFilter(node, id, -1) }
+                    if (index < chain.lastIndex) InspectorIconButton(Assets.Hollowengine.Textures.Gui.Icons.DOWN_ID,
+                        Lang.Hollowengine.Gui.SceneUi.LATER.lang, "filter-down-$id") { state.shiftFilter(node, id, 1) }
                 }
                 if (modifier || spec.isType<UiProjection>()) {
                     val entry = session?.componentEntry(animKey)
@@ -149,12 +151,12 @@ internal fun SurfaceNodeSection(state: SceneEditorState, node: SceneObject) {
                     }
                 }
                 if (node.hasDefaultComponent(id) && !node.isUnchangedDefault(id, spec)) {
-                    InspectorIconButton(Reset, surfaceText("reset"), "reset-$id") {
+                    InspectorIconButton(Reset, Lang.Hollowengine.Gui.SceneUi.RESET.lang, "reset-$id") {
                         state.prefabDocument.resetComponentToBase(node, id)
                     }
                 }
                 if (!primary && ComponentHierarchy.removalProblem(node, id) == null) {
-                    InspectorIconButton(PartIcons.REMOVE, "hollowengine.gui.rig_editor.remove_attachment".lang, "remove-$id") {
+                    InspectorIconButton(PartIcons.REMOVE, Lang.Hollowengine.Gui.RigEditor.REMOVE_ATTACHMENT.lang, "remove-$id") {
                         removeComponent(state, node, id)
                     }
                 }
@@ -172,6 +174,6 @@ internal fun SurfaceNodeSection(state: SceneEditorState, node: SceneObject) {
 
 private fun Any.isFlowWidget() = this.hasComponentType<UiRow>() || this.hasComponentType<UiColumn>() || this.hasComponentType<UiInlineFlow>()
 
-private const val Eye = "hollowengine:textures/gui/icons/timeline/eye.svg"
-private const val EyeOff = "hollowengine:textures/gui/icons/timeline/eye_off.svg"
-private const val Reset = "hollowengine:textures/gui/icons/gizmo_rotate.svg"
+private const val Eye = Assets.Hollowengine.Textures.Gui.Icons.Timeline.EYE_ID
+private const val EyeOff = Assets.Hollowengine.Textures.Gui.Icons.Timeline.EYE_OFF_ID
+private const val Reset = Assets.Hollowengine.Textures.Gui.Icons.GIZMO_ROTATE_ID

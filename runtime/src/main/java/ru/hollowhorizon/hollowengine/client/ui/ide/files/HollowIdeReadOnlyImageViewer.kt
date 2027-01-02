@@ -7,6 +7,7 @@ import ru.hollowhorizon.hollowengine.client.ui.scroll.UiScrollHandle
 import ru.hollowhorizon.hollowengine.client.ui.style.UiImageFit
 import ru.hollowhorizon.hollowengine.client.ui.widgets.checkerboard
 import kotlin.math.pow
+import ru.hollowhorizon.hollowengine.generated.Assets
 
 @Composable
 internal fun HollowIdeReadOnlyImageViewer(document: HollowIdeImageDocument) {
@@ -15,7 +16,7 @@ internal fun HollowIdeReadOnlyImageViewer(document: HollowIdeImageDocument) {
 
     Column(
         tags = listOf("image-editor-root", "read-only"),
-        modifier = Modifier.style("hollowengine:ui/styles/image-editor.hss").size(100.percent, 100.percent),
+        modifier = Modifier.style(Assets.Hollowengine.Ui.Styles.IMAGE_EDITOR_ID).size(100.percent, 100.percent),
     ) {
         Box(
             tags = listOf("image-editor-canvas-scroll"),

@@ -6,9 +6,10 @@ import ru.hollowhorizon.hollowengine.client.keymap.HollowKeys
 import ru.hollowhorizon.hollowengine.client.ui.*
 import ru.hollowhorizon.hollowengine.client.ui.scroll.UiScrollHandle
 import ru.hollowhorizon.hollowengine.client.ui.scroll.rememberScrollState
+import ru.hollowhorizon.hollowengine.generated.Assets
 
-private const val SearchIcon = "hollowengine:textures/gui/icons/search.svg"
-private const val CloseIcon = "hollowengine:textures/gui/icons/cross.svg"
+private const val SearchIcon = Assets.Hollowengine.Textures.Gui.Icons.SEARCH_ID
+private const val CloseIcon = Assets.Hollowengine.Textures.Gui.Icons.CROSS_ID
 
 @Stable
 class UiTreeFilterState(val inputId: String) {

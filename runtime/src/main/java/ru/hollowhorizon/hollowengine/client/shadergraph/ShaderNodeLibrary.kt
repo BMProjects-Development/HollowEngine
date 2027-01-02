@@ -11,6 +11,7 @@ import ru.hollowhorizon.hollowengine.client.render.shaderpatch.pbr.Principled
 import ru.hollowhorizon.hollowengine.common.events.LogicalSide
 import ru.hollowhorizon.hollowengine.common.files.EngineAssets
 import ru.hollowhorizon.hollowengine.common.models.DEFAULT_MODEL_MATERIAL
+import ru.hollowhorizon.hollowengine.generated.Assets
 
 /** The kinds of node the engine ships, in the order the add menu lists them. */
 object ShaderNodeLibrary {
@@ -105,7 +106,7 @@ object ShaderNodeLibrary {
             group("surface")
             noPreview()
             reads(ShaderInput.COLOR)
-            icon(graphIcon("color"))
+            icon(Assets.Hollowengine.Textures.Gui.Icons.Graph.COLOR_ID)
             output("RGBA", VEC4) { read(ShaderInput.COLOR) }
             output("RGB", VEC3) { "${read(ShaderInput.COLOR)}.rgb" }
             output("A", FLOAT) { "${ShaderInput.COLOR.glsl}.a" }
@@ -113,7 +114,7 @@ object ShaderNodeLibrary {
 
         shaderNode("hollowengine:input/time", INPUT) {
             group("time")
-            icon(graphIcon("time"))
+            icon(Assets.Hollowengine.Textures.Gui.Icons.Graph.TIME_ID)
             noPreview()
             reads(ShaderInput.TIME)
             output("Time", FLOAT) { ShaderInput.TIME.glsl }
@@ -135,7 +136,7 @@ object ShaderNodeLibrary {
             group("scene")
             reads(ShaderInput.SOURCE)
             fragmentOnly()
-            icon(graphIcon("color"))
+            icon(Assets.Hollowengine.Textures.Gui.Icons.Graph.COLOR_ID)
             val uv = input("UV", type = VEC2, fallback = ShaderInput.UV)
             output("RGBA", VEC4) { "sg_source(${uv.code})" }
             output("RGB", VEC3) { "${output("RGBA")}.rgb" }
@@ -150,7 +151,7 @@ object ShaderNodeLibrary {
             group("scene")
             noPreview()
             reads(ShaderInput.SCENE_COLOR)
-            icon(graphIcon("color"))
+            icon(Assets.Hollowengine.Textures.Gui.Icons.Graph.COLOR_ID)
             fragmentOnly()
             val uv = input("UV", type = VEC2, fallback = ShaderInput.SCREEN_UV)
             output("RGB", VEC3) { "${ShaderInput.SCENE_COLOR.glsl}(${uv.code})" }
@@ -163,7 +164,7 @@ object ShaderNodeLibrary {
         shaderNode("hollowengine:input/color", INPUT) {
             group("value")
             noPreview()
-            icon(graphIcon("color"))
+            icon(Assets.Hollowengine.Textures.Gui.Icons.Graph.COLOR_ID)
             val color = input("Color", 1f, 1f, 1f, 1f, type = VEC4, color = true)
             output("RGBA", VEC4) { color.code }
             output("RGB", VEC3) { "${output("RGBA")}.rgb" }
@@ -172,7 +173,7 @@ object ShaderNodeLibrary {
             group("value")
             noPreview()
             property("property")
-            icon(graphIcon("property"))
+            icon(Assets.Hollowengine.Textures.Gui.Icons.Graph.PROPERTY_ID)
             output("Out", { graph.property(node.options["property"].orEmpty())?.type?.let(ShaderPinType::of) }) {
                 propertyUniform(option("property"))
             }
@@ -180,7 +181,7 @@ object ShaderNodeLibrary {
         shaderNode("hollowengine:input/main_texture", INPUT) {
             group("value")
             reads(ShaderInput.MAIN_TEXTURE)
-            icon(graphIcon("texture"))
+            icon(Assets.Hollowengine.Textures.Gui.Icons.Graph.TEXTURE_ID)
             output("Texture", ShaderPinType.TEXTURE) { ShaderInput.MAIN_TEXTURE.glsl }
         },
     )

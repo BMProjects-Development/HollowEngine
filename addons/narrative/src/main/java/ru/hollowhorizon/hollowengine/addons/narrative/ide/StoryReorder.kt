@@ -2,11 +2,14 @@ package ru.hollowhorizon.hollowengine.addons.narrative.ide
 
 import androidx.compose.runtime.*
 import org.lwjgl.glfw.GLFW
+import ru.hollowhorizon.hollowengine.addons.narrative.generated.Assets
+import ru.hollowhorizon.hollowengine.addons.narrative.generated.Lang
 import ru.hollowhorizon.hollowengine.client.ui.*
 import ru.hollowhorizon.hollowengine.client.ui.style.TransitionEasing
 import ru.hollowhorizon.hollowengine.client.ui.style.UiTransition
 import ru.hollowhorizon.hollowengine.client.ui.widgets.tooltipOnHover
 import kotlin.math.roundToInt
+import ru.hollowhorizon.hollowengine.client.utils.lang
 
 /** Visual order while a signature row is held. The graph changes only when the row is dropped. */
 internal class StoryReorder {
@@ -63,7 +66,7 @@ internal fun StoryReorderHandle(
     reorder: (Int, Int) -> Unit,
 ) {
     val start = remember(id, anchorId) { floatArrayOf(Float.NaN) }
-    val tooltip = if (state.from < 0) Modifier.tooltipOnHover(storyLang("function.reorder")) else Modifier
+    val tooltip = if (state.from < 0) Modifier.tooltipOnHover(Lang.Hollowengine.Gui.Ide.Story.Function.REORDER.lang) else Modifier
     Box(
         id = id, tags = listOf("st-reorder-handle"),
         modifier = Modifier.cursor(UiCursorShape.MOVE).then(tooltip)
@@ -87,7 +90,7 @@ internal fun StoryReorderHandle(
             },
     ) {
         Image(
-            "hollowengine-narrative:textures/gui/icons/reorder.svg",
+            Assets.HollowengineNarrative.Textures.Gui.Icons.REORDER_ID,
             tags = listOf("st-reorder-icon"),
             modifier = Modifier.align(UiAlign.CENTER, UiAlign.CENTER).inputTransparent(),
         )

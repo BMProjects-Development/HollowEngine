@@ -38,6 +38,7 @@ import ru.hollowhorizon.hollowengine.common.scene.ScenePrefab
 import ru.hollowhorizon.hollowengine.common.scene.ScenePrefabs
 import ru.hollowhorizon.hollowengine.common.scene.SceneSource
 import kotlin.math.roundToInt
+import ru.hollowhorizon.hollowengine.generated.Lang
 
 /**
  * Spawn-egg-style item that places a [WorldObjectEntity] linked to a discovered [ScenePrefabs] asset.
@@ -104,7 +105,7 @@ class PrefabSpawnEggItem : Item(Properties()) {
 
     override fun getName(stack: ItemStack): Component {
         val prefabId = prefabIdOf(stack) ?: return super.getName(stack)
-        return Component.translatable("item.hollowengine.prefab_spawn_egg.named", displayNameOf(prefabId))
+        return Component.translatable(Lang.Item.Hollowengine.PrefabSpawnEgg.NAMED, displayNameOf(prefabId))
     }
 
     override fun appendHoverText(
@@ -117,7 +118,7 @@ class PrefabSpawnEggItem : Item(Properties()) {
         if (prefabId != null) {
             tooltip += Component.literal(prefabId.toString()).withStyle(ChatFormatting.GRAY)
         } else {
-            tooltip += Component.translatable("item.hollowengine.prefab_spawn_egg.empty").withStyle(ChatFormatting.GRAY)
+            tooltip += Component.translatable(Lang.Item.Hollowengine.PrefabSpawnEgg.EMPTY).withStyle(ChatFormatting.GRAY)
         }
     }
 
@@ -192,12 +193,12 @@ class PrefabSpawnEggItem : Item(Properties()) {
         }
 
         private fun denied(player: Player) {
-            player.displayClientMessage(Component.translatable("hollowengine.gui.entity_editor.no_permission"), true)
+            player.displayClientMessage(Component.translatable(Lang.Hollowengine.Gui.EntityEditor.NO_PERMISSION), true)
         }
 
         private fun spawnFailed(player: Player) {
             player.displayClientMessage(
-                Component.translatable("hollowengine.gui.ide.objects.prefab_spawn_failed"),
+                Component.translatable(Lang.Hollowengine.Gui.Ide.Objects.PREFAB_SPAWN_FAILED),
                 true
             )
         }

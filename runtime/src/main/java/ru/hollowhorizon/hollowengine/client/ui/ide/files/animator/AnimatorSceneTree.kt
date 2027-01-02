@@ -6,11 +6,14 @@ import ru.hollowhorizon.hollowengine.client.ui.ide.files.HollowIdeAnimatorDocume
 import ru.hollowhorizon.hollowengine.client.ui.widgets.UiDropdownItem
 import ru.hollowhorizon.hollowengine.client.ui.widgets.UiKeyInput
 import ru.hollowhorizon.hollowengine.client.ui.widgets.UiTreeItem
+import ru.hollowhorizon.hollowengine.client.utils.lang
 import ru.hollowhorizon.hollowengine.common.models.*
+import ru.hollowhorizon.hollowengine.generated.Assets
+import ru.hollowhorizon.hollowengine.generated.Lang
 
-private const val LayerIcon = "hollowengine:textures/gui/icons/layers.svg"
-private const val StateIcon = "hollowengine:textures/gui/icons/state.svg"
-private const val AnyStateIcon = "hollowengine:textures/gui/icons/any_state.svg"
+private const val LayerIcon = Assets.Hollowengine.Textures.Gui.Icons.LAYERS_ID
+private const val StateIcon = Assets.Hollowengine.Textures.Gui.Icons.STATE_ID
+private const val AnyStateIcon = Assets.Hollowengine.Textures.Gui.Icons.ANY_STATE_ID
 
 /** Tree row ids: a layer, and a state under it, which is only unique together with its layer. */
 private const val LayerRow = "layer:"
@@ -63,7 +66,7 @@ internal fun animatorSceneTarget(
                 add(
                     UiTreeItem(
                         id = stateRow(layer.id, stateId),
-                        label = if (stateId == ANY_STATE) animatorText("any_state_node") else stateId,
+                        label = if (stateId == ANY_STATE) Lang.Hollowengine.Gui.AnimatorEditor.ANY_STATE_NODE.lang else stateId,
                         depth = 1,
                         payload = null,
                         icon = if (stateId == ANY_STATE) AnyStateIcon else StateIcon,
@@ -75,7 +78,7 @@ internal fun animatorSceneTarget(
     },
     onSelect = { row -> onSelect(row?.let(::selectionOf) ?: AnimatorSelection.None) },
     onToggle = { row -> if (row.startsWith(LayerRow)) onToggleLayer(row.removePrefix(LayerRow)) },
-    hint = animatorText("no_layers").takeIf { document.animator.layers.isEmpty() },
+    hint = Lang.Hollowengine.Gui.AnimatorEditor.NO_LAYERS.lang.takeIf { document.animator.layers.isEmpty() },
     menu = { row -> sceneMenu(document, row?.let(::selectionOf), onSelect) },
     onKey = { input -> handleSceneKey(document, selection, onSelect, input) },
 )
@@ -87,7 +90,7 @@ private fun sceneMenu(
     onSelect: (AnimatorSelection) -> Unit,
 ): List<UiDropdownItem> {
     val addLayer = UiDropdownItem(
-        animatorText("add_layer"),
+        Lang.Hollowengine.Gui.AnimatorEditor.ADD_LAYER.lang,
         children = AnimatorLayerTypes.all.mapNotNull { type ->
             val createDefault = type.createDefault ?: return@mapNotNull null
             UiDropdownItem(type.title()) {
@@ -103,7 +106,7 @@ private fun sceneMenu(
             document.animator.controller(target.layerId)?.let { controller ->
                 addAll(addStateItems(document, target.layerId, controller, GraphPoint(), onSelect))
             }
-            add(UiDropdownItem(animatorText("delete_layer"), separatorBefore = true) {
+            add(UiDropdownItem(Lang.Hollowengine.Gui.AnimatorEditor.DELETE_LAYER.lang, separatorBefore = true) {
                 document.edit { it.withoutLayer(target.layerId) }
                 onSelect(AnimatorSelection.None)
             })

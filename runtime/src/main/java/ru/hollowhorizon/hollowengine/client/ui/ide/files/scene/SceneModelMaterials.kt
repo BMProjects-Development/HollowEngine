@@ -12,6 +12,8 @@ import ru.hollowhorizon.hollowengine.client.utils.lang
 import ru.hollowhorizon.hollowengine.common.models.*
 import ru.hollowhorizon.hollowengine.common.scene.*
 import ru.hollowhorizon.hollowengine.common.textures.TextureSource
+import ru.hollowhorizon.hollowengine.generated.Assets
+import ru.hollowhorizon.hollowengine.generated.Lang
 
 internal fun ComponentEditors.registerMaterialEditors() {
     register(MaterialInstance::class) {
@@ -25,7 +27,7 @@ internal fun ComponentEditors.registerMaterialEditors() {
         Fields(exclude = setOf(Mesh::material.name, Mesh::layers.name))
         val ref = current[Mesh::material]
         fun select(next: MaterialRef) = change(current.with(Mesh::material, next), null)
-        FieldLabel("hollowengine.gui.material_ref.material".lang, null)
+        FieldLabel(Lang.Hollowengine.Gui.MaterialRef.MATERIAL.lang, null)
         MaterialReferencePicker(id.toString(), node, state.root, ref, select = ::select)
         if (ref is MaterialRef.Inline) SurfaceFields(ref.material, "material.material") {
             change(current.with(Mesh::material, MaterialRef.Inline(it)))
@@ -35,9 +37,9 @@ internal fun ComponentEditors.registerMaterialEditors() {
 }
 
 private fun ComponentAddress.label(from: SceneObject): String {
-    val name = resolveComponent(from)?.materialInstanceName() ?: return surfaceText("missing_target")
+    val name = resolveComponent(from)?.materialInstanceName() ?: return Lang.Hollowengine.Gui.SceneUi.MISSING_TARGET.lang
     val path = node.path.joinToString("/").ifBlank { from.enclosingSourceRoot().name }
-    return listOf(path, name.ifBlank { "hollowengine.gui.material_ref.instance".lang }).joinToString(" / ")
+    return listOf(path, name.ifBlank { Lang.Hollowengine.Gui.MaterialRef.INSTANCE.lang }).joinToString(" / ")
 }
 
 internal fun SceneObject.materialTargets(root: SceneObject): List<ComponentAddress> =
@@ -56,10 +58,10 @@ internal fun SceneObject.componentTargets(root: SceneObject, accepts: (Any) -> B
 }
 
 private fun SceneObject?.refTitle(value: MaterialRef) = when (value) {
-    MaterialRef.Default -> "hollowengine.gui.material_ref.default".lang
-    is MaterialRef.Inline -> "hollowengine.gui.material_ref.inline".lang
-    is MaterialRef.Resource -> "hollowengine.gui.material_ref.resource".lang
-    is MaterialRef.Instance -> this?.let { value.target.label(it) } ?: surfaceText("missing_target")
+    MaterialRef.Default -> Lang.Hollowengine.Gui.MaterialRef.DEFAULT.lang
+    is MaterialRef.Inline -> Lang.Hollowengine.Gui.MaterialRef.INLINE.lang
+    is MaterialRef.Resource -> Lang.Hollowengine.Gui.MaterialRef.RESOURCE.lang
+    is MaterialRef.Instance -> this?.let { value.target.label(it) } ?: Lang.Hollowengine.Gui.SceneUi.MISSING_TARGET.lang
 }
 
 @Composable
@@ -104,7 +106,7 @@ private fun ReferenceMenu(
             choice(value, ref == value, label)
         }
     }
-    val title = if (ref == null) "hollowengine.gui.scene_mesh.add_layer".lang else node.refTitle(ref)
+    val title = if (ref == null) Lang.Hollowengine.Gui.SceneMesh.ADD_LAYER.lang else node.refTitle(ref)
     UiDropdown(id, title, open, { open = it }, items, icon = InspectorIcons.ADD.takeIf { ref == null },
         tags = listOf("texture-source"), search = InspectorLang.search)
 }
@@ -114,17 +116,17 @@ private fun SceneComponentScope<Mesh>.MaterialLayers() {
     val layers = current[Mesh::layers]
     val path = Mesh::layers.name
     fun set(next: List<MaterialRef>, merge: String? = null) = change(current.with(Mesh::layers, next), merge)
-    FieldLabel("hollowengine.gui.scene_mesh.layers".lang, "hollowengine.gui.scene_mesh.layers_help".lang)
+    FieldLabel(Lang.Hollowengine.Gui.SceneMesh.LAYERS.lang, Lang.Hollowengine.Gui.SceneMesh.LAYERS_HELP.lang)
     for ((index, layer) in layers.withIndex()) key(index, layer::class) {
         val slot = "$id-layer-$index"
         var open by remember(slot) { mutableStateOf(true) }
         fun move(to: Int) = set(layers.toMutableList().apply { add(to, removeAt(index)) })
         fun replace(next: MaterialRef, merge: String? = null) = set(layers.toMutableList().apply { this[index] = next }, merge)
-        CollapsibleSection("hollowengine.gui.scene_mesh.layer".lang(index + 1), open, slot, trailing = {
-            if (index > 0) InspectorIconButton("hollowengine:textures/gui/icons/up.svg",
-                "hollowengine.gui.keymap.action.general.move_up".lang, "$slot-up") { move(index - 1) }
-            if (index < layers.lastIndex) InspectorIconButton("hollowengine:textures/gui/icons/down.svg",
-                "hollowengine.gui.keymap.action.general.move_down".lang, "$slot-down") { move(index + 1) }
+        CollapsibleSection(Lang.Hollowengine.Gui.SceneMesh.LAYER.lang(index + 1), open, slot, trailing = {
+            if (index > 0) InspectorIconButton(Assets.Hollowengine.Textures.Gui.Icons.UP_ID,
+                Lang.Hollowengine.Gui.Keymap.Action.General.MOVE_UP.lang, "$slot-up") { move(index - 1) }
+            if (index < layers.lastIndex) InspectorIconButton(Assets.Hollowengine.Textures.Gui.Icons.DOWN_ID,
+                Lang.Hollowengine.Gui.Keymap.Action.General.MOVE_DOWN.lang, "$slot-down") { move(index + 1) }
             InspectorIconButton(InspectorIcons.REMOVE, InspectorLang.remove, "$slot-remove") {
                 set(layers.toMutableList().apply { removeAt(index) })
             }

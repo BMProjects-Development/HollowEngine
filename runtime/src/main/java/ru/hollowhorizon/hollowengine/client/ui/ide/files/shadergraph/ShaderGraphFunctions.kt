@@ -7,6 +7,8 @@ import ru.hollowhorizon.hollowengine.client.ui.ide.files.HollowIdeShaderGraphDoc
 import ru.hollowhorizon.hollowengine.client.ui.inspector.AssetCreateContext
 import ru.hollowhorizon.hollowengine.client.ui.inspector.EditorAssetRegistry
 import ru.hollowhorizon.hollowengine.client.ui.notification.HollowNotifications
+import ru.hollowhorizon.hollowengine.client.utils.lang
+import ru.hollowhorizon.hollowengine.generated.Lang
 
 internal data class ShaderCallContext(val owner: String, val hints: Map<String, List<ShaderSocket>>)
 
@@ -62,7 +64,7 @@ internal class ExtractedFunction(
         val context = AssetCreateContext(document.path, EditorAssetRegistry.pathToReference(document.path), target, location)
         val bytes = ShaderGraphFormat.write(function).encodeToByteArray()
         if (!HollowIdeOverlay.openOrCreate(target) { bytes }) {
-            HollowNotifications.error(graphText("call.create_failed"))
+            HollowNotifications.error(Lang.Hollowengine.Gui.Shadergraph.Call.CREATE_FAILED.lang)
             return null
         }
         type.onCreated(context, bytes)

@@ -31,10 +31,7 @@ import ru.hollowhorizon.hollowengine.common.utils.Color
 import java.util.function.Function
 import kotlin.math.abs
 import kotlin.math.min
-
-private const val GridIcon = "hollowengine:textures/gui/icons/graph.svg"
-private const val AutoRotateIcon = "hollowengine:textures/gui/icons/reload.svg"
-private const val ReloadIcon = "hollowengine:textures/gui/icons/load.svg"
+import ru.hollowhorizon.hollowengine.generated.Assets
 
 /** Interactive preview for the standard Minecraft JSON model format. */
 @Composable
@@ -44,19 +41,19 @@ internal fun VanillaModelEditorPanel(path: String) {
 
     Box(
         tags = listOf("model-editor-root", "vanilla-model-editor"),
-        modifier = Modifier.style("hollowengine:ui/styles/model-editor.hss").size(100.percent, 100.percent),
+        modifier = Modifier.style(Assets.Hollowengine.Ui.Styles.MODEL_EDITOR_ID).size(100.percent, 100.percent),
     ) {
         VanillaModelPreview(state, modifier = Modifier.size(100.percent, 100.percent))
         Text(resource.toString(), tags = listOf("model-title"))
         Column(tags = listOf("model-toolbar")) {
-            VanillaModelToggle(GridIcon, VanillaModelLang.REFERENCE_GRID.lang, state.showGrid) {
+            VanillaModelToggle(Assets.Hollowengine.Textures.Gui.Icons.GRAPH_ID, VanillaModelLang.REFERENCE_GRID.lang, state.showGrid) {
                 state.showGrid = !state.showGrid
             }
-            VanillaModelToggle(AutoRotateIcon, VanillaModelLang.AUTO_ROTATE.lang, state.autoRotate) {
+            VanillaModelToggle(Assets.Hollowengine.Textures.Gui.Icons.RELOAD_ID, VanillaModelLang.AUTO_ROTATE.lang, state.autoRotate) {
                 state.autoRotate = !state.autoRotate
             }
             VanillaModelToggle(
-                ReloadIcon,
+                Assets.Hollowengine.Textures.Gui.Icons.LOAD_ID,
                 VanillaModelLang.RELOAD.lang,
                 active = false,
                 onToggle = state::reload,

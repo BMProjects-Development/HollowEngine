@@ -9,16 +9,17 @@ import ru.hollowhorizon.hollowengine.client.ui.*
 import ru.hollowhorizon.hollowengine.client.ui.ide.HollowIdeOpenFile
 import ru.hollowhorizon.hollowengine.client.ui.widgets.*
 import ru.hollowhorizon.hollowengine.client.utils.lang
+import ru.hollowhorizon.hollowengine.generated.Assets
+import ru.hollowhorizon.hollowengine.generated.Lang
 
-private const val Lang = "hollowengine.gui.ide.language_table"
-private const val SaveIcon = "hollowengine:textures/gui/icons/save.svg"
-private const val SearchIcon = "hollowengine:textures/gui/icons/search.svg"
-private const val SyncIcon = "hollowengine:textures/gui/icons/vfx/restart.svg"
+private const val SaveIcon = Assets.Hollowengine.Textures.Gui.Icons.SAVE_ID
+private const val SearchIcon = Assets.Hollowengine.Textures.Gui.Icons.SEARCH_ID
+private const val SyncIcon = Assets.Hollowengine.Textures.Gui.Icons.Vfx.RESTART_ID
 
 internal val languageTablePreview = HollowIdeFilePreview(
     id = "language-table",
     defaultMode = HollowIdeViewMode.PREVIEW,
-    title = "$Lang.title",
+    title = Lang.Hollowengine.Gui.Ide.LanguageTable.TITLE,
     matcher = { path -> languageFileCode(path)?.let { Minecraft.getInstance()?.languageManager?.getLanguage(it) } != null },
     content = { LanguageTablePreview(it) },
 )
@@ -70,7 +71,7 @@ private fun LanguageTablePreview(context: HollowIdePreviewContext) {
         val catalog = targetModel.read(source).getOrNull() ?: return
         if (catalog.entries[key] == value) return
         val next = catalog.withTranslation(key, value)
-        val label = UndoLabel("$Lang.edit", key)
+        val label = UndoLabel(Lang.Hollowengine.Gui.Ide.LanguageTable.EDIT, key)
         val mergeKey = "language-table:$key"
         if (language == primary) context.edit(next, label, mergeKey)
         else context.editSibling("$language.json", next, label, mergeKey)
@@ -89,11 +90,11 @@ private fun LanguageTablePreview(context: HollowIdePreviewContext) {
                 tags = listOf("language-preview-tools"),
                 modifier = Modifier.size(0.px, UiLength.Fit).grow(1f),
             ) {
-                LanguageSelector("$id-from-dropdown", "$Lang.from".lang, sourceLanguage, languages) {
+                LanguageSelector("$id-from-dropdown", Lang.Hollowengine.Gui.Ide.LanguageTable.FROM.lang, sourceLanguage, languages) {
                     selection = selection.selectSource(it)
                 }
                 LanguageSelector(
-                    "$id-to-dropdown", "$Lang.to".lang, targetLanguage, languages,
+                    "$id-to-dropdown", Lang.Hollowengine.Gui.Ide.LanguageTable.TO.lang, targetLanguage, languages,
                     disabledCode = sourceLanguage.takeIf { targetLanguage == null },
                 ) {
                     selection = selection.selectTarget(it)
@@ -107,7 +108,7 @@ private fun LanguageTablePreview(context: HollowIdePreviewContext) {
                         id = "$id-language-filter",
                         value = query,
                         onChange = { query = it },
-                        placeholder = "$Lang.search_placeholder".lang,
+                        placeholder = Lang.Hollowengine.Gui.Ide.LanguageTable.SEARCH_PLACEHOLDER.lang,
                         tags = listOf("language-preview-search-input"),
                         modifier = Modifier.size(0.px, 100.percent).grow(1f),
                     )
@@ -116,7 +117,7 @@ private fun LanguageTablePreview(context: HollowIdePreviewContext) {
 
             IconButton(
                 icon = SaveIcon,
-                tooltip = "$Lang.save".lang,
+                tooltip = Lang.Hollowengine.Gui.Ide.LanguageTable.SAVE.lang,
                 id = "$id-save-languages",
                 enabled = documents.any { it.hasUnsavedChanges },
                 tags = listOf("language-preview-save-btn"),
@@ -134,8 +135,8 @@ private fun LanguageTablePreview(context: HollowIdePreviewContext) {
             tags = listOf("language-preview-columns", "language-preview-header"),
             modifier = Modifier.size(100.percent, 24.px),
         ) {
-            listOf("key", "original", "translation").forEach { header ->
-                Text("$Lang.$header".lang, tags = listOf("language-preview-header-col"), modifier = tableColumn())
+            listOf(Lang.Hollowengine.Gui.Ide.LanguageTable.KEY, Lang.Hollowengine.Gui.Ide.LanguageTable.ORIGINAL, Lang.Hollowengine.Gui.Ide.LanguageTable.TRANSLATION).forEach { header ->
+                Text(header.lang, tags = listOf("language-preview-header-col"), modifier = tableColumn())
             }
         }
 
@@ -144,11 +145,11 @@ private fun LanguageTablePreview(context: HollowIdePreviewContext) {
                 tags = listOf("language-preview-status-bar"),
                 modifier = Modifier.size(100.percent, UiLength.Fit).alignItems(vertical = UiAlign.CENTER),
             ) {
-                Text("$Lang.empty".lang, tags = listOf("language-preview-status"))
+                Text(Lang.Hollowengine.Gui.Ide.LanguageTable.EMPTY.lang, tags = listOf("language-preview-status"))
                 val trimmedQuery = query.trim()
                 if (trimmedQuery.isNotEmpty() && canEditTarget) {
                     Button(
-                        "$Lang.add".lang(trimmedQuery),
+                        Lang.Hollowengine.Gui.Ide.LanguageTable.ADD.lang(trimmedQuery),
                         id = "$id-add-searched-key",
                     ) {
                         edit(trimmedQuery, "")
@@ -210,7 +211,7 @@ private fun LanguageTablePreview(context: HollowIdePreviewContext) {
                                 onChange = if (canEditTarget) ({ next -> edit(key, next) }) else null,
                                 readOnly = !canEditTarget,
                                 mode = UiTextFieldMode.MULTI_LINE,
-                                placeholder = if (canEditTarget && targetValue == null) "$Lang.missing".lang else "",
+                                placeholder = if (canEditTarget && targetValue == null) Lang.Hollowengine.Gui.Ide.LanguageTable.MISSING.lang else "",
                                 tags = listOfNotNull(
                                     "language-preview-translation-input",
                                     "missing".takeIf { targetValue == null },
@@ -223,7 +224,7 @@ private fun LanguageTablePreview(context: HollowIdePreviewContext) {
 
                         IconButton(
                             icon = SyncIcon,
-                            tooltip = "$Lang.copy_original".lang,
+                            tooltip = Lang.Hollowengine.Gui.Ide.LanguageTable.COPY_ORIGINAL.lang,
                             id = "$id-copy-$key",
                             enabled = canEditTarget && originalValue != null && originalValue != targetValue,
                             tags = listOf("language-preview-copy-btn"),
@@ -251,7 +252,7 @@ private fun LanguageSelector(
     select: (String) -> Unit,
 ) {
     var expanded by remember(id) { mutableStateOf(false) }
-    val displayName = language?.let { languages[it]?.toComponent()?.string ?: it } ?: "$Lang.choose_language".lang
+    val displayName = language?.let { languages[it]?.toComponent()?.string ?: it } ?: Lang.Hollowengine.Gui.Ide.LanguageTable.CHOOSE_LANGUAGE.lang
     Row(tags = listOf("language-preview-selector-group")) {
         Text(label, tags = listOf("language-preview-label"))
         UiDropdown(
@@ -267,7 +268,7 @@ private fun LanguageSelector(
                 ) { select(code) }
             },
             tags = listOf("language-preview-dropdown"),
-            search = "$Lang.search_languages".lang,
+            search = Lang.Hollowengine.Gui.Ide.LanguageTable.SEARCH_LANGUAGES.lang,
         )
     }
 }
@@ -300,22 +301,22 @@ private fun LanguageDocumentStatus(
             modifier = Modifier.size(100.percent, UiLength.Fit).alignItems(vertical = UiAlign.CENTER),
         ) {
             val status = when (loadState) {
-                SiblingLoad.LOADING -> "loading"
-                SiblingLoad.FAILED -> "unavailable"
-                SiblingLoad.IDLE -> "closed"
+                SiblingLoad.LOADING -> Lang.Hollowengine.Gui.Ide.LanguageTable.LOADING
+                SiblingLoad.FAILED -> Lang.Hollowengine.Gui.Ide.LanguageTable.UNAVAILABLE
+                SiblingLoad.IDLE -> Lang.Hollowengine.Gui.Ide.LanguageTable.CLOSED
             }
             Text(
-                "$Lang.$status".lang(filename),
+                status.lang(filename),
                 tags = listOf("language-preview-status"),
                 modifier = Modifier.size(0.px, UiLength.Fit).grow(1f).textWrap(),
             )
             if (loadState != SiblingLoad.LOADING) {
-                Button("$Lang.open".lang, id = "${context.file.id}-open-$language", onClick = ::open)
+                Button(Lang.Hollowengine.Gui.Ide.LanguageTable.OPEN.lang, id = "${context.file.id}-open-$language", onClick = ::open)
             }
         }
     } else if (document != null && catalog == null) {
         Text(
-            "$Lang.invalid".lang(filename),
+            Lang.Hollowengine.Gui.Ide.LanguageTable.INVALID.lang(filename),
             tags = listOf("language-preview-status", "language-preview-error"),
             modifier = Modifier.size(100.percent).textWrap(),
         )

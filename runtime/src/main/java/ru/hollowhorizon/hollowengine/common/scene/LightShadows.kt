@@ -4,28 +4,29 @@ import kotlinx.serialization.Serializable
 import ru.hollowhorizon.hollowengine.api.SchemaType
 import ru.hollowhorizon.hollowengine.common.attachments.editor.*
 import ru.hollowhorizon.hollowengine.common.utils.Color
+import ru.hollowhorizon.hollowengine.generated.Lang
 
-internal const val LIGHT_SHADOWS_LANG = "hollowengine.component.hollowengine.light.shadows"
+internal const val LIGHT_SHADOWS_LANG = Lang.Hollowengine.Component.Hollowengine.Light.SHADOWS
 
 /** Distances are in blocks. Null range follows the light, null update interval lets the renderer schedule updates. */
 @Serializable
 @SchemaType
 data class LightShadows(
-    @EditorName("$LIGHT_SHADOWS_LANG.enabled")
+    @EditorName(Lang.Hollowengine.Component.Hollowengine.Light.Shadows.ENABLED)
     val enabled: Boolean = false,
-    @EditorName("$LIGHT_SHADOWS_LANG.color")
-    @EditorDescription("$LIGHT_SHADOWS_LANG.color_hint")
+    @EditorName(Lang.Hollowengine.Component.Hollowengine.Light.Shadows.COLOR)
+    @EditorDescription(Lang.Hollowengine.Component.Hollowengine.Light.Shadows.COLOR_HINT)
     val color: Color = Color.BLACK,
-    @EditorName("$LIGHT_SHADOWS_LANG.range")
-    @EditorDescription("$LIGHT_SHADOWS_LANG.range_hint")
+    @EditorName(Lang.Hollowengine.Component.Hollowengine.Light.Shadows.RANGE)
+    @EditorDescription(Lang.Hollowengine.Component.Hollowengine.Light.Shadows.RANGE_HINT)
     @EditorRange(min = 0.0)
     val range: Float? = null,
-    @EditorName("$LIGHT_SHADOWS_LANG.radius")
-    @EditorDescription("$LIGHT_SHADOWS_LANG.radius_hint")
+    @EditorName(Lang.Hollowengine.Component.Hollowengine.Light.Shadows.RADIUS)
+    @EditorDescription(Lang.Hollowengine.Component.Hollowengine.Light.Shadows.RADIUS_HINT)
     @EditorRange(min = 0.0)
     val sourceRadius: Float = 0.05f,
-    @EditorName("$LIGHT_SHADOWS_LANG.interval")
-    @EditorDescription("$LIGHT_SHADOWS_LANG.interval_hint")
+    @EditorName(Lang.Hollowengine.Component.Hollowengine.Light.Shadows.INTERVAL)
+    @EditorDescription(Lang.Hollowengine.Component.Hollowengine.Light.Shadows.INTERVAL_HINT)
     @EditorRange(min = 1.0)
     @EditorNotAnimated
     val updateInterval: Int? = null,

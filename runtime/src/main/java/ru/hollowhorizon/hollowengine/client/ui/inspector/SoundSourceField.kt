@@ -11,6 +11,8 @@ import ru.hollowhorizon.hollowengine.common.sounds.MediaSource
 import ru.hollowhorizon.hollowengine.common.sounds.SoundMode
 import ru.hollowhorizon.hollowengine.common.sounds.SoundPlayback
 import ru.hollowhorizon.hollowengine.common.sounds.SoundSource
+import ru.hollowhorizon.hollowengine.generated.Assets
+import ru.hollowhorizon.hollowengine.generated.Lang
 
 /**
  * A sound typed by name, offered among the sound events and the sound files there are, checked against them, and
@@ -58,7 +60,7 @@ fun SoundAuditionButton(value: String, playback: SoundPlayback = SoundPlayback()
     val playing = audition.current == value
     InspectorIconButton(
         if (playing) STOP_ICON else PLAY_ICON,
-        if (playing) "hollowengine.gui.inspector.sound.stop".lang else "hollowengine.gui.inspector.sound.listen".lang,
+        if (playing) Lang.Hollowengine.Gui.Inspector.Sound.STOP.lang else Lang.Hollowengine.Gui.Inspector.Sound.LISTEN.lang,
         active = playing,
     ) { audition.toggle(value, playback) }
 }
@@ -120,5 +122,5 @@ internal fun soundExists(value: String): Boolean {
     }
 }
 
-internal const val PLAY_ICON = "hollowengine:textures/gui/icons/play.svg"
-internal const val STOP_ICON = "hollowengine:textures/gui/icons/stop.svg"
+internal const val PLAY_ICON = Assets.Hollowengine.Textures.Gui.Icons.PLAY_ID
+internal const val STOP_ICON = Assets.Hollowengine.Textures.Gui.Icons.STOP_SVG_ID

@@ -11,6 +11,7 @@ import ru.hollowhorizon.hollowengine.common.scripting.ide.CompletionItem
 import ru.hollowhorizon.hollowengine.common.scripting.ide.CompletionSink
 import ru.hollowhorizon.hollowengine.common.scripting.ide.DiagnosticFix
 import ru.hollowhorizon.hollowengine.common.scripting.ide.TextEdit
+import ru.hollowhorizon.hollowengine.generated.Lang
 
 /**
  * Actions at [offset] beyond the fixes of the diagnostics there, which the editor already holds:
@@ -22,7 +23,7 @@ internal fun ScriptingAnalyzerImpl.intentionActions(file: KtFile, offset: Int): 
     val unusedImports = unusedImportDiagnostics(file).flatMap { it.fixes.take(1) }.flatMap { it.edits }
     if (unusedImports.isNotEmpty()) {
         actions += DiagnosticFix(
-            "hollowengine.gui.ide.editor.fix.remove_unused_imports", unusedImports,
+            Lang.Hollowengine.Gui.Ide.Editor.Fix.REMOVE_UNUSED_IMPORTS, unusedImports,
             listOf(unusedImports.size.toString()),
         )
     }
@@ -37,7 +38,7 @@ internal fun ScriptingAnalyzerImpl.intentionActions(file: KtFile, offset: Int): 
         items.filterIsInstance<CompletionItem.Declaration>().filter { it.import && it.name == name }
             .mapNotNull { it.fqName }.distinct().forEach { fqName ->
                 actions += DiagnosticFix(
-                    "hollowengine.gui.ide.editor.fix.import_declaration",
+                    Lang.Hollowengine.Gui.Ide.Editor.Fix.IMPORT_DECLARATION,
                     listOf(file.importEdit(fqName)), listOf(fqName),
                 )
             }

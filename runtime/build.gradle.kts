@@ -162,6 +162,7 @@ sourceSets.named("main").configure {
         listOf(
             rootProject.file("runtime/src/main/java"),
             generatedAssetsDir,
+            layout.buildDirectory.dir("generated/sources/lang/kotlin"),
         )
     )
     resources.setSrcDirs(
@@ -196,11 +197,11 @@ tasks.named<ProcessResources>("processResources") {
 }
 
 tasks.named<KotlinCompile>("compileKotlin") {
-    dependsOn("generateAssets")
+    dependsOn("generateAssets", "generateLang")
 }
 
 tasks.named<JavaCompile>("compileJava") {
-    dependsOn("generateAssets")
+    dependsOn("generateAssets", "generateLang")
 }
 
 tasks.named<Jar>("jar") {

@@ -1,6 +1,7 @@
 package ru.hollowhorizon.hollowengine.addons.narrative.ide.graph
 
 import kotlin.math.ceil
+import ru.hollowhorizon.hollowengine.addons.narrative.generated.Lang
 import ru.hollowhorizon.hollowengine.addons.narrative.graph.*
 import ru.hollowhorizon.hollowengine.addons.narrative.graph.StoryGraphEdits.addInput
 import ru.hollowhorizon.hollowengine.addons.narrative.graph.StoryGraphEdits.removeInput
@@ -13,6 +14,7 @@ import ru.hollowhorizon.hollowengine.client.ui.graph.GraphNodeMetrics
 import ru.hollowhorizon.hollowengine.client.ui.widgets.ModelClipPreview
 import ru.hollowhorizon.hollowengine.client.ui.widgets.UiCompletionContributor
 import ru.hollowhorizon.hollowengine.client.ui.widgets.UiTextCompletion
+import ru.hollowhorizon.hollowengine.client.utils.lang
 import ru.hollowhorizon.hollowengine.common.utils.Color
 import ru.hollowhorizon.hollowengine.common.utils.Spelling
 
@@ -54,7 +56,7 @@ internal class StoryNodeLayout(
         )
         return StoryNodeBox(
             node,
-            storyLang("reroute"),
+            Lang.Hollowengine.Gui.Ide.Story.REROUTE.lang,
             null,
             "",
             null,
@@ -230,7 +232,7 @@ internal class StoryNodeLayout(
 
         fun build(node: StoryNode): Float = when (node) {
             is StoryNode.Start -> {
-                row(label = storyLang("start.hint"), output = FLOW_NEXT)
+                row(label = Lang.Hollowengine.Gui.Ide.Story.Start.HINT.lang, output = FLOW_NEXT)
                 GraphNodeMetrics.WIDTH
             }
 
@@ -262,23 +264,23 @@ internal class StoryNodeLayout(
             is StoryNode.Say -> {
                 flow()
                 value(
-                    node.id, StoryPins.SPEAKER, storyLang("phrase.speaker"), StoryPinType.TEXT,
-                    StoryRowField("speaker", node.speaker, storyLang("narrator")) { typed ->
+                    node.id, StoryPins.SPEAKER, Lang.Hollowengine.Gui.Ide.Story.Phrase.SPEAKER.lang, StoryPinType.TEXT,
+                    StoryRowField("speaker", node.speaker, Lang.Hollowengine.Gui.Ide.Story.NARRATOR.lang) { typed ->
                         edit(node.id, "speaker") { (it as StoryNode.Say).copy(speaker = typed) }
                     },
-                    storyLang("phrase.speaker.help"),
+                    Lang.Hollowengine.Gui.Ide.Story.Phrase.Speaker.HELP.lang,
                 )
                 value(
-                    node.id, StoryPins.TEXT, storyLang("phrase.text"), StoryPinType.TEXT,
+                    node.id, StoryPins.TEXT, Lang.Hollowengine.Gui.Ide.Story.Phrase.TEXT.lang, StoryPinType.TEXT,
                     StoryRowField(
                         "text",
                         node.text,
-                        storyLang("phrase.text"),
+                        Lang.Hollowengine.Gui.Ide.Story.Phrase.TEXT.lang,
                         linesOf(node.text, SAY_COLUMNS)
                     ) { typed ->
                         edit(node.id, "text") { (it as StoryNode.Say).copy(text = typed) }
                     },
-                    storyLang("phrase.text.help"),
+                    Lang.Hollowengine.Gui.Ide.Story.Phrase.Text.HELP.lang,
                 )
                 WIDE
             }
@@ -294,7 +296,7 @@ internal class StoryNodeLayout(
                 row(onAdd = {
                     state.editNode(node.id, "add-option") { each ->
                         each as StoryNode.Choose
-                        each.copy(options = each.options + StoryOption(storyLang("new.option")))
+                        each.copy(options = each.options + StoryOption(Lang.Hollowengine.Gui.Ide.Story.New.OPTION.lang))
                     }
                 })
                 WIDE
@@ -303,7 +305,7 @@ internal class StoryNodeLayout(
             is StoryNode.Branch -> {
                 flow(hasOutput = false)
                 value(
-                    node.id, StoryPins.CONDITION, storyLang("branch.placeholder"), StoryPinType.BOOL,
+                    node.id, StoryPins.CONDITION, Lang.Hollowengine.Gui.Ide.Story.Branch.PLACEHOLDER.lang, StoryPinType.BOOL,
                     StoryRowField(
                         "condition",
                         node.condition,
@@ -314,8 +316,8 @@ internal class StoryNodeLayout(
                         edit(node.id, "condition") { (it as StoryNode.Branch).copy(condition = typed) }
                     },
                 )
-                exit(StoryPins.THEN, storyLang("branch.then"))
-                exit(StoryPins.ELSE, storyLang("branch.else"))
+                exit(StoryPins.THEN, Lang.Hollowengine.Gui.Ide.Story.Branch.THEN.lang)
+                exit(StoryPins.ELSE, Lang.Hollowengine.Gui.Ide.Story.Branch.ELSE.lang)
                 GraphNodeMetrics.WIDTH
             }
 
@@ -325,7 +327,7 @@ internal class StoryNodeLayout(
                 val kotlin = written
                 flow()
                 row(
-                    label = storyLang("set.variable"),
+                    label = Lang.Hollowengine.Gui.Ide.Story.Set.VARIABLE.lang,
                     field = StoryRowField(
                         "variable",
                         node.variable,
@@ -336,7 +338,7 @@ internal class StoryNodeLayout(
                 val valueType = StoryFieldForm.typeNamed(analysis.info(written)?.classifier ?: written)
                 val form = analysis.fieldForm(written)
                 value(
-                    node.id, StoryPins.VALUE, storyLang("set.value"), type,
+                    node.id, StoryPins.VALUE, Lang.Hollowengine.Gui.Ide.Story.Set.VALUE.lang, type,
                     StoryRowField(
                         "value", form.shown(node.value, valueType), "0", code = form != StoryFieldForm.Literal,
                         form = form,
@@ -348,9 +350,9 @@ internal class StoryNodeLayout(
                     kotlin = kotlin,
                 )
                 row(
-                    storyLang("set.result"),
+                    Lang.Hollowengine.Gui.Ide.Story.Set.RESULT.lang,
                     output = StoryPinSpec(StoryPins.VALUE, type, kotlin),
-                    hint = storyLang("set.result.help")
+                    hint = Lang.Hollowengine.Gui.Ide.Story.Set.Result.HELP.lang
                 )
                 fitted()
             }
@@ -358,14 +360,14 @@ internal class StoryNodeLayout(
             is StoryNode.Loop -> {
                 flow()
                 value(
-                    node.id, StoryPins.ITEMS, storyLang("loop.items"), StoryPinType.LIST,
+                    node.id, StoryPins.ITEMS, Lang.Hollowengine.Gui.Ide.Story.Loop.ITEMS.lang, StoryPinType.LIST,
                     StoryRowField("items", node.items, "listOf(1, 2)", code = true) { typed ->
                         edit(node.id, "items") { (it as StoryNode.Loop).copy(items = typed) }
                     },
                 )
-                exit(StoryPins.BODY, storyLang("loop.body"))
+                exit(StoryPins.BODY, Lang.Hollowengine.Gui.Ide.Story.Loop.BODY.lang)
                 val item = types[node.id to StoryPins.ITEM]
-                row(storyLang("loop.item"), output = StoryPinSpec(StoryPins.ITEM, analysis.pinType(item), item))
+                row(Lang.Hollowengine.Gui.Ide.Story.Loop.ITEM.lang, output = StoryPinSpec(StoryPins.ITEM, analysis.pinType(item), item))
                 GraphNodeMetrics.WIDTH
             }
 
@@ -388,19 +390,19 @@ internal class StoryNodeLayout(
                     field = StoryRowField(
                         "code",
                         node.code,
-                        storyLang("code.text"),
+                        Lang.Hollowengine.Gui.Ide.Story.Code.TEXT.lang,
                         linesOf(node.code, CODE_COLUMNS),
                         code = true
                     ) { typed ->
                         edit(node.id, "code") { (it as StoryNode.Code).copy(code = typed) }
                     },
-                    hint = storyLang("code.help"),
+                    hint = Lang.Hollowengine.Gui.Ide.Story.Code.HELP.lang,
                 )
                 val read = graph.links.any { it.from == node.id && it.fromPin == StoryPins.VALUE }
                 if (read || !graph.index.isInFlow(node.id)) {
                     val type = types[node.id to StoryPins.VALUE]
                     row(
-                        storyLang("call.result"),
+                        Lang.Hollowengine.Gui.Ide.Story.Call.RESULT.lang,
                         output = StoryPinSpec(StoryPins.VALUE, analysis.pinType(type), type)
                     )
                 }
@@ -417,7 +419,7 @@ internal class StoryNodeLayout(
                 val type = types[node.id to StoryPins.VALUE]
                 row(
                     output = StoryPinSpec(StoryPins.VALUE, analysis.pinType(type), type),
-                    field = StoryRowField("code", node.code, storyLang("code.text"), code = true) { typed ->
+                    field = StoryRowField("code", node.code, Lang.Hollowengine.Gui.Ide.Story.Code.TEXT.lang, code = true) { typed ->
                         edit(node.id, "code") { (it as StoryNode.Expression).copy(code = typed) }
                     },
                 )
@@ -439,17 +441,17 @@ internal class StoryNodeLayout(
             }
             row(
                 output = StoryPinSpec(StoryPins.option(index), StoryPinType.FLOW),
-                field = StoryRowField("option-$index", option.text, storyLang("new.option")) { typed ->
+                field = StoryRowField("option-$index", option.text, Lang.Hollowengine.Gui.Ide.Story.New.OPTION.lang) { typed ->
                     change("option-$index") { copy(text = typed) }
                 },
                 onRemove = { state.change { removeOption(node.id, index) } }.takeIf { node.options.size > 1 },
             )
             if (detailed) row(
-                storyLang("option.condition"),
+                Lang.Hollowengine.Gui.Ide.Story.Option.CONDITION.lang,
                 field = StoryRowField("condition-$index", option.condition.orEmpty(), code = true) { typed ->
                     change("condition-$index") { copy(condition = typed.ifBlank { null }) }
                 },
-                hint = storyLang("option.condition.help"),
+                hint = Lang.Hollowengine.Gui.Ide.Story.Option.Condition.HELP.lang,
             )
         }
 
@@ -457,7 +459,7 @@ internal class StoryNodeLayout(
             val node = StoryActionFunctions.resolved(written)
             val signature = StoryCatalog.signatureOf(node)
             flow()
-            if (node.block) exit(StoryPins.BODY, storyLang("loop.body"))
+            if (node.block) exit(StoryPins.BODY, Lang.Hollowengine.Gui.Ide.Story.Loop.BODY.lang)
             val params = signature?.params.orEmpty().filter { detailed || it.group == null || it.group.keyed }
             fun pin(param: StoryParam) = StoryPinSpec(
                 param.name,
@@ -499,7 +501,7 @@ internal class StoryNodeLayout(
                     })
             }
             if (node.returns != null) row(
-                storyLang("call.result"),
+                Lang.Hollowengine.Gui.Ide.Story.Call.RESULT.lang,
                 output = StoryPinSpec(
                     StoryPins.VALUE,
                     analysis.pinType(node.returns),
@@ -547,12 +549,12 @@ internal class StoryNodeLayout(
             val clips = state.clips.of(node.id) ?: return null
             val names = clips.names ?: return null
             if (clip in names) return null
-            if (names.isEmpty()) return storyLang("problem.animation_none")
+            if (names.isEmpty()) return Lang.Hollowengine.Gui.Ide.Story.Problem.ANIMATION_NONE.lang
             val similar = Spelling.similar(clip, names)
             return if (similar.isEmpty()) {
-                storyLang("problem.animation_unknown", clip)
+                Lang.Hollowengine.Gui.Ide.Story.Problem.ANIMATION_UNKNOWN.lang( clip)
             } else {
-                storyLang("problem.animation_similar", clip, similar.joinToString())
+                Lang.Hollowengine.Gui.Ide.Story.Problem.ANIMATION_SIMILAR.lang( clip, similar.joinToString())
             }
         }
 

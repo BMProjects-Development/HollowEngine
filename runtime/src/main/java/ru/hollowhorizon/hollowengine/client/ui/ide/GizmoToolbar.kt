@@ -12,6 +12,8 @@ import ru.hollowhorizon.hollowengine.client.ui.Text
 import ru.hollowhorizon.hollowengine.client.ui.inputTransparent
 import ru.hollowhorizon.hollowengine.client.ui.widgets.IconButton
 import ru.hollowhorizon.hollowengine.client.utils.lang
+import ru.hollowhorizon.hollowengine.generated.Assets
+import ru.hollowhorizon.hollowengine.generated.Lang
 
 /** A manipulator of the gizmo as a toolbar shows it: its icon, its name and the key that starts it. */
 internal class GizmoModeButton(val mode: GizmoEditMode, val icon: String, val key: HollowKeyAction) {
@@ -19,23 +21,23 @@ internal class GizmoModeButton(val mode: GizmoEditMode, val icon: String, val ke
 }
 
 internal val GizmoModeButtons = listOf(
-    GizmoModeButton(GizmoEditMode.TRANSLATE, "hollowengine:textures/gui/icons/gizmo_translate.svg", HollowKeys.GRAB),
-    GizmoModeButton(GizmoEditMode.ROTATE, "hollowengine:textures/gui/icons/gizmo_rotate.svg", HollowKeys.ROTATE),
-    GizmoModeButton(GizmoEditMode.SCALE, "hollowengine:textures/gui/icons/gizmo_scale.svg", HollowKeys.SCALE),
+    GizmoModeButton(GizmoEditMode.TRANSLATE, Assets.Hollowengine.Textures.Gui.Icons.GIZMO_TRANSLATE_ID, HollowKeys.GRAB),
+    GizmoModeButton(GizmoEditMode.ROTATE, Assets.Hollowengine.Textures.Gui.Icons.GIZMO_ROTATE_ID, HollowKeys.ROTATE),
+    GizmoModeButton(GizmoEditMode.SCALE, Assets.Hollowengine.Textures.Gui.Icons.GIZMO_SCALE_ID, HollowKeys.SCALE),
 )
 
 private val GizmoOrientation.icon: String
     get() = when (this) {
-        GizmoOrientation.GLOBAL -> "hollowengine:textures/gui/icons/global.svg"
-        GizmoOrientation.LOCAL -> "hollowengine:textures/gui/icons/box.svg"
-        GizmoOrientation.VIEW -> "hollowengine:textures/gui/icons/eye.svg"
+        GizmoOrientation.GLOBAL -> Assets.Hollowengine.Textures.Gui.Icons.GLOBAL_ID
+        GizmoOrientation.LOCAL -> Assets.Hollowengine.Textures.Gui.Icons.BOX_ID
+        GizmoOrientation.VIEW -> Assets.Hollowengine.Textures.Gui.Icons.EYE_ID
     }
 
 /** What the orientation button says: which axes the handles follow, and that a click moves on. */
 internal val gizmoOrientationTooltip: String
     get() {
         val name = "hollowengine.gui.ide.gizmo.orientation.${GizmoSettings.orientation.name.lowercase()}".lang
-        return HollowKeys.ORIENTATION.hint("hollowengine.gui.ide.gizmo.orientation".lang(name))
+        return HollowKeys.ORIENTATION.hint(Lang.Hollowengine.Gui.Ide.Gizmo.ORIENTATION.lang(name))
     }
 
 /**

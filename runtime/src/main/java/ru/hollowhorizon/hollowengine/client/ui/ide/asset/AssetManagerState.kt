@@ -2,6 +2,7 @@ package ru.hollowhorizon.hollowengine.client.ui.ide.asset
 
 import androidx.compose.runtime.*
 import net.minecraft.server.packs.resources.ResourceManager
+import ru.hollowhorizon.hollowengine.generated.Lang
 
 @Stable
 internal class AssetManagerState {
@@ -30,7 +31,7 @@ internal data class AssetLoadKey(
 
 internal enum class AssetResourceFilter(val labelKey: String) {
     ALL(AssetManagerLang.FILTER_ALL),
-    PROJECT("hollowengine.gui.ide.explorer.project_only"),
+    PROJECT(Lang.Hollowengine.Gui.Ide.Explorer.PROJECT_ONLY),
     OVERRIDDEN(AssetManagerLang.FILTER_OVERRIDDEN),
     UNTOUCHED(AssetManagerLang.FILTER_UNTOUCHED),
     HIDDEN(AssetManagerLang.FILTER_HIDDEN),

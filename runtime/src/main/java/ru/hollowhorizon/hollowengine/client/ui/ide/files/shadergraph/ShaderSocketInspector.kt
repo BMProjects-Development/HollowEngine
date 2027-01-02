@@ -8,11 +8,14 @@ import ru.hollowhorizon.hollowengine.client.ui.inspector.*
 import ru.hollowhorizon.hollowengine.client.ui.widgets.NumberField
 import ru.hollowhorizon.hollowengine.client.ui.widgets.UiDropdown
 import ru.hollowhorizon.hollowengine.client.ui.widgets.UiDropdownItem
+import ru.hollowhorizon.hollowengine.client.utils.lang
+import ru.hollowhorizon.hollowengine.generated.Assets
+import ru.hollowhorizon.hollowengine.generated.Lang
 
-private const val UpIcon = "hollowengine:textures/gui/icons/up.svg"
-private const val DownIcon = "hollowengine:textures/gui/icons/down.svg"
-private const val MoreIcon = "hollowengine:textures/gui/icons/timeline/more.svg"
-private const val SyncIcon = "hollowengine:textures/gui/icons/reload.svg"
+private const val UpIcon = Assets.Hollowengine.Textures.Gui.Icons.UP_ID
+private const val DownIcon = Assets.Hollowengine.Textures.Gui.Icons.DOWN_ID
+private const val MoreIcon = Assets.Hollowengine.Textures.Gui.Icons.Timeline.MORE_ID
+private const val SyncIcon = Assets.Hollowengine.Textures.Gui.Icons.RELOAD_ID
 
 @Composable
 internal fun SocketInspector(document: HollowIdeShaderGraphDocument, node: ShaderGraphNode, types: ShaderGraphTypes?) {
@@ -30,7 +33,7 @@ internal fun SocketInspector(document: HollowIdeShaderGraphDocument, node: Shade
 
     Section(graphText(if (node.type == ShaderNodeLibrary.MATERIAL_OUTPUT) "socket.exports" else "socket.fields")) {
         if (join) {
-            Hint(graphText("socket.priority"))
+            Hint(Lang.Hollowengine.Gui.Shadergraph.Socket.PRIORITY.lang)
             if (types != null) {
                 val owners = linkedMapOf<String, String>()
                 val overrides = linkedMapOf<String, String>()
@@ -61,31 +64,31 @@ internal fun SocketInspector(document: HollowIdeShaderGraphDocument, node: Shade
                         }
                     }
                 }
-                InspectorIconButton(MoreIcon, graphText("socket.edit"), "$id-edit", active = expanded) { expanded = !expanded }
+                InspectorIconButton(MoreIcon, Lang.Hollowengine.Gui.Shadergraph.Socket.EDIT.lang, "$id-edit", active = expanded) { expanded = !expanded }
                 if (pins.size > 1 || !join) {
-                    InspectorIconButton(InspectorIcons.REMOVE, graphText("socket.remove"), "$id-remove",
+                    InspectorIconButton(InspectorIcons.REMOVE, Lang.Hollowengine.Gui.Shadergraph.Socket.REMOVE.lang, "$id-remove",
                         tags = listOf("insp-inline-icon", "danger")) { update(pins.filterIndexed { i, _ -> i != index }) }
                 }
             }
 
             if (expanded || join) {
                 Row(tags = listOf("insp-input-row")) {
-                    if (index > 0) InspectorIconButton(UpIcon, graphText("socket.up"), "$id-up") { move(-1) }
-                    if (index < pins.lastIndex) InspectorIconButton(DownIcon, graphText("socket.down"), "$id-down") { move(1) }
+                    if (index > 0) InspectorIconButton(UpIcon, Lang.Hollowengine.Gui.Shadergraph.Socket.UP.lang, "$id-up") { move(-1) }
+                    if (index < pins.lastIndex) InspectorIconButton(DownIcon, Lang.Hollowengine.Gui.Shadergraph.Socket.DOWN.lang, "$id-down") { move(1) }
                     if (expanded) Row(modifier = Modifier.size(0.px).grow(1f)) {
                         TextRow("", socket.label, "$id-label") { replace(socket.copy(label = it)) }
-                    } else Readonly(graphText("socket.order"), (index + 1).toString())
+                    } else Readonly(Lang.Hollowengine.Gui.Shadergraph.Socket.ORDER.lang, (index + 1).toString())
                 }
                 if (expanded) {
-                    Hint(graphText("socket.label_hint"))
+                    Hint(Lang.Hollowengine.Gui.Shadergraph.Socket.LABEL_HINT.lang)
                     if (separate || node.type == ShaderNodeLibrary.FUNCTION_INPUT && socket.type == ShaderType.BUNDLE) {
-                        ToggleRow(graphText("socket.optional"), socket.optional) { replace(socket.copy(optional = it)) }
+                        ToggleRow(Lang.Hollowengine.Gui.Shadergraph.Socket.OPTIONAL.lang, socket.optional) { replace(socket.copy(optional = it)) }
                     }
                     if ((separate && socket.optional || node.type == ShaderNodeLibrary.FUNCTION_INPUT) && socket.type.isVector) {
                         if (socket.type == ShaderType.COLOR) {
-                            GraphColorField("$id-color", graphText("socket.default"), socket.default, 4) { replace(socket.copy(default = it)) }
+                            GraphColorField("$id-color", Lang.Hollowengine.Gui.Shadergraph.Socket.DEFAULT.lang, socket.default, 4) { replace(socket.copy(default = it)) }
                         } else Row(tags = listOf("insp-input-row")) {
-                            Label(graphText("socket.default"))
+                            Label(Lang.Hollowengine.Gui.Shadergraph.Socket.DEFAULT.lang)
                             val values = List(socket.type.width) { i -> socket.default.getOrElse(i) { socket.default.lastOrNull() ?: 0f } }
                             values.forEachIndexed { i, current ->
                                 NumberField(current.toDouble(), id = "$id-default-$i", modifier = Modifier.size(0.px).grow(1f)) {
@@ -97,7 +100,7 @@ internal fun SocketInspector(document: HollowIdeShaderGraphDocument, node: Shade
                 }
             }
         }
-        SocketPicker("gn-add-${node.id}", graphText("socket.add"), "socket-add") {
+        SocketPicker("gn-add-${node.id}", Lang.Hollowengine.Gui.Shadergraph.Socket.ADD.lang, "socket-add") {
             val fields = offered.map { field ->
                 UiDropdownItem(field.label.ifBlank { field.name }) { update(pins + field) }
             }
@@ -109,8 +112,8 @@ internal fun SocketInspector(document: HollowIdeShaderGraphDocument, node: Shade
         }
         if (available.isNotEmpty() && available.map { it.name to it.type } != pins.map { it.name to it.type }) {
             val lost = pins.filter { pin -> available.none { it.name == pin.name } }
-            if (lost.isNotEmpty()) Hint(graphText("socket.sync_remove").format(lost.joinToString { it.name }))
-            InspectorButton(graphText("socket.sync"), SyncIcon, "gn-sync-${node.id}") {
+            if (lost.isNotEmpty()) Hint(Lang.Hollowengine.Gui.Shadergraph.Socket.SYNC_REMOVE.lang.format(lost.joinToString { it.name }))
+            InspectorButton(Lang.Hollowengine.Gui.Shadergraph.Socket.SYNC.lang, SyncIcon, "gn-sync-${node.id}") {
                 update(available.map { field -> pins.find { it.name == field.name && it.type == field.type } ?: field })
             }
         }
@@ -134,13 +137,13 @@ private fun FunctionPicker(document: HollowIdeShaderGraphDocument, node: ShaderG
     }
     val called = path.takeIf(::accepts)?.let(ShaderMaterials::read)
     val updated = called?.let { node.withCallee(path, it) }
-    Section(graphText("call.select")) {
+    Section(Lang.Hollowengine.Gui.Shadergraph.Call.SELECT.lang) {
         key(ShaderMaterials.version) {
             AssetPathField(
-                path, graphText("call.select"), "gn-function-${node.id}",
+                path, Lang.Hollowengine.Gui.Shadergraph.Call.SELECT.lang, "gn-function-${node.id}",
                 candidates = { ShaderMaterials.graphs.keys.filter(::accepts).sorted() },
                 exists = { accepts(it) && ShaderMaterials.read(it) != null },
-                placeholder = graphText("call.select"),
+                placeholder = Lang.Hollowengine.Gui.Shadergraph.Call.SELECT.lang,
             ) { selected ->
                 document.edit { graph ->
                     val asset = selected.takeIf(::accepts)?.let(ShaderMaterials::read)
@@ -151,17 +154,17 @@ private fun FunctionPicker(document: HollowIdeShaderGraphDocument, node: ShaderG
             }
         }
         if (updated != null) {
-            if (types != null) InspectorButton(graphText("call.open"), InspectorIcons.OPEN, "gn-open-call-${node.id}") {
+            if (types != null) InspectorButton(Lang.Hollowengine.Gui.Shadergraph.Call.OPEN.lang, InspectorIcons.OPEN, "gn-open-call-${node.id}") {
                 openShaderCall(document, node, types)
             }
             if (updated != node) {
                 val removed = (node.fields.map { it.name } - updated.fields.map { it.name }.toSet()) +
                     (node.results.map { it.name } - updated.results.map { it.name }.toSet())
-                if (removed.isNotEmpty()) Hint(graphText("socket.sync_remove").format(removed.joinToString()))
-                InspectorButton(graphText("socket.sync"), SyncIcon, "gn-update-call-${node.id}") {
+                if (removed.isNotEmpty()) Hint(Lang.Hollowengine.Gui.Shadergraph.Socket.SYNC_REMOVE.lang.format(removed.joinToString()))
+                InspectorButton(Lang.Hollowengine.Gui.Shadergraph.Socket.SYNC.lang, SyncIcon, "gn-update-call-${node.id}") {
                     document.edit { it.replaceSockets(updated) }
                 }
             }
-        } else if (path.isNotBlank()) Hint(graphText("call.missing"))
+        } else if (path.isNotBlank()) Hint(Lang.Hollowengine.Gui.Shadergraph.Call.MISSING.lang)
     }
 }

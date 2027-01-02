@@ -21,6 +21,7 @@ import ru.hollowhorizon.hollowengine.common.decals.Decal
 import ru.hollowhorizon.hollowengine.common.models.Mesh
 import ru.hollowhorizon.hollowengine.common.scene.*
 import ru.hollowhorizon.hollowengine.common.vfx.*
+import ru.hollowhorizon.hollowengine.generated.Lang
 
 internal fun driverText(key: String) = "hollowengine.gui.drivers.$key".lang
 
@@ -57,15 +58,15 @@ internal object DriverField : InspectorComponentWidget {
         val names = inputs.map { it.name }.filter(inputs::validInputName).toSet()
         val editing = remember(names) { ExpressionEditing(driverLanguage(names)) }
         Column(tags = listOf("driver-output")) {
-            Label(driverText("output"))
+            Label(Lang.Hollowengine.Gui.Drivers.OUTPUT.lang)
             PropertyChoice("$id-output", output) { field.onChange(config.with(Driver::output, it)) }
         }
         if (output.property.isNotBlank() && (inputs.any { it.source == output } ||
             owner?.components?.any { (key, value) -> key != field.componentId && value.driverOutput() == output &&
                     owner.componentEnabled(key) } == true)) {
-            Hint(driverText("cycle"))
+            Hint(Lang.Hollowengine.Gui.Drivers.CYCLE.lang)
         }
-        ExpressionField(driverText("expression"), expression, "$id-expression", help = driverText("hint"), editing = editing) {
+        ExpressionField(Lang.Hollowengine.Gui.Drivers.EXPRESSION.lang, expression, "$id-expression", help = Lang.Hollowengine.Gui.Drivers.HINT.lang, editing = editing) {
             field.onChange(config.with(Driver::expression, it))
         }
         var expanded by remember(id) { mutableStateOf(inputs.isNotEmpty()) }
@@ -74,26 +75,26 @@ internal object DriverField : InspectorComponentWidget {
             expanded = true
             setInputs(inputs + DriverInput(name, emptyProperty(output.target.node)))
         }
-        CollapsibleSection(driverText("inputs"), expanded, "$id-inputs", icon = InspectorIcons.DRIVER, trailing = {
+        CollapsibleSection(Lang.Hollowengine.Gui.Drivers.INPUTS.lang, expanded, "$id-inputs", icon = InspectorIcons.DRIVER, trailing = {
             Text(inputs.size.toString(), tags = listOf("driver-count"))
-            InspectorIconButton(InspectorIcons.ADD, driverText("add_input"), id = "$id-add-input", onClick = ::add)
+            InspectorIconButton(InspectorIcons.ADD, Lang.Hollowengine.Gui.Drivers.ADD_INPUT.lang, id = "$id-add-input", onClick = ::add)
         }, onToggle = { expanded = !expanded }) {
             if (inputs.isEmpty()) {
-                InspectorButton(driverText("add_input"), InspectorIcons.ADD, id = "$id-first-input", onClick = ::add)
+                InspectorButton(Lang.Hollowengine.Gui.Drivers.ADD_INPUT.lang, InspectorIcons.ADD, id = "$id-first-input", onClick = ::add)
             }
             inputs.forEachIndexed { index, input ->
                 val key = "$id-input-$index"
                 fun edit(next: DriverInput) = setInputs(inputs.toMutableList().apply { set(index, next) })
                 Column(id = key, tags = listOf("driver-input")) {
-                    TextRow(driverText("name"), input.name, id = "$key-name", trailing = {
-                        InspectorIconButton(InspectorIcons.REMOVE, driverText("remove_input"), id = "$key-remove") {
+                    TextRow(Lang.Hollowengine.Gui.Drivers.NAME.lang, input.name, id = "$key-name", trailing = {
+                        InspectorIconButton(InspectorIcons.REMOVE, Lang.Hollowengine.Gui.Drivers.REMOVE_INPUT.lang, id = "$key-remove") {
                             setInputs(inputs.toMutableList().apply { removeAt(index) })
                         }
                     }) { edit(input.copy(name = it)) }
-                    if (input.name !in names) Hint(driverText("invalid"))
+                    if (input.name !in names) Hint(Lang.Hollowengine.Gui.Drivers.INVALID.lang)
                     else if (input.name == "input" || AnimationDeclarations.root(input.name) != null ||
                         AnimationDeclarations.fieldOnReceivers(input.name) != null) {
-                        Hint(driverText("qualified").format(input.name))
+                        Hint(Lang.Hollowengine.Gui.Drivers.QUALIFIED.lang.format(input.name))
                     }
                     PropertyChoice(key, input.source) { edit(input.copy(source = it)) }
                 }
@@ -109,7 +110,7 @@ private data class Choice(val property: DriverProperty, val label: String, val a
 private fun DriverTransform.title() = "hollowengine.gui.vfx.${name.lowercase()}".lang
 
 internal fun DriverProperty.label(owner: ComponentOwner?): String {
-    if (property.isBlank()) return driverText("output")
+    if (property.isBlank()) return Lang.Hollowengine.Gui.Drivers.OUTPUT.lang
     val node = owner?.resolveOwner(target.node)
     val part = if (target.id == null) DriverTransform.entries.find { it.name == property } else null
     val component = target.id?.let { node?.component(it) }
@@ -153,15 +154,15 @@ private fun Any.driverLabels(): Map<String, String> {
         if (material != null) include(material, prefix)
         for ((index, layer) in layers.withIndex()) {
             if (layer !is MaterialRef.Inline) continue
-            include(layer.material, "layers.$index.material", "hollowengine.gui.scene_mesh.layer".lang(index + 1) + " / ")
+            include(layer.material, "layers.$index.material", Lang.Hollowengine.Gui.SceneMesh.LAYER.lang(index + 1) + " / ")
         }
     }
 }
 
 private fun ComponentFields.Field.displayName(labels: Map<String, String>) =
     labels[name] ?: when (name) {
-        "particle.rotation" -> "hollowengine.gui.vfx.spin".lang
-        VfxRibbonSpec::lengthColor.name -> "hollowengine.gui.vfx.length_color".lang
+        "particle.rotation" -> Lang.Hollowengine.Gui.Vfx.SPIN.lang
+        VfxRibbonSpec::lengthColor.name -> Lang.Hollowengine.Gui.Vfx.LENGTH_COLOR.lang
         else -> name.substringAfterLast('.')
     }
 
@@ -213,8 +214,8 @@ private fun PropertyChoice(id: String, value: DriverProperty, change: (DriverPro
     group?.let { Text(it.key, tags = listOf("driver-source")) }
     val label = when {
         choice != null -> choice.label
-        value.property.isEmpty() -> driverText("pick")
-        else -> driverText("missing") + " (" + value.property + ")"
+        value.property.isEmpty() -> Lang.Hollowengine.Gui.Drivers.PICK.lang
+        else -> Lang.Hollowengine.Gui.Drivers.MISSING.lang + " (" + value.property + ")"
     }
     var open by remember(id) { mutableStateOf(false) }
     fun item(option: Choice) = UiDropdownItem(option.label, mark = UiMenuParts.radio(option == choice)) {
@@ -224,10 +225,10 @@ private fun PropertyChoice(id: String, value: DriverProperty, change: (DriverPro
         transforms.mapTo(this, ::item)
         groups.entries.forEachIndexed { index, (name, choices) ->
             add(UiDropdownItem(name, separatorBefore = index == 0 && transforms.isNotEmpty(),
-                children = choices.map(::item), childSearch = driverText("search").takeIf { choices.size > 8 }))
+                children = choices.map(::item), childSearch = Lang.Hollowengine.Gui.Drivers.SEARCH.lang.takeIf { choices.size > 8 }))
         }
     }
-    UiDropdown("$id-target", label, open, { open = it }, items, search = driverText("search"))
+    UiDropdown("$id-target", label, open, { open = it }, items, search = Lang.Hollowengine.Gui.Drivers.SEARCH.lang)
     if (choice != null && choice.axes.isNotEmpty()) {
         PillFlow("$id-axes") {
             choice.axes.forEachIndexed { index, axis ->

@@ -7,8 +7,9 @@ import ru.hollowhorizon.hollowengine.api.Syncable
 import ru.hollowhorizon.hollowengine.common.attachments.editor.*
 import ru.hollowhorizon.hollowengine.common.scene.*
 import ru.hollowhorizon.hollowengine.common.utils.math.Vec3d
+import ru.hollowhorizon.hollowengine.generated.Assets
+import ru.hollowhorizon.hollowengine.generated.Lang
 
-private const val LANG = "hollowengine.gui.rig_editor.ik"
 
 @Serializable
 enum class IkPointSpace { WORLD, SCENE }
@@ -17,39 +18,39 @@ enum class IkPointSpace { WORLD, SCENE }
 @AllowMultiple
 @Syncable
 @SerialName(IkChain.TYPE_ID)
-@EditorCategory("hollowengine.gui.component_categories.animation")
-@EditorIcon("hollowengine:textures/gui/icons/rig/skeleton.svg")
+@EditorCategory(Lang.Hollowengine.Gui.ComponentCategories.ANIMATION)
+@EditorIcon(Assets.Hollowengine.Textures.Gui.Icons.Rig.SKELETON_ID)
 class IkChain(
-    @EditorName("$LANG.bones")
-    @EditorDescription("$LANG.bones.hint")
+    @EditorName(Lang.Hollowengine.Gui.RigEditor.Ik.BONES)
+    @EditorDescription(Lang.Hollowengine.Gui.RigEditor.Ik.Bones.HINT)
     @EditorRange(min = 1.0, max = MAX_BONES.toDouble())
     @EditorNotAnimated
     var bones: Int = 2,
     target: SceneAddress? = null,
     pole: SceneAddress? = null,
-    @EditorName("$LANG.ground")
-    @EditorDescription("$LANG.ground.hint")
+    @EditorName(Lang.Hollowengine.Gui.RigEditor.Ik.GROUND)
+    @EditorDescription(Lang.Hollowengine.Gui.RigEditor.Ik.Ground.HINT)
     @EditorNotAnimated
     var ground: Boolean = false,
-    @EditorName("$LANG.pelvis")
-    @EditorDescription("$LANG.pelvis.hint")
+    @EditorName(Lang.Hollowengine.Gui.RigEditor.Ik.PELVIS)
+    @EditorDescription(Lang.Hollowengine.Gui.RigEditor.Ik.Pelvis.HINT)
     @EditorBone
     var pelvis: String = "",
-    @EditorName("$LANG.blend")
-    @EditorDescription("$LANG.blend.hint")
+    @EditorName(Lang.Hollowengine.Gui.RigEditor.Ik.BLEND)
+    @EditorDescription(Lang.Hollowengine.Gui.RigEditor.Ik.Blend.HINT)
     @EditorRange(min = 0.0, max = 2.0)
     @EditorNotAnimated
     var blend: Float = 0.3f,
-    @EditorName("$LANG.weight")
-    @EditorDescription("$LANG.weight.hint")
+    @EditorName(Lang.Hollowengine.Gui.RigEditor.Ik.WEIGHT)
+    @EditorDescription(Lang.Hollowengine.Gui.RigEditor.Ik.Weight.HINT)
     @EditorWidget(EditorWidgets.ANIMATION_EXPRESSION)
     var weight: AnimationExpression = AnimationExpression.ONE,
-    @EditorName("$LANG.stretch")
-    @EditorDescription("$LANG.stretch.hint")
+    @EditorName(Lang.Hollowengine.Gui.RigEditor.Ik.STRETCH)
+    @EditorDescription(Lang.Hollowengine.Gui.RigEditor.Ik.Stretch.HINT)
     @EditorRange(min = 1.0, max = 4.0)
     var stretch: Float = 1f,
-    @EditorName("$LANG.end")
-    @EditorDescription("$LANG.end.hint")
+    @EditorName(Lang.Hollowengine.Gui.RigEditor.Ik.END)
+    @EditorDescription(Lang.Hollowengine.Gui.RigEditor.Ik.End.HINT)
     var end: IkEndRotation = IkEndRotation.KEEP,
     /** A bound node takes precedence over a point, even while unloaded. */
     @EditorHidden
@@ -59,14 +60,14 @@ class IkChain(
     @EditorNotAnimated
     var pointSpace: IkPointSpace = IkPointSpace.WORLD,
 ) : Component() {
-    @EditorName("$LANG.target")
-    @EditorDescription("$LANG.target.hint")
+    @EditorName(Lang.Hollowengine.Gui.RigEditor.Ik.TARGET)
+    @EditorDescription(Lang.Hollowengine.Gui.RigEditor.Ik.Target.HINT)
     var target: SceneObject? by nodeRef(target)
 
     val targetAddress: SceneAddress? get() = refAddress("target")
 
-    @EditorName("$LANG.pole")
-    @EditorDescription("$LANG.pole.hint")
+    @EditorName(Lang.Hollowengine.Gui.RigEditor.Ik.POLE)
+    @EditorDescription(Lang.Hollowengine.Gui.RigEditor.Ik.Pole.HINT)
     var pole: SceneObject? by nodeRef(pole)
 
     val poleAddress: SceneAddress? get() = refAddress("pole")
@@ -82,14 +83,14 @@ class IkChain(
 @Serializable
 enum class IkEndRotation {
     /** As the animation turned it in the model, so a planted foot keeps its angle however the leg bends. */
-    @EditorName("$LANG.end.keep")
+    @EditorName(Lang.Hollowengine.Gui.RigEditor.Ik.End.KEEP)
     KEEP,
 
     /** As the target is turned, so a hand takes the grip the target describes. */
-    @EditorName("$LANG.end.target")
+    @EditorName(Lang.Hollowengine.Gui.RigEditor.Ik.End.TARGET)
     TARGET,
 
     /** Along with the bone above it, as if the chain had been bent by hand. */
-    @EditorName("$LANG.end.follow")
+    @EditorName(Lang.Hollowengine.Gui.RigEditor.Ik.End.FOLLOW)
     FOLLOW,
 }

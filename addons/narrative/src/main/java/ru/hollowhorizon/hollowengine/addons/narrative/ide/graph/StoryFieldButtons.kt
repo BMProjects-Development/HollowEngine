@@ -2,6 +2,7 @@ package ru.hollowhorizon.hollowengine.addons.narrative.ide.graph
 
 import androidx.compose.runtime.Composable
 import org.lwjgl.glfw.GLFW
+import ru.hollowhorizon.hollowengine.addons.narrative.generated.Lang
 import ru.hollowhorizon.hollowengine.addons.narrative.graph.StoryLiterals
 import ru.hollowhorizon.hollowengine.addons.narrative.ide.*
 import ru.hollowhorizon.hollowengine.client.ui.*
@@ -10,9 +11,11 @@ import ru.hollowhorizon.hollowengine.client.ui.graph.GraphMenu
 import ru.hollowhorizon.hollowengine.client.ui.widgets.UiDropdownItem
 import ru.hollowhorizon.hollowengine.client.ui.widgets.UiMenuParts
 import ru.hollowhorizon.hollowengine.client.ui.widgets.tooltipOnHover
+import ru.hollowhorizon.hollowengine.client.utils.lang
+import ru.hollowhorizon.hollowengine.generated.Assets as CoreAssets
 
-private const val CodeIcon = "hollowengine:textures/gui/icons/code_editor.svg"
-private const val ArrowIcon = "hollowengine:textures/gui/icons/arrow.svg"
+private const val CodeIcon = CoreAssets.Hollowengine.Textures.Gui.Icons.CODE_EDITOR_ID
+private const val ArrowIcon = CoreAssets.Hollowengine.Textures.Gui.Icons.ARROW_ID
 
 /** Opens [field] of [owner] in the full editor. */
 @Composable
@@ -21,7 +24,7 @@ internal fun CodeEditorButton(state: StoryEditorState, owner: String, title: Str
         CodeIcon,
         id = "st-code-$owner-${field.key}",
         tags = listOf("st-row-button"),
-        modifier = Modifier.input(hoverable = true, clickable = true).tooltipOnHover(storyLang("code.open"))
+        modifier = Modifier.input(hoverable = true, clickable = true).tooltipOnHover(Lang.Hollowengine.Gui.Ide.Story.Code.OPEN.lang)
             .onPress { event ->
                 if (event.button == GLFW.GLFW_MOUSE_BUTTON_LEFT) {
                     state.codeField = StoryCodeField(StoryFieldKey(owner, field.key), title, field.value, field.write)
@@ -46,7 +49,7 @@ internal fun PicksButton(controller: GraphEditorController, id: String, field: S
     Box(
         id = "st-picks-$id",
         tags = listOf("st-picks"),
-        modifier = Modifier.input(hoverable = true, clickable = true).tooltipOnHover(storyLang("picks.open"))
+        modifier = Modifier.input(hoverable = true, clickable = true).tooltipOnHover(Lang.Hollowengine.Gui.Ide.Story.Picks.OPEN.lang)
             .onPress { event ->
                 if (event.button == GLFW.GLFW_MOUSE_BUTTON_LEFT) open(
                     event.x,
@@ -67,7 +70,7 @@ internal fun ColorButton(state: StoryEditorState, id: String, field: StoryRowFie
         id = "st-color-$id",
         tags = listOf("st-color"),
         modifier = Modifier.background(storyColor(field.value)).input(hoverable = true, clickable = true)
-            .tooltipOnHover(storyLang("color.pick")).onPress { event ->
+            .tooltipOnHover(Lang.Hollowengine.Gui.Ide.Story.Color.PICK.lang).onPress { event ->
                 if (event.button == GLFW.GLFW_MOUSE_BUTTON_LEFT) state.colorField = field
                 event.consume()
             },

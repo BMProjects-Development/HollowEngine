@@ -6,6 +6,7 @@ import ru.hollowhorizon.hollowengine.client.ui.widgets.UiDropdownItem
 import ru.hollowhorizon.hollowengine.client.utils.lang
 import ru.hollowhorizon.hollowengine.common.playback.TimelineEvent
 import ru.hollowhorizon.hollowengine.common.utils.Color
+import ru.hollowhorizon.hollowengine.generated.Lang
 
 internal data class PlaybackPick(val index: Int)
 
@@ -34,19 +35,19 @@ internal class PlaybackLanes(
 
     fun addEvent(time: Float) {
         eventLane.isListed = true
-        edit(playbackKey("add_event"), null) { parts ->
+        edit(Lang.Hollowengine.Gui.Playback.ADD_EVENT, null) { parts ->
             parts + TimelineEvent(time, freeName(parts.map { it.name }, "event"))
         }
     }
 
     fun editEvent(index: Int, change: (TimelineEvent) -> TimelineEvent) {
-        edit(playbackKey("edit_event"), "event-$index") { parts ->
+        edit(Lang.Hollowengine.Gui.Playback.EDIT_EVENT, "event-$index") { parts ->
             parts.mapIndexed { at, event -> if (at == index) change(event) else event }
         }
     }
 
     fun removeEvent(index: Int) {
-        edit(playbackKey("remove_event"), null) { parts ->
+        edit(Lang.Hollowengine.Gui.Playback.REMOVE_EVENT, null) { parts ->
             parts.filterIndexed { at, _ -> at != index }
         }
     }

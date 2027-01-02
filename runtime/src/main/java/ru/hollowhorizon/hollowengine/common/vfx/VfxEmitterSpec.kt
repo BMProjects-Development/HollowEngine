@@ -15,6 +15,8 @@ import ru.hollowhorizon.hollowengine.common.scene.TemplateChildrenOwner
 import ru.hollowhorizon.hollowengine.common.scene.SharedTemplateComponent
 import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
 import ru.hollowhorizon.hollowengine.common.vfx.modules.VfxModuleSpec
+import ru.hollowhorizon.hollowengine.generated.Assets
+import ru.hollowhorizon.hollowengine.generated.Lang
 
 /** Where an emitter keeps the positions and velocities of its particles. */
 @Serializable
@@ -150,11 +152,11 @@ data class VfxSubEmission(
  */
 @Registerable
 @Syncable
-@EditorName("hollowengine.gui.vfx.node_emitter")
-@EditorIcon("hollowengine:textures/gui/icons/vfx/node_emitter.svg")
+@EditorName(Lang.Hollowengine.Gui.Vfx.NODE_EMITTER)
+@EditorIcon(Assets.Hollowengine.Textures.Gui.Icons.Vfx.NODE_EMITTER_ID)
 @SerialName("hollowengine:vfx/emitter")
 @AllowsChildren(VfxNodeSpec::class, Mesh::class, LightSource::class, SharedTemplateComponent::class)
-@EditorCategory("hollowengine.gui.component_categories.effects")
+@EditorCategory(Lang.Hollowengine.Gui.ComponentCategories.EFFECTS)
 class VfxEmitterSpec(
     var emission: VfxEmission = VfxEmission(),
     var space: VfxSimulationSpace = VfxSimulationSpace.WORLD,

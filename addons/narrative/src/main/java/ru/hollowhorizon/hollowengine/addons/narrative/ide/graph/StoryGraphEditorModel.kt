@@ -1,5 +1,6 @@
 package ru.hollowhorizon.hollowengine.addons.narrative.ide.graph
 
+import ru.hollowhorizon.hollowengine.addons.narrative.generated.Lang
 import ru.hollowhorizon.hollowengine.addons.narrative.graph.*
 import ru.hollowhorizon.hollowengine.addons.narrative.graph.StoryGraphEdits.copyNodes
 import ru.hollowhorizon.hollowengine.addons.narrative.graph.StoryGraphEdits.newFunction
@@ -16,13 +17,15 @@ import ru.hollowhorizon.hollowengine.addons.narrative.ide.StoryEditorState
 import ru.hollowhorizon.hollowengine.addons.narrative.ide.StoryInsight
 import ru.hollowhorizon.hollowengine.addons.narrative.ide.StoryNodeKind
 import ru.hollowhorizon.hollowengine.addons.narrative.ide.StoryUndo
-import ru.hollowhorizon.hollowengine.addons.narrative.ide.storyLang
 import ru.hollowhorizon.hollowengine.addons.narrative.story.TypeOperators
 import ru.hollowhorizon.hollowengine.client.history.UndoHistory
 import ru.hollowhorizon.hollowengine.client.ui.graph.*
 import ru.hollowhorizon.hollowengine.client.ui.widgets.UiDropdownItem
 import ru.hollowhorizon.hollowengine.client.ui.widgets.UiMenuParts
+import ru.hollowhorizon.hollowengine.client.utils.lang
 import ru.hollowhorizon.hollowengine.common.utils.Color
+import ru.hollowhorizon.hollowengine.generated.Assets as CoreAssets
+import ru.hollowhorizon.hollowengine.generated.Lang as CoreLang
 
 /**
  * The boxes of one analyzed graph, and what can be read off them wherever they stand. A node that stays where it was
@@ -126,13 +129,13 @@ class StoryGraphBoxes(private val graph: StoryGraph, state: StoryEditorState) {
 
     fun tooltip(pin: GraphPin): String {
         val type = kotlinOf(pin)?.let(StoryPinType::shortName) ?: when (val type = typeOf(pin)) {
-            StoryPinType.FLOW -> storyLang("pin.flow")
-            StoryPinType.ANY, StoryPinType.OBJECT -> storyLang("pin.any")
+            StoryPinType.FLOW -> Lang.Hollowengine.Gui.Ide.Story.Pin.FLOW.lang
+            StoryPinType.ANY, StoryPinType.OBJECT -> Lang.Hollowengine.Gui.Ide.Story.Pin.ANY.lang
             else -> type.label
         }
         val source = if (pin.output) null else graph.links.firstOrNull { it.to == pin.node && it.toPin == pin.name }
         val empty = source?.let { readsEmpty(GraphPin(it.from, it.fromPin, true, 0f, 0f), pin) } == true
-        return if (empty) "$type\n${storyLang("pin.empty")}" else type
+        return if (empty) "$type\n${Lang.Hollowengine.Gui.Ide.Story.Pin.EMPTY.lang}" else type
     }
 
     /**
@@ -171,7 +174,7 @@ internal class StoryGraphEditorModel(
         graph.groups.forEach { group ->
             val members = group.nodes.filter { it in all }.toSet()
             val around = GraphRect.around(members.map { all.getValue(it).rect }) ?: return@forEach
-            val title = group.title.ifBlank { graphEditorText("group") }
+            val title = group.title.ifBlank { CoreLang.Hollowengine.Gui.Graph.Editor.GROUP.lang }
             val color = GraphGroupColors.of(group.color)
             if (group.collapsed) {
                 val entering =
@@ -370,7 +373,7 @@ internal class StoryGraphEditorModel(
             add = add,
         )
         val anyType = loose.takeIf { it.isNotEmpty() }?.let {
-            listOf(UiDropdownItem(storyLang("link.any"), mark = UiMenuParts.icon(StoryNodeKind.VALUE.icon), children = it, separatorBefore = true))
+            listOf(UiDropdownItem(Lang.Hollowengine.Gui.Ide.Story.Link.ANY.lang, mark = UiMenuParts.icon(StoryNodeKind.VALUE.icon), children = it, separatorBefore = true))
         }.orEmpty()
         return variableItems(add) { variable -> boxFor(variable).pins.any { linkable(pending, it) } } + typed + anyType
     }
@@ -467,7 +470,7 @@ internal class StoryGraphEditorModel(
         if (nodes.isEmpty()) return null
         var id = ""
         state.change(StoryUndo.EDIT) {
-            val (next, made) = withGroup(nodes, graphEditorText("group"))
+            val (next, made) = withGroup(nodes, CoreLang.Hollowengine.Gui.Graph.Editor.GROUP.lang)
             id = made
             next
         }
@@ -507,22 +510,22 @@ internal class StoryGraphEditorModel(
         values: Boolean = false,
         create: UiDropdownItem? = null,
     ): List<UiDropdownItem> = buildList {
-        add(StoryCatalog.kindItem(storyLang("add.phrase"), StoryNodeKind.PHRASE) { add(StoryNode.Say(StoryGraph.newId())) })
-        add(StoryCatalog.kindItem(storyLang("add.choice"), StoryNodeKind.CHOICE) {
-            add(StoryNode.Choose(StoryGraph.newId(), listOf(StoryOption(storyLang("new.option")))))
+        add(StoryCatalog.kindItem(Lang.Hollowengine.Gui.Ide.Story.Add.PHRASE.lang, StoryNodeKind.PHRASE) { add(StoryNode.Say(StoryGraph.newId())) })
+        add(StoryCatalog.kindItem(Lang.Hollowengine.Gui.Ide.Story.Add.CHOICE.lang, StoryNodeKind.CHOICE) {
+            add(StoryNode.Choose(StoryGraph.newId(), listOf(StoryOption(Lang.Hollowengine.Gui.Ide.Story.New.OPTION.lang))))
         })
-        add(StoryCatalog.kindItem(storyLang("add.condition"), StoryNodeKind.CONDITION) {
+        add(StoryCatalog.kindItem(Lang.Hollowengine.Gui.Ide.Story.Add.CONDITION.lang, StoryNodeKind.CONDITION) {
             add(StoryNode.Branch(StoryGraph.newId()))
         })
-        add(StoryCatalog.kindItem(storyLang("add.loop"), StoryNodeKind.LOOP) { add(StoryNode.Loop(StoryGraph.newId())) })
+        add(StoryCatalog.kindItem(Lang.Hollowengine.Gui.Ide.Story.Add.LOOP.lang, StoryNodeKind.LOOP) { add(StoryNode.Loop(StoryGraph.newId())) })
         if (state.scope == null && graph.nodes.none { it is StoryNode.Start }) {
-            add(StoryCatalog.kindItem(storyLang("add.start"), StoryNodeKind.START) { add(StoryNode.Start(StoryGraph.newId())) })
+            add(StoryCatalog.kindItem(Lang.Hollowengine.Gui.Ide.Story.Add.START.lang, StoryNodeKind.START) { add(StoryNode.Start(StoryGraph.newId())) })
         }
         if (state.scope != null) {
-            add(StoryCatalog.kindItem(storyLang("add.return"), StoryNodeKind.RETURN) { add(StoryNode.Return(StoryGraph.newId())) })
+            add(StoryCatalog.kindItem(Lang.Hollowengine.Gui.Ide.Story.Add.RETURN.lang, StoryNodeKind.RETURN) { add(StoryNode.Return(StoryGraph.newId())) })
         }
         state.function()?.flows.orEmpty().forEach { flow ->
-            add(StoryCatalog.kindItem(storyLang("add.signal", flow), StoryNodeKind.SIGNAL) { add(StoryNode.Signal(StoryGraph.newId(), flow)) })
+            add(StoryCatalog.kindItem(Lang.Hollowengine.Gui.Ide.Story.Add.SIGNAL.lang( flow), StoryNodeKind.SIGNAL) { add(StoryNode.Signal(StoryGraph.newId(), flow)) })
         }
         addAll(variableItems(add))
         StoryFunctionItems.of(state, add, create)?.let(::add)
@@ -530,7 +533,7 @@ internal class StoryGraphEditorModel(
     }
 
     /** A function and what it holds: only the story itself declares them, so none is offered inside another. */
-    private fun functionItem(x: Float, y: Float) = StoryCatalog.kindItem(storyLang("add.function"), StoryNodeKind.FUNCTION) {
+    private fun functionItem(x: Float, y: Float) = StoryCatalog.kindItem(Lang.Hollowengine.Gui.Ide.Story.Add.FUNCTION.lang, StoryNodeKind.FUNCTION) {
         add(graph.newFunction(), x, y)
     }
 
@@ -542,7 +545,7 @@ internal class StoryGraphEditorModel(
 
     override fun nodeItems(node: String): List<UiDropdownItem> {
         val target = graph.node(node)?.let(state::functionInside) ?: return emptyList()
-        return listOf(UiDropdownItem(storyLang("function.enter"), mark = UiMenuParts.icon(ENTER_ICON)) { state.scope = target })
+        return listOf(UiDropdownItem(Lang.Hollowengine.Gui.Ide.Story.Function.ENTER.lang, mark = UiMenuParts.icon(ENTER_ICON)) { state.scope = target })
     }
 
     /** The parameters of a function are where it starts, so a body never goes without them. */
@@ -552,8 +555,8 @@ internal class StoryGraphEditorModel(
     private fun variableItems(add: (StoryNode) -> Unit, accepts: (StoryNode) -> Boolean = { true }): List<UiDropdownItem> {
         val children = graph.variables.flatMap { variable ->
             listOf(
-                StoryNode.Expression(StoryGraph.newId(), variable.name) to storyLang("add.variable.read").format(variable.name),
-                StoryNode.Assign(StoryGraph.newId(), variable.name) to storyLang("add.variable.write").format(variable.name),
+                StoryNode.Expression(StoryGraph.newId(), variable.name) to Lang.Hollowengine.Gui.Ide.Story.Add.Variable.READ.lang.format(variable.name),
+                StoryNode.Assign(StoryGraph.newId(), variable.name) to Lang.Hollowengine.Gui.Ide.Story.Add.Variable.WRITE.lang.format(variable.name),
             )
         }.filter { (node, _) -> accepts(node) }.map { (node, label) ->
             val kind = if (node is StoryNode.Assign) StoryNodeKind.SET else StoryNodeKind.VALUE
@@ -562,7 +565,7 @@ internal class StoryGraphEditorModel(
         if (children.isEmpty()) return emptyList()
         val heading = StoryCategories.PREFIX + "variables"
         return listOf(UiDropdownItem(
-            storyLang("add.variable"),
+            Lang.Hollowengine.Gui.Ide.Story.Add.VARIABLE.lang,
             mark = UiMenuParts.icon(StoryCategories.icon(heading), StoryCategories.tint(StoryCategories.color(heading))),
             children = children,
         ))
@@ -570,7 +573,7 @@ internal class StoryGraphEditorModel(
 
     private companion object {
         const val COPY_OFFSET = 24f
-        const val ENTER_ICON = "hollowengine:textures/gui/icons/graph/enter.svg"
+        const val ENTER_ICON = CoreAssets.Hollowengine.Textures.Gui.Icons.Graph.ENTER_ID
     }
 }
 

@@ -18,14 +18,16 @@ import ru.hollowhorizon.hollowengine.common.scene.*
 import ru.hollowhorizon.hollowengine.common.ui.HudPlacement
 import ru.hollowhorizon.hollowengine.common.utils.Color
 import java.util.UUID
+import ru.hollowhorizon.hollowengine.generated.Assets
+import ru.hollowhorizon.hollowengine.generated.Lang
 
 /** A null resolution follows the viewport. Logical dimensions are independent of the world scale. */
 @Registerable
 @Syncable
 @SerialName("hollowengine:ui/surface")
 @AllowsChildren(UiCompatible::class)
-@EditorCategory("hollowengine.gui.component_categories.interface")
-@EditorIcon("hollowengine:textures/gui/icons/layers.svg")
+@EditorCategory(Lang.Hollowengine.Gui.ComponentCategories.INTERFACE)
+@EditorIcon(Assets.Hollowengine.Textures.Gui.Icons.LAYERS_ID)
 class UiSurface(
     var resolution: SurfaceResolution? = null,
     var fit: UiImageFit = UiImageFit.CONTAIN,
@@ -54,8 +56,8 @@ abstract class UiProjection : Component() {
 @Syncable
 @AllowMultiple
 @SerialName("hollowengine:ui/screen_projection")
-@EditorCategory("hollowengine.gui.component_categories.interface")
-@EditorIcon("hollowengine:textures/gui/icons/view/preview.svg")
+@EditorCategory(Lang.Hollowengine.Gui.ComponentCategories.INTERFACE)
+@EditorIcon(Assets.Hollowengine.Textures.Gui.Icons.View.PREVIEW_ID)
 @RequiresExtension(SceneWorldSpace::class)
 class ScreenProjection(
     var audience: SurfaceAudience = SurfaceAudience.Owner,
@@ -68,7 +70,7 @@ class ScreenProjection(
     var hiddenLayers: Set<ResourceLocation> = emptySet(),
     var interactive: Boolean = false,
     var influence: ViewInfluence = ViewInfluence(),
-    @EditorDescription("hollowengine.gui.scene_ui.cursor_hint")
+    @EditorDescription(Lang.Hollowengine.Gui.SceneUi.CURSOR_HINT)
     var cursor: CursorMode = CursorMode.AUTO,
 ) : UiProjection() {
     override var source: UiSurface? by componentRef()
@@ -88,8 +90,8 @@ val ScreenProjection.hudId: ResourceLocation
 @Syncable
 @SerialName("hollowengine:ui/marker")
 @RequiresComponent(ScreenProjection::class)
-@EditorCategory("hollowengine.gui.component_categories.interface")
-@EditorIcon("hollowengine:textures/gui/icons/timeline/pin.svg")
+@EditorCategory(Lang.Hollowengine.Gui.ComponentCategories.INTERFACE)
+@EditorIcon(Assets.Hollowengine.Textures.Gui.Icons.Timeline.PIN_ID)
 class UiMarker(
     var clampToEdge: Boolean = false,
     var edgeInset: Float = 0f,

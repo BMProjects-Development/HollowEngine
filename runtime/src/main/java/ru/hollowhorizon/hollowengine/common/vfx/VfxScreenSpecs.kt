@@ -11,6 +11,8 @@ import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorName
 import ru.hollowhorizon.hollowengine.common.ui.scene.SurfaceAudience
 import ru.hollowhorizon.hollowengine.common.ui.scene.ViewInfluence
 import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
+import ru.hollowhorizon.hollowengine.generated.Assets
+import ru.hollowhorizon.hollowengine.generated.Lang
 
 /** Source radius in blocks. A point source only tests its center. */
 @Serializable
@@ -18,7 +20,7 @@ import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
 data class VfxViewSettings(
     val audience: SurfaceAudience = SurfaceAudience.Spatial,
     val influence: ViewInfluence = ViewInfluence.Unrestricted,
-    @EditorName("hollowengine.gui.vfx.source_radius")
+    @EditorName(Lang.Hollowengine.Gui.Vfx.SOURCE_RADIUS)
     val radius: Float = 0f,
 )
 
@@ -30,10 +32,10 @@ data class VfxViewSettings(
  */
 @Registerable
 @Syncable
-@EditorName("hollowengine.gui.vfx.node_post_effect")
-@EditorIcon("hollowengine:textures/gui/icons/vfx/node_post_effect.svg")
+@EditorName(Lang.Hollowengine.Gui.Vfx.NODE_POST_EFFECT)
+@EditorIcon(Assets.Hollowengine.Textures.Gui.Icons.Vfx.NODE_POST_EFFECT_ID)
 @SerialName("hollowengine:vfx/post_effect")
-@EditorCategory("hollowengine.gui.component_categories.environment")
+@EditorCategory(Lang.Hollowengine.Gui.ComponentCategories.ENVIRONMENT)
 class VfxPostEffectSpec(
     /**
      * `namespace:path` of `assets/namespace/shaders/core/path.json`, or the location of a post effect
@@ -55,10 +57,10 @@ class VfxPostEffectSpec(
  */
 @Registerable
 @Syncable
-@EditorName("hollowengine.gui.vfx.node_camera_shake")
-@EditorIcon("hollowengine:textures/gui/icons/vfx/node_camera_shake.svg")
+@EditorName(Lang.Hollowengine.Gui.Vfx.NODE_CAMERA_SHAKE)
+@EditorIcon(Assets.Hollowengine.Textures.Gui.Icons.Vfx.NODE_CAMERA_SHAKE_ID)
 @SerialName("hollowengine:vfx/camera_shake")
-@EditorCategory("hollowengine.gui.component_categories.environment")
+@EditorCategory(Lang.Hollowengine.Gui.ComponentCategories.ENVIRONMENT)
 class VfxCameraShakeSpec(
     var strength: VfxValue = VfxValue.ONE,
     /** Shakes per second. */
@@ -76,10 +78,10 @@ class VfxCameraShakeSpec(
  */
 @Registerable
 @Syncable
-@EditorName("hollowengine.gui.vfx.node_sky")
-@EditorIcon("hollowengine:textures/gui/icons/vfx/node_sky.svg")
+@EditorName(Lang.Hollowengine.Gui.Vfx.NODE_SKY)
+@EditorIcon(Assets.Hollowengine.Textures.Gui.Icons.Vfx.NODE_SKY_ID)
 @SerialName("hollowengine:vfx/sky")
-@EditorCategory("hollowengine.gui.component_categories.environment")
+@EditorCategory(Lang.Hollowengine.Gui.ComponentCategories.ENVIRONMENT)
 class VfxSkySpec(
     /** `namespace:path` of `assets/namespace/shaders/core/path.json`. */
     var shader: String = "hollowengine:vfx/sky/shockwave",

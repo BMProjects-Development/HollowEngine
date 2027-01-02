@@ -5,6 +5,7 @@ import net.minecraft.client.Minecraft
 import net.minecraft.client.multiplayer.ClientLevel
 import net.minecraft.world.phys.Vec3
 import ru.hollowhorizon.hollowengine.addons.narrative.cutscene.*
+import ru.hollowhorizon.hollowengine.addons.narrative.generated.Lang
 import ru.hollowhorizon.hollowengine.client.history.UndoLabel
 import ru.hollowhorizon.hollowengine.client.ui.entity.EntityEditorClient
 import java.util.UUID
@@ -109,7 +110,7 @@ internal class CutsceneSceneDocument(
     val shown get() = trial ?: placement
 
     fun setPlayerBackground(enabled: Boolean) {
-        changeSettings(settings.copy(playerBackground = enabled), UndoLabel("hollowengine.gui.ide.cutscene.player_background"))
+        changeSettings(settings.copy(playerBackground = enabled), UndoLabel(Lang.Hollowengine.Gui.Ide.Cutscene.PLAYER_BACKGROUND))
     }
 
     private fun changePlacement(next: CutscenePlacement, label: UndoLabel, key: String? = null) {

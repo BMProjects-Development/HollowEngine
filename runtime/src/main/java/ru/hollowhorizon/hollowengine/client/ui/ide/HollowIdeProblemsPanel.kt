@@ -155,7 +155,7 @@ private fun UiTextDiagnostic.locationLabel(): String {
 
 private fun UiTextDiagnostic.clipboardLine(): String = "${locationLabel()} ${severity.name}: $message"
 
-private const val InfoIcon = "hollowengine:textures/gui/icons/info.svg"
+private const val InfoIcon = Assets.Hollowengine.Textures.Gui.Icons.INFO_ID
 
 internal object ProblemsLang {
     private const val ROOT = "hollowengine.gui.ide.problems."

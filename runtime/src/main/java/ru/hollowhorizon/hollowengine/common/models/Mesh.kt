@@ -23,6 +23,8 @@ import ru.hollowhorizon.hollowengine.common.ui.scene.UiSurface
 import ru.hollowhorizon.hollowengine.common.utils.math.Bounds3f
 import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
 import ru.hollowhorizon.hollowengine.common.utils.rl
+import ru.hollowhorizon.hollowengine.generated.Assets
+import ru.hollowhorizon.hollowengine.generated.Lang
 
 /** Standard procedural mesh IDs shipped with HollowEngine. */
 object BuiltInMeshIds {
@@ -92,9 +94,9 @@ sealed interface MeshSource : SchemaCopyable {
     @Serializable
     @SerialName("procedural")
     data class Procedural(
-        @EditorName("hollowengine.gui.scene_mesh.shape") val mesh: String = BuiltInMeshIds.CUBE.toString(),
-        @EditorName("hollowengine.gui.scene_mesh.segments") val segments: Int = 24,
-        @EditorName("hollowengine.gui.scene_mesh.caps") val caps: Boolean = true,
+        @EditorName(Lang.Hollowengine.Gui.SceneMesh.SHAPE) val mesh: String = BuiltInMeshIds.CUBE.toString(),
+        @EditorName(Lang.Hollowengine.Gui.SceneMesh.SEGMENTS) val segments: Int = 24,
+        @EditorName(Lang.Hollowengine.Gui.SceneMesh.CAPS) val caps: Boolean = true,
     ) : MeshSource {
         val id: ResourceLocation get() = ResourceLocation.tryParse(mesh) ?: BuiltInMeshIds.CUBE
     }
@@ -116,15 +118,15 @@ sealed interface MeshSource : SchemaCopyable {
 @AllowMultiple
 @Syncable
 @SerialName("hollowengine:mesh")
-@EditorName("hollowengine.gui.scene_mesh.name")
-@EditorIcon("hollowengine:textures/gui/icons/vfx/node_cube.svg")
+@EditorName(Lang.Hollowengine.Gui.SceneMesh.NAME)
+@EditorIcon(Assets.Hollowengine.Textures.Gui.Icons.Vfx.NODE_CUBE_ID)
 @Runtime(ClientMesh::class, LogicalSide.CLIENT)
-@EditorCategory("hollowengine.gui.component_categories.geometry")
+@EditorCategory(Lang.Hollowengine.Gui.ComponentCategories.GEOMETRY)
 open class Mesh(
     var source: MeshSource = MeshSource.Procedural(),
-    @EditorName("hollowengine.gui.scene_mesh.material")
+    @EditorName(Lang.Hollowengine.Gui.SceneMesh.MATERIAL)
     var material: MaterialRef = MaterialRef.Default,
-    @EditorName("hollowengine.gui.scene_mesh.layers")
+    @EditorName(Lang.Hollowengine.Gui.SceneMesh.LAYERS)
     var layers: List<MaterialRef> = emptyList(),
 ) : Component(), Bounded, ClipTimed, TextureConsumer {
     override fun textureInputs() = if (layers.isEmpty()) material.textureInputs() else buildList {
@@ -155,7 +157,7 @@ open class Mesh(
         proceduralSource?.let { ProceduralMeshRegistry.localBounds(it.id, it.segments, it.caps) }
 
     companion object {
-        const val WHITE_TEXTURE = "hollowengine:textures/particle/white.png"
+        const val WHITE_TEXTURE = Assets.Hollowengine.Textures.Particle.WHITE_ID
     }
 }
 

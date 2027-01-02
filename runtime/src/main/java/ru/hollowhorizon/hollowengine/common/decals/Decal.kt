@@ -16,38 +16,39 @@ import ru.hollowhorizon.hollowengine.common.utils.math.Bounds3f
 import ru.hollowhorizon.hollowengine.common.utils.math.BoundsBuilder
 import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
 import ru.hollowhorizon.hollowengine.common.vfx.*
+import ru.hollowhorizon.hollowengine.generated.Assets
+import ru.hollowhorizon.hollowengine.generated.Lang
 
-private const val LANG = "hollowengine.gui.decal"
 
 /** Projects a material along local -Y, once per node or once per particle under an emitter. */
 @SerialName(Decal.TYPE_ID)
 @Registerable
 @AllowMultiple
 @Syncable
-@EditorName("hollowengine.gui.rig_editor.kind_decal")
-@EditorIcon("hollowengine:textures/gui/icons/vfx/node_decal.svg")
-@EditorCategory("hollowengine.gui.component_categories.effects")
+@EditorName(Lang.Hollowengine.Gui.RigEditor.KIND_DECAL)
+@EditorIcon(Assets.Hollowengine.Textures.Gui.Icons.Vfx.NODE_DECAL_ID)
+@EditorCategory(Lang.Hollowengine.Gui.ComponentCategories.EFFECTS)
 class Decal(
-    @EditorName("hollowengine.gui.material_ref.material")
+    @EditorName(Lang.Hollowengine.Gui.MaterialRef.MATERIAL)
     var material: MaterialRef = MaterialRef.Inline(),
-    @EditorName("$LANG.width")
+    @EditorName(Lang.Hollowengine.Gui.Decal.WIDTH)
     @EditorRange(min = 0.01)
     var width: Float = 1f,
-    @EditorName("$LANG.length")
-    @EditorDescription("$LANG.length.hint")
+    @EditorName(Lang.Hollowengine.Gui.Decal.LENGTH)
+    @EditorDescription(Lang.Hollowengine.Gui.Decal.Length.HINT)
     @EditorDefault("1.0")
     @EditorRange(min = 0.01)
     var length: Float? = null,
-    @EditorName("$LANG.reach")
-    @EditorDescription("$LANG.reach.hint")
+    @EditorName(Lang.Hollowengine.Gui.Decal.REACH)
+    @EditorDescription(Lang.Hollowengine.Gui.Decal.Reach.HINT)
     @EditorDefault("1.0")
     @EditorRange(min = 0.01)
     var reach: Float? = null,
-    @EditorName("$LANG.priority")
-    @EditorDescription("$LANG.priority.hint")
+    @EditorName(Lang.Hollowengine.Gui.Decal.PRIORITY)
+    @EditorDescription(Lang.Hollowengine.Gui.Decal.Priority.HINT)
     var priority: Int = 0,
-    @EditorName("$LANG.angle_limit")
-    @EditorDescription("$LANG.angle_limit.hint")
+    @EditorName(Lang.Hollowengine.Gui.Decal.ANGLE_LIMIT)
+    @EditorDescription(Lang.Hollowengine.Gui.Decal.AngleLimit.HINT)
     @EditorDefault("90.0")
     @EditorRange(0.0, 180.0)
     var angleLimit: Float? = null,

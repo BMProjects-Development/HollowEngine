@@ -20,6 +20,7 @@ import kotlin.math.roundToInt
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.TimeMark
 import kotlin.time.TimeSource
+import ru.hollowhorizon.hollowengine.generated.Assets
 
 typealias HollowUiContent = @Composable () -> Unit
 
@@ -918,7 +919,7 @@ fun OverlayHost() {
             Box(
                 tags = listOf("overlay-scrim"),
                 modifier = Modifier.size(100.percent, 100.percent).inputTransparent()
-                    .style("hollowengine:ui/styles/widgets.hss"),
+                    .style(Assets.Hollowengine.Ui.Styles.WIDGETS_ID),
             )
         }
         if (manager.hasDismissable) {

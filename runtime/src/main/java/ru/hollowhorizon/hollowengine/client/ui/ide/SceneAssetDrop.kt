@@ -16,6 +16,7 @@ import ru.hollowhorizon.hollowengine.common.models.ModelPrefabImporter
 import ru.hollowhorizon.hollowengine.common.scene.*
 import ru.hollowhorizon.hollowengine.common.vfx.VfxFormat
 import java.util.*
+import ru.hollowhorizon.hollowengine.generated.Lang
 
 internal object SceneAssetDrop {
     fun accepts(file: HollowIdeFileDrag): Boolean =
@@ -80,7 +81,7 @@ internal object SceneAssetDrop {
         val root = DirectoryManager.HOLLOW_ENGINE
         if (!path.startsWith(root)) return null
         val drag = HollowIdeFileDrag(root.relativize(path).toFile().invariantSeparatorsPath)
-        return UiDropdownItem("hollowengine.gui.ide.objects.paste_effect_copy".lang) {
+        return UiDropdownItem(Lang.Hollowengine.Gui.Ide.Objects.PASTE_EFFECT_COPY.lang) {
             copyInsertion(drag, owner)?.let(insert)
         }
     }
@@ -97,7 +98,7 @@ internal object SceneAssetDrop {
     fun mountInsertion(file: HollowIdeFileDrag, owner: SceneObject, linkPrefabs: Boolean = true): SceneEdit.Branch? {
         if (!accepts(file, owner)) return null
         if (file.path.endsWith(VfxFormat.EXTENSION, ignoreCase = true) && effectReference(file.path) == null) {
-            HollowNotifications.info("hollowengine.gui.ide.objects.effect_needs_asset_path".lang)
+            HollowNotifications.info(Lang.Hollowengine.Gui.Ide.Objects.EFFECT_NEEDS_ASSET_PATH.lang)
             return null
         }
         if (linkPrefabs || !file.path.endsWith(ScenePrefab.EXTENSION, ignoreCase = true)) {
@@ -113,7 +114,7 @@ internal object SceneAssetDrop {
             val copy = prefab.independentCopy(owner.scene.context.side)
             copy.insertion(owner, baseName(file.path))
         }.getOrElse { failure ->
-            HollowNotifications.info("hollowengine.gui.ide.objects.prefab_read_failed".lang(failure.message.orEmpty()))
+            HollowNotifications.info(Lang.Hollowengine.Gui.Ide.Objects.PREFAB_READ_FAILED.lang(failure.message.orEmpty()))
             null
         }
     }

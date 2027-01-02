@@ -15,11 +15,13 @@ import ru.hollowhorizon.hollowengine.common.utils.math.*
 import ru.hollowhorizon.hollowengine.common.utils.mutableAttributes
 import ru.hollowhorizon.hollowengine.common.utils.rl
 import kotlin.math.abs
+import ru.hollowhorizon.hollowengine.generated.Assets
+import ru.hollowhorizon.hollowengine.generated.Lang
 
 @Serializable
 @SchemaType
 @SerialName("hollowengine:editor/entity")
-@EditorIcon("hollowengine:textures/gui/icons/general.svg")
+@EditorIcon(Assets.Hollowengine.Textures.Gui.Icons.GENERAL_ID)
 data class EntityInfo(
     val name: String = "",
     val nameVisible: Boolean = false,
@@ -32,7 +34,7 @@ data class EntityInfo(
 @Serializable
 @SchemaType
 @SerialName("hollowengine:editor/placement")
-@EditorIcon("hollowengine:textures/gui/icons/world.svg")
+@EditorIcon(Assets.Hollowengine.Textures.Gui.Icons.WORLD_ID)
 data class EntityPlacement(
     val x: Double = 0.0,
     val y: Double = 0.0,
@@ -45,9 +47,9 @@ data class EntityPlacement(
 @Serializable
 @SchemaType
 @SerialName("hollowengine:editor/object")
-@EditorIcon("hollowengine:textures/gui/icons/box.svg")
+@EditorIcon(Assets.Hollowengine.Textures.Gui.Icons.BOX_ID)
 data class ObjectPlacement(
-    @EditorDescription("hollowengine.component.hollowengine.editor.object.position.hint")
+    @EditorDescription(Lang.Hollowengine.Component.Hollowengine.Editor.Object.Position.HINT)
     val position: Vec3d = Vec3d.ZERO,
     val rotation: Vec3f = Vec3f.ZERO,
     val scale: Vec3f = Vec3f.ONES,
@@ -76,7 +78,7 @@ data class ObjectPlacement(
 @Serializable
 @SchemaType
 @SerialName("hollowengine:editor/attributes")
-@EditorIcon("hollowengine:textures/gui/icons/pulse.svg")
+@EditorIcon(Assets.Hollowengine.Textures.Gui.Icons.PULSE_ID)
 data class EntityAttributes(
     val health: Float = 20f,
     val attributes: Map<String, Double> = emptyMap(),

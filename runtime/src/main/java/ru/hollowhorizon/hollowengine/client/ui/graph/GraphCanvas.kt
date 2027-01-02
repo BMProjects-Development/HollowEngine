@@ -13,8 +13,9 @@ import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.hypot
 import kotlin.math.sin
+import ru.hollowhorizon.hollowengine.generated.Assets
 
-const val GraphStylesheet = "hollowengine:ui/styles/graph.hss"
+const val GraphStylesheet = Assets.Hollowengine.Ui.Styles.GRAPH_ID
 
 /** The colors the canvas draws itself; everything built out of nodes takes its look from [GraphStylesheet]. */
 object GraphColors {

@@ -1,5 +1,7 @@
 package ru.hollowhorizon.hollowengine.common.addons.project
 
+import ru.hollowhorizon.hollowengine.generated.Lang
+
 /** Something to tell the user about a project operation: a translation key and what to format it with. */
 data class ProjectMessage(val key: String, val args: List<Any> = emptyList()) {
     constructor(key: String, vararg args: Any) : this(key, args.toList())
@@ -11,20 +13,20 @@ class ProjectException(val messages: List<ProjectMessage>) : RuntimeException(me
 }
 
 internal object ProjectLang {
-    private const val ROOT = "hollowengine.gui.ide.project"
 
-    const val EXPORT_NO_COMPILER = "$ROOT.export.no_compiler"
-    const val EXPORT_COMPILE_FAILED = "$ROOT.export.compile_failed"
-    const val EXPORT_ICON_MISSING = "$ROOT.export.icon_missing"
-    const val EXPORT_SCENE_FAILED = "$ROOT.export.scene_failed"
-    const val EXPORT_LOADER_API = "$ROOT.export.loader_api"
-    const val EXPORT_COMPILING = "$ROOT.export.compiling"
-    const val EXPORT_REMAPPING = "$ROOT.export.remapping"
-    const val EXPORT_PACKING = "$ROOT.export.packing"
 
-    const val IMPORT_NOT_ADDON = "$ROOT.import.not_addon"
-    const val IMPORT_HAS_CLASSES = "$ROOT.import.has_classes"
-    const val IMPORT_NO_SOURCES = "$ROOT.import.no_sources"
-    const val IMPORT_UNSAFE_PATH = "$ROOT.import.unsafe_path"
-    const val IMPORT_SCENE_FAILED = "$ROOT.import.scene_failed"
+    const val EXPORT_NO_COMPILER = Lang.Hollowengine.Gui.Ide.Project.Export.NO_COMPILER
+    const val EXPORT_COMPILE_FAILED = Lang.Hollowengine.Gui.Ide.Project.Export.COMPILE_FAILED
+    const val EXPORT_ICON_MISSING = Lang.Hollowengine.Gui.Ide.Project.Export.ICON_MISSING
+    const val EXPORT_SCENE_FAILED = Lang.Hollowengine.Gui.Ide.Project.Export.SCENE_FAILED
+    const val EXPORT_LOADER_API = Lang.Hollowengine.Gui.Ide.Project.Export.LOADER_API
+    const val EXPORT_COMPILING = Lang.Hollowengine.Gui.Ide.Project.Export.COMPILING
+    const val EXPORT_REMAPPING = Lang.Hollowengine.Gui.Ide.Project.Export.REMAPPING
+    const val EXPORT_PACKING = Lang.Hollowengine.Gui.Ide.Project.Export.PACKING
+
+    const val IMPORT_NOT_ADDON = Lang.Hollowengine.Gui.Ide.Project.Import.NOT_ADDON
+    const val IMPORT_HAS_CLASSES = Lang.Hollowengine.Gui.Ide.Project.Import.HAS_CLASSES
+    const val IMPORT_NO_SOURCES = Lang.Hollowengine.Gui.Ide.Project.Import.NO_SOURCES
+    const val IMPORT_UNSAFE_PATH = Lang.Hollowengine.Gui.Ide.Project.Import.UNSAFE_PATH
+    const val IMPORT_SCENE_FAILED = Lang.Hollowengine.Gui.Ide.Project.Import.SCENE_FAILED
 }

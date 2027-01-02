@@ -15,6 +15,7 @@ import ru.hollowhorizon.hollowengine.client.ui.widgets.UiDropdownItem
 import ru.hollowhorizon.hollowengine.client.ui.widgets.UiMenuParts
 import ru.hollowhorizon.hollowengine.client.utils.lang
 import kotlin.time.Duration.Companion.seconds
+import ru.hollowhorizon.hollowengine.generated.Lang
 
 private val RecipePath = Regex("""(^|/)data/[^/]+/recipes?/.+\.json$""", RegexOption.IGNORE_CASE)
 
@@ -76,8 +77,8 @@ internal fun RecipePreview(context: HollowIdePreviewContext) {
         TypeChangeWarning(recipe, session, editor)
         Column(tags = listOf("recipe-editor-body"), modifier = Modifier.scrollable(horizontal = false, state = state.scroll)) {
             when {
-                recipe.type.isEmpty() -> Text(recipeLang("no_type").lang, tags = listOf("recipe-note"))
-                editor == null -> Text(recipeLang("no_editor").lang(recipe.type), tags = listOf("recipe-note"))
+                recipe.type.isEmpty() -> Text(Lang.Hollowengine.Gui.RecipeEditor.NO_TYPE.lang, tags = listOf("recipe-note"))
+                editor == null -> Text(Lang.Hollowengine.Gui.RecipeEditor.NO_EDITOR.lang(recipe.type), tags = listOf("recipe-note"))
                 else -> CompositionLocalProvider(LocalRecipeCycle provides cycle) {
                     editor.content(recipe)
                 }
@@ -93,7 +94,7 @@ private fun TypeSwitch(recipe: RecipeEditing, session: RecipeEditorSession, curr
     var open by remember { mutableStateOf(false) }
     UiDropdown(
         id = "recipe-type",
-        label = current?.title?.lang ?: recipeLang("title").lang,
+        label = current?.title?.lang ?: Lang.Hollowengine.Gui.RecipeEditor.TITLE.lang,
         expanded = open,
         onExpandedChange = { open = it && !recipe.readOnly },
         items = RecipeEditors.point.extensions.map { editor ->
@@ -117,7 +118,7 @@ private fun TypeChangeWarning(recipe: RecipeEditing, session: RecipeEditorSessio
     val carries = current?.shape != null && target.shape != null
     Column(tags = listOf("recipe-warning")) {
         Text(
-            recipeLang("type_change.title").lang(target.title?.lang ?: target.type.toString()),
+            Lang.Hollowengine.Gui.RecipeEditor.TypeChange.TITLE.lang(target.title?.lang ?: target.type.toString()),
             tags = listOf("recipe-warning-title"),
         )
         Text(
@@ -125,12 +126,12 @@ private fun TypeChangeWarning(recipe: RecipeEditing, session: RecipeEditorSessio
             tags = listOf("recipe-warning-text"),
         )
         Row(tags = listOf("recipe-warning-actions")) {
-            InspectorButton(recipeLang("type_change.confirm").lang, tags = listOf("primary")) {
+            InspectorButton(Lang.Hollowengine.Gui.RecipeEditor.TypeChange.CONFIRM.lang, tags = listOf("primary")) {
                 session.pendingType = null
                 session.select(null)
                 recipe.convertTo(target)
             }
-            InspectorButton(recipeLang("type_change.cancel").lang) { session.pendingType = null }
+            InspectorButton(Lang.Hollowengine.Gui.RecipeEditor.TypeChange.CANCEL.lang) { session.pendingType = null }
         }
     }
 }

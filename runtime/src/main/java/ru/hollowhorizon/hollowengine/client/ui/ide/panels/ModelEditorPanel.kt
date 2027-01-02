@@ -34,21 +34,11 @@ import ru.hollowhorizon.hollowengine.common.models.poseName
 import ru.hollowhorizon.hollowengine.common.scene.SceneObject
 import ru.hollowhorizon.hollowengine.common.scene.ScenePrefab
 import ru.hollowhorizon.hollowengine.client.models.internal.Model as AssetModel
+import ru.hollowhorizon.hollowengine.generated.Assets
+import ru.hollowhorizon.hollowengine.generated.Lang
 
 private const val BONE_PICK_DRAG_THRESHOLD_SQ = 16f
 private const val ModelRootId = "model-root"
-
-private const val PlayIcon = "hollowengine:textures/gui/icons/timeline/play.svg"
-private const val PauseIcon = "hollowengine:textures/gui/icons/timeline/pause.svg"
-private const val AnimIcon = "hollowengine:textures/gui/icons/timeline/film.svg"
-private const val GridIcon = "hollowengine:textures/gui/icons/vfx/floor.svg"
-private const val WireframeIcon = "hollowengine:textures/gui/icons/layers.svg"
-private const val BoundingBoxIcon = "hollowengine:textures/gui/icons/box.svg"
-private const val SkeletonIcon = "hollowengine:textures/gui/icons/rig/skeleton.svg"
-private const val ColliderIcon = "hollowengine:textures/gui/icons/rig/colliders.svg"
-private const val AutoRotateIcon = "hollowengine:textures/gui/icons/reload.svg"
-private const val FrameIcon = "hollowengine:textures/gui/icons/timeline/frame.svg"
-private const val PrefabIcon = PartIcons.ADD
 
 private fun String.toModelId(): String = substringAfter("assets/").replaceFirst("/", ":")
 
@@ -321,56 +311,56 @@ private fun ModelViewportToolbar(state: ModelEditorState, path: String) {
         if (session != null) {
             val playing = session.timeline.isPlaying
             IconButton(
-                icon = if (playing) PauseIcon else PlayIcon,
+                icon = if (playing) Assets.Hollowengine.Textures.Gui.Icons.Timeline.PAUSE_ID else Assets.Hollowengine.Textures.Gui.Icons.Timeline.PLAY_ID,
                 tooltip = HollowKeys.PLAY.hint(modelText(if (playing) "pause" else "play")),
                 iconSize = 12f,
                 active = playing,
             ) { session.timeline.isPlaying = !playing }
         }
         IconButton(
-            icon = GridIcon,
-            tooltip = modelText("toggle_grid"),
+            icon = Assets.Hollowengine.Textures.Gui.Icons.Vfx.FLOOR_ID,
+            tooltip = Lang.Hollowengine.Gui.ModelEditor.TOGGLE_GRID.lang,
             iconSize = 12f,
             active = viewer.showGrid,
         ) { viewer.showGrid = !viewer.showGrid }
         IconButton(
-            icon = WireframeIcon,
-            tooltip = modelText("toggle_wireframe"),
+            icon = Assets.Hollowengine.Textures.Gui.Icons.LAYERS_ID,
+            tooltip = Lang.Hollowengine.Gui.ModelEditor.TOGGLE_WIREFRAME.lang,
             iconSize = 12f,
             active = viewer.showWireframe,
         ) { viewer.showWireframe = !viewer.showWireframe }
         IconButton(
-            icon = BoundingBoxIcon,
-            tooltip = modelText("toggle_bounds"),
+            icon = Assets.Hollowengine.Textures.Gui.Icons.BOX_ID,
+            tooltip = Lang.Hollowengine.Gui.ModelEditor.TOGGLE_BOUNDS.lang,
             iconSize = 12f,
             active = viewer.showBoundingBox,
         ) { viewer.showBoundingBox = !viewer.showBoundingBox }
         IconButton(
-            icon = SkeletonIcon,
-            tooltip = "hollowengine.gui.rig_editor.toggle_skeleton".lang,
+            icon = Assets.Hollowengine.Textures.Gui.Icons.Rig.SKELETON_ID,
+            tooltip = Lang.Hollowengine.Gui.RigEditor.TOGGLE_SKELETON.lang,
             iconSize = 12f,
             active = state.showSkeleton,
         ) { state.showSkeleton = !state.showSkeleton }
         IconButton(
-            icon = ColliderIcon,
-            tooltip = "hollowengine.gui.rig_editor.toggle_colliders".lang,
+            icon = Assets.Hollowengine.Textures.Gui.Icons.Rig.COLLIDERS_ID,
+            tooltip = Lang.Hollowengine.Gui.RigEditor.TOGGLE_COLLIDERS.lang,
             iconSize = 12f,
             active = state.showColliders,
         ) { state.showColliders = !state.showColliders }
         IconButton(
-            icon = AutoRotateIcon,
-            tooltip = modelText("toggle_auto_rotate"),
+            icon = Assets.Hollowengine.Textures.Gui.Icons.RELOAD_ID,
+            tooltip = Lang.Hollowengine.Gui.ModelEditor.TOGGLE_AUTO_ROTATE.lang,
             iconSize = 12f,
             active = viewer.autoRotate,
         ) { viewer.autoRotate = !viewer.autoRotate }
         IconButton(
-            icon = FrameIcon,
-            tooltip = modelText("reset_camera"),
+            icon = Assets.Hollowengine.Textures.Gui.Icons.Timeline.FRAME_ID,
+            tooltip = Lang.Hollowengine.Gui.ModelEditor.RESET_CAMERA.lang,
             iconSize = 12f,
         ) { viewer.frame() }
         IconButton(
-            icon = PrefabIcon,
-            tooltip = "hollowengine.gui.ide.objects.new_prefab".lang,
+            icon = PartIcons.ADD,
+            tooltip = Lang.Hollowengine.Gui.Ide.Objects.NEW_PREFAB.lang,
             iconSize = 12f,
         ) {
             val basePath = if (path.endsWith(".geo.json", ignoreCase = true)) {
@@ -393,7 +383,7 @@ private fun ModelAnimationDropdown(state: ModelEditorState, info: ModelViewerInf
     val items = buildList {
         add(
             UiDropdownItem(
-                label = modelText("none"),
+                label = Lang.Hollowengine.Gui.ModelEditor.NONE.lang,
                 mark = UiMenuParts.radio(active == null),
             ) { state.selectAnimation(null, info.model) },
         )
@@ -408,11 +398,11 @@ private fun ModelAnimationDropdown(state: ModelEditorState, info: ModelViewerInf
     }
     UiDropdown(
         id = "model-anim-selector",
-        label = active ?: if (animations.isEmpty()) modelText("no_animations") else modelText("none"),
+        label = active ?: if (animations.isEmpty()) Lang.Hollowengine.Gui.ModelEditor.NO_ANIMATIONS.lang else Lang.Hollowengine.Gui.ModelEditor.NONE.lang,
         expanded = menuOpen,
         onExpandedChange = { menuOpen = it },
         items = items,
-        icon = AnimIcon,
+        icon = Assets.Hollowengine.Textures.Gui.Icons.Timeline.FILM_ID,
         tags = listOf("timeline-dropdown"),
     )
 }
@@ -424,7 +414,7 @@ private fun ModelNoAnimationTimelineBody() {
         modifier = Modifier.size(100.percent, 0.px).grow(1f).background(TimelineColors.Background),
     ) {
         Text(
-            modelText("no_animation_timeline_hint"),
+            Lang.Hollowengine.Gui.ModelEditor.NO_ANIMATION_TIMELINE_HINT.lang,
             modifier = Modifier.align(horizontal = UiAlign.CENTER, vertical = UiAlign.CENTER).fontSize(11f)
                 .foreground(TimelineColors.Muted),
         )
@@ -562,9 +552,9 @@ private fun modelInspectorTarget(state: ModelEditorState, path: String, info: St
                 icon = WorldObjectParts.nodeIcon(selected),
                 onToggle = { nodeExpanded = !nodeExpanded },
             ) {
-                Readonly("hollowengine.gui.rig_editor.name".lang, selectedName)
+                Readonly(Lang.Hollowengine.Gui.RigEditor.NAME.lang, selectedName)
                 val visible = remember(selected, viewer.nodeVisibilityRevision) { selected.localVisible }
-                ToggleRow("hollowengine.gui.rig_editor.visible".lang, visible) {
+                ToggleRow(Lang.Hollowengine.Gui.RigEditor.VISIBLE.lang, visible) {
                     viewer.toggleNodeVisibility(selected)
                 }
             }
@@ -572,16 +562,16 @@ private fun modelInspectorTarget(state: ModelEditorState, path: String, info: St
         }
 
         CollapsibleSection(
-            title = modelText("info"),
+            title = Lang.Hollowengine.Gui.ModelEditor.INFO.lang,
             expanded = infoExpanded,
             id = "model-section-info",
             icon = VfxIcons.STATS,
             onToggle = { infoExpanded = !infoExpanded },
         ) {
-            Readonly(modelText("polygons"), current.triangles.toString())
-            Readonly(modelText("nodes"), current.nodeCount.toString())
-            Readonly(modelText("shape_keys"), current.shapekeys.toString())
-            Readonly(modelText("animations"), current.animations.size.toString())
+            Readonly(Lang.Hollowengine.Gui.ModelEditor.POLYGONS.lang, current.triangles.toString())
+            Readonly(Lang.Hollowengine.Gui.ModelEditor.NODES.lang, current.nodeCount.toString())
+            Readonly(Lang.Hollowengine.Gui.ModelEditor.SHAPE_KEYS.lang, current.shapekeys.toString())
+            Readonly(Lang.Hollowengine.Gui.ModelEditor.ANIMATIONS.lang, current.animations.size.toString())
         }
 
         Box(tags = listOf("insp-divider"))

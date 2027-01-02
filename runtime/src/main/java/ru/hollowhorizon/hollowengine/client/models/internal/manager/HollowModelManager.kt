@@ -45,6 +45,7 @@ import ru.hollowhorizon.hollowengine.common.models.ModelPrefabImporter
 import ru.hollowhorizon.hollowengine.common.scene.Scene
 import ru.hollowhorizon.hollowengine.common.utils.rl
 import java.util.concurrent.ConcurrentHashMap
+import ru.hollowhorizon.hollowengine.generated.Assets
 
 
 object HollowModelManager : SimplePreparableReloadListener<HollowModelManager.Reload>() {
@@ -216,7 +217,7 @@ object HollowModelManager : SimplePreparableReloadListener<HollowModelManager.Re
     private fun createSkinningProgramGL33() {
         var glShader = GL20.glCreateShader(GL20.GL_VERTEX_SHADER)
         GL20.glShaderSource(
-            glShader, "hollowengine:shaders/core/gltf_skinning.vsh".rl.stream.readBytes().decodeToString()
+            glShader, Assets.Hollowengine.Shaders.Core.GLTF_SKINNING.stream.readBytes().decodeToString()
         )
         GL20.glCompileShader(glShader)
 
@@ -231,7 +232,7 @@ object HollowModelManager : SimplePreparableReloadListener<HollowModelManager.Re
 
         glShader = GL20.glCreateShader(GL20.GL_VERTEX_SHADER)
         GL20.glShaderSource(
-            glShader, "hollowengine:shaders/core/gltf_morphing.vsh".rl.stream.readBytes().decodeToString()
+            glShader, Assets.Hollowengine.Shaders.Core.GLTF_MORPHING.stream.readBytes().decodeToString()
         )
         GL20.glCompileShader(glShader)
 

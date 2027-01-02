@@ -14,6 +14,8 @@ import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorAsset
 import ru.hollowhorizon.hollowengine.common.events.LogicalSide
 import ru.hollowhorizon.hollowengine.common.scene.*
 import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
+import ru.hollowhorizon.hollowengine.generated.Assets
+import ru.hollowhorizon.hollowengine.generated.Lang
 
 /** May run on a UI node whose transform is measured in pixels. Owner requirements still apply. */
 interface UiCompatible
@@ -34,29 +36,29 @@ abstract class UiWidgetModifier : Component(), UiCompatible
 @Registerable
 @Syncable
 @SerialName("hollowengine:ui/box")
-@EditorCategory("hollowengine.gui.component_categories.containers")
-@EditorIcon("hollowengine:textures/gui/icons/box.svg")
+@EditorCategory(Lang.Hollowengine.Gui.ComponentCategories.CONTAINERS)
+@EditorIcon(Assets.Hollowengine.Textures.Gui.Icons.BOX_ID)
 class UiBox : UiContainer()
 
 @Registerable
 @Syncable
 @SerialName("hollowengine:ui/row")
-@EditorCategory("hollowengine.gui.component_categories.containers")
-@EditorIcon("hollowengine:textures/gui/icons/actions/align.svg")
+@EditorCategory(Lang.Hollowengine.Gui.ComponentCategories.CONTAINERS)
+@EditorIcon(Assets.Hollowengine.Textures.Gui.Icons.Actions.ALIGN_ID)
 class UiRow : UiContainer()
 
 @Registerable
 @Syncable
 @SerialName("hollowengine:ui/column")
-@EditorCategory("hollowengine.gui.component_categories.containers")
-@EditorIcon("hollowengine:textures/gui/icons/view/split.svg")
+@EditorCategory(Lang.Hollowengine.Gui.ComponentCategories.CONTAINERS)
+@EditorIcon(Assets.Hollowengine.Textures.Gui.Icons.View.SPLIT_ID)
 class UiColumn : UiContainer()
 
 @Registerable
 @Syncable
 @SerialName("hollowengine:ui/inline_flow")
-@EditorCategory("hollowengine.gui.component_categories.containers")
-@EditorIcon("hollowengine:textures/gui/icons/auto_scroll.svg")
+@EditorCategory(Lang.Hollowengine.Gui.ComponentCategories.CONTAINERS)
+@EditorIcon(Assets.Hollowengine.Textures.Gui.Icons.AUTO_SCROLL_ID)
 class UiInlineFlow : UiContainer()
 
 internal const val SCENE_VIEW_ID = "hollowengine:ui/scene_view"
@@ -67,8 +69,8 @@ internal const val SCENE_VIEW_ID = "hollowengine:ui/scene_view"
 @Syncable
 @SerialName(SCENE_VIEW_ID)
 @Runtime(ClientUiSceneView::class, LogicalSide.CLIENT)
-@EditorCategory("hollowengine.gui.component_categories.embedded")
-@EditorIcon("hollowengine:textures/gui/icons/file_model.svg")
+@EditorCategory(Lang.Hollowengine.Gui.ComponentCategories.EMBEDDED)
+@EditorIcon(Assets.Hollowengine.Textures.Gui.Icons.FILE_MODEL_ID)
 open class UiSceneView(
     var fov: Float = 50f,
     var transparent: Boolean = true,
@@ -88,8 +90,8 @@ open class UiSceneView(
 @Registerable
 @Syncable
 @SerialName("hollowengine:ui/text")
-@EditorCategory("hollowengine.gui.component_categories.content")
-@EditorIcon("hollowengine:textures/gui/icons/view/text.svg")
+@EditorCategory(Lang.Hollowengine.Gui.ComponentCategories.CONTENT)
+@EditorIcon(Assets.Hollowengine.Textures.Gui.Icons.View.TEXT_ID)
 class UiText(
     var text: String = "",
     var translate: Boolean = false,
@@ -99,8 +101,8 @@ class UiText(
 @Registerable
 @Syncable
 @SerialName("hollowengine:ui/image")
-@EditorCategory("hollowengine.gui.component_categories.content")
-@EditorIcon("hollowengine:textures/gui/icons/file_image.svg")
+@EditorCategory(Lang.Hollowengine.Gui.ComponentCategories.CONTENT)
+@EditorIcon(Assets.Hollowengine.Textures.Gui.Icons.FILE_IMAGE_ID)
 class UiImage(
     @EditorAsset("png", "svg")
     var texture: String = "",
@@ -116,8 +118,8 @@ class UiImage(
 @Registerable
 @Syncable
 @SerialName("hollowengine:ui/button")
-@EditorCategory("hollowengine.gui.component_categories.content")
-@EditorIcon("hollowengine:textures/gui/icons/interaction.svg")
+@EditorCategory(Lang.Hollowengine.Gui.ComponentCategories.CONTENT)
+@EditorIcon(Assets.Hollowengine.Textures.Gui.Icons.INTERACTION_ID)
 class UiButton(
     var label: String = "",
     var translate: Boolean = false,
@@ -126,15 +128,15 @@ class UiButton(
 @Registerable
 @Syncable
 @SerialName("hollowengine:ui/script_panel")
-@EditorCategory("hollowengine.gui.component_categories.embedded")
-@EditorIcon("hollowengine:textures/gui/icons/file_kts.svg")
+@EditorCategory(Lang.Hollowengine.Gui.ComponentCategories.EMBEDDED)
+@EditorIcon(Assets.Hollowengine.Textures.Gui.Icons.FILE_KTS_ID)
 class UiScriptPanel(var panel: String = "", var server: Boolean = false) : UiWidget()
 
 @Registerable
 @Syncable
 @SerialName("hollowengine:ui/action")
-@EditorCategory("hollowengine.gui.component_categories.input")
-@EditorIcon("hollowengine:textures/gui/icons/events.svg")
+@EditorCategory(Lang.Hollowengine.Gui.ComponentCategories.INPUT)
+@EditorIcon(Assets.Hollowengine.Textures.Gui.Icons.EVENTS_ID)
 class UiAction(
     var action: SurfaceAction = SurfaceAction.TOGGLE,
     var event: String = "",

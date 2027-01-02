@@ -10,15 +10,15 @@ import ru.hollowhorizon.hollowengine.client.history.UndoHistory
 import ru.hollowhorizon.hollowengine.client.history.UndoLabel
 import ru.hollowhorizon.hollowengine.client.ui.ide.HollowIdeExtensionPoints
 import ru.hollowhorizon.hollowengine.client.ui.ide.HollowIdeOpenFile
+import ru.hollowhorizon.hollowengine.generated.Lang
 
-private const val ModeLang = "hollowengine.gui.ide.preview.mode"
 private const val ViewIcons = "hollowengine:textures/gui/icons/view"
 
 /** How a file that has a preview is shown in its tab. */
 enum class HollowIdeViewMode(val icon: String, val tooltip: String) {
-    TEXT("$ViewIcons/text.svg", "$ModeLang.text"),
-    SPLIT("$ViewIcons/split.svg", "$ModeLang.split"),
-    PREVIEW("$ViewIcons/preview.svg", "$ModeLang.preview"),
+    TEXT("$ViewIcons/text.svg", Lang.Hollowengine.Gui.Ide.Preview.Mode.TEXT),
+    SPLIT("$ViewIcons/split.svg", Lang.Hollowengine.Gui.Ide.Preview.Mode.SPLIT),
+    PREVIEW("$ViewIcons/preview.svg", Lang.Hollowengine.Gui.Ide.Preview.Mode.PREVIEW),
 }
 
 /**

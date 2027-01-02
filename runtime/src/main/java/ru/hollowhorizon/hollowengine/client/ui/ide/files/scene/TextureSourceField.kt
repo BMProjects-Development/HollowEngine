@@ -5,7 +5,6 @@ import ru.hollowhorizon.hollowengine.client.shadergraph.ShaderMaterials
 import ru.hollowhorizon.hollowengine.client.ui.*
 import ru.hollowhorizon.hollowengine.client.ui.ide.componentIcon
 import ru.hollowhorizon.hollowengine.client.ui.ide.componentLabel
-import ru.hollowhorizon.hollowengine.client.ui.ide.files.shadergraph.graphText
 import ru.hollowhorizon.hollowengine.client.ui.inspector.*
 import ru.hollowhorizon.hollowengine.client.ui.layout.UiRect
 import ru.hollowhorizon.hollowengine.client.ui.widgets.*
@@ -16,6 +15,8 @@ import ru.hollowhorizon.hollowengine.common.textures.TextureSource
 import ru.hollowhorizon.hollowengine.common.textures.declaredTextureOutputs
 import ru.hollowhorizon.hollowengine.common.ui.scene.*
 import java.util.UUID
+import ru.hollowhorizon.hollowengine.generated.Assets
+import ru.hollowhorizon.hollowengine.generated.Lang
 
 internal val LocalTextureConsumer = compositionLocalOf<UUID?> { null }
 
@@ -58,14 +59,14 @@ internal fun SceneComponentScope<UiSceneView>.CameraSource() {
     val selected = address?.let(node::resolveAddress)?.takeIf {
         it.spatialBoundary === node && it.hasType<SceneCamera>(true)
     }
-    val fallback = surfaceText("inline_camera")
+    val fallback = Lang.Hollowengine.Gui.SceneUi.INLINE_CAMERA.lang
     fun choose(next: SceneAddress?) {
         if (address != next) change(current.with("camera", next), null)
     }
     fun label(value: SceneAddress) = value.path.joinToString("/")
     val title = when {
         address == null -> fallback
-        selected == null -> "${label(address)} (${surfaceText("missing_target")})"
+        selected == null -> "${label(address)} (${Lang.Hollowengine.Gui.SceneUi.MISSING_TARGET.lang})"
         else -> label(address)
     }
     val items = if (!open) emptyList() else buildList {
@@ -84,7 +85,7 @@ internal fun ImageSourceField(
 ) {
     AnimatedField(LocalAnimatedFields.current, "texture") {
         val current = image["provider"] as? TextureSource.Output ?: TextureSource.Asset((image["texture"] as? String).orEmpty())
-        TextureSourceField(root, node, "texture-$id", surfaceText("texture"),
+        TextureSourceField(root, node, "texture-$id", Lang.Hollowengine.Gui.SceneUi.TEXTURE.lang,
             current, image["surface"] as? SceneAddress, uiImageExtensions) { source ->
             change(image.with("provider", source as? TextureSource.Output)
                 .with("texture", (source as? TextureSource.Asset)?.location.orEmpty()).with("surface", null))
@@ -133,14 +134,14 @@ private fun TextureSourcePicker(
 ) {
     var open by remember(id) { mutableStateOf(false) }
     val output = source as? TextureSource.Output
-    val search = surfaceText("texture_search")
+    val search = Lang.Hollowengine.Gui.SceneUi.TEXTURE_SEARCH.lang
     val consumer = LocalTextureConsumer.current
     fun SceneAddress.label() = path.joinToString("/").ifBlank { node?.resolveAddress(this)?.name ?: root?.name.orEmpty() }
     fun TextureSource.Output.component() = node?.let { target.resolveComponent(it) }
         ?.takeIf { this.output in it.declaredTextureOutputs() }
     fun TextureSource.Output.title(provider: Any?): String {
         val name = target.node.label()
-        if (provider == null) return "$name (${surfaceText("missing_target")})"
+        if (provider == null) return "$name (${Lang.Hollowengine.Gui.SceneUi.MISSING_TARGET.lang})"
         val kind = componentLabel(provider)
         val siblings = node?.resolveAddress(target.node)?.components.orEmpty()
         val similar = siblings.filterValues {
@@ -152,7 +153,7 @@ private fun TextureSourcePicker(
     }
     val asset = output == null && legacy == null
     val items = if (!open) emptyList() else buildList {
-        add(UiDropdownItem(surfaceText("texture_file"), mark = UiMenuParts.radio(asset)) {
+        add(UiDropdownItem(Lang.Hollowengine.Gui.SceneUi.TEXTURE_FILE.lang, mark = UiMenuParts.radio(asset)) {
             if (!asset) set(TextureSource.Asset(""))
         })
         if (root == null || node == null) return@buildList
@@ -164,7 +165,7 @@ private fun TextureSourcePicker(
                 if (!active) set(choice)
             })
         }
-        if (choices.isEmpty()) add(UiDropdownItem(surfaceText("texture_empty"), enabled = false))
+        if (choices.isEmpty()) add(UiDropdownItem(Lang.Hollowengine.Gui.SceneUi.TEXTURE_EMPTY.lang, enabled = false))
     }
     if (!asset) {
         val component = output?.component()
@@ -172,7 +173,7 @@ private fun TextureSourcePicker(
             UiDropdown("source-$id", output?.title(component) ?: legacy?.label().orEmpty(), open, { open = it }, items,
                 icon = component?.let { componentIcon(it) }, tags = listOf("texture-source"), search = search)
             if (component != null) {
-                if (component.samplerOutputs().isEmpty()) Hint(graphText("requires_surface"))
+                if (component.samplerOutputs().isEmpty()) Hint(Lang.Hollowengine.Gui.Shadergraph.REQUIRES_SURFACE.lang)
                 else ComponentAvailabilityHint(component)
             }
         }
@@ -181,12 +182,12 @@ private fun TextureSourcePicker(
     val path = (source as? TextureSource.Asset)?.location.orEmpty()
     fun select(next: String) = set(TextureSource.Asset(next))
     AssetPathField(path, label, id, { it.assets(extensions) }, exists = textureValidator(path, presets),
-        placeholder = "hollowengine.gui.material_ref.no_texture".lang, previewTexture = true,
+        placeholder = Lang.Hollowengine.Gui.MaterialRef.NO_TEXTURE.lang, previewTexture = true,
         picker = {
             AssetPickerButton(extensions, path, label, ::select)
             if (node != null) {
                 var anchor by remember(id) { mutableStateOf(UiRect.Zero) }
-                InspectorIconButton("hollowengine:textures/gui/icons/layers.svg", surfaceText("texture_from_scene"),
+                InspectorIconButton(Assets.Hollowengine.Textures.Gui.Icons.LAYERS_ID, Lang.Hollowengine.Gui.SceneUi.TEXTURE_FROM_SCENE.lang,
                     "source-$id", Modifier.onPlaced { anchor = it }, active = open) { open = !open }
                 if (open) ContextMenu("sources-$id", anchor, items, search = search, onExpandedChange = { open = it })
             }

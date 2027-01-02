@@ -20,6 +20,8 @@ import ru.hollowhorizon.hollowengine.common.utils.Color
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
+import ru.hollowhorizon.hollowengine.generated.Assets
+import ru.hollowhorizon.hollowengine.generated.Lang
 
 private const val LANG = "hollowengine.gui.console"
 
@@ -97,7 +99,7 @@ private fun ConsoleToolbar(console: HollowIdeConsole) {
         )
         TextField(
             value = console.filterText,
-            placeholder = "$LANG.filter_hint".lang,
+            placeholder = Lang.Hollowengine.Gui.Console.FILTER_HINT.lang,
             onChange = { console.filterText = it },
             textShadow = null,
             id = "console-filter",
@@ -110,12 +112,12 @@ private fun ConsoleToolbar(console: HollowIdeConsole) {
             onCheckedChange = { console.autoScroll = it },
             id = "console-auto-scroll",
             tags = listOf("console-auto-scroll"),
-            modifier = Modifier.tooltipOnHover("$LANG.auto_scroll".lang),
+            modifier = Modifier.tooltipOnHover(Lang.Hollowengine.Gui.Console.AUTO_SCROLL.lang),
         )
         ConsoleIconButton(
             id = "console-clear",
             icon = ClearIcon,
-            tooltip = "$LANG.clear".lang,
+            tooltip = Lang.Hollowengine.Gui.Console.CLEAR.lang,
             onClick = console::clearLogView,
         )
     }
@@ -171,7 +173,7 @@ private fun ConsoleLog(console: HollowIdeConsole) {
 
     if (document.text.isEmpty()) {
         Box(tags = listOf("console-empty"), modifier = Modifier.size(100.percent, 0.px).grow(1f)) {
-            Text("$LANG.empty".lang)
+            Text(Lang.Hollowengine.Gui.Console.EMPTY.lang)
         }
         return
     }
@@ -237,9 +239,9 @@ private fun ConsoleInput(console: HollowIdeConsole) {
             fontFamily = LogFontFamily,
             textShadow = null,
             placeholder = when {
-                kotlinMode -> "$LANG.kotlin_hint".lang
-                connected -> "$LANG.command_hint".lang
-                else -> "$LANG.no_world".lang
+                kotlinMode -> Lang.Hollowengine.Gui.Console.KOTLIN_HINT.lang
+                connected -> Lang.Hollowengine.Gui.Console.COMMAND_HINT.lang
+                else -> Lang.Hollowengine.Gui.Console.NO_WORLD.lang
             },
             id = "console-command",
             tags = listOf("console-command"),
@@ -269,7 +271,7 @@ private fun ConsoleInput(console: HollowIdeConsole) {
             ConsoleIconButton(
                 id = "console-stop",
                 icon = StopIcon,
-                tooltip = "$LANG.stop".lang,
+                tooltip = Lang.Hollowengine.Gui.Console.STOP.lang,
                 enabled = console.canStop,
                 onClick = console::stopSnippets,
             )
@@ -425,8 +427,8 @@ private const val AutoScrollLayoutFrames = 2
 private const val InputHeight = 22f
 private const val ExpandedInputHeight = 120f
 
-private const val RunIcon = "hollowengine:textures/gui/icons/play.svg"
-private const val StopIcon = "hollowengine:textures/gui/icons/stop.svg"
-private const val MaximizeIcon = "hollowengine:textures/gui/icons/maximize.svg"
-private const val MinimizeIcon = "hollowengine:textures/gui/icons/minimize.svg"
-private const val ClearIcon = "hollowengine:textures/gui/icons/actions/delete.svg"
+private const val RunIcon = Assets.Hollowengine.Textures.Gui.Icons.PLAY_ID
+private const val StopIcon = Assets.Hollowengine.Textures.Gui.Icons.STOP_SVG_ID
+private const val MaximizeIcon = Assets.Hollowengine.Textures.Gui.Icons.MAXIMIZE_ID
+private const val MinimizeIcon = Assets.Hollowengine.Textures.Gui.Icons.MINIMIZE_ID
+private const val ClearIcon = Assets.Hollowengine.Textures.Gui.Icons.Actions.DELETE_ID

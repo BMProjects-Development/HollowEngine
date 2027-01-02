@@ -5,6 +5,8 @@ import net.minecraft.world.item.ItemStack
 import org.lwjgl.glfw.GLFW
 import ru.hollowhorizon.hollowengine.client.ui.*
 import ru.hollowhorizon.hollowengine.client.utils.lang
+import ru.hollowhorizon.hollowengine.generated.Assets
+import ru.hollowhorizon.hollowengine.generated.Lang
 
 /**
  * Something a [RegistryPicker] offers.
@@ -75,7 +77,7 @@ fun RegistryPicker(
             Image(SearchIcon, tags = listOf("dropdown-search-icon"))
             TextField(
                 value = query,
-                placeholder = "$LANG.search".lang,
+                placeholder = Lang.Hollowengine.Gui.RegistryPicker.SEARCH.lang,
                 onChange = { query = it },
                 id = "$id-search",
                 tags = listOf("dropdown-search-input"),
@@ -90,7 +92,7 @@ fun RegistryPicker(
         LaunchedEffect(Unit) { focus.request("$id-search") }
         Row(tags = listOf("registry-picker-body"), modifier = Modifier.size(100.percent, 0.px).grow(1f)) {
             if (shown.isEmpty()) {
-                Text("$LANG.nothing".lang, tags = listOf("registry-picker-empty"))
+                Text(Lang.Hollowengine.Gui.RegistryPicker.NOTHING.lang, tags = listOf("registry-picker-empty"))
             } else LazyColumn(
                 id = "$id-list",
                 tags = listOf("registry-picker-list"),
@@ -106,7 +108,7 @@ fun RegistryPicker(
                     details(value) { chosen = it }
                     Box(modifier = Modifier.size(100.percent, 0.px).grow(1f))
                     Button(
-                        "$LANG.pick".lang,
+                        Lang.Hollowengine.Gui.RegistryPicker.PICK.lang,
                         id = "$id-pick",
                         kind = UiButtonKind.PRIMARY,
                         onClick = {
@@ -157,8 +159,7 @@ internal fun filtered(entries: List<UiRegistryEntry>, query: String): List<UiReg
     }.sortedBy { if (it.title.lowercase().startsWith(whole)) 0 else 1 }
 }
 
-private const val LANG = "hollowengine.gui.registry_picker"
-private const val SearchIcon = "hollowengine:textures/gui/icons/search.svg"
+private const val SearchIcon = Assets.Hollowengine.Textures.Gui.Icons.SEARCH_ID
 private const val PickerLayer = 100
 private const val ListWidth = 420f
 private const val DetailsWidth = 220f

@@ -11,6 +11,7 @@ import ru.hollowhorizon.hollowengine.addons.narrative.cutscene.editor.CutsceneTe
 import ru.hollowhorizon.hollowengine.addons.narrative.cutscene.editor.createCutscene
 import ru.hollowhorizon.hollowengine.addons.narrative.cutscene.editor.createCutsceneItem
 import ru.hollowhorizon.hollowengine.addons.narrative.cutscene.editor.WorldSelection
+import ru.hollowhorizon.hollowengine.addons.narrative.generated.Lang
 import ru.hollowhorizon.hollowengine.addons.narrative.ide.graph.StoryGraphFilePreview
 import ru.hollowhorizon.hollowengine.client.camera.CameraDirector
 import ru.hollowhorizon.hollowengine.client.ui.ide.*
@@ -55,7 +56,7 @@ internal object NarrativeClient {
                 listOf(
                     HollowIdeProjectAction(
                         id = "cutscene",
-                        label = "hollowengine.gui.ide.cutscene.category",
+                        label = Lang.Hollowengine.Gui.Ide.Cutscene.CATEGORY,
                         icon = CutsceneIcon,
                         section = HollowIdeProjectActionSection.CREATE,
                         children = CutsceneTemplate.entries.map { template ->

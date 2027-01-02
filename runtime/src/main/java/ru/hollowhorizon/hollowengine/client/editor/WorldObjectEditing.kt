@@ -27,6 +27,8 @@ import ru.hollowhorizon.hollowengine.common.scene.SceneAddress
 import ru.hollowhorizon.hollowengine.common.scene.ScenePrefab
 import ru.hollowhorizon.hollowengine.common.utils.math.TrsTransformF
 import java.util.*
+import ru.hollowhorizon.hollowengine.generated.Assets
+import ru.hollowhorizon.hollowengine.generated.Lang
 
 /** What editor does to world objects: placing, selecting, moving, regrouping and removing them. */
 @ClientOnly
@@ -45,15 +47,15 @@ object WorldObjectEditing {
 
     const val LANG = "hollowengine.gui.ide.objects"
 
-    const val WORLD_ICON = "hollowengine:textures/gui/icons/world.svg"
-    const val EMPTY_ICON = "hollowengine:textures/gui/icons/box.svg"
-    const val FAVORITE_ICON = "hollowengine:textures/gui/icons/star.svg"
-    private const val COPY_ICON = "hollowengine:textures/gui/icons/copy.svg"
-    private const val RESET_ICON = "hollowengine:textures/gui/icons/reload.svg"
-    private const val DROP_ICON = "hollowengine:textures/gui/icons/arrow.svg"
-    private const val GO_TO_ICON = "hollowengine:textures/gui/icons/eye.svg"
-    private const val LINK_ICON = "hollowengine:textures/gui/icons/link.svg"
-    private const val DELETE_ICON = "hollowengine:textures/gui/icons/remove.svg"
+    const val WORLD_ICON = Assets.Hollowengine.Textures.Gui.Icons.WORLD_ID
+    const val EMPTY_ICON = Assets.Hollowengine.Textures.Gui.Icons.BOX_ID
+    const val FAVORITE_ICON = Assets.Hollowengine.Textures.Gui.Icons.STAR_ID
+    private const val COPY_ICON = Assets.Hollowengine.Textures.Gui.Icons.COPY_ID
+    private const val RESET_ICON = Assets.Hollowengine.Textures.Gui.Icons.RELOAD_ID
+    private const val DROP_ICON = Assets.Hollowengine.Textures.Gui.Icons.ARROW_ID
+    private const val GO_TO_ICON = Assets.Hollowengine.Textures.Gui.Icons.EYE_ID
+    private const val LINK_ICON = Assets.Hollowengine.Textures.Gui.Icons.LINK_ID
+    private const val DELETE_ICON = Assets.Hollowengine.Textures.Gui.Icons.REMOVE_ID
 
     private data class PendingBranchSelection(
         val entityUuid: UUID,
@@ -128,11 +130,11 @@ object WorldObjectEditing {
 
     fun copyId(uuid: UUID) {
         Minecraft.getInstance().keyboardHandler.clipboard = uuid.toString()
-        HollowNotifications.info("$LANG.id_copied".lang)
+        HollowNotifications.info(Lang.Hollowengine.Gui.Ide.Objects.ID_COPIED.lang)
     }
 
     internal fun sceneEditRejected() {
-        HollowNotifications.info("$LANG.edit_conflict".lang)
+        HollowNotifications.info(Lang.Hollowengine.Gui.Ide.Objects.EDIT_CONFLICT.lang)
     }
 
     internal fun onBranchOpResult(result: WorldBranchOpResultPacket) {
@@ -214,29 +216,29 @@ object WorldObjectEditing {
         addAll(WorldSceneComponentEditor.addMenu(target))
         add(
             UiDropdownItem(
-                "$LANG.duplicate".lang,
+                Lang.Hollowengine.Gui.Ide.Objects.DUPLICATE.lang,
                 mark = UiMenuParts.icon(COPY_ICON),
                 tail = UiMenuParts.shortcut(HollowKeys.DUPLICATE.shortcut)
             ) { duplicate(target) })
 
         add(
             UiDropdownItem(
-                "$LANG.reset_transform".lang, mark = UiMenuParts.icon(RESET_ICON), separatorBefore = true
+                Lang.Hollowengine.Gui.Ide.Objects.RESET_TRANSFORM.lang, mark = UiMenuParts.icon(RESET_ICON), separatorBefore = true
             ) { resetRotationAndScale(target) })
-        add(UiDropdownItem("$LANG.drop_to_ground".lang, mark = UiMenuParts.icon(DROP_ICON)) { dropToGround(target) })
-        if (inScene) add(UiDropdownItem("$LANG.go_to".lang, mark = UiMenuParts.icon(GO_TO_ICON)) { goTo(target.uuid) })
+        add(UiDropdownItem(Lang.Hollowengine.Gui.Ide.Objects.DROP_TO_GROUND.lang, mark = UiMenuParts.icon(DROP_ICON)) { dropToGround(target) })
+        if (inScene) add(UiDropdownItem(Lang.Hollowengine.Gui.Ide.Objects.GO_TO.lang, mark = UiMenuParts.icon(GO_TO_ICON)) { goTo(target.uuid) })
 
         val favorite = isFavorite(target.uuid)
         add(
             UiDropdownItem(
-                if (favorite) "$LANG.favorite_remove".lang else "$LANG.favorite_add".lang,
+                if (favorite) Lang.Hollowengine.Gui.Ide.Objects.FAVORITE_REMOVE.lang else Lang.Hollowengine.Gui.Ide.Objects.FAVORITE_ADD.lang,
                 mark = UiMenuParts.icon(FAVORITE_ICON),
                 separatorBefore = true,
             ) { setFavorite(target.uuid, !favorite) })
-        add(UiDropdownItem("$LANG.copy_id".lang, mark = UiMenuParts.icon(LINK_ICON)) { copyId(target.uuid) })
+        add(UiDropdownItem(Lang.Hollowengine.Gui.Ide.Objects.COPY_ID.lang, mark = UiMenuParts.icon(LINK_ICON)) { copyId(target.uuid) })
         add(
             UiDropdownItem(
-                "$LANG.delete".lang,
+                Lang.Hollowengine.Gui.Ide.Objects.DELETE.lang,
                 mark = UiMenuParts.icon(DELETE_ICON),
                 separatorBefore = true,
                 tail = UiMenuParts.shortcut(HollowKeys.DELETE.shortcut)

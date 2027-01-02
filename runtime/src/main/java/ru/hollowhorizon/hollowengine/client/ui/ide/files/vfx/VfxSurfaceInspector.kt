@@ -1,5 +1,6 @@
 package ru.hollowhorizon.hollowengine.client.ui.ide.files.vfx
 
+import ru.hollowhorizon.hollowengine.client.utils.lang
 import ru.hollowhorizon.hollowengine.common.scene.*
 import ru.hollowhorizon.hollowengine.common.models.MaterialBlend
 import ru.hollowhorizon.hollowengine.common.models.Mesh
@@ -10,6 +11,7 @@ import ru.hollowhorizon.hollowengine.client.ui.inspector.*
 import ru.hollowhorizon.hollowengine.client.ui.widgets.NumberField
 import ru.hollowhorizon.hollowengine.common.utils.Color
 import ru.hollowhorizon.hollowengine.common.vfx.*
+import ru.hollowhorizon.hollowengine.generated.Lang
 
 internal val VfxModelExtensions: List<String> get() = EditorAssetRegistry.dotExtensionsOf("model")
 
@@ -59,19 +61,19 @@ internal fun VfxAssetRow(
 
 @Composable
 internal fun AppearanceFields(document: VfxNodeEditing, state: VfxInspectorState, plane: ComponentConfig) {
-    Folding(state, "facing", vfxText("section_facing"), VfxIcons.FACING) {
+    Folding(state, "facing", Lang.Hollowengine.Gui.Vfx.SECTION_FACING.lang, VfxIcons.FACING) {
         Pills(VfxFacing.entries, plane[ParticleAppearance::facing], { vfxText("facing_${it.name.lowercase()}") }) {
             document.replace(plane.with(ParticleAppearance::facing, it))
         }
         if (plane[ParticleAppearance::facing] == VfxFacing.CAMERA_AXIS) {
-            VfxFloat3Row(vfxText("facing_axis"), plane[ParticleAppearance::facingAxis], hint = vfxText("facing_axis_hint")) {
+            VfxFloat3Row(Lang.Hollowengine.Gui.Vfx.FACING_AXIS.lang, plane[ParticleAppearance::facingAxis], hint = Lang.Hollowengine.Gui.Vfx.FACING_AXIS_HINT.lang) {
                 document.replace(plane.with(ParticleAppearance::facingAxis, it))
             }
         }
     }
-    Folding(state, "effect-settings", vfxText("effect_settings"), VfxIcons.MATERIAL) {
+    Folding(state, "effect-settings", Lang.Hollowengine.Gui.Vfx.EFFECT_SETTINGS.lang, VfxIcons.MATERIAL) {
         if (plane[ParticleAppearance::facing] == VfxFacing.NONE) {
-            ToggleRow(vfxText("align_to_velocity"), plane[ParticleAppearance::alignToVelocity]) {
+            ToggleRow(Lang.Hollowengine.Gui.Vfx.ALIGN_TO_VELOCITY.lang, plane[ParticleAppearance::alignToVelocity]) {
                 document.replace(plane.with(ParticleAppearance::alignToVelocity, it))
             }
         }
@@ -81,17 +83,17 @@ internal fun AppearanceFields(document: VfxNodeEditing, state: VfxInspectorState
 
 @Composable
 internal fun TrailFields(document: VfxNodeEditing, state: VfxInspectorState, trail: ComponentConfig) {
-    Folding(state, "trail", vfxText("section_trail"), VfxIcons.TRAIL) {
-        VfxValueRow(vfxText("width"), trail[VfxTrailSpec::width], "width", vfxText("ribbon_width_hint")) {
+    Folding(state, "trail", Lang.Hollowengine.Gui.Vfx.SECTION_TRAIL.lang, VfxIcons.TRAIL) {
+        VfxValueRow(Lang.Hollowengine.Gui.Vfx.WIDTH.lang, trail[VfxTrailSpec::width], "width", Lang.Hollowengine.Gui.Vfx.RIBBON_WIDTH_HINT.lang) {
             document.replace(trail.with(VfxTrailSpec::width, it))
         }
-        VfxNumberRow(vfxText("trail_lifetime"), trail[VfxTrailSpec::lifetime], vfxText("trail_lifetime_hint"), min = 0.01f, property = "lifetime") {
+        VfxNumberRow(Lang.Hollowengine.Gui.Vfx.TRAIL_LIFETIME.lang, trail[VfxTrailSpec::lifetime], Lang.Hollowengine.Gui.Vfx.TRAIL_LIFETIME_HINT.lang, min = 0.01f, property = "lifetime") {
             document.replace(trail.with(VfxTrailSpec::lifetime, it))
         }
-        VfxNumberRow(vfxText("trail_min_distance"), trail[VfxTrailSpec::minDistance], vfxText("trail_min_distance_hint"), min = 0f, property = "minDistance") {
+        VfxNumberRow(Lang.Hollowengine.Gui.Vfx.TRAIL_MIN_DISTANCE.lang, trail[VfxTrailSpec::minDistance], Lang.Hollowengine.Gui.Vfx.TRAIL_MIN_DISTANCE_HINT.lang, min = 0f, property = "minDistance") {
             document.replace(trail.with(VfxTrailSpec::minDistance, it))
         }
-        VfxIntRow(vfxText("trail_max_points"), trail[VfxTrailSpec::maxPoints], min = 2, max = 256, property = "maxPoints") {
+        VfxIntRow(Lang.Hollowengine.Gui.Vfx.TRAIL_MAX_POINTS.lang, trail[VfxTrailSpec::maxPoints], min = 2, max = 256, property = "maxPoints") {
             document.replace(trail.with(VfxTrailSpec::maxPoints, it))
         }
         RibbonUvRows(trail[VfxTrailSpec::uvMode], trail[VfxTrailSpec::tileLength], { document.replace(trail.with(VfxTrailSpec::uvMode, it)) }) {
@@ -103,19 +105,19 @@ internal fun TrailFields(document: VfxNodeEditing, state: VfxInspectorState, tra
 
 @Composable
 internal fun BeamFields(document: VfxNodeEditing, state: VfxInspectorState, beam: ComponentConfig) {
-    Folding(state, "beam", vfxText("section_beam"), VfxIcons.BEAM) {
+    Folding(state, "beam", Lang.Hollowengine.Gui.Vfx.SECTION_BEAM.lang, VfxIcons.BEAM) {
         val targets = document.beamTargets()
         val labelsByAddress = targets.associate { it.first to it.second }
         val addressesByLabel = targets.associate { it.second to it.first }
         val displayValue = beam.refAddress("target")?.let { labelsByAddress[it] ?: formatBeamTarget(it) }.orEmpty()
         VfxAssetRow(
-            label = vfxText("beam_target"),
+            label = Lang.Hollowengine.Gui.Vfx.BEAM_TARGET.lang,
             value = displayValue,
-            hint = vfxText("beam_target_hint"),
+            hint = Lang.Hollowengine.Gui.Vfx.BEAM_TARGET_HINT.lang,
             id = "vfx-beam-target",
             candidates = { targets.map { it.second } },
             exists = { it in addressesByLabel },
-            placeholder = vfxText("beam_target_none"),
+            placeholder = Lang.Hollowengine.Gui.Vfx.BEAM_TARGET_NONE.lang,
         ) { typed ->
             val trimmed = typed.trim()
             if (trimmed.isEmpty()) {
@@ -127,22 +129,22 @@ internal fun BeamFields(document: VfxNodeEditing, state: VfxInspectorState, beam
             }
         }
         if (beam.refAddress("target") == null) {
-            VfxFloat3Row(vfxText("beam_end"), beam[VfxBeamSpec::end], "end", vfxText("beam_end_hint")) {
+            VfxFloat3Row(Lang.Hollowengine.Gui.Vfx.BEAM_END.lang, beam[VfxBeamSpec::end], "end", Lang.Hollowengine.Gui.Vfx.BEAM_END_HINT.lang) {
                 document.replace(beam.with(VfxBeamSpec::end, it))
             }
         }
-        VfxValueRow(vfxText("width"), beam[VfxBeamSpec::width], "width", vfxText("ribbon_width_hint")) {
+        VfxValueRow(Lang.Hollowengine.Gui.Vfx.WIDTH.lang, beam[VfxBeamSpec::width], "width", Lang.Hollowengine.Gui.Vfx.RIBBON_WIDTH_HINT.lang) {
             document.replace(beam.with(VfxBeamSpec::width, it))
         }
-        VfxIntRow(vfxText("segments"), beam[VfxBeamSpec::segments], min = 1, max = 256, property = "segments") { document.replace(beam.with(VfxBeamSpec::segments, it)) }
-        VfxValueRow(vfxText("beam_noise"), beam[VfxBeamSpec::noise], "noise", vfxText("beam_noise_hint")) {
+        VfxIntRow(Lang.Hollowengine.Gui.Vfx.SEGMENTS.lang, beam[VfxBeamSpec::segments], min = 1, max = 256, property = "segments") { document.replace(beam.with(VfxBeamSpec::segments, it)) }
+        VfxValueRow(Lang.Hollowengine.Gui.Vfx.BEAM_NOISE.lang, beam[VfxBeamSpec::noise], "noise", Lang.Hollowengine.Gui.Vfx.BEAM_NOISE_HINT.lang) {
             document.replace(beam.with(VfxBeamSpec::noise, it))
         }
-        VfxNumberRow(vfxText("frequency"), beam[VfxBeamSpec::noiseFrequency], vfxText("beam_frequency_hint"), min = 0f, property = "noiseFrequency") {
+        VfxNumberRow(Lang.Hollowengine.Gui.Vfx.FREQUENCY.lang, beam[VfxBeamSpec::noiseFrequency], Lang.Hollowengine.Gui.Vfx.BEAM_FREQUENCY_HINT.lang, min = 0f, property = "noiseFrequency") {
             document.replace(beam.with(VfxBeamSpec::noiseFrequency, it))
         }
-        VfxNumberRow(vfxText("beam_noise_speed"), beam[VfxBeamSpec::noiseSpeed], min = 0f, property = "noiseSpeed") { document.replace(beam.with(VfxBeamSpec::noiseSpeed, it)) }
-        VfxNumberRow(vfxText("uv_scroll"), beam[VfxBeamSpec::uvScroll], vfxText("uv_scroll_hint"), property = "uvScroll") { document.replace(beam.with(VfxBeamSpec::uvScroll, it)) }
+        VfxNumberRow(Lang.Hollowengine.Gui.Vfx.BEAM_NOISE_SPEED.lang, beam[VfxBeamSpec::noiseSpeed], min = 0f, property = "noiseSpeed") { document.replace(beam.with(VfxBeamSpec::noiseSpeed, it)) }
+        VfxNumberRow(Lang.Hollowengine.Gui.Vfx.UV_SCROLL.lang, beam[VfxBeamSpec::uvScroll], Lang.Hollowengine.Gui.Vfx.UV_SCROLL_HINT.lang, property = "uvScroll") { document.replace(beam.with(VfxBeamSpec::uvScroll, it)) }
         RibbonUvRows(beam[VfxBeamSpec::uvMode], beam[VfxBeamSpec::tileLength], { document.replace(beam.with(VfxBeamSpec::uvMode, it)) }) {
             document.replace(beam.with(VfxBeamSpec::tileLength, it))
         }
@@ -157,7 +159,7 @@ private fun formatBeamTarget(address: SceneAddress): String =
 private fun RibbonUvRows(mode: VfxRibbonUv, tileLength: Float, onMode: (VfxRibbonUv) -> Unit, onTile: (Float) -> Unit) {
     Pills(VfxRibbonUv.entries, mode, { vfxText("ribbon_uv_${it.name.lowercase()}") }, onMode)
     if (mode == VfxRibbonUv.TILE) {
-        VfxNumberRow(vfxText("tile_length"), tileLength, vfxText("tile_length_hint"), min = 0.01f, onChange = onTile, property = "tileLength")
+        VfxNumberRow(Lang.Hollowengine.Gui.Vfx.TILE_LENGTH.lang, tileLength, Lang.Hollowengine.Gui.Vfx.TILE_LENGTH_HINT.lang, min = 0.01f, onChange = onTile, property = "tileLength")
     }
 }
 
@@ -167,20 +169,20 @@ private fun MaterialFields(document: VfxNodeEditing, state: VfxInspectorState, s
     val material = surface[VfxRibbonSpec::material]
     fun update(next: VfxSurfaceOptions) = document.replace(surface.with(VfxRibbonSpec::options, next))
 
-    Folding(state, "material", vfxText("section_material"), VfxIcons.MATERIAL) {
+    Folding(state, "material", Lang.Hollowengine.Gui.Vfx.SECTION_MATERIAL.lang, VfxIcons.MATERIAL) {
         VfxMaterialPreview(state, surface)
         MaterialSpecEditor("vfx-material-${document.fieldKey}", material,
             particleMaterial(Mesh.WHITE_TEXTURE, material.state.blend ?: MaterialBlend.BLEND),
-            prefix = "material", target = MaterialEditorTarget.RIBBON, shaderHint = vfxText("shader_ribbon_hint")) {
+            prefix = "material", target = MaterialEditorTarget.RIBBON, shaderHint = Lang.Hollowengine.Gui.Vfx.SHADER_RIBBON_HINT.lang) {
             document.replace(surface.with(VfxRibbonSpec::material, it))
         }
     }
-    Folding(state, "effect-settings", vfxText("effect_settings"), VfxIcons.MATERIAL) {
-        VfxColorRow(vfxText("length_color"), surface[VfxRibbonSpec::lengthColor], "lengthColor", vfxText("length_color_hint")) {
+    Folding(state, "effect-settings", Lang.Hollowengine.Gui.Vfx.EFFECT_SETTINGS.lang, VfxIcons.MATERIAL) {
+        VfxColorRow(Lang.Hollowengine.Gui.Vfx.LENGTH_COLOR.lang, surface[VfxRibbonSpec::lengthColor], "lengthColor", Lang.Hollowengine.Gui.Vfx.LENGTH_COLOR_HINT.lang) {
             document.replace(surface.with(VfxRibbonSpec::lengthColor, it))
         }
         if (ShaderMaterials.read(material.graph)?.hasSurface != false) {
-            VfxNumberRow(vfxText("softness"), options.softness, vfxText("softness_hint"), min = 0f, max = 16f, property = "options.softness") {
+            VfxNumberRow(Lang.Hollowengine.Gui.Vfx.SOFTNESS.lang, options.softness, Lang.Hollowengine.Gui.Vfx.SOFTNESS_HINT.lang, min = 0f, max = 16f, property = "options.softness") {
                 update(options.copy(softness = it))
             }
         }
@@ -191,7 +193,7 @@ private fun MaterialFields(document: VfxNodeEditing, state: VfxInspectorState, s
 @Composable
 private fun UvRows(uv: VfxUvRect, onChange: (VfxUvRect) -> Unit) {
     Row(modifier = Modifier.size(100.percent).gap(3.px).alignItems(vertical = UiAlign.CENTER)) {
-        VfxFieldLabel(vfxText("uv_region"), vfxText("uv_hint"))
+        VfxFieldLabel(Lang.Hollowengine.Gui.Vfx.UV_REGION.lang, Lang.Hollowengine.Gui.Vfx.UV_HINT.lang)
         UvNumber("U", uv.u0) { onChange(uv.copy(u0 = it)) }
         UvNumber("V", uv.v0) { onChange(uv.copy(v0 = it)) }
         UvNumber("U", uv.u1) { onChange(uv.copy(u1 = it)) }

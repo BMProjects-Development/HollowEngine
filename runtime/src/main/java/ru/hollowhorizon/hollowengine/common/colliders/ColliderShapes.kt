@@ -17,6 +17,7 @@ import ru.hollowhorizon.hollowengine.common.utils.nbt.ForCompoundNBT
 import ru.hollowhorizon.hollowengine.common.utils.nbt.TagModuleRevision
 import ru.hollowhorizon.hollowengine.common.utils.rl
 import kotlin.reflect.KClass
+import ru.hollowhorizon.hollowengine.generated.Lang
 
 /**
  * What fills a collider's box. The box, its size, offset and turn, belongs to the collider.
@@ -48,7 +49,7 @@ object ColliderShapeTypes {
 
     init {
         point.onChange(TagModuleRevision::invalidate)
-        register(ColliderShapeType(BoxShapeSpec.TYPE_ID, BoxShapeSpec::class, BoxShapeSpec.serializer(), "hollowengine.gui.rig_editor.collider.shape.box"))
+        register(ColliderShapeType(BoxShapeSpec.TYPE_ID, BoxShapeSpec::class, BoxShapeSpec.serializer(), Lang.Hollowengine.Gui.RigEditor.Collider.Shape.BOX))
     }
 
     fun register(type: ColliderShapeType<*>): ExtensionHandle = point.register(type.key, type)

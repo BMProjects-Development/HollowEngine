@@ -10,17 +10,20 @@ import ru.hollowhorizon.hollowengine.client.ui.layout.UiRect
 import ru.hollowhorizon.hollowengine.client.ui.widgets.ContextMenu
 import ru.hollowhorizon.hollowengine.client.ui.widgets.IconButton
 import ru.hollowhorizon.hollowengine.client.ui.widgets.UiDropdownItem
+import ru.hollowhorizon.hollowengine.client.utils.lang
 import ru.hollowhorizon.hollowengine.common.models.*
+import ru.hollowhorizon.hollowengine.generated.Assets
+import ru.hollowhorizon.hollowengine.generated.Lang
 
 internal const val AnimatorCanvasId = "animator-canvas"
 private const val NodeHeight = 46f
 private const val NodeMinWidth = 96f
 private const val NodeMaxWidth = 260f
 private const val ParallelOffset = 14f
-private const val PlayIcon = "hollowengine:textures/gui/icons/play.svg"
-private const val StateIcon = "hollowengine:textures/gui/icons/state.svg"
-private const val AnyStateIcon = "hollowengine:textures/gui/icons/any_state.svg"
-private const val ResetIcon = "hollowengine:textures/gui/icons/reload.svg"
+private const val PlayIcon = Assets.Hollowengine.Textures.Gui.Icons.PLAY_ID
+private const val StateIcon = Assets.Hollowengine.Textures.Gui.Icons.STATE_ID
+private const val AnyStateIcon = Assets.Hollowengine.Textures.Gui.Icons.ANY_STATE_ID
+private const val ResetIcon = Assets.Hollowengine.Textures.Gui.Icons.RELOAD_ID
 
 /** Where a right click landed: on a state, on a transition, or on the empty canvas. */
 private sealed interface CanvasMenuTarget {
@@ -95,7 +98,7 @@ internal fun AnimatorGraphCanvas(
                     stateId == ANY_STATE -> AnimatorColors.AnyState
                     else -> AnimatorColors.Edge
                 },
-                tooltip = if (stateId == ANY_STATE) animatorText("any_state_node") else stateId,
+                tooltip = if (stateId == ANY_STATE) Lang.Hollowengine.Gui.AnimatorEditor.ANY_STATE_NODE.lang else stateId,
             )
         },
         onBackgroundClick = { onSelect(AnimatorSelection.None) },
@@ -112,7 +115,7 @@ internal fun AnimatorGraphCanvas(
         },
         overlay = {
             Row(modifier = Modifier.position(6.px, 6.px).gap(4.px)) {
-                IconButton(ResetIcon, animatorText("reset_view"), iconSize = 11f) { view.reset() }
+                IconButton(ResetIcon, Lang.Hollowengine.Gui.AnimatorEditor.RESET_VIEW.lang, iconSize = 11f) { view.reset() }
             }
         },
     ) {
@@ -204,7 +207,7 @@ private fun StateNodeContent(stateId: String, subtitle: String?, playMode: Anima
     Row(tags = listOf("animator-state-row"), modifier = Modifier.size(100.percent).alignItems(vertical = UiAlign.CENTER)) {
         Image(if (anyState) AnyStateIcon else StateIcon, tags = listOf("animator-state-icon"))
         Text(
-            if (anyState) animatorText("any_state_node") else stateId,
+            if (anyState) Lang.Hollowengine.Gui.AnimatorEditor.ANY_STATE_NODE.lang else stateId,
             tags = listOf("graph-node-title"),
             modifier = Modifier.size(0.px, UiLength.Auto).grow(1f),
         )
@@ -225,7 +228,7 @@ private fun TransitionLabel(
     y: Float,
     onSelect: () -> Unit,
 ) {
-    val label = transition.condition.source.ifBlank { animatorText("always") }
+    val label = transition.condition.source.ifBlank { Lang.Hollowengine.Gui.AnimatorEditor.ALWAYS.lang }
     Text(
         if (label.length > 20) label.take(19) + "…" else label,
         tags = listOfNotNull("graph-link-label", "selected".takeIf { selected }),
@@ -296,13 +299,13 @@ private fun CanvasContextMenu(
         anchorBounds = UiRect(menu.screenX, menu.screenY, 0f, 0f),
         items = when (val target = menu.target) {
             is CanvasMenuTarget.State -> stateMenu(document, layerId, target.stateId, onSelect)
-            is CanvasMenuTarget.Transition -> listOf(UiDropdownItem(animatorText("delete_transition")) {
+            is CanvasMenuTarget.Transition -> listOf(UiDropdownItem(Lang.Hollowengine.Gui.AnimatorEditor.DELETE_TRANSITION.lang) {
                 document.edit { it.withoutTransition(layerId, target.link.from, target.link.to) }
                 onSelect(AnimatorSelection.Layer(layerId))
             })
 
             CanvasMenuTarget.Empty -> addStateItems(document, layerId, controller, menu.at, onSelect) +
-                    UiDropdownItem(animatorText("reset_view")) { view.reset() } + graphViewItems()
+                    UiDropdownItem(Lang.Hollowengine.Gui.AnimatorEditor.RESET_VIEW.lang) { view.reset() } + graphViewItems()
         },
         onExpandedChange = { if (!it) onDismiss() },
     )
@@ -316,18 +319,18 @@ internal fun stateMenu(
     onSelect: (AnimatorSelection) -> Unit,
 ): List<UiDropdownItem> {
     if (stateId == ANY_STATE) {
-        return listOf(UiDropdownItem(animatorText("delete_any_state")) {
+        return listOf(UiDropdownItem(Lang.Hollowengine.Gui.AnimatorEditor.DELETE_ANY_STATE.lang) {
             document.edit { it.withoutAnyState(layerId) }
             onSelect(AnimatorSelection.Layer(layerId))
         })
     }
     return listOf(
-        UiDropdownItem(animatorText("make_entry")) { document.edit { it.withEntryState(layerId, stateId) } },
-        UiDropdownItem(animatorText("make_any_state")) {
+        UiDropdownItem(Lang.Hollowengine.Gui.AnimatorEditor.MAKE_ENTRY.lang) { document.edit { it.withEntryState(layerId, stateId) } },
+        UiDropdownItem(Lang.Hollowengine.Gui.AnimatorEditor.MAKE_ANY_STATE.lang) {
             document.edit { it.withStateAsAnyState(layerId, stateId) }
             onSelect(AnimatorSelection.State(layerId, ANY_STATE))
         },
-        UiDropdownItem(animatorText("delete_state")) {
+        UiDropdownItem(Lang.Hollowengine.Gui.AnimatorEditor.DELETE_STATE.lang) {
             document.edit { it.withoutState(layerId, stateId) }
             onSelect(AnimatorSelection.Layer(layerId))
         },
@@ -345,7 +348,7 @@ internal fun addStateItems(
     val kinds = AnimatorStateTypes.all.filter { it.createDefault != null }
     kinds.forEach { type ->
         val create = type.createDefault ?: return@forEach
-        val label = if (kinds.size == 1) animatorText("add_state") else "${animatorText("add_state")}: ${type.title()}"
+        val label = if (kinds.size == 1) Lang.Hollowengine.Gui.AnimatorEditor.ADD_STATE.lang else "${Lang.Hollowengine.Gui.AnimatorEditor.ADD_STATE.lang}: ${type.title()}"
         add(UiDropdownItem(label) {
             val id = freeStateId(controller)
             document.edit { it.withState(layerId, create(id), at = at) }
@@ -353,7 +356,7 @@ internal fun addStateItems(
         })
     }
     if (ANY_STATE !in document.animator.nodeLayout(layerId).keys && controller.transitions.none { it.from == ANY_STATE }) {
-        add(UiDropdownItem(animatorText("add_any_state")) {
+        add(UiDropdownItem(Lang.Hollowengine.Gui.AnimatorEditor.ADD_ANY_STATE.lang) {
             document.edit { it.withAnyStateAt(layerId, at) }
             onSelect(AnimatorSelection.State(layerId, ANY_STATE))
         })

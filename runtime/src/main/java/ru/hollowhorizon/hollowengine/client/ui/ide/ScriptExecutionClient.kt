@@ -15,6 +15,7 @@ import ru.hollowhorizon.hollowengine.common.network.RequestScriptExecutionPacket
 import ru.hollowhorizon.hollowengine.common.network.ScriptExecutionOperation
 import ru.hollowhorizon.hollowengine.common.network.ScriptExecutionState
 import ru.hollowhorizon.hollowengine.common.network.ScriptExecutionStatePacket
+import ru.hollowhorizon.hollowengine.generated.Lang
 
 /** Only the server reports whether a script is running; local clicks never guess that state. */
 internal object ScriptExecutionClient {
@@ -51,7 +52,7 @@ internal object ScriptExecutionClient {
         if (!allowed) return
         packet.states.forEach { (path, state) ->
             if (!packet.reset && state.error != null && states[path]?.error != state.error) {
-                HollowNotifications.error("hollowengine.gui.ide.gutter.run_failed".lang(state.error))
+                HollowNotifications.error(Lang.Hollowengine.Gui.Ide.Gutter.RUN_FAILED.lang(state.error))
             }
             if (state == ScriptExecutionState()) states.remove(path) else states[path] = state
         }

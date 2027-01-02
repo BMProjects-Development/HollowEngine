@@ -9,6 +9,8 @@ import ru.hollowhorizon.hollowengine.client.ui.*
 import ru.hollowhorizon.hollowengine.client.ui.widgets.*
 import ru.hollowhorizon.hollowengine.client.utils.lang
 import ru.hollowhorizon.hollowengine.common.scene.*
+import ru.hollowhorizon.hollowengine.generated.Assets
+import ru.hollowhorizon.hollowengine.generated.Lang
 
 internal object LightShadowsField : InspectorComponentWidget {
     override val siblings = emptySet<String>()
@@ -57,10 +59,10 @@ internal object LightShadowsField : InspectorComponentWidget {
         var open by remember(path) { mutableStateOf(value.enabled) }
         val animated = LocalAnimatedFields.current
         CollapsibleSection(
-            LIGHT_SHADOWS_LANG.lang, open || query.isNotBlank(), path, icon = "hollowengine:textures/gui/icons/shadow.svg",
+            LIGHT_SHADOWS_LANG.lang, open || query.isNotBlank(), path, icon = Assets.Hollowengine.Textures.Gui.Icons.SHADOW_ID,
             trailing = {
                 if (reset != null) InspectorIconButton(
-                    InspectorIcons.REMOVE, "hollowengine.gui.inspector.reset_value".lang, "$path-reset", onClick = reset,
+                    InspectorIcons.REMOVE, Lang.Hollowengine.Gui.Inspector.RESET_VALUE.lang, "$path-reset", onClick = reset,
                 )
                 Box(tags = listOf("insp-shadow-switch"), attributes = mapOf("keyed" to (animated?.isAnimated(enabled) != null).toString())) {
                     AnimatedField(animated, enabled) {

@@ -19,8 +19,9 @@ import ru.hollowhorizon.hollowengine.client.utils.lang
 import ru.hollowhorizon.hollowengine.common.ui.text.*
 import java.net.URI
 import java.util.UUID
+import ru.hollowhorizon.hollowengine.generated.Assets
 
-internal const val MarkdownStyle = "hollowengine:ui/styles/markdown.hss"
+internal const val MarkdownStyle = Assets.Hollowengine.Ui.Styles.MARKDOWN_ID
 
 /** Native HollowUI Markdown. Links are inert unless the caller handles the explicit click. */
 @Composable

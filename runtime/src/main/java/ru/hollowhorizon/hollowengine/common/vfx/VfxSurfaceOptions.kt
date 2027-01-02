@@ -8,6 +8,7 @@ import kotlinx.serialization.Serializable
 import ru.hollowhorizon.hollowengine.common.models.MaterialBlend
 import ru.hollowhorizon.hollowengine.common.models.MaterialSpec
 import ru.hollowhorizon.hollowengine.common.models.MaterialState
+import ru.hollowhorizon.hollowengine.generated.Assets
 
 /**
  * The part of the texture a surface shows, in 0..1 texture coordinates.
@@ -39,8 +40,8 @@ data class VfxSurfaceOptions(
     val softness: Float = 0f,
 )
 
-internal const val UNLIT_MATERIAL = "hollowengine:materials/unlit.material"
-internal const val PARTICLE_TEXTURE = "hollowengine:textures/particle/circle.png"
+internal const val UNLIT_MATERIAL = Assets.Hollowengine.Materials.UNLIT_ID
+internal const val PARTICLE_TEXTURE = Assets.Hollowengine.Textures.Particle.CIRCLE_ID
 
 internal fun particleMaterial(texture: String = PARTICLE_TEXTURE, blend: MaterialBlend = MaterialBlend.BLEND) =
     MaterialSpec(graph = UNLIT_MATERIAL, textures = mapOf(MaterialSpec.ALBEDO to TextureSource.Asset(texture)),

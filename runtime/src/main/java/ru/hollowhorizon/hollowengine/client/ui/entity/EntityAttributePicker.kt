@@ -7,6 +7,7 @@ import ru.hollowhorizon.hollowengine.client.ui.inspector.Hint
 import ru.hollowhorizon.hollowengine.client.ui.layout.UiRect
 import ru.hollowhorizon.hollowengine.client.ui.widgets.tooltipOnHover
 import ru.hollowhorizon.hollowengine.client.utils.lang
+import ru.hollowhorizon.hollowengine.generated.Lang
 
 @Composable
 internal fun AttributePicker(
@@ -28,7 +29,7 @@ internal fun AttributePicker(
             TextField(
                 value = query,
                 id = "ee-attribute-picker-search",
-                placeholder = "hollowengine.gui.entity_editor.attribute_add".lang,
+                placeholder = Lang.Hollowengine.Gui.EntityEditor.ATTRIBUTE_ADD.lang,
                 onChange = { query = it },
                 fontSize = 9f,
                 tags = listOf("insp-input"),

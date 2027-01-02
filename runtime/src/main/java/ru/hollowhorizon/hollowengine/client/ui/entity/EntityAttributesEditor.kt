@@ -12,6 +12,8 @@ import ru.hollowhorizon.hollowengine.client.ui.widgets.UiTextCompletion
 import ru.hollowhorizon.hollowengine.client.ui.widgets.tooltipOnHover
 import ru.hollowhorizon.hollowengine.client.utils.lang
 import ru.hollowhorizon.hollowengine.common.attachments.editor.EntityAttributes
+import ru.hollowhorizon.hollowengine.generated.Assets
+import ru.hollowhorizon.hollowengine.generated.Lang
 
 @Composable
 internal fun EntityAttributesEditor(scope: ComponentEditorScope) {
@@ -55,17 +57,17 @@ internal fun EntityAttributesEditor(scope: ComponentEditorScope) {
                 tags = listOf("insp-input", "ee-attribute-search"),
             )
             Image(
-                "hollowengine:textures/gui/icons/info.svg",
+                Assets.Hollowengine.Textures.Gui.Icons.INFO_ID,
                 id = "ee-attribute-help",
                 tags = listOf("insp-help"),
                 modifier = Modifier.input(hoverable = true)
-                    .tooltipOnHover("hollowengine.gui.entity_editor.attribute_hint".lang),
+                    .tooltipOnHover(Lang.Hollowengine.Gui.EntityEditor.ATTRIBUTE_HINT.lang),
             )
             InspectorIconButton(
                 id = "ee-attribute-add",
                 icon = EntityEditorIcons.ADD,
-                tooltip = if (available.isEmpty()) "hollowengine.gui.entity_editor.attribute_all_added".lang
-                    else "hollowengine.gui.entity_editor.attribute_add".lang,
+                tooltip = if (available.isEmpty()) Lang.Hollowengine.Gui.EntityEditor.ATTRIBUTE_ALL_ADDED.lang
+                    else Lang.Hollowengine.Gui.EntityEditor.ATTRIBUTE_ADD.lang,
                 modifier = Modifier.onPlaced { anchor = it },
                 tags = if (available.isEmpty()) listOf("disabled") else emptyList(),
             ) { if (available.isNotEmpty()) adding = true }
@@ -85,7 +87,7 @@ internal fun EntityAttributesEditor(scope: ComponentEditorScope) {
                         InspectorIconButton(
                             id = "ee-attribute-reset-$id",
                             icon = EntityEditorIcons.RELOAD,
-                            tooltip = "hollowengine.gui.entity_editor.reset_attribute".lang.format(default),
+                            tooltip = Lang.Hollowengine.Gui.EntityEditor.RESET_ATTRIBUTE.lang.format(default),
                         ) { replace(values.copy(attributes = values.attributes + (id to default))) }
                     }
                     if (id in values.removable) {

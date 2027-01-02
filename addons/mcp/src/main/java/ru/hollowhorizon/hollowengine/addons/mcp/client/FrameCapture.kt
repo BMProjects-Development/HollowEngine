@@ -8,6 +8,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import net.minecraft.client.Minecraft
 import org.lwjgl.glfw.GLFW.glfwGetFramebufferSize
+import ru.hollowhorizon.hollowengine.addons.mcp.generated.Lang
 import ru.hollowhorizon.hollowengine.client.camera.CameraDirector
 import ru.hollowhorizon.hollowengine.client.camera.CameraPose
 import ru.hollowhorizon.hollowengine.client.ui.screen.HollowWaitScreen
@@ -126,8 +127,8 @@ object FrameCapture {
         }
     }
 
-    private const val WAIT_HEADING = "hollowengine_mcp.wait.heading"
-    private const val WAIT_MESSAGE = "hollowengine_mcp.wait.message"
+    private const val WAIT_HEADING = Lang.HollowengineMcp.Wait.HEADING
+    private const val WAIT_MESSAGE = Lang.HollowengineMcp.Wait.MESSAGE
     private const val MIN_SETTLE_FRAMES = 8
     private const val SETTLE_LIMIT_MILLIS = 5_000L
     private val CAPTURE_TIMEOUT = 10.seconds

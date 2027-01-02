@@ -12,9 +12,10 @@ import ru.hollowhorizon.hollowengine.client.ui.scroll.UiScrollHandle
 import ru.hollowhorizon.hollowengine.client.ui.widgets.*
 import ru.hollowhorizon.hollowengine.client.utils.lang
 import kotlin.math.abs
+import ru.hollowhorizon.hollowengine.generated.Assets
 
 /** The stylesheet of the timeline window's chrome; lanes and keys are drawn from [TimelineColors]. */
-internal const val TimelineStylesheet = "hollowengine:ui/styles/timeline.hss"
+internal const val TimelineStylesheet = Assets.Hollowengine.Ui.Styles.TIMELINE_ID
 
 /** The icons of the timeline, one family drawn for it. */
 internal object TimelineIcons {
@@ -157,7 +158,7 @@ internal fun TimelineToolbar(
             refresh()
         }
         if (controller.viewMode == TimelineViewMode.CURVES) TimelineButton(
-            "hollowengine:textures/gui/icons/layers.svg",
+            Assets.Hollowengine.Textures.Gui.Icons.LAYERS_ID,
             "timeline-all-curves",
             TimelineLang.ALL_CURVES.lang,
             active = controller.graphOverview,
@@ -403,12 +404,12 @@ internal fun TimelineHeaders(
             val listing = controller.listing
             if (listing != null) {
                 val corner = listOf("timeline-corner-button")
-                TimelineButton("hollowengine:textures/gui/icons/mouse.svg", "timeline-only-selected",
+                TimelineButton(Assets.Hollowengine.Textures.Gui.Icons.MOUSE_SVG_ID, "timeline-only-selected",
                     TimelineLang.TRACKS_ONLY_SELECTED.lang, active = listing.onlySelected, tags = corner) {
                     listing.onlySelected = !listing.onlySelected
                     refresh()
                 }
-                TimelineButton("hollowengine:textures/gui/icons/keyframe.svg", "timeline-only-keyed",
+                TimelineButton(Assets.Hollowengine.Textures.Gui.Icons.KEYFRAME_ID, "timeline-only-keyed",
                     TimelineLang.TRACKS_ONLY_KEYED.lang, active = controller.onlyKeyed, tags = corner) {
                     controller.onlyKeyed = !controller.onlyKeyed
                     refresh()

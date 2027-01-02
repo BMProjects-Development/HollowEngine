@@ -6,6 +6,7 @@ import ru.hollowhorizon.hollowengine.client.ui.ide.*
 import ru.hollowhorizon.hollowengine.client.ui.inspector.*
 import ru.hollowhorizon.hollowengine.client.ui.style.*
 import ru.hollowhorizon.hollowengine.client.ui.widgets.*
+import ru.hollowhorizon.hollowengine.client.utils.lang
 import ru.hollowhorizon.hollowengine.common.scene.*
 import ru.hollowhorizon.hollowengine.common.ui.scene.*
 import ru.hollowhorizon.hollowengine.common.ui.scene.UiSize
@@ -15,6 +16,8 @@ import ru.hollowhorizon.hollowengine.common.animation.NodeTrackProperty
 import ru.hollowhorizon.hollowengine.common.utils.Color
 import ru.hollowhorizon.hollowengine.common.utils.math.*
 import kotlin.math.*
+import ru.hollowhorizon.hollowengine.generated.Assets
+import ru.hollowhorizon.hollowengine.generated.Lang
 
 @Composable
 internal fun WidgetLayout(state: SceneEditorState, node: SceneObject) {
@@ -41,7 +44,7 @@ internal fun WidgetLayout(state: SceneEditorState, node: SceneObject) {
                 state.ui.edits.write(node, sizeId, next)
             }
         }
-        CollapsibleSection(surfaceText("transform"), transform, "pose-$key", onToggle = { transform = !transform }) {
+        CollapsibleSection(Lang.Hollowengine.Gui.SceneUi.TRANSFORM.lang, transform, "pose-$key", onToggle = { transform = !transform }) {
             PoseFields(state, node, NodeTrackProperty.ROTATION)
             PoseFields(state, node, NodeTrackProperty.SCALE)
         }
@@ -68,8 +71,8 @@ private fun PoseFields(state: SceneEditorState, node: SceneObject, property: Nod
         Row(tags = listOf("insp-input-row")) {
             for (axis in if (angle) listOf("Z") else listOf("X", "Y")) {
                 val label = when {
-                    angle -> surfaceText("rotation")
-                    scale -> surfaceText("scale") + " $axis"
+                    angle -> Lang.Hollowengine.Gui.SceneUi.ROTATION.lang
+                    scale -> Lang.Hollowengine.Gui.SceneUi.SCALE.lang + " $axis"
                     else -> axis
                 }
                 val value = when (axis) { "X" -> v.x; "Y" -> v.y; else -> v.z }
@@ -110,11 +113,11 @@ internal fun LengthField(
     val mode = when (value) {
         is UiLength.Percent -> "%"
         is UiLength.Px -> "px"
-        UiLength.Fit -> surfaceText("content")
-        UiLength.Fill -> surfaceText("fill")
-        UiLength.Auto -> surfaceText("auto")
-        null -> surfaceText("inherit")
-        else -> surfaceText("expression")
+        UiLength.Fit -> Lang.Hollowengine.Gui.SceneUi.CONTENT.lang
+        UiLength.Fill -> Lang.Hollowengine.Gui.SceneUi.FILL.lang
+        UiLength.Auto -> Lang.Hollowengine.Gui.SceneUi.AUTO.lang
+        null -> Lang.Hollowengine.Gui.SceneUi.INHERIT.lang
+        else -> Lang.Hollowengine.Gui.SceneUi.EXPRESSION.lang
     }
     Row(tags = listOf("insp-input-row")) {
         Text(label, tags = listOf("insp-label"), modifier = Modifier.size(49.px))
@@ -130,11 +133,11 @@ internal fun LengthField(
                 onChange(if (reference != null && reference > 0 && pixels != null) UiLength.Percent(pixels / reference) else 100.percent)
             })
             if (contentSizing) {
-                add(UiDropdownItem(surfaceText("content")) { onChange(UiLength.Fit) })
-                add(UiDropdownItem(surfaceText("fill")) { onChange(UiLength.Fill) })
-                add(UiDropdownItem(surfaceText("auto")) { onChange(UiLength.Auto) })
+                add(UiDropdownItem(Lang.Hollowengine.Gui.SceneUi.CONTENT.lang) { onChange(UiLength.Fit) })
+                add(UiDropdownItem(Lang.Hollowengine.Gui.SceneUi.FILL.lang) { onChange(UiLength.Fill) })
+                add(UiDropdownItem(Lang.Hollowengine.Gui.SceneUi.AUTO.lang) { onChange(UiLength.Auto) })
             }
-            add(UiDropdownItem(surfaceText("inherit")) { onChange(null) })
+            add(UiDropdownItem(Lang.Hollowengine.Gui.SceneUi.INHERIT.lang) { onChange(null) })
         })
     }
 }
@@ -145,14 +148,14 @@ internal fun SurfaceOptions(state: SceneEditorState, node: SceneObject, id: UUID
     val fixed = surface[UiSurface::resolution]
     val viewport = LocalUiViewport.current
     fun set(next: ComponentConfig) = state.ui.edits.change(node, id, next)
-    ToggleRow(surfaceText("fixed"), fixed != null) { enabled ->
+    ToggleRow(Lang.Hollowengine.Gui.SceneUi.FIXED.lang, fixed != null) { enabled ->
         set(surface.with(UiSurface::resolution,
             if (enabled) SurfaceResolution(viewport.width.roundToInt().coerceAtLeast(1),
                 viewport.height.roundToInt().coerceAtLeast(1)) else null
         ))
     }
     if (fixed != null) ResolutionFields("source-$id", fixed) { set(surface.with(UiSurface::resolution, it)) }
-    ColorSwatch("background-$id", surfaceText("background"), surface[UiSurface::background]) { set(surface.with(UiSurface::background, it)) }
+    ColorSwatch("background-$id", Lang.Hollowengine.Gui.SceneUi.BACKGROUND.lang, surface[UiSurface::background]) { set(surface.with(UiSurface::background, it)) }
 }
 
 @Composable
@@ -165,7 +168,7 @@ internal fun ResolutionFields(id: String, size: SurfaceResolution, ratio: Boolea
             }
             if (width) Text(if (ratio) ":" else "×")
         }
-        IconButton("hollowengine:textures/gui/icons/swap_axes.svg", surfaceText("swap"), "$id-swap", iconSize = 12f) {
+        IconButton(Assets.Hollowengine.Textures.Gui.Icons.SWAP_AXES_ID, Lang.Hollowengine.Gui.SceneUi.SWAP.lang, "$id-swap", iconSize = 12f) {
             change(SurfaceResolution(size.height, size.width))
         }
     }
@@ -177,7 +180,7 @@ internal fun ColorSwatch(
     change: (Color?) -> Unit,
 ) = InspectorColorSwatch(
     id, label, color, showAlpha = showAlpha,
-    clearTooltip = if (clearable) surfaceText("inherit") else null, change = change,
+    clearTooltip = if (clearable) Lang.Hollowengine.Gui.SceneUi.INHERIT.lang else null, change = change,
 )
 
 @Composable
@@ -186,7 +189,7 @@ internal fun GapField(state: SceneEditorState, node: SceneObject, id: UUID, gap:
     val item = state.ui.current?.layouts?.get(node.address)
     val reference = if (node.config<UiColumn>(true) != null) item?.content?.height else item?.content?.width
     val measured = item?.node?.resolvedSnapshot?.get(UiProps.Gap)?.resolve(reference ?: 0f)
-    LengthField("$id-gap", surfaceText("gap"), value, measured ?: 0f, reference, contentSizing = false) {
+    LengthField("$id-gap", Lang.Hollowengine.Gui.SceneUi.GAP.lang, value, measured ?: 0f, reference, contentSizing = false) {
         val next = SceneStyleModifiers.write(gap ?: ComponentConfig.of<UiGap>(), UiProps.Gap, it)
         state.ui.edits.write(node, id, next)
     }
@@ -219,7 +222,7 @@ internal fun FontSizeField(state: SceneEditorState, node: SceneObject, id: UUID,
         null -> null
     }
     val parent = state.ui.current?.parentOf(node)?.node?.resolvedSnapshot?.get(UiProps.FontSize)?.px
-    LengthField("$id-font", surfaceText("font_size"), unit, pixels ?: UiFontSize.Default.px, parent,
+    LengthField("$id-font", Lang.Hollowengine.Gui.SceneUi.FONT_SIZE.lang, unit, pixels ?: UiFontSize.Default.px, parent,
         contentSizing = false) {
         val value = when (it) {
             is UiLength.Percent -> UiFontSize.scaled(it.value)

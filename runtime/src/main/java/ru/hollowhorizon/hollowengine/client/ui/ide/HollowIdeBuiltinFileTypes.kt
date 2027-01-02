@@ -20,6 +20,7 @@ import ru.hollowhorizon.hollowengine.common.models.Animator
 import ru.hollowhorizon.hollowengine.common.models.AnimatorNbt
 import ru.hollowhorizon.hollowengine.common.scene.ScenePrefab
 import ru.hollowhorizon.hollowengine.common.utils.rl
+import ru.hollowhorizon.hollowengine.generated.Lang
 
 internal fun isInsideAssetNamespace(path: String): Boolean {
     val clean = path.replace('\\', '/').trim('/')
@@ -44,11 +45,11 @@ internal fun registerBuiltinProjectActions() {
             listOf(
                 HollowIdeProjectAction(
                     id = "prefab",
-                    label = "hollowengine.gui.ide.project.menu.prefab",
+                    label = Lang.Hollowengine.Gui.Ide.Project.Menu.PREFAB,
                     icon = prefabIcon,
                     section = HollowIdeProjectActionSection.CREATE,
                     children = PrefabTemplate.entries.map { template ->
-                        val key = if (template == PrefabTemplate.OBJECT) "hollowengine.gui.ide.objects.new_prefab"
+                        val key = if (template == PrefabTemplate.OBJECT) Lang.Hollowengine.Gui.Ide.Objects.NEW_PREFAB
                         else "hollowengine.gui.prefab.new_${template.name.lowercase()}"
                         HollowIdeProjectAction(
                             id = "new_${template.fileName}",
@@ -75,13 +76,13 @@ internal fun registerBuiltinProjectActions() {
             listOf(
                 HollowIdeProjectAction(
                     id = "new_companion_animation",
-                    label = "hollowengine.gui.ide.project.new_companion_animation",
+                    label = Lang.Hollowengine.Gui.Ide.Project.NEW_COMPANION_ANIMATION,
                     icon = IconHelper.forFile("animation.anim").toString(),
                     section = HollowIdeProjectActionSection.CREATE,
                 ) { action ->
                     action.ide.createFile(
                         directory = companionDir,
-                        title = "hollowengine.gui.ide.project.new_companion_animation".lang,
+                        title = Lang.Hollowengine.Gui.Ide.Project.NEW_COMPANION_ANIMATION.lang,
                         suggestedName = "animation",
                         extension = AnimationAssets.SUFFIX,
                     ) {
@@ -92,13 +93,13 @@ internal fun registerBuiltinProjectActions() {
                 },
                 HollowIdeProjectAction(
                     id = "new_companion_animator",
-                    label = "hollowengine.gui.ide.project.new_companion_animator",
+                    label = Lang.Hollowengine.Gui.Ide.Project.NEW_COMPANION_ANIMATOR,
                     icon = IconHelper.forFile("animator.animator").toString(),
                     section = HollowIdeProjectActionSection.CREATE,
                 ) { action ->
                     action.ide.createFile(
                         directory = companionDir,
-                        title = "hollowengine.gui.ide.project.new_companion_animator".lang,
+                        title = Lang.Hollowengine.Gui.Ide.Project.NEW_COMPANION_ANIMATOR.lang,
                         suggestedName = "animator",
                         extension = ".animator",
                     ) {
@@ -107,13 +108,13 @@ internal fun registerBuiltinProjectActions() {
                 },
                 HollowIdeProjectAction(
                     id = "new_companion_file",
-                    label = "hollowengine.gui.ide.project.new_companion_file",
+                    label = Lang.Hollowengine.Gui.Ide.Project.NEW_COMPANION_FILE,
                     icon = ProjectMenuIcons.NEW_FILE,
                     section = HollowIdeProjectActionSection.CREATE,
                 ) { action ->
                     action.ide.createFile(
                         directory = companionDir,
-                        title = "hollowengine.gui.ide.project.new_companion_file".lang,
+                        title = Lang.Hollowengine.Gui.Ide.Project.NEW_COMPANION_FILE.lang,
                         suggestedName = "file.txt",
                         extension = "",
                     ) {
@@ -138,7 +139,7 @@ private fun shaderGraphActions(): List<HollowIdeProjectAction> {
     return listOf(
         HollowIdeProjectAction(
             id = "material",
-            label = "hollowengine.gui.ide.project.menu.material",
+            label = Lang.Hollowengine.Gui.Ide.Project.Menu.MATERIAL,
             icon = icon,
             section = HollowIdeProjectActionSection.CREATE,
             children = listOf(
@@ -146,7 +147,7 @@ private fun shaderGraphActions(): List<HollowIdeProjectAction> {
                 template("unlit", ShaderTarget.SURFACE, ShaderNodeLibrary::defaultSurface),
                 HollowIdeProjectAction(
                     id = "volume",
-                    label = "hollowengine.gui.ide.project.menu.volume",
+                    label = Lang.Hollowengine.Gui.Ide.Project.Menu.VOLUME,
                     icon = icon,
                     section = HollowIdeProjectActionSection.CREATE,
                     children = ShaderNodeLibrary.volumeTemplates.map { name ->

@@ -12,8 +12,8 @@ import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.DataInputStream
 import java.util.*
+import ru.hollowhorizon.hollowengine.generated.Lang
 
-private const val LAYER_LANG = "hollowengine.component.hollowengine.animator.layer"
 
 /**
  * Everything a model animates with: a stack of layers, blended in priority order.
@@ -67,34 +67,34 @@ abstract class AnimatorLayerSpec : SchemaCopyable {
 
 @Serializable
 @SerialName("hollowengine:animator/clip")
-@EditorName("$LAYER_LANG.clip")
+@EditorName(Lang.Hollowengine.Component.Hollowengine.Animator.Layer.CLIP)
 @SchemaType
 data class ClipAnimationLayerSpec(
-    @EditorName("$LAYER_LANG.id")
+    @EditorName(Lang.Hollowengine.Component.Hollowengine.Animator.Layer.ID)
     override val id: String = newAnimationLayerId("clip"),
-    @EditorName("$LAYER_LANG.animation")
+    @EditorName(Lang.Hollowengine.Component.Hollowengine.Animator.Layer.ANIMATION)
     @EditorAsset("anim")
     val animation: String,
-    @EditorName("$LAYER_LANG.play_mode")
+    @EditorName(Lang.Hollowengine.Component.Hollowengine.Animator.Layer.PLAY_MODE)
     val playMode: AnimationPlayMode = AnimationPlayMode.Once,
-    @EditorName("$LAYER_LANG.speed")
+    @EditorName(Lang.Hollowengine.Component.Hollowengine.Animator.Layer.SPEED)
     val speed: AnimationExpression = AnimationExpression.ONE,
-    @EditorName("$LAYER_LANG.weight")
+    @EditorName(Lang.Hollowengine.Component.Hollowengine.Animator.Layer.WEIGHT)
     override val weight: AnimationExpression = AnimationExpression.ONE,
-    @EditorName("$LAYER_LANG.priority")
+    @EditorName(Lang.Hollowengine.Component.Hollowengine.Animator.Layer.PRIORITY)
     override val priority: Int = 0,
-    @EditorName("$LAYER_LANG.blend_mode")
+    @EditorName(Lang.Hollowengine.Component.Hollowengine.Animator.Layer.BLEND_MODE)
     override val blendMode: LayerBlendMode = LayerBlendMode.Override,
-    @EditorName("$LAYER_LANG.mask")
+    @EditorName(Lang.Hollowengine.Component.Hollowengine.Animator.Layer.MASK)
     override val mask: BoneMask = BoneMask.full(),
-    @EditorName("$LAYER_LANG.fade_in")
+    @EditorName(Lang.Hollowengine.Component.Hollowengine.Animator.Layer.FADE_IN)
     override val fadeIn: Float = 0f,
-    @EditorName("$LAYER_LANG.fade_out")
+    @EditorName(Lang.Hollowengine.Component.Hollowengine.Animator.Layer.FADE_OUT)
     override val fadeOut: Float = 0f,
-    @EditorName("$LAYER_LANG.reference_pose")
+    @EditorName(Lang.Hollowengine.Component.Hollowengine.Animator.Layer.REFERENCE_POSE)
     @EditorAsset("anim")
     val referencePose: String? = null,
-    @EditorName("$LAYER_LANG.remove_on_end")
+    @EditorName(Lang.Hollowengine.Component.Hollowengine.Animator.Layer.REMOVE_ON_END)
     val removeOnEnd: Boolean = playMode == AnimationPlayMode.Once,
     @EditorHidden
     val removeAtGameTime: Long? = null,
@@ -125,28 +125,28 @@ data class ClipAnimationLayerSpec(
 
 @Serializable
 @SerialName("hollowengine:animator/controller")
-@EditorName("$LAYER_LANG.controller")
+@EditorName(Lang.Hollowengine.Component.Hollowengine.Animator.Layer.CONTROLLER)
 @SchemaType
 data class AnimationControllerLayerSpec(
-    @EditorName("$LAYER_LANG.id")
+    @EditorName(Lang.Hollowengine.Component.Hollowengine.Animator.Layer.ID)
     override val id: String = newAnimationLayerId("controller"),
-    @EditorName("$LAYER_LANG.states")
+    @EditorName(Lang.Hollowengine.Component.Hollowengine.Animator.Layer.STATES)
     val states: List<AnimationControllerStateSpec> = emptyList(),
-    @EditorName("$LAYER_LANG.transitions")
+    @EditorName(Lang.Hollowengine.Component.Hollowengine.Animator.Layer.TRANSITIONS)
     val transitions: List<AnimationControllerTransitionSpec> = emptyList(),
-    @EditorName("$LAYER_LANG.entry_state")
+    @EditorName(Lang.Hollowengine.Component.Hollowengine.Animator.Layer.ENTRY_STATE)
     val entryState: String? = states.firstOrNull()?.id,
-    @EditorName("$LAYER_LANG.weight")
+    @EditorName(Lang.Hollowengine.Component.Hollowengine.Animator.Layer.WEIGHT)
     override val weight: AnimationExpression = AnimationExpression.ONE,
-    @EditorName("$LAYER_LANG.priority")
+    @EditorName(Lang.Hollowengine.Component.Hollowengine.Animator.Layer.PRIORITY)
     override val priority: Int = 0,
-    @EditorName("$LAYER_LANG.blend_mode")
+    @EditorName(Lang.Hollowengine.Component.Hollowengine.Animator.Layer.BLEND_MODE)
     override val blendMode: LayerBlendMode = LayerBlendMode.Override,
-    @EditorName("$LAYER_LANG.mask")
+    @EditorName(Lang.Hollowengine.Component.Hollowengine.Animator.Layer.MASK)
     override val mask: BoneMask = BoneMask.full(),
-    @EditorName("$LAYER_LANG.fade_in")
+    @EditorName(Lang.Hollowengine.Component.Hollowengine.Animator.Layer.FADE_IN)
     override val fadeIn: Float = 0f,
-    @EditorName("$LAYER_LANG.fade_out")
+    @EditorName(Lang.Hollowengine.Component.Hollowengine.Animator.Layer.FADE_OUT)
     override val fadeOut: Float = 0f,
 ) : AnimatorLayerSpec() {
     override fun withCommon(
@@ -222,21 +222,21 @@ data class AnimationControllerTransitionSpec(
 @Serializable
 @SchemaType
 data class BoneMask(
-    @EditorName("$LAYER_LANG.mask.includes")
+    @EditorName(Lang.Hollowengine.Component.Hollowengine.Animator.Layer.Mask.INCLUDES)
     @EditorBone
     val includes: Set<String> = emptySet(),
-    @EditorName("$LAYER_LANG.mask.excludes")
+    @EditorName(Lang.Hollowengine.Component.Hollowengine.Animator.Layer.Mask.EXCLUDES)
     @EditorBone
     val excludes: Set<String> = emptySet(),
-    @EditorName("$LAYER_LANG.mask.scene")
+    @EditorName(Lang.Hollowengine.Component.Hollowengine.Animator.Layer.Mask.SCENE)
     val includeScene: Boolean = true,
-    @EditorName("$LAYER_LANG.mask.scene_x")
+    @EditorName(Lang.Hollowengine.Component.Hollowengine.Animator.Layer.Mask.SCENE_X)
     val sceneX: Boolean = true,
-    @EditorName("$LAYER_LANG.mask.scene_y")
+    @EditorName(Lang.Hollowengine.Component.Hollowengine.Animator.Layer.Mask.SCENE_Y)
     val sceneY: Boolean = true,
-    @EditorName("$LAYER_LANG.mask.scene_z")
+    @EditorName(Lang.Hollowengine.Component.Hollowengine.Animator.Layer.Mask.SCENE_Z)
     val sceneZ: Boolean = true,
-    @EditorName("$LAYER_LANG.mask.scene_rotation")
+    @EditorName(Lang.Hollowengine.Component.Hollowengine.Animator.Layer.Mask.SCENE_ROTATION)
     val sceneRotation: Boolean = true,
 ) {
     companion object {
@@ -267,20 +267,20 @@ data class AnimationExpression(
 }
 
 enum class LayerBlendMode {
-    @EditorName("$LAYER_LANG.blend_mode.additive")
+    @EditorName(Lang.Hollowengine.Component.Hollowengine.Animator.Layer.BlendMode.ADDITIVE)
     Additive,
-    @EditorName("$LAYER_LANG.blend_mode.override")
+    @EditorName(Lang.Hollowengine.Component.Hollowengine.Animator.Layer.BlendMode.OVERRIDE)
     Override,
 }
 
 enum class AnimationPlayMode {
-    @EditorName("$LAYER_LANG.play_mode.once")
+    @EditorName(Lang.Hollowengine.Component.Hollowengine.Animator.Layer.PlayMode.ONCE)
     Once,
-    @EditorName("$LAYER_LANG.play_mode.loop")
+    @EditorName(Lang.Hollowengine.Component.Hollowengine.Animator.Layer.PlayMode.LOOP)
     Loop,
-    @EditorName("$LAYER_LANG.play_mode.clamp_forever")
+    @EditorName(Lang.Hollowengine.Component.Hollowengine.Animator.Layer.PlayMode.CLAMP_FOREVER)
     ClampForever,
-    @EditorName("$LAYER_LANG.play_mode.ping_pong")
+    @EditorName(Lang.Hollowengine.Component.Hollowengine.Animator.Layer.PlayMode.PING_PONG)
     PingPong,
 }
 

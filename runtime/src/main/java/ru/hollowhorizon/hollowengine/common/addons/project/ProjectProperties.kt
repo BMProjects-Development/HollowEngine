@@ -10,6 +10,7 @@ import ru.hollowhorizon.hollowengine.common.scripting.source.ScriptRegistry
 import java.io.File
 import java.io.InputStream
 import java.util.*
+import ru.hollowhorizon.hollowengine.generated.Lang
 
 /**
  * `META-INF/plugin.properties` of a project.
@@ -84,11 +85,11 @@ data class ProjectProperties(
         const val DEFAULT_VERSION = "1.0.0"
         const val PATH = "META-INF/plugin.properties"
 
-        const val PROBLEM_ID = "hollowengine.gui.ide.project.problem.id"
-        const val PROBLEM_ID_RESERVED = "hollowengine.gui.ide.project.problem.id_reserved"
-        const val PROBLEM_VERSION = "hollowengine.gui.ide.project.problem.version"
-        const val PROBLEM_SELF_DEPENDENCY = "hollowengine.gui.ide.project.problem.self_dependency"
-        const val PROBLEM_ICON = "hollowengine.gui.ide.project.problem.icon"
+        const val PROBLEM_ID = Lang.Hollowengine.Gui.Ide.Project.Problem.ID
+        const val PROBLEM_ID_RESERVED = Lang.Hollowengine.Gui.Ide.Project.Problem.ID_RESERVED
+        const val PROBLEM_VERSION = Lang.Hollowengine.Gui.Ide.Project.Problem.VERSION
+        const val PROBLEM_SELF_DEPENDENCY = Lang.Hollowengine.Gui.Ide.Project.Problem.SELF_DEPENDENCY
+        const val PROBLEM_ICON = Lang.Hollowengine.Gui.Ide.Project.Problem.ICON
 
         private val KNOWN_KEYS = setOf(
             "id", "name", "version", "environment", "platform", "dependsOn", "dependsOnMods", "description", "authors", "license", "icon",

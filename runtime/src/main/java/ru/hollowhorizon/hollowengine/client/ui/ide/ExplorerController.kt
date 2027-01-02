@@ -13,6 +13,7 @@ import ru.hollowhorizon.hollowengine.client.ui.scroll.UiScrollHandle
 import ru.hollowhorizon.hollowengine.client.ui.widgets.*
 import ru.hollowhorizon.hollowengine.client.utils.lang
 import ru.hollowhorizon.hollowengine.common.files.DirectoryManager.fromReadablePath
+import ru.hollowhorizon.hollowengine.generated.Lang
 
 internal class ExplorerController(
     val model: HollowIdeModel,
@@ -287,7 +288,7 @@ internal class ExplorerController(
             if (file != null && file.name.endsWith(".json", true)) {
                 action(AssetManagerLang.OPEN_AS_TEXT.lang) { openRow(row, true) }
             }
-            action("hollowengine.gui.ide.project.copy_path".lang, ProjectMenuIcons.COPY) {
+            action(Lang.Hollowengine.Gui.Ide.Project.COPY_PATH.lang, ProjectMenuIcons.COPY) {
                 Minecraft.getInstance().keyboardHandler.clipboard = file?.location?.toString() ?: entry.path
             }
             if (file != null && !entry.remote && !remote.selected) section {

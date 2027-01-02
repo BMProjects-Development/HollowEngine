@@ -2,6 +2,7 @@ package ru.hollowhorizon.hollowengine.addons.narrative.ide
 
 import net.minecraft.locale.Language
 import ru.hollowhorizon.hollowengine.addons.narrative.components.ComponentCommands
+import ru.hollowhorizon.hollowengine.addons.narrative.generated.Lang
 import ru.hollowhorizon.hollowengine.addons.narrative.graph.*
 import ru.hollowhorizon.hollowengine.addons.narrative.ide.StoryCatalog.paramHelp
 import ru.hollowhorizon.hollowengine.addons.narrative.story.ActionCommands
@@ -56,12 +57,12 @@ internal object StoryCatalog {
     fun operatorTitle(id: String): String {
         StoryOperators.find(id)?.title?.let { return it.lang }
         return when {
-            id == TypeOperators.ENUM -> storyLang("operator.enum", GENERIC)
-            id == TypeOperators.UNPACK -> storyLang("operator.unpack", GENERIC)
-            id == TypeOperators.PACK -> storyLang("operator.pack", GENERIC)
+            id == TypeOperators.ENUM -> Lang.Hollowengine.Gui.Ide.Story.Operator.ENUM.lang( GENERIC)
+            id == TypeOperators.UNPACK -> Lang.Hollowengine.Gui.Ide.Story.Operator.UNPACK.lang( GENERIC)
+            id == TypeOperators.PACK -> Lang.Hollowengine.Gui.Ide.Story.Operator.PACK.lang( GENERIC)
             id.startsWith(TypeOperators.ENUM) -> typeTitle(id.removePrefix(TypeOperators.ENUM))
-            id.startsWith(TypeOperators.UNPACK) -> storyLang("operator.unpack", classTitle(id.removePrefix(TypeOperators.UNPACK)))
-            id.startsWith(TypeOperators.PACK) -> storyLang("operator.pack", classTitle(id.removePrefix(TypeOperators.PACK)))
+            id.startsWith(TypeOperators.UNPACK) -> Lang.Hollowengine.Gui.Ide.Story.Operator.UNPACK.lang( classTitle(id.removePrefix(TypeOperators.UNPACK)))
+            id.startsWith(TypeOperators.PACK) -> Lang.Hollowengine.Gui.Ide.Story.Operator.PACK.lang( classTitle(id.removePrefix(TypeOperators.PACK)))
             ':' in id -> known(key(id)) ?: readable(id.substringAfter(':'))
             else -> known("$OPERATOR.$id") ?: readable(id)
         }
@@ -93,7 +94,7 @@ internal object StoryCatalog {
         if (param == null || isTypeOperator(operator.id)) return operatorPinHint(operator.id, input.name)
         val help = param.description?.lang ?: known("${key(operator.id)}.${input.name}.description")
         ?: known("$PARAM.${input.name}.description")
-        val note = storyLang("param.optional").takeIf { param.optional }
+        val note = Lang.Hollowengine.Gui.Ide.Story.Param.OPTIONAL.lang.takeIf { param.optional }
         return listOfNotNull(help, note).joinToString("\n").ifEmpty { null }
     }
 
@@ -103,7 +104,7 @@ internal object StoryCatalog {
         if (!operator.id.startsWith(TypeOperators.UNPACK)) return operatorPinTitle(output.name)
         val type = operator.id.removePrefix(TypeOperators.UNPACK)
         val name = output.name
-        if (name.startsWith("is__")) return storyLang("operator.unpack.is", classTitle("$type.${name.removePrefix("is__")}"))
+        if (name.startsWith("is__")) return Lang.Hollowengine.Gui.Ide.Story.Operator.Unpack.IS.lang( classTitle("$type.${name.removePrefix("is__")}"))
         if (name.startsWith("as__")) return classTitle("$type.${name.removePrefix("as__")}")
         val case = name.substringBefore("__", "")
         if (case.isEmpty()) return fieldTitle(type, name)
@@ -130,7 +131,7 @@ internal object StoryCatalog {
 
     /** [paramHelp] of [param], and that it can be left out. */
     fun paramHint(signature: StoryFunctionSignature, param: StoryParam): String? {
-        val note = storyLang("param.optional").takeIf { param.optional }
+        val note = Lang.Hollowengine.Gui.Ide.Story.Param.OPTIONAL.lang.takeIf { param.optional }
         return listOfNotNull(paramHelp(signature, param), note).joinToString("\n").ifEmpty { null }
     }
 
@@ -222,13 +223,13 @@ internal object StoryCatalog {
      */
     fun items(add: (StoryNode) -> Unit, values: Boolean = false): List<UiDropdownItem> {
         val own = StoryBuiltins.all.map { it.category to item(it, add) } + listOf(
-            StoryCategory.VARIABLES to kindItem(storyLang("kind.set"), StoryNodeKind.SET) {
+            StoryCategory.VARIABLES to kindItem(Lang.Hollowengine.Gui.Ide.Story.Kind.SET.lang, StoryNodeKind.SET) {
                 add(StoryNode.Assign(StoryGraph.newId(), ""))
             },
-            StoryCategory.FLOW to kindItem(storyLang("kind.code"), StoryNodeKind.CODE) {
+            StoryCategory.FLOW to kindItem(Lang.Hollowengine.Gui.Ide.Story.Kind.CODE.lang, StoryNodeKind.CODE) {
                 add(StoryNode.Code(StoryGraph.newId(), ""))
             },
-            StoryCategory.FLOW to kindItem(storyLang("kind.expression"), StoryNodeKind.VALUE) {
+            StoryCategory.FLOW to kindItem(Lang.Hollowengine.Gui.Ide.Story.Kind.EXPRESSION.lang, StoryNodeKind.VALUE) {
                 add(StoryNode.Expression(StoryGraph.newId(), ""))
             },
         )

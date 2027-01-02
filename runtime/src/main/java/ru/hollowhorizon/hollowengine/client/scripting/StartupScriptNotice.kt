@@ -4,6 +4,7 @@ import ru.hollowhorizon.hollowengine.client.ui.notification.HollowNotifications
 import ru.hollowhorizon.hollowengine.client.utils.lang
 import ru.hollowhorizon.hollowengine.common.events.EventListener
 import ru.hollowhorizon.hollowengine.common.events.tick.TickEvent
+import ru.hollowhorizon.hollowengine.generated.Lang
 
 /**
  * Tells player that startup scripts failed. They run before the game window exists, so the
@@ -15,7 +16,7 @@ internal object StartupScriptNotice {
             override fun invoke(event: TickEvent.Client) {
                 TickEvent.Client.unregister(this)
                 HollowNotifications.error(
-                    "hollowengine.gui.notification.startup_failed".lang.format(scripts.joinToString()),
+                    Lang.Hollowengine.Gui.Notification.STARTUP_FAILED.lang.format(scripts.joinToString()),
                 )
             }
         })

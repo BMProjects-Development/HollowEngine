@@ -5,6 +5,8 @@ import ru.hollowhorizon.hollowengine.api.extensions.ExtensionPoints
 import ru.hollowhorizon.hollowengine.common.scene.SceneObject
 import ru.hollowhorizon.hollowengine.common.utils.rl
 import java.util.UUID
+import ru.hollowhorizon.hollowengine.generated.Assets
+import ru.hollowhorizon.hollowengine.generated.Lang
 
 /** One component produced by a [SceneGenerator] for placement onto [target]. */
 data class GeneratedComponent(
@@ -24,14 +26,14 @@ object SceneGenerators {
 
     class Entry(val id: String, val titleKey: String, val icon: String, val generator: SceneGenerator)
 
-    const val DEFAULT_ICON = "hollowengine:textures/gui/icons/rig/generate.svg"
+    const val DEFAULT_ICON = Assets.Hollowengine.Textures.Gui.Icons.Rig.GENERATE_ID
 
     init {
         register(
             ColliderSceneGenerator.ID,
-            "hollowengine.gui.rig_editor.generate_colliders",
+            Lang.Hollowengine.Gui.RigEditor.GENERATE_COLLIDERS,
             ColliderSceneGenerator,
-            icon = "hollowengine:textures/gui/icons/rig/colliders.svg",
+            icon = Assets.Hollowengine.Textures.Gui.Icons.Rig.COLLIDERS_ID,
         )
     }
 

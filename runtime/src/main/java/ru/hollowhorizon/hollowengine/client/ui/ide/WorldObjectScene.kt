@@ -25,6 +25,7 @@ import ru.hollowhorizon.hollowengine.common.events.tick.TickEvent
 import ru.hollowhorizon.hollowengine.common.scene.sceneModels
 import ru.hollowhorizon.hollowengine.common.utils.PlayerPermissions
 import java.util.*
+import ru.hollowhorizon.hollowengine.generated.Assets
 
 /** One loaded object as scene window lists it, read off entity on game thread. */
 private data class WorldObjectRow(
@@ -129,7 +130,7 @@ internal object WorldObjectScene {
     /** Ticks between looks at what the camera can see, while the scope depends on it. */
     private const val SCOPE_REFRESH_TICKS = 10
 
-    private const val MODEL_ICON = "hollowengine:textures/gui/icons/files/model.svg"
+    private const val MODEL_ICON = Assets.Hollowengine.Textures.Gui.Icons.Files.MODEL_ID
 
     /** Rebuilt on the game thread after a change, read by the scene window's composition. */
     private var rows by mutableStateOf<List<WorldObjectRow>>(emptyList())

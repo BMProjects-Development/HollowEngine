@@ -20,6 +20,8 @@ import ru.hollowhorizon.hollowengine.common.scene.nodeRef
 import ru.hollowhorizon.hollowengine.common.scene.refAddress
 import ru.hollowhorizon.hollowengine.common.utils.ColorGradient
 import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
+import ru.hollowhorizon.hollowengine.generated.Assets
+import ru.hollowhorizon.hollowengine.generated.Lang
 
 /** The length color is sampled along the strip, from head to tail. */
 abstract class VfxRibbonSpec : VfxNodeSpec(), TextureConsumer {
@@ -50,10 +52,10 @@ enum class VfxFacing {
 /** Optional particle channels for the subtree rooted here. Geometry and shading belong to Mesh. */
 @Registerable
 @Syncable
-@EditorName("hollowengine.gui.vfx.particle_appearance")
-@EditorIcon("hollowengine:textures/gui/icons/vfx/node_plane.svg")
+@EditorName(Lang.Hollowengine.Gui.Vfx.PARTICLE_APPEARANCE)
+@EditorIcon(Assets.Hollowengine.Textures.Gui.Icons.Vfx.NODE_PLANE_ID)
 @SerialName("hollowengine:vfx/appearance")
-@EditorCategory("hollowengine.gui.component_categories.effects")
+@EditorCategory(Lang.Hollowengine.Gui.ComponentCategories.EFFECTS)
 class ParticleAppearance(
     override var particle: VfxAppearance = VfxAppearance(size = VfxVec3Value.all(1f)),
     var facing: VfxFacing = VfxFacing.NONE,
@@ -79,10 +81,10 @@ enum class VfxRibbonUv {
  */
 @Registerable
 @Syncable
-@EditorName("hollowengine.gui.vfx.node_trail")
-@EditorIcon("hollowengine:textures/gui/icons/vfx/node_trail.svg")
+@EditorName(Lang.Hollowengine.Gui.Vfx.NODE_TRAIL)
+@EditorIcon(Assets.Hollowengine.Textures.Gui.Icons.Vfx.NODE_TRAIL_ID)
 @SerialName("hollowengine:vfx/trail")
-@EditorCategory("hollowengine.gui.component_categories.effects")
+@EditorCategory(Lang.Hollowengine.Gui.ComponentCategories.EFFECTS)
 class VfxTrailSpec(
     override var material: MaterialSpec = particleMaterial(texture = WHITE_TEXTURE, blend = MaterialBlend.ADDITIVE),
     override var options: VfxSurfaceOptions = VfxSurfaceOptions(),
@@ -111,10 +113,10 @@ class VfxTrailSpec(
  */
 @Registerable
 @Syncable
-@EditorName("hollowengine.gui.vfx.node_beam")
-@EditorIcon("hollowengine:textures/gui/icons/vfx/node_beam.svg")
+@EditorName(Lang.Hollowengine.Gui.Vfx.NODE_BEAM)
+@EditorIcon(Assets.Hollowengine.Textures.Gui.Icons.Vfx.NODE_BEAM_ID)
 @SerialName("hollowengine:vfx/beam")
-@EditorCategory("hollowengine.gui.component_categories.effects")
+@EditorCategory(Lang.Hollowengine.Gui.ComponentCategories.EFFECTS)
 class VfxBeamSpec(
     override var material: MaterialSpec = particleMaterial(texture = WHITE_TEXTURE, blend = MaterialBlend.ADDITIVE),
     override var options: VfxSurfaceOptions = VfxSurfaceOptions(),

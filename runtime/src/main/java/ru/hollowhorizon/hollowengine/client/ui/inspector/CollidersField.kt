@@ -6,6 +6,7 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import kotlinx.serialization.json.*
 import ru.hollowhorizon.hollowengine.client.ui.*
 import ru.hollowhorizon.hollowengine.client.utils.lang
+import ru.hollowhorizon.hollowengine.generated.Lang
 
 /** Colliders on the bone whose attachment the inspector shows, by name, for [CollidersField]. */
 val LocalEditorColliders = staticCompositionLocalOf { emptyList<String>() }
@@ -28,19 +29,19 @@ internal fun CollidersField(label: String?, description: String?, value: JsonEle
     Column(tags = listOf("insp-field")) {
         FieldLabel(label, description)
         if (available.isEmpty()) {
-            Text(text("none_on_bone"), tags = listOf("insp-hint", "warning"))
+            Text(Lang.Hollowengine.Gui.Inspector.Colliders.NONE_ON_BONE.lang, tags = listOf("insp-hint", "warning"))
             return@Column
         }
         val ticked = if (takesAll) available.toSet() else chosen.toSet()
         Text(
-            if (takesAll) text("all") else "hollowengine.gui.inspector.colliders.some".lang(ticked.count { it in available }, available.size),
+            if (takesAll) Lang.Hollowengine.Gui.Inspector.Colliders.ALL.lang else Lang.Hollowengine.Gui.Inspector.Colliders.SOME.lang(ticked.count { it in available }, available.size),
             tags = listOf("insp-hint"),
         )
         available.forEach { name ->
             key(name) { ColliderRow(name, name in ticked) { checked -> write(if (checked) ticked + name else ticked - name) } }
         }
         chosen.filterNot { it in available }.forEach { missing ->
-            key(missing) { ColliderRow("hollowengine.gui.inspector.colliders.missing".lang(missing), true) { write(ticked - missing) } }
+            key(missing) { ColliderRow(Lang.Hollowengine.Gui.Inspector.Colliders.MISSING.lang(missing), true) { write(ticked - missing) } }
         }
     }
 }
@@ -57,4 +58,3 @@ private fun ColliderRow(label: String, checked: Boolean, onToggle: (Boolean) -> 
     }
 }
 
-private fun text(name: String): String = "hollowengine.gui.inspector.colliders.$name".lang

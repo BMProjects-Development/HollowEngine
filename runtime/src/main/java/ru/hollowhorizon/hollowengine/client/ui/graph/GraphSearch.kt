@@ -9,6 +9,9 @@ import org.lwjgl.glfw.GLFW
 import ru.hollowhorizon.hollowengine.client.keymap.HollowKeys
 import ru.hollowhorizon.hollowengine.client.ui.*
 import ru.hollowhorizon.hollowengine.client.ui.widgets.tooltipOnHover
+import ru.hollowhorizon.hollowengine.client.utils.lang
+import ru.hollowhorizon.hollowengine.generated.Assets
+import ru.hollowhorizon.hollowengine.generated.Lang
 
 /** What is being looked for among the nodes, and which of the nodes found is in view. */
 class GraphSearch {
@@ -39,7 +42,7 @@ internal fun GraphSearchBar(controller: GraphEditorController, search: GraphSear
             Image(SearchIcon, tags = listOf("graph-search-icon"))
             TextField(
                 value = search.query,
-                placeholder = graphEditorText("search"),
+                placeholder = Lang.Hollowengine.Gui.Graph.Editor.SEARCH.lang,
                 onChange = controller::searchFor,
                 id = field,
                 tags = listOf("graph-search-input"),
@@ -59,17 +62,17 @@ internal fun GraphSearchBar(controller: GraphEditorController, search: GraphSear
             )
             val count = when {
                 search.query.isBlank() -> ""
-                found.isEmpty() -> graphEditorText("search_none")
+                found.isEmpty() -> Lang.Hollowengine.Gui.Graph.Editor.SEARCH_NONE.lang
                 else -> "${search.index.coerceIn(0, found.size - 1) + 1}/${found.size}"
             }
             Text(count, tags = listOfNotNull("graph-search-count", "missing".takeIf { search.query.isNotBlank() && found.isEmpty() }))
-            SearchButton("${field}-previous", PreviousIcon, HollowKeys.PREVIOUS_FOUND.hint(graphEditorText("search_previous"))) {
+            SearchButton("${field}-previous", PreviousIcon, HollowKeys.PREVIOUS_FOUND.hint(Lang.Hollowengine.Gui.Graph.Editor.SEARCH_PREVIOUS.lang)) {
                 controller.stepSearch(-1)
             }
-            SearchButton("${field}-next", NextIcon, HollowKeys.NEXT_FOUND.hint(graphEditorText("search_next"))) {
+            SearchButton("${field}-next", NextIcon, HollowKeys.NEXT_FOUND.hint(Lang.Hollowengine.Gui.Graph.Editor.SEARCH_NEXT.lang)) {
                 controller.stepSearch(1)
             }
-            SearchButton("${field}-close", CloseIcon, graphEditorText("search_close"), ::close)
+            SearchButton("${field}-close", CloseIcon, Lang.Hollowengine.Gui.Graph.Editor.SEARCH_CLOSE.lang, ::close)
         }
     }
     LaunchedEffect(search.focusRequests) { focus.request(field) }
@@ -91,7 +94,7 @@ private fun SearchButton(id: String, icon: String, tooltip: String, onPress: () 
     }
 }
 
-private const val SearchIcon = "hollowengine:textures/gui/icons/search.svg"
-private const val PreviousIcon = "hollowengine:textures/gui/icons/chevron_left.svg"
-private const val NextIcon = "hollowengine:textures/gui/icons/chevron_right.svg"
-private const val CloseIcon = "hollowengine:textures/gui/icons/cross.svg"
+private const val SearchIcon = Assets.Hollowengine.Textures.Gui.Icons.SEARCH_ID
+private const val PreviousIcon = Assets.Hollowengine.Textures.Gui.Icons.CHEVRON_LEFT_ID
+private const val NextIcon = Assets.Hollowengine.Textures.Gui.Icons.CHEVRON_RIGHT_ID
+private const val CloseIcon = Assets.Hollowengine.Textures.Gui.Icons.CROSS_ID

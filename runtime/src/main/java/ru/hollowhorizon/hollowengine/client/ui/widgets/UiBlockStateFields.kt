@@ -8,6 +8,7 @@ import net.minecraft.world.level.block.state.BlockState
 import net.minecraft.world.level.block.state.properties.Property
 import ru.hollowhorizon.hollowengine.client.ui.*
 import ru.hollowhorizon.hollowengine.client.utils.lang
+import ru.hollowhorizon.hollowengine.generated.Lang
 
 @Composable
 fun BlockStateFields(id: String, syntax: String, onChange: (String) -> Unit) {
@@ -17,7 +18,7 @@ fun BlockStateFields(id: String, syntax: String, onChange: (String) -> Unit) {
         Text(state.block.name.string, tags = listOf("block-state-title"))
     }
     if (state.properties.isEmpty()) {
-        Text("hollowengine.gui.registry_picker.no_states".lang, tags = listOf("block-state-empty"))
+        Text(Lang.Hollowengine.Gui.RegistryPicker.NO_STATES.lang, tags = listOf("block-state-empty"))
         return
     }
     state.properties.forEach { property -> PropertyField("$id-${property.name}", state, property, onChange) }

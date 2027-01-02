@@ -19,6 +19,7 @@ import ru.hollowhorizon.hollowengine.common.entities.objects.WorldObjectEntity
 import ru.hollowhorizon.hollowengine.common.events.ClientOnly
 import ru.hollowhorizon.hollowengine.common.events.SubscribeEvent
 import ru.hollowhorizon.hollowengine.common.events.client.ScreenEvent
+import ru.hollowhorizon.hollowengine.generated.Assets
 
 /**
  * The menu a right click on a world object opens over the world, with the same items the scene window
@@ -108,5 +109,5 @@ object WorldObjectContextMenu {
         )
     }
 
-    private const val WidgetStylesheet = "hollowengine:ui/styles/widgets.hss"
+    private const val WidgetStylesheet = Assets.Hollowengine.Ui.Styles.WIDGETS_ID
 }

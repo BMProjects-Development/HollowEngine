@@ -8,9 +8,11 @@ import ru.hollowhorizon.hollowengine.client.ui.ide.HollowIdeOpenFile
 import ru.hollowhorizon.hollowengine.client.ui.ide.PublishScene
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.HollowIdeAnimatorDocument
 import ru.hollowhorizon.hollowengine.client.ui.inspector.PublishInspector
+import ru.hollowhorizon.hollowengine.client.utils.lang
 import ru.hollowhorizon.hollowengine.common.models.Animator
 import ru.hollowhorizon.hollowengine.common.models.controller
 import kotlin.time.Duration.Companion.milliseconds
+import ru.hollowhorizon.hollowengine.generated.Lang
 
 private const val AutoSaveDelayMillis = 900L
 
@@ -25,7 +27,7 @@ private const val AutoSaveDelayMillis = 900L
 internal fun HollowIdeAnimatorEditor(file: HollowIdeOpenFile) {
     val document = file.document as HollowIdeAnimatorDocument
     document.error?.let { message ->
-        return Text(animatorText("broken_file") + " " + message, tags = listOf("animator-empty-hint"), modifier = Modifier.padding(10.px))
+        return Text(Lang.Hollowengine.Gui.AnimatorEditor.BROKEN_FILE.lang + " " + message, tags = listOf("animator-empty-hint"), modifier = Modifier.padding(10.px))
     }
 
     val view = remember(document) { document.editorState { GraphViewState() } }
@@ -78,7 +80,7 @@ internal fun HollowIdeAnimatorEditor(file: HollowIdeOpenFile) {
             )
         } else {
             Column(tags = listOf("animator-empty"), modifier = Modifier.padding(10.px).gap(6.px)) {
-                Text(current ?: animatorText("no_layers"), tags = listOf("animator-empty-title"))
+                Text(current ?: Lang.Hollowengine.Gui.AnimatorEditor.NO_LAYERS.lang, tags = listOf("animator-empty-title"))
                 Text(animatorText(if (current == null) "no_layers_hint" else "no_graph"), tags = listOf("animator-empty-hint"))
             }
         }

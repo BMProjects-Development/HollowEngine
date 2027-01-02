@@ -42,20 +42,22 @@ import ru.hollowhorizon.hollowengine.common.scene.*
 import ru.hollowhorizon.hollowengine.common.ui.scene.UiSurface
 import ru.hollowhorizon.hollowengine.common.utils.Color
 import kotlin.time.Duration.Companion.milliseconds
+import ru.hollowhorizon.hollowengine.generated.Assets
+import ru.hollowhorizon.hollowengine.generated.Lang
 
 private const val AutoSaveDelayMillis = 900L
 private const val BONE_PICK_DRAG_THRESHOLD_SQ = 16f
 
-private const val PlayIcon = "hollowengine:textures/gui/icons/timeline/play.svg"
-private const val PauseIcon = "hollowengine:textures/gui/icons/timeline/pause.svg"
-private const val RecordIcon = "hollowengine:textures/gui/icons/timeline/record.svg"
-private const val KeyIcon = "hollowengine:textures/gui/icons/timeline/key_add.svg"
-private const val AnimIcon = "hollowengine:textures/gui/icons/timeline/film.svg"
-private const val RestartIcon = "hollowengine:textures/gui/icons/vfx/restart.svg"
-private const val FloorIcon = "hollowengine:textures/gui/icons/vfx/floor.svg"
-private const val ShapeIcon = "hollowengine:textures/gui/icons/vfx/handles.svg"
-private const val SkeletonIcon = "hollowengine:textures/gui/icons/rig/skeleton.svg"
-private const val ColliderIcon = "hollowengine:textures/gui/icons/rig/colliders.svg"
+private const val PlayIcon = Assets.Hollowengine.Textures.Gui.Icons.Timeline.PLAY_ID
+private const val PauseIcon = Assets.Hollowengine.Textures.Gui.Icons.Timeline.PAUSE_ID
+private const val RecordIcon = Assets.Hollowengine.Textures.Gui.Icons.Timeline.RECORD_ID
+private const val KeyIcon = Assets.Hollowengine.Textures.Gui.Icons.Timeline.KEY_ADD_ID
+private const val AnimIcon = Assets.Hollowengine.Textures.Gui.Icons.Timeline.FILM_ID
+private const val RestartIcon = Assets.Hollowengine.Textures.Gui.Icons.Vfx.RESTART_ID
+private const val FloorIcon = Assets.Hollowengine.Textures.Gui.Icons.Vfx.FLOOR_ID
+private const val ShapeIcon = Assets.Hollowengine.Textures.Gui.Icons.Vfx.HANDLES_ID
+private const val SkeletonIcon = Assets.Hollowengine.Textures.Gui.Icons.Rig.SKELETON_ID
+private const val ColliderIcon = Assets.Hollowengine.Textures.Gui.Icons.Rig.COLLIDERS_ID
 
 /**
  * Shared read/diagnostic banner rendered at the top of scene-based file editors (`.prefab`, `.vfx`, `.anim`).
@@ -68,14 +70,14 @@ internal fun SceneDiagnosticsBanner(
 ) {
     error?.let { message ->
         Text(
-            "hollowengine.gui.ide.objects.prefab_read_failed".lang(message),
+            Lang.Hollowengine.Gui.Ide.Objects.PREFAB_READ_FAILED.lang(message),
             modifier = Modifier.size(100.percent).padding(6.px).fontSize(10f).foreground(AnimatorColors.Muted),
         )
     }
     diagnostics.firstOrNull()?.let { issue ->
         InspectorButton(
             id = "scene-show-diagnostics",
-            label = "hollowengine.gui.ide.objects.prefab_diagnostics".lang(diagnostics.size),
+            label = Lang.Hollowengine.Gui.Ide.Objects.PREFAB_DIAGNOSTICS.lang(diagnostics.size),
             modifier = Modifier.size(100.percent, 22.px).tooltipOnHover(issue.message),
             onClick = showDiagnostics,
         )
@@ -291,7 +293,7 @@ internal fun SceneEditorPanel(file: HollowIdeOpenFile) {
         val missing = embedded?.missingTargets.orEmpty()
         if (missing.isNotEmpty()) {
             Text(
-                "hollowengine.gui.scene_ui.missing_targets".lang(missing.size, missing.first()),
+                Lang.Hollowengine.Gui.SceneUi.MISSING_TARGETS.lang(missing.size, missing.first()),
                 modifier = Modifier.size(100.percent).padding(6.px).fontSize(10f)
                     .foreground(AnimatorColors.Muted).tooltipOnHover(missing.joinToString("\n"))
             )
@@ -389,26 +391,26 @@ private fun SceneToolbar(state: SceneEditorState, hasLivePreview: Boolean, posit
         }
         if (!state.ui.mode.spatial) return@Row
         IconButton(
-            "hollowengine:textures/gui/icons/zoom_in.svg", HollowKeys.VIEW_SELECTED.hint(surfaceText("focus")),
+            Assets.Hollowengine.Textures.Gui.Icons.ZOOM_IN_ID, HollowKeys.VIEW_SELECTED.hint(Lang.Hollowengine.Gui.SceneUi.FOCUS.lang),
             iconSize = 12f
         ) { state.frameSelection() }
-        IconButton(ShapeIcon, vfxText("toggle_shape"), iconSize = 12f, active = preview.showShape) {
+        IconButton(ShapeIcon, Lang.Hollowengine.Gui.Vfx.TOGGLE_SHAPE.lang, iconSize = 12f, active = preview.showShape) {
             preview.showShape = !preview.showShape
         }
         if (preview.viewport.hasPreviewFloor) {
-            IconButton(FloorIcon, vfxText("toggle_floor"), iconSize = 12f, active = preview.showFloor) {
+            IconButton(FloorIcon, Lang.Hollowengine.Gui.Vfx.TOGGLE_FLOOR.lang, iconSize = 12f, active = preview.showFloor) {
                 preview.showFloor = !preview.showFloor
             }
         }
         IconButton(
             SkeletonIcon,
-            "hollowengine.gui.rig_editor.toggle_skeleton".lang,
+            Lang.Hollowengine.Gui.RigEditor.TOGGLE_SKELETON.lang,
             iconSize = 12f,
             active = preview.showSkeleton,
         ) { preview.showSkeleton = !preview.showSkeleton }
         IconButton(
             ColliderIcon,
-            "hollowengine.gui.rig_editor.toggle_colliders".lang,
+            Lang.Hollowengine.Gui.RigEditor.TOGGLE_COLLIDERS.lang,
             iconSize = 12f,
             active = preview.showColliders,
         ) { preview.showColliders = !preview.showColliders }
@@ -423,7 +425,7 @@ private fun SceneAnimationDropdown(state: SceneEditorState) {
     val animItems = buildList {
         add(
             UiDropdownItem(
-                label = "hollowengine.gui.prefab_editor.no_animation".lang,
+                label = Lang.Hollowengine.Gui.PrefabEditor.NO_ANIMATION.lang,
                 mark = UiMenuParts.radio(activeAnim == null),
             ) { state.animations.select(null) },
         )
@@ -438,7 +440,7 @@ private fun SceneAnimationDropdown(state: SceneEditorState) {
         if (!state.prefabDocument.readOnly && state.assetPath.isNotBlank()) {
             add(
                 UiDropdownItem(
-                    label = "+ " + "hollowengine.gui.prefab_editor.new_animation".lang,
+                    label = "+ " + Lang.Hollowengine.Gui.PrefabEditor.NEW_ANIMATION.lang,
                     separatorBefore = true,
                 ) { state.newAnimDialogOpen = true },
             )
@@ -446,7 +448,7 @@ private fun SceneAnimationDropdown(state: SceneEditorState) {
     }
     UiDropdown(
         id = "scene-anim-selector",
-        label = activeAnim?.label ?: "hollowengine.gui.prefab_editor.no_animation".lang,
+        label = activeAnim?.label ?: Lang.Hollowengine.Gui.PrefabEditor.NO_ANIMATION.lang,
         expanded = animMenuOpen,
         onExpandedChange = { animMenuOpen = it },
         items = animItems,
@@ -462,7 +464,7 @@ private fun SceneNoAnimationTimelineBody() {
         modifier = Modifier.size(100.percent, 0.px).grow(1f).background(TimelineColors.Background),
     ) {
         Text(
-            "hollowengine.gui.prefab_editor.no_animation_timeline_hint".lang,
+            Lang.Hollowengine.Gui.PrefabEditor.NO_ANIMATION_TIMELINE_HINT.lang,
             modifier = Modifier.align(horizontal = UiAlign.CENTER, vertical = UiAlign.CENTER).fontSize(11f)
                 .foreground(TimelineColors.Muted),
         )
@@ -696,7 +698,7 @@ private fun SceneViewport(
 private fun ParticleCounter(preview: VfxPreviewState) {
     if (preview.viewportHeight <= 0f) return
     Text(
-        vfxText("particles") + ": " + preview.liveParticles,
+        Lang.Hollowengine.Gui.Vfx.PARTICLES.lang + ": " + preview.liveParticles,
         modifier = Modifier.position(8.px, (preview.viewportHeight - 18f).px).padding(4.px, 1.px)
             .background(CounterBackground).borderRadius(3f).fontSize(9f).foreground(AnimatorColors.Muted)
             .inputTransparent(),

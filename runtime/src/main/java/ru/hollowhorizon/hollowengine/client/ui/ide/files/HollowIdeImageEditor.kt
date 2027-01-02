@@ -19,6 +19,8 @@ import ru.hollowhorizon.hollowengine.common.utils.Color
 import kotlin.math.ceil
 import kotlin.math.floor
 import kotlin.math.pow
+import ru.hollowhorizon.hollowengine.generated.Assets
+import ru.hollowhorizon.hollowengine.generated.Lang
 
 @Composable
 internal fun HollowIdeImageEditor(
@@ -167,7 +169,7 @@ internal fun HollowIdeImageEditor(
 
     Row(
         tags = listOf("image-editor-root"),
-        modifier = Modifier.style(InspectorStylesheet).style("hollowengine:ui/styles/image-editor.hss")
+        modifier = Modifier.style(InspectorStylesheet).style(Assets.Hollowengine.Ui.Styles.IMAGE_EDITOR_ID)
             .size(100.percent, 100.percent)
             .focusScope(),
     ) {
@@ -225,7 +227,7 @@ internal fun HollowIdeImageEditor(
             modifier = Modifier.size(SidebarWidth.px, 100.percent)
                 .scrollable(horizontal = false),
         ) {
-            SectionTitle("hollowengine.gui.image_editor.tools".lang)
+            SectionTitle(Lang.Hollowengine.Gui.ImageEditor.TOOLS.lang)
             Row(modifier = Modifier.size(100.percent, 26.px).gap(4.px)) {
                 ImageTool.entries.forEach { candidate ->
                     ToolButton(
@@ -243,7 +245,7 @@ internal fun HollowIdeImageEditor(
                 NumberField(
                     value = brushRadius.toDouble(),
                     id = "image-editor-brush",
-                    label = "hollowengine.gui.image_editor.size".lang,
+                    label = Lang.Hollowengine.Gui.ImageEditor.SIZE.lang,
                     whole = true,
                     min = 0.0,
                     max = MaxBrushRadius.toDouble(),
@@ -252,10 +254,10 @@ internal fun HollowIdeImageEditor(
                 ) { brushRadius = it.toInt() }
             }
 
-            SectionTitle("hollowengine.gui.image_editor.history".lang)
+            SectionTitle(Lang.Hollowengine.Gui.ImageEditor.HISTORY.lang)
             Row(modifier = Modifier.size(100.percent, 26.px).gap(4.px)) {
                 ToolButton(
-                    "hollowengine.gui.image_editor.undo".lang,
+                    Lang.Hollowengine.Gui.ImageEditor.UNDO.lang,
                     selected = false,
                     enabled = document.history.canUndo,
                     modifier = HistoryButtonModifier,
@@ -263,7 +265,7 @@ internal fun HollowIdeImageEditor(
                     applyHistory(redo = false)
                 }
                 ToolButton(
-                    "hollowengine.gui.image_editor.redo".lang,
+                    Lang.Hollowengine.Gui.ImageEditor.REDO.lang,
                     selected = false,
                     enabled = document.history.canRedo,
                     modifier = HistoryButtonModifier,
@@ -271,7 +273,7 @@ internal fun HollowIdeImageEditor(
                     applyHistory(redo = true)
                 }
                 ToolButton(
-                    "hollowengine.gui.image_editor.save".lang,
+                    Lang.Hollowengine.Gui.ImageEditor.SAVE.lang,
                     selected = false,
                     enabled = file.dirty,
                     modifier = HistoryButtonModifier,
@@ -281,27 +283,27 @@ internal fun HollowIdeImageEditor(
                 }
             }
 
-            SectionTitle("hollowengine.gui.image_editor.view".lang)
-            ToggleRow("hollowengine.gui.image_editor.checkerboard".lang, showCheckerboard, switch = true) {
+            SectionTitle(Lang.Hollowengine.Gui.ImageEditor.VIEW.lang)
+            ToggleRow(Lang.Hollowengine.Gui.ImageEditor.CHECKERBOARD.lang, showCheckerboard, switch = true) {
                 showCheckerboard = it
             }
-            ToggleRow("hollowengine.gui.image_editor.pixel_grid".lang, showPixelGrid, switch = true) { showPixelGrid = it }
+            ToggleRow(Lang.Hollowengine.Gui.ImageEditor.PIXEL_GRID.lang, showPixelGrid, switch = true) { showPixelGrid = it }
             Text(
-                "hollowengine.gui.image_editor.zoom_percent".lang.format((zoom * 100f).toInt()),
+                Lang.Hollowengine.Gui.ImageEditor.ZOOM_PERCENT.lang.format((zoom * 100f).toInt()),
                 tags = listOf("image-editor-info"),
             )
-            Text("hollowengine.gui.image_editor.navigation_help".lang, tags = listOf("image-editor-info"))
+            Text(Lang.Hollowengine.Gui.ImageEditor.NAVIGATION_HELP.lang, tags = listOf("image-editor-info"))
 
-            SectionTitle("hollowengine.gui.image_editor.color".lang)
+            SectionTitle(Lang.Hollowengine.Gui.ImageEditor.COLOR.lang)
             ColorPicker(
                 value = brushColor,
                 onValueChange = { brushColor = it },
                 modifier = Modifier.size(100.percent, 154.px),
             )
 
-            SectionTitle("hollowengine.gui.image_editor.recent_colors".lang)
+            SectionTitle(Lang.Hollowengine.Gui.ImageEditor.RECENT_COLORS.lang)
             if (recentColors.isEmpty()) {
-                Text("hollowengine.gui.image_editor.recent_colors_empty".lang, tags = listOf("image-editor-info"))
+                Text(Lang.Hollowengine.Gui.ImageEditor.RECENT_COLORS_EMPTY.lang, tags = listOf("image-editor-info"))
             } else {
                 recentColors.chunked(RecentColorsPerRow).forEach { row ->
                     Row(modifier = Modifier.size(100.percent, 24.px).gap(4.px)) {
@@ -374,9 +376,9 @@ private fun initialZoom(document: HollowIdeImageDocument): Float = when {
 }
 
 private enum class ImageTool(val translationKey: String) {
-    BRUSH("hollowengine.gui.image_editor.brush"),
-    ERASER("hollowengine.gui.image_editor.eraser"),
-    EYEDROPPER("hollowengine.gui.image_editor.picker"),
+    BRUSH(Lang.Hollowengine.Gui.ImageEditor.BRUSH),
+    ERASER(Lang.Hollowengine.Gui.ImageEditor.ERASER),
+    EYEDROPPER(Lang.Hollowengine.Gui.ImageEditor.PICKER),
 }
 
 private class ImageStrokeState {

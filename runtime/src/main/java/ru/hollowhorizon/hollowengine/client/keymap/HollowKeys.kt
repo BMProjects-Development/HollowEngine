@@ -5,6 +5,7 @@ import ru.hollowhorizon.hollowengine.client.keymap.HollowKeyChord.Companion.ALT
 import ru.hollowhorizon.hollowengine.client.keymap.HollowKeyChord.Companion.CONTROL
 import ru.hollowhorizon.hollowengine.client.keymap.HollowKeyChord.Companion.SHIFT
 import ru.hollowhorizon.hollowengine.client.utils.lang
+import ru.hollowhorizon.hollowengine.generated.Lang
 
 /**
  * Engine's own actions, one place for all of them. Editing keys of a text field (caret moves, Backspace, Tab)
@@ -41,12 +42,12 @@ object HollowKeys {
     // Sidebars
     val STRIPE_LEFT = (1..9).map { index ->
         action("windows.stripe_left_$index", WINDOWS, key(GLFW.GLFW_KEY_0 + index, ALT)) {
-            "hollowengine.gui.keymap.action.windows.stripe_left".lang(index)
+            Lang.Hollowengine.Gui.Keymap.Action.Windows.STRIPE_LEFT.lang(index)
         }
     }
     val STRIPE_RIGHT = (1..9).map { index ->
         action("windows.stripe_right_$index", WINDOWS, key(GLFW.GLFW_KEY_0 + index, ALT or SHIFT)) {
-            "hollowengine.gui.keymap.action.windows.stripe_right".lang(index)
+            Lang.Hollowengine.Gui.Keymap.Action.Windows.STRIPE_RIGHT.lang(index)
         }
     }
 

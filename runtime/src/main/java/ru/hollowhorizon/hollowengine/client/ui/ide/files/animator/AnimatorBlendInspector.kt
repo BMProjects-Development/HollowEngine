@@ -11,10 +11,13 @@ import ru.hollowhorizon.hollowengine.client.ui.style.UiPaint
 import ru.hollowhorizon.hollowengine.client.ui.widgets.NumberField
 import ru.hollowhorizon.hollowengine.client.ui.widgets.formatUiNumber
 import ru.hollowhorizon.hollowengine.client.ui.widgets.tooltipOnHover
+import ru.hollowhorizon.hollowengine.client.utils.lang
 import ru.hollowhorizon.hollowengine.common.models.*
 import kotlin.math.roundToInt
+import ru.hollowhorizon.hollowengine.generated.Assets
+import ru.hollowhorizon.hollowengine.generated.Lang
 
-private const val RemoveIcon = "hollowengine:textures/gui/icons/remove.svg"
+private const val RemoveIcon = Assets.Hollowengine.Textures.Gui.Icons.REMOVE_ID
 private const val PlanarHeight = 196f
 private const val LinearHeight = 36f
 private const val PointSize = 10f
@@ -32,7 +35,7 @@ private data class BlendPoint(val x: Float, val y: Float)
 internal fun BlendStateFields(document: HollowIdeAnimatorDocument, layerId: String, state: BlendStateSpec) {
     fun update(next: BlendStateSpec) = document.edit { it.withState(layerId, next) }
 
-    Label(animatorText("blend_by"))
+    Label(Lang.Hollowengine.Gui.AnimatorEditor.BLEND_BY.lang)
     Pills(listOf(false, true), state.isPlanar, { animatorText(if (it) "blend_planar" else "blend_linear") }) { planar ->
         update(state.withPlanar(planar))
     }
@@ -41,12 +44,12 @@ internal fun BlendStateFields(document: HollowIdeAnimatorDocument, layerId: Stri
     }
     state.y?.let { y ->
         ExpressionField(
-            animatorText("blend_y"),
+            Lang.Hollowengine.Gui.AnimatorEditor.BLEND_Y.lang,
             y.source
         ) { value -> update(state.copy(y = AnimationExpression(value))) }
     }
     PlayModeRow(state.playMode) { mode -> update(state.copy(playMode = mode)) }
-    ExpressionField(animatorText("speed"), state.speed.source) { value ->
+    ExpressionField(Lang.Hollowengine.Gui.AnimatorEditor.SPEED.lang, state.speed.source) { value ->
         update(
             state.copy(
                 speed = AnimationExpression(
@@ -74,9 +77,9 @@ internal fun BlendMotionsSection(document: HollowIdeAnimatorDocument, layerId: S
     val prefix = "blend-$layerId-${state.id}"
 
     Column(modifier = Modifier.size(100.percent).style(AnimatorStylesheet)) {
-        Section(animatorText("section_blend_motions")) {
+        Section(Lang.Hollowengine.Gui.AnimatorEditor.SECTION_BLEND_MOTIONS.lang) {
             if (state.motions.isEmpty()) {
-                Hint(animatorText("no_motions"))
+                Hint(Lang.Hollowengine.Gui.AnimatorEditor.NO_MOTIONS.lang)
             } else {
                 ProbeReadout(state, checked)
                 BlendDiagram(
@@ -108,7 +111,7 @@ internal fun BlendMotionsSection(document: HollowIdeAnimatorDocument, layerId: S
                 }
             }
 
-            InspectorButton(animatorText("add_motion")) {
+            InspectorButton(Lang.Hollowengine.Gui.AnimatorEditor.ADD_MOTION.lang) {
                 val middle = BlendMotion(
                     animation = "",
                     x = snap((state.xRange.min + state.xRange.max) / 2f),
@@ -133,10 +136,10 @@ private fun SnapshotStateList<Int>.forgetRemoved(removed: Int) {
 private fun ProbeReadout(state: BlendStateSpec, probe: BlendPoint) {
     Row(tags = listOf("animator-blend-readout"), modifier = Modifier.size(100.percent)) {
         Box(tags = listOf("animator-blend-readout-mark"))
-        Text(animatorText("blend_probe"), tags = listOf("animator-blend-readout-title"), modifier = Modifier.grow(1f))
+        Text(Lang.Hollowengine.Gui.AnimatorEditor.BLEND_PROBE.lang, tags = listOf("animator-blend-readout-title"), modifier = Modifier.grow(1f))
         val position = if (state.isPlanar) "X ${format(probe.x)}  Y ${format(probe.y)}" else format(probe.x)
         Text(position, tags = listOf("animator-blend-readout-value"))
-        FieldHelp(animatorText("blend_diagram_help"))
+        FieldHelp(Lang.Hollowengine.Gui.AnimatorEditor.BLEND_DIAGRAM_HELP.lang)
     }
 }
 
@@ -158,7 +161,7 @@ private fun LineRange(prefix: String, state: BlendStateSpec, onChange: (BlendSta
 @Composable
 private fun PlaneRange(prefix: String, state: BlendStateSpec, onChange: (BlendStateSpec) -> Unit) {
     Column(tags = listOf("animator-blend-plane-range"), modifier = Modifier.size(100.percent)) {
-        Label(animatorText("blend_range"))
+        Label(Lang.Hollowengine.Gui.AnimatorEditor.BLEND_RANGE.lang)
         RangeRow(prefix, "X", state.xRange) { onChange(state.copy(xRange = it)) }
         RangeRow(prefix, "Y", state.yRange) { onChange(state.copy(yRange = it)) }
     }
@@ -168,13 +171,13 @@ private fun PlaneRange(prefix: String, state: BlendStateSpec, onChange: (BlendSt
 private fun RangeRow(prefix: String, axis: String, range: BlendRange, onChange: (BlendRange) -> Unit) {
     Row(tags = listOf("animator-blend-range-row"), modifier = Modifier.size(100.percent)) {
         Text(axis, tags = listOf("animator-blend-range-axis"))
-        Text(animatorText("blend_from"), tags = listOf("animator-blend-range-word"))
+        Text(Lang.Hollowengine.Gui.AnimatorEditor.BLEND_FROM.lang, tags = listOf("animator-blend-range-word"))
         Column(modifier = Modifier.size(0.px).grow(1f)) {
             NumberField(value = range.min.toDouble(), id = "insp-number$prefix-$axis-min", modifier = Modifier.grow(1f)) { value ->
                 if (value < range.max) onChange(range.copy(min = value.toFloat()))
             }
         }
-        Text(animatorText("blend_to"), tags = listOf("animator-blend-range-word"))
+        Text(Lang.Hollowengine.Gui.AnimatorEditor.BLEND_TO.lang, tags = listOf("animator-blend-range-word"))
         Column(modifier = Modifier.size(0.px).grow(1f)) {
             NumberField(value = range.max.toDouble(), id = "insp-number$prefix-$axis-max", modifier = Modifier.grow(1f)) { value ->
                 if (value > range.min) onChange(range.copy(max = value.toFloat()))
@@ -210,13 +213,13 @@ private fun MotionSection(
             Text(
                 "${(weight * 100f).roundToInt()}%",
                 tags = listOf("animator-blend-weight"),
-                modifier = Modifier.size(WeightWidth.px).tooltipOnHover(animatorText("blend_weight_hint")),
+                modifier = Modifier.size(WeightWidth.px).tooltipOnHover(Lang.Hollowengine.Gui.AnimatorEditor.BLEND_WEIGHT_HINT.lang),
             )
-            InspectorIconButton(RemoveIcon, animatorText("remove_motion")) { onChange(null) }
+            InspectorIconButton(RemoveIcon, Lang.Hollowengine.Gui.AnimatorEditor.REMOVE_MOTION.lang) { onChange(null) }
         },
         onToggle = onToggle,
     ) {
-        TextRow(animatorText("animation"), motion.animation, id = "$prefix-$index-animation") { value ->
+        TextRow(Lang.Hollowengine.Gui.AnimatorEditor.ANIMATION.lang, motion.animation, id = "$prefix-$index-animation") { value ->
             onChange(motion.copy(animation = value))
         }
         Row(tags = listOf("animator-blend-coordinates"), modifier = Modifier.size(100.percent)) {
@@ -231,13 +234,13 @@ private fun MotionSection(
             }
             if (planar) {
                 Column(modifier = Modifier.size(0.px).grow(1f)) {
-                    NumberRow(animatorText("blend_point_y"), motion.y, id = "$prefix-$index-y") { value ->
+                    NumberRow(Lang.Hollowengine.Gui.AnimatorEditor.BLEND_POINT_Y.lang, motion.y, id = "$prefix-$index-y") { value ->
                         onChange(motion.copy(y = value))
                     }
                 }
             }
             Column(modifier = Modifier.size(0.px).grow(1f)) {
-                NumberRow(animatorText("speed"), motion.speed, id = "$prefix-$index-speed") { value ->
+                NumberRow(Lang.Hollowengine.Gui.AnimatorEditor.SPEED.lang, motion.speed, id = "$prefix-$index-speed") { value ->
                     onChange(motion.copy(speed = value))
                 }
             }

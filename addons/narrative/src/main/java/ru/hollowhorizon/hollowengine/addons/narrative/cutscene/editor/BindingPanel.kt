@@ -4,6 +4,8 @@ import androidx.compose.runtime.*
 import net.minecraft.client.Minecraft
 import net.minecraft.client.gui.screens.TitleScreen
 import net.minecraft.client.gui.screens.worldselection.SelectWorldScreen
+import ru.hollowhorizon.hollowengine.addons.narrative.generated.Assets
+import ru.hollowhorizon.hollowengine.addons.narrative.generated.Lang
 import ru.hollowhorizon.hollowengine.client.ui.widgets.*
 import ru.hollowhorizon.hollowengine.client.ui.style.UiTextOverflow
 import ru.hollowhorizon.hollowengine.addons.narrative.cutscene.*
@@ -13,12 +15,13 @@ import ru.hollowhorizon.hollowengine.client.ui.inspector.*
 import ru.hollowhorizon.hollowengine.client.utils.lang
 import ru.hollowhorizon.hollowengine.common.events.client.ScreenEvent
 import java.util.UUID
+import ru.hollowhorizon.hollowengine.generated.Assets as CoreAssets
 
 internal fun bindingText(key: String) = (BINDINGS + key).lang
 
-internal const val Pipette = "hollowengine-narrative:textures/gui/icons/pipette.svg"
-internal const val BindingStyle = "hollowengine-narrative:ui/styles/cutscene.hss"
-private const val Reload = "hollowengine:textures/gui/icons/reload.svg"
+internal const val Pipette = Assets.HollowengineNarrative.Textures.Gui.Icons.PIPETTE_ID
+internal const val BindingStyle = Assets.HollowengineNarrative.Ui.Styles.CUTSCENE_ID
+private const val Reload = CoreAssets.Hollowengine.Textures.Gui.Icons.RELOAD_ID
 
 internal fun BindingSession.actions(id: UUID?) = buildList {
     val subject = current.participants.find { it.uuid == id }
@@ -28,7 +31,7 @@ internal fun BindingSession.actions(id: UUID?) = buildList {
         add(UiDropdownItem(bindingText("copy")) { show(Pick.COPY) })
     } else {
         add(UiDropdownItem(bindingText("replace")) { show(Pick.REPLACE, subject) })
-        add(UiDropdownItem(bindingText("remove"), mark = UiMenuParts.icon("hollowengine:textures/gui/icons/actions/delete.svg")) {
+        add(UiDropdownItem(bindingText("remove"), mark = UiMenuParts.icon(CoreAssets.Hollowengine.Textures.Gui.Icons.Actions.DELETE_ID)) {
             show(Pick.REMOVE, subject)
         })
     }
@@ -74,7 +77,7 @@ internal fun BindingPanel(document: CutsceneSceneDocument) {
     Column(id = "binding-repair", tags = listOf("cutscene-bindings"),
         modifier = Modifier.style(BindingStyle).size(100.percent, 100.percent).scrollable(horizontal = false)) {
         if (here == null) {
-            Hint("hollowengine.gui.ide.cutscene.placement.no_world".lang)
+            Hint(Lang.Hollowengine.Gui.Ide.Cutscene.Placement.NO_WORLD.lang)
             Button(bindingText("world"), id = "bindings-world") { WorldSelection.show(document.filePath) }
             return@Column
         }
@@ -90,8 +93,8 @@ internal fun BindingPanel(document: CutsceneSceneDocument) {
         val placement = asset.placement
         if (placement.dimension != null && placement.dimension != here ||
             placement.reference?.let { session.problem(it) } != null) {
-            Section("hollowengine.gui.ide.cutscene.placement.title".lang, boxed = true) {
-                if (placement.dimension != here) Hint("hollowengine.gui.ide.cutscene.placement.wrong_dimension".lang("", placement.dimension.orEmpty()))
+            Section(Lang.Hollowengine.Gui.Ide.Cutscene.Placement.TITLE.lang, boxed = true) {
+                if (placement.dimension != here) Hint(Lang.Hollowengine.Gui.Ide.Cutscene.Placement.WRONG_DIMENSION.lang("", placement.dimension.orEmpty()))
                 placement.reference?.let { key -> session.problem(key)?.let { Hint(bindingText(it.name.lowercase())) } }
                 Row(tags = listOf("binding-bar")) {
                     Button(bindingText("zero"), id = "repair-zero") { session.change(asset.copy(placement = CutscenePlacement(here))) }
@@ -231,7 +234,7 @@ private fun Picker(session: BindingSession, mode: Pick) {
                         Column(modifier = Modifier.size(100.percent, 100.percent).alignItems(horizontal = UiAlign.CENTER)) {
                             val entity = row.networkId
                             if (entity != null) Box(modifier = Modifier.size(46.px, 46.px).entity(entity))
-                            else Image("hollowengine:textures/gui/icons/vfx/node_cube.svg", modifier = Modifier.size(46.px, 46.px))
+                            else Image(CoreAssets.Hollowengine.Textures.Gui.Icons.Vfx.NODE_CUBE_ID, modifier = Modifier.size(46.px, 46.px))
                             Text(row.label, modifier = Modifier.size(100.percent).textWrap(false).textOverflow(UiTextOverflow.DOTS))
                         }
                     }

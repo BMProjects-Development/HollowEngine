@@ -1,5 +1,6 @@
 package ru.hollowhorizon.hollowengine.client.ui.ide.files.scene
 
+import ru.hollowhorizon.hollowengine.client.utils.lang
 import ru.hollowhorizon.hollowengine.common.textures.TextureSource
 import androidx.compose.runtime.*
 import ru.hollowhorizon.hollowengine.client.ui.*
@@ -11,6 +12,7 @@ import ru.hollowhorizon.hollowengine.common.scene.*
 import ru.hollowhorizon.hollowengine.common.ui.scene.*
 import ru.hollowhorizon.hollowengine.common.utils.Color
 import java.util.UUID
+import ru.hollowhorizon.hollowengine.generated.Lang
 
 private val defaultStops = listOf(UiGradientStop(0f, Color.WHITE), UiGradientStop(1f, Color.BLACK))
 
@@ -45,8 +47,8 @@ internal fun PaintFields(state: SceneEditorState, node: SceneObject, id: UUID, s
     })
     when (paint) {
         null, UiPaint.None -> Unit
-        is UiPaint.Color -> ColorSwatch("fill-$id", surfaceText("color"), paint.color) { set(it?.let(UiPaint::Color)) }
-        is UiPaint.Image -> TextureSourceField(state, node, "fill-$id", surfaceText("texture"),
+        is UiPaint.Color -> ColorSwatch("fill-$id", Lang.Hollowengine.Gui.SceneUi.COLOR.lang, paint.color) { set(it?.let(UiPaint::Color)) }
+        is UiPaint.Image -> TextureSourceField(state, node, "fill-$id", Lang.Hollowengine.Gui.SceneUi.TEXTURE.lang,
             paint.provider ?: TextureSource.Asset(paint.source), extensions = uiImageExtensions, field = "background") {
             set(UiPaint.Image((it as? TextureSource.Asset)?.location.orEmpty(), it as? TextureSource.Output))
         }
@@ -54,7 +56,7 @@ internal fun PaintFields(state: SceneEditorState, node: SceneObject, id: UUID, s
             set(UiPaint.Shader(it))
         }
         is UiPaint.LinearGradient -> {
-            NumberField(paint.angleDegrees.toDouble(), "angle-$id", surfaceText("rotation"), step = 1.0) {
+            NumberField(paint.angleDegrees.toDouble(), "angle-$id", Lang.Hollowengine.Gui.SceneUi.ROTATION.lang, step = 1.0) {
                 set(paint.copy(angleDegrees = it.toFloat()))
             }
             ColorStops(id, stops) { set(paint.copy(stops = it)) }
@@ -91,15 +93,15 @@ private fun ColorStops(id: UUID, stops: List<UiGradientStop>, change: (List<UiGr
             NumberField(stop.offset * 100.0, "offset-$id-$i", "%", min = (stops.getOrNull(i - 1)?.offset ?: 0f) * 100.0,
                 max = (stops.getOrNull(i + 1)?.offset ?: 1f) * 100.0, step = 1.0,
                 modifier = Modifier.size(0.px).grow(1f)) { update(stop.copy(offset = it.toFloat() / 100f)) }
-            if (stops.size > 2) InspectorIconButton(InspectorIcons.REMOVE, surfaceText("remove_stop"), "remove-$id-$i") {
+            if (stops.size > 2) InspectorIconButton(InspectorIcons.REMOVE, Lang.Hollowengine.Gui.SceneUi.REMOVE_STOP.lang, "remove-$id-$i") {
                 change(stops.toMutableList().apply { removeAt(i) })
             }
         }
-        ColorSwatch("stop-$id-$i", surfaceText("color"), stop.color, clearable = false) { color ->
+        ColorSwatch("stop-$id-$i", Lang.Hollowengine.Gui.SceneUi.COLOR.lang, stop.color, clearable = false) { color ->
             color?.let { update(stop.copy(color = it)) }
         }
     }
-    InspectorIconButton(InspectorIcons.ADD, surfaceText("add_stop"), "add-$id") {
+    InspectorIconButton(InspectorIcons.ADD, Lang.Hollowengine.Gui.SceneUi.ADD_STOP.lang, "add-$id") {
         val pair = stops.zipWithNext().maxByOrNull { (a, b) -> b.offset - a.offset }
         if (pair == null) change(defaultStops)
         else {
@@ -129,10 +131,10 @@ internal fun ShadowFields(state: SceneEditorState, node: SceneObject, id: UUID, 
                 set(shadows.toMutableList().apply { removeAt(i) })
             }
         }
-        NumberField(shadow.blur.toDouble(), "blur-$id-$i", surfaceText("blur"), step = 0.5, min = 0.0) { change(shadow.copy(blur = it.toFloat())) }
-        NumberField(shadow.spread.toDouble(), "spread-$id-$i", surfaceText("spread"), step = 0.5) { change(shadow.copy(spread = it.toFloat())) }
-        ColorSwatch("shadow-$id-$i", surfaceText("color"), shadow.color, clearable = false) { it?.let { change(shadow.copy(color = it)) } }
-        ToggleRow(surfaceText("inset"), shadow.inset) { change(shadow.copy(inset = it)) }
+        NumberField(shadow.blur.toDouble(), "blur-$id-$i", Lang.Hollowengine.Gui.SceneUi.BLUR.lang, step = 0.5, min = 0.0) { change(shadow.copy(blur = it.toFloat())) }
+        NumberField(shadow.spread.toDouble(), "spread-$id-$i", Lang.Hollowengine.Gui.SceneUi.SPREAD.lang, step = 0.5) { change(shadow.copy(spread = it.toFloat())) }
+        ColorSwatch("shadow-$id-$i", Lang.Hollowengine.Gui.SceneUi.COLOR.lang, shadow.color, clearable = false) { it?.let { change(shadow.copy(color = it)) } }
+        ToggleRow(Lang.Hollowengine.Gui.SceneUi.INSET.lang, shadow.inset) { change(shadow.copy(inset = it)) }
     }
     InspectorIconButton(InspectorIcons.ADD, InspectorLang.add, "add-$id") { set(shadows + defaultShadow) }
 }

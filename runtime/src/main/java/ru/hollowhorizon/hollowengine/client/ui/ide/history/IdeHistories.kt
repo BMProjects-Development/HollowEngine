@@ -13,6 +13,7 @@ import ru.hollowhorizon.hollowengine.client.ui.ide.timeline.ui.IdeTimelines
 import ru.hollowhorizon.hollowengine.client.ui.inspector.InspectorSelection
 import ru.hollowhorizon.hollowengine.client.utils.IconHelper
 import ru.hollowhorizon.hollowengine.client.utils.lang
+import ru.hollowhorizon.hollowengine.generated.Assets
 
 /** A history the history window can show and the keys can reach, and what to call it there. */
 internal class HistoryContext(val id: String, val title: String, val icon: String, val history: UndoHistory)
@@ -74,7 +75,7 @@ internal class IdeHistories(
         const val LANG = UndoLabel.LANG
         const val WORLD = "history-world"
         const val TIMELINE = "history-timeline"
-        const val WORLD_ICON = "hollowengine:textures/gui/icons/global.svg"
-        const val TIMELINE_ICON = "hollowengine:textures/gui/icons/film.svg"
+        const val WORLD_ICON = Assets.Hollowengine.Textures.Gui.Icons.GLOBAL_ID
+        const val TIMELINE_ICON = Assets.Hollowengine.Textures.Gui.Icons.FILM_ID
     }
 }

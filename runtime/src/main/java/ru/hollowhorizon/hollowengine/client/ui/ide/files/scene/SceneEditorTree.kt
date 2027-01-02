@@ -8,7 +8,6 @@ import ru.hollowhorizon.hollowengine.client.models.internal.rig.SceneGenerators
 import ru.hollowhorizon.hollowengine.client.ui.ide.*
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.animation.buildClipContextMenu
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.vfx.VfxIcons
-import ru.hollowhorizon.hollowengine.client.ui.ide.files.vfx.vfxText
 import ru.hollowhorizon.hollowengine.client.ui.inspector.ComponentLabels
 import ru.hollowhorizon.hollowengine.client.ui.widgets.UiDropdownItem
 import ru.hollowhorizon.hollowengine.client.ui.widgets.UiMenuParts
@@ -18,6 +17,7 @@ import ru.hollowhorizon.hollowengine.common.ui.scene.*
 import ru.hollowhorizon.hollowengine.common.ui.panels.UiPanel
 import ru.hollowhorizon.hollowengine.common.vfx.*
 import java.util.*
+import ru.hollowhorizon.hollowengine.generated.Lang
 
 internal const val SceneRootId = "scene-root"
 internal const val ParticipantsId = "scene-participants"
@@ -118,7 +118,7 @@ internal fun sceneEditorTreeTarget(state: SceneEditorState, title: String): Scen
 private fun componentMenu(state: SceneEditorState, owner: ComponentOwner, componentId: UUID): List<UiDropdownItem> =
     listOf(
         UiDropdownItem(
-            "hollowengine.gui.rig_editor.remove_attachment".lang,
+            Lang.Hollowengine.Gui.RigEditor.REMOVE_ATTACHMENT.lang,
             mark = UiMenuParts.icon(PartIcons.REMOVE),
             enabled = ComponentHierarchy.removalProblem(owner, componentId) == null,
         ) {
@@ -139,7 +139,7 @@ private fun addNodeItems(state: SceneEditorState, node: SceneObject): List<UiDro
         if (generators.isNotEmpty()) {
             add(
                 UiDropdownItem(
-                    "hollowengine.gui.rig_editor.generate".lang,
+                    Lang.Hollowengine.Gui.RigEditor.GENERATE.lang,
                     mark = UiMenuParts.icon(SceneGenerators.DEFAULT_ICON),
                     children = generators.map { entry ->
                         UiDropdownItem(entry.titleKey.lang, mark = UiMenuParts.icon(entry.icon)) {
@@ -178,7 +178,7 @@ private fun addNodeItems(state: SceneEditorState, node: SceneObject): List<UiDro
                 })
             }
         }
-        attachments.add(UiDropdownItem(surfaceText("surface"), mark = UiMenuParts.icon(componentIcon(UiSurface::class)), children = surfaces))
+        attachments.add(UiDropdownItem(Lang.Hollowengine.Gui.SceneUi.SURFACE.lang, mark = UiMenuParts.icon(componentIcon(UiSurface::class)), children = surfaces))
     } else if (node.isUiNode()) {
         val widgets = ComponentRegistry.map { it.value }.filter {
             UiWidget::class.java.isAssignableFrom(it.type.java) && path.canCreateChild(it.type.java)
@@ -202,7 +202,7 @@ private fun addNodeItems(state: SceneEditorState, node: SceneObject): List<UiDro
 
     add(
         UiDropdownItem(
-            "hollowengine.gui.ide.objects.add_node".lang,
+            Lang.Hollowengine.Gui.Ide.Objects.ADD_NODE.lang,
             mark = UiMenuParts.icon(PartIcons.NODE),
         ) {
             val name = generateSequence(1) { it + 1 }.map { "node_$it" }
@@ -215,7 +215,7 @@ private fun addNodeItems(state: SceneEditorState, node: SceneObject): List<UiDro
     val effects = vfxNodeDescriptors(path)
     if (effects.isNotEmpty()) attachments.add(
         UiDropdownItem(
-            "hollowengine.gui.rig_editor.attach_effect_part".lang,
+            Lang.Hollowengine.Gui.RigEditor.ATTACH_EFFECT_PART.lang,
             mark = UiMenuParts.icon(PartIcons.EFFECT),
             children = componentTypeItems(effects) { descriptor ->
                 val prefab = VfxBranch.singleNodePrefab(descriptor)
@@ -227,7 +227,7 @@ private fun addNodeItems(state: SceneEditorState, node: SceneObject): List<UiDro
     if (isRoot && document.prefab.ownerType == PrefabOwner.SCENE) {
         val sceneChoices = sceneComponentChoices(node.scene, syncOnly = false)
         if (sceneChoices.isNotEmpty()) add(UiDropdownItem(
-            "hollowengine.gui.rig_editor.attach_scene".lang,
+            Lang.Hollowengine.Gui.RigEditor.ATTACH_SCENE.lang,
             mark = UiMenuParts.icon(PartIcons.ADD),
             children = componentTypeItems(sceneChoices) { value ->
                 val data = SceneComponentData.initial(value)
@@ -246,7 +246,7 @@ private fun addNodeItems(state: SceneEditorState, node: SceneObject): List<UiDro
     if (choices.isNotEmpty() || attachments.isNotEmpty()) {
         add(
             UiDropdownItem(
-                "hollowengine.gui.rig_editor.attach".lang,
+                Lang.Hollowengine.Gui.RigEditor.ATTACH.lang,
                 mark = UiMenuParts.icon(PartIcons.ADD),
                 children = attachments + componentTypeItems(choices) { value ->
                     val id = UUID.randomUUID()
@@ -287,7 +287,7 @@ private fun nodeMenu(state: SceneEditorState, node: SceneObject): List<UiDropdow
         if (canEdit) {
             add(
                 UiDropdownItem(
-                    vfxText("duplicate"),
+                    Lang.Hollowengine.Gui.Vfx.DUPLICATE.lang,
                     mark = UiMenuParts.icon(VfxIcons.DUPLICATE),
                     tail = UiMenuParts.shortcut(HollowKeys.DUPLICATE.shortcut),
                     separatorBefore = true,
@@ -297,14 +297,14 @@ private fun nodeMenu(state: SceneEditorState, node: SceneObject): List<UiDropdow
             )
             add(
                 UiDropdownItem(
-                    vfxText("rename"),
+                    Lang.Hollowengine.Gui.Vfx.RENAME.lang,
                     mark = UiMenuParts.icon(VfxIcons.RENAME),
                     tail = UiMenuParts.shortcut(HollowKeys.RENAME.shortcut),
                 ) { focusRename(state, address) },
             )
             add(
                 UiDropdownItem(
-                    vfxText("move_up"),
+                    Lang.Hollowengine.Gui.Vfx.MOVE_UP.lang,
                     tail = UiMenuParts.shortcut(HollowKeys.MOVE_UP.shortcut),
                     enabled = authoredIndex > 0,
                     separatorBefore = true,
@@ -312,14 +312,14 @@ private fun nodeMenu(state: SceneEditorState, node: SceneObject): List<UiDropdow
             )
             add(
                 UiDropdownItem(
-                    vfxText("move_down"),
+                    Lang.Hollowengine.Gui.Vfx.MOVE_DOWN.lang,
                     tail = UiMenuParts.shortcut(HollowKeys.MOVE_DOWN.shortcut),
                     enabled = authoredIndex in 0 until authoredSiblings.lastIndex,
                 ) { state.vfxDocument.shiftNode(address, 1) },
             )
             add(
                 UiDropdownItem(
-                    vfxText("move_out"),
+                    Lang.Hollowengine.Gui.Vfx.MOVE_OUT.lang,
                     enabled = parent != null && canMoveNode(node, grand ?: state.root),
                 ) {
                     val targetParent = parent ?: return@UiDropdownItem
@@ -332,7 +332,7 @@ private fun nodeMenu(state: SceneEditorState, node: SceneObject): List<UiDropdow
             )
             add(
                 UiDropdownItem(
-                    "hollowengine.gui.ide.objects.remove_node".lang,
+                    Lang.Hollowengine.Gui.Ide.Objects.REMOVE_NODE.lang,
                     mark = UiMenuParts.icon(PartIcons.REMOVE),
                     tail = UiMenuParts.shortcut(HollowKeys.DELETE.shortcut),
                     separatorBefore = true,

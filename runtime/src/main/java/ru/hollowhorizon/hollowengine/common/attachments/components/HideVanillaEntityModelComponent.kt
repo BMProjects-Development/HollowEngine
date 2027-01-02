@@ -10,6 +10,8 @@ import ru.hollowhorizon.hollowengine.api.Syncable
 import ru.hollowhorizon.hollowengine.common.scene.Component
 import ru.hollowhorizon.hollowengine.common.scene.RequiresExtension
 import ru.hollowhorizon.hollowengine.common.scene.RootOnly
+import ru.hollowhorizon.hollowengine.generated.Assets
+import ru.hollowhorizon.hollowengine.generated.Lang
 
 @Registerable
 @RootOnly
@@ -17,6 +19,6 @@ import ru.hollowhorizon.hollowengine.common.scene.RootOnly
 @RequiresExtension(Entity::class)
 @Syncable
 @SerialName("hollowengine:hide_vanilla_entity_model")
-@EditorCategory("hollowengine.gui.component_categories.entities")
-@EditorIcon("hollowengine:textures/gui/icons/invisible.svg")
+@EditorCategory(Lang.Hollowengine.Gui.ComponentCategories.ENTITIES)
+@EditorIcon(Assets.Hollowengine.Textures.Gui.Icons.INVISIBLE_ID)
 class HideVanillaEntityModelComponent : Component()

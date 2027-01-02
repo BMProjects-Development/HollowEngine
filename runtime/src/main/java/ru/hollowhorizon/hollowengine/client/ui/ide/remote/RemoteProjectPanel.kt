@@ -10,6 +10,7 @@ import ru.hollowhorizon.hollowengine.client.ui.layout.UiRect
 import ru.hollowhorizon.hollowengine.client.ui.widgets.*
 import ru.hollowhorizon.hollowengine.client.utils.lang
 import ru.hollowhorizon.hollowengine.common.addons.project.remote.*
+import ru.hollowhorizon.hollowengine.generated.Lang
 
 internal class RemoteProjectPanelController(
     private val workspace: RemoteProjectWorkspace,
@@ -99,20 +100,20 @@ internal class RemoteProjectPanelController(
     fun Menus() {
         context?.let { (node, anchor) ->
             ExplorerContextMenu(anchor, ::dismissMenu) {
-                if (node.depth > 0) action("$RemoteLang.new_file".lang) { name(node, ProjectNameAction.CreateFile) }
-                action("$RemoteLang.new_folder".lang) { name(node, ProjectNameAction.CreateFolder) }
+                if (node.depth > 0) action(Lang.Hollowengine.Gui.Ide.Remote.NEW_FILE.lang) { name(node, ProjectNameAction.CreateFile) }
+                action(Lang.Hollowengine.Gui.Ide.Remote.NEW_FOLDER.lang) { name(node, ProjectNameAction.CreateFolder) }
                 if (node.depth > 0 && cutPath != null && clipboardSession == RemoteProjectConnection.session) {
-                    action("$RemoteLang.move_here".lang) { paste(node) }
+                    action(Lang.Hollowengine.Gui.Ide.Remote.MOVE_HERE.lang) { paste(node) }
                 }
                 section {
                     if (node.depth > 1) {
-                        action("$RemoteLang.rename".lang) { name(node, ProjectNameAction.Rename) }
-                        action("$RemoteLang.cut".lang) { cut(node.path) }
-                        action("$RemoteLang.delete".lang) { deletePath = node.path }
+                        action(Lang.Hollowengine.Gui.Ide.Remote.RENAME.lang) { name(node, ProjectNameAction.Rename) }
+                        action(Lang.Hollowengine.Gui.Ide.Remote.CUT.lang) { cut(node.path) }
+                        action(Lang.Hollowengine.Gui.Ide.Remote.DELETE.lang) { deletePath = node.path }
                     }
-                    if (node.depth > 0) action("hollowengine.gui.ide.project.copy_path".lang) { copyPath(node.path) }
+                    if (node.depth > 0) action(Lang.Hollowengine.Gui.Ide.Project.COPY_PATH.lang) { copyPath(node.path) }
                 }
-                action("$RemoteLang.refresh".lang) { workspace.refresh() }
+                action(Lang.Hollowengine.Gui.Ide.Remote.REFRESH.lang) { workspace.refresh() }
             }
         }
         HollowIdeProjectNameDialog(
@@ -121,8 +122,8 @@ internal class RemoteProjectPanelController(
             onConfirm = ::submit,
             onCancel = { dialog = null },
             title = dialog?.action?.let { "$RemoteLang.${it.labelKey}".lang },
-            confirmLabel = "$RemoteLang.confirm".lang,
-            cancelLabel = "$RemoteLang.cancel".lang,
+            confirmLabel = Lang.Hollowengine.Gui.Ide.Remote.CONFIRM.lang,
+            cancelLabel = Lang.Hollowengine.Gui.Ide.Remote.CANCEL.lang,
         )
         deletePath?.let { path ->
             val (x, y) = pointer()
@@ -131,10 +132,10 @@ internal class RemoteProjectPanelController(
                 id = "remote-project-delete",
                 anchorBounds = anchor,
                 items = listOf(
-                    UiDropdownItem("$RemoteLang.confirm_delete".lang(path)) {
+                    UiDropdownItem(Lang.Hollowengine.Gui.Ide.Remote.CONFIRM_DELETE.lang(path)) {
                         workspace.mutate(RemoteProjectCommand.Delete(path))
                     },
-                    UiDropdownItem("$RemoteLang.cancel".lang),
+                    UiDropdownItem(Lang.Hollowengine.Gui.Ide.Remote.CANCEL.lang),
                 ),
                 onExpandedChange = { if (!it) deletePath = null },
             )
@@ -211,7 +212,7 @@ internal fun ExplorerMenuBuilder.projectSources(
     val access = RemoteProjectConnection.access
     if (access == RemoteProjectAccess.UNAVAILABLE) return
     section {
-        choice("$RemoteLang.local".lang, !workspace.selected) { switch(false) }
+        choice(Lang.Hollowengine.Gui.Ide.Remote.LOCAL.lang, !workspace.selected) { switch(false) }
         val label = if (access == RemoteProjectAccess.LOCKED) "unlock" else "server"
         choice("$RemoteLang.$label".lang, workspace.selected) {
             if (access == RemoteProjectAccess.LOCKED) unlock() else switch(true)
@@ -237,13 +238,13 @@ internal fun RemoteProjectEditorStatus(file: HollowIdeOpenFile, workspace: Remot
             var expanded by remember { mutableStateOf(false) }
             UiDropdown(
                 id = "ide-remote-conflict-${file.id}",
-                label = "$RemoteLang.resolve".lang,
+                label = Lang.Hollowengine.Gui.Ide.Remote.RESOLVE.lang,
                 expanded = expanded,
                 onExpandedChange = { expanded = it },
                 items = buildList {
-                    if (file.textOrNull != null) add(UiDropdownItem("$RemoteLang.view_server".lang) { workspace.showServerVersion(file) })
-                    add(UiDropdownItem("$RemoteLang.use_server".lang) { remote.useServerVersion(file) })
-                    add(UiDropdownItem("$RemoteLang.keep_local".lang) { remote.useLatestRevision() })
+                    if (file.textOrNull != null) add(UiDropdownItem(Lang.Hollowengine.Gui.Ide.Remote.VIEW_SERVER.lang) { workspace.showServerVersion(file) })
+                    add(UiDropdownItem(Lang.Hollowengine.Gui.Ide.Remote.USE_SERVER.lang) { remote.useServerVersion(file) })
+                    add(UiDropdownItem(Lang.Hollowengine.Gui.Ide.Remote.KEEP_LOCAL.lang) { remote.useLatestRevision() })
                 },
             )
         }

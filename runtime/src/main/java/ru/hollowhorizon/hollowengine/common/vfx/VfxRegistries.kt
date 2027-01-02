@@ -12,6 +12,7 @@ import ru.hollowhorizon.hollowengine.common.utils.rl
 import ru.hollowhorizon.hollowengine.common.vfx.modules.*
 import ru.hollowhorizon.hollowengine.common.scene.ComponentConfig
 import kotlin.reflect.KClass
+import ru.hollowhorizon.hollowengine.generated.Lang
 
 /**
  * One kind of emitter module. How it is stored, what the editor calls it, and which nodes accept it.
@@ -39,7 +40,7 @@ object VfxModuleTypes {
                 id = "hollowengine:vfx/velocity_over_lifetime",
                 specClass = VfxVelocityOverLifetimeSpec::class,
                 serializer = VfxVelocityOverLifetimeSpec.serializer(),
-                titleKey = "hollowengine.gui.vfx.module_velocity_over_lifetime",
+                titleKey = Lang.Hollowengine.Gui.Vfx.MODULE_VELOCITY_OVER_LIFETIME,
                 createDefault = { VfxVelocityOverLifetimeSpec() },
             )
         )
@@ -48,7 +49,7 @@ object VfxModuleTypes {
                 id = "hollowengine:vfx/force",
                 specClass = VfxForceSpec::class,
                 serializer = VfxForceSpec.serializer(),
-                titleKey = "hollowengine.gui.vfx.module_force",
+                titleKey = Lang.Hollowengine.Gui.Vfx.MODULE_FORCE,
                 createDefault = { VfxForceSpec() },
                 repeatable = true,
             )
@@ -58,7 +59,7 @@ object VfxModuleTypes {
                 id = "hollowengine:vfx/noise",
                 specClass = VfxNoiseSpec::class,
                 serializer = VfxNoiseSpec.serializer(),
-                titleKey = "hollowengine.gui.vfx.module_noise",
+                titleKey = Lang.Hollowengine.Gui.Vfx.MODULE_NOISE,
                 createDefault = { VfxNoiseSpec() },
             )
         )
@@ -67,7 +68,7 @@ object VfxModuleTypes {
                 id = "hollowengine:vfx/collision",
                 specClass = VfxCollisionSpec::class,
                 serializer = VfxCollisionSpec.serializer(),
-                titleKey = "hollowengine.gui.vfx.module_collision",
+                titleKey = Lang.Hollowengine.Gui.Vfx.MODULE_COLLISION,
                 createDefault = { VfxCollisionSpec() },
             )
         )
@@ -76,7 +77,7 @@ object VfxModuleTypes {
                 id = "hollowengine:vfx/uv_animation",
                 specClass = VfxUvAnimationSpec::class,
                 serializer = VfxUvAnimationSpec.serializer(),
-                titleKey = "hollowengine.gui.vfx.module_uv_animation",
+                titleKey = Lang.Hollowengine.Gui.Vfx.MODULE_UV_ANIMATION,
                 createDefault = { VfxUvAnimationSpec() },
             )
         )

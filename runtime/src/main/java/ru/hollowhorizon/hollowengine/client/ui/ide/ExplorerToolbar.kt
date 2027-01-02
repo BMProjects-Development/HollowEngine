@@ -10,8 +10,9 @@ import ru.hollowhorizon.hollowengine.client.ui.layout.UiRect
 import ru.hollowhorizon.hollowengine.client.ui.widgets.*
 import ru.hollowhorizon.hollowengine.client.utils.lang
 import kotlin.math.roundToInt
+import ru.hollowhorizon.hollowengine.generated.Assets
 
-internal const val ExplorerStyle = "hollowengine:ui/styles/explorer.hss"
+internal const val ExplorerStyle = Assets.Hollowengine.Ui.Styles.EXPLORER_ID
 internal const val ExplorerIcons = "hollowengine:textures/gui/icons/"
 internal data class ExplorerHeader(val catalog: ExplorerCatalog, val loading: Boolean, val errors: List<String>)
 

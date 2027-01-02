@@ -8,6 +8,8 @@ import ru.hollowhorizon.hollowengine.client.ui.*
 import ru.hollowhorizon.hollowengine.client.ui.layout.UiRect
 import ru.hollowhorizon.hollowengine.client.ui.widgets.*
 import ru.hollowhorizon.hollowengine.client.utils.lang
+import ru.hollowhorizon.hollowengine.generated.Assets
+import ru.hollowhorizon.hollowengine.generated.Lang
 
 /**
  * A hierarchy, that scene window shows.
@@ -116,7 +118,7 @@ internal fun SceneHeaderActions() {
                 PanelActionButton(
                     id = "scene-add-button",
                     icon = PartIcons.ADD,
-                    tooltip = "hollowengine.gui.ide.objects.add_to_scene".lang,
+                    tooltip = Lang.Hollowengine.Gui.Ide.Objects.ADD_TO_SCENE.lang,
                     active = addOpen,
                 ) { addOpen = !addOpen }
             }
@@ -125,7 +127,7 @@ internal fun SceneHeaderActions() {
                     id = "scene-add-menu",
                     anchorBounds = addAnchor,
                     items = provideAddMenu(),
-                    search = "hollowengine.gui.ide.objects.search_add".lang,
+                    search = Lang.Hollowengine.Gui.Ide.Objects.SEARCH_ADD.lang,
                     onExpandedChange = { if (!it) addOpen = false },
                 )
             }
@@ -136,7 +138,7 @@ internal fun SceneHeaderActions() {
             PanelActionButton(
                 id = "scene-search-button",
                 icon = SceneSearchIcon,
-                tooltip = HollowKeys.FIND.hint("hollowengine.gui.ide.windows.scene_search".lang),
+                tooltip = HollowKeys.FIND.hint(Lang.Hollowengine.Gui.Ide.Windows.SCENE_SEARCH.lang),
                 active = filter.expanded,
             ) {
                 if (filter.expanded) filter.close() else filter.open()
@@ -186,7 +188,7 @@ internal fun SceneTreePanel(target: SceneTarget?, onFilterOpened: (String) -> Un
 
     Column(tags = listOf("ide-panel", "scene-panel"), modifier = Modifier.size(100.percent, 100.percent)) {
         if (target == null) {
-            SceneEmptyState("hollowengine.gui.ide.windows.scene_empty".lang, addHint = false)
+            SceneEmptyState(Lang.Hollowengine.Gui.Ide.Windows.SCENE_EMPTY.lang, addHint = false)
             return@Column
         }
 
@@ -212,7 +214,7 @@ internal fun SceneTreePanel(target: SceneTarget?, onFilterOpened: (String) -> Un
                 items = items,
                 rowIdPrefix = "$surface-row",
                 filterState = filter.takeIf { search != null },
-                filterPlaceholder = "hollowengine.message.filter".lang,
+                filterPlaceholder = Lang.Hollowengine.Message.FILTER.lang,
                 onFilterOpened = onFilterOpened,
                 onToggle = { item -> toggle(item.id) },
                 onSelect = { item, event ->
@@ -283,7 +285,7 @@ internal fun SceneTreePanel(target: SceneTarget?, onFilterOpened: (String) -> Un
                 anchorBounds = UiRect(open.x, open.y, 0f, 0f),
                 alignment = UiPopupAlignment.Cursor,
                 items = open.items,
-                search = if (searchableMenu) "hollowengine.gui.ide.objects.search_actions".lang else null,
+                search = if (searchableMenu) Lang.Hollowengine.Gui.Ide.Objects.SEARCH_ACTIONS.lang else null,
                 onExpandedChange = { if (!it) menu = null },
             )
         }
@@ -301,10 +303,10 @@ private fun SceneEmptyState(message: String, addHint: Boolean) {
         Column(tags = listOf("scene-empty-state")) {
             Image(SceneEmptyIcon, tags = listOf("scene-empty-icon"))
             if (message.isNotEmpty()) Text(message, tags = listOf("scene-empty-text"))
-            if (addHint) Text("hollowengine.gui.ide.windows.scene_add_hint".lang, tags = listOf("scene-empty-hint"))
+            if (addHint) Text(Lang.Hollowengine.Gui.Ide.Windows.SCENE_ADD_HINT.lang, tags = listOf("scene-empty-hint"))
         }
     }
 }
 
-private const val SceneEmptyIcon = "hollowengine:textures/gui/icons/layers.svg"
-private const val SceneSearchIcon = "hollowengine:textures/gui/icons/search.svg"
+private const val SceneEmptyIcon = Assets.Hollowengine.Textures.Gui.Icons.LAYERS_ID
+private const val SceneSearchIcon = Assets.Hollowengine.Textures.Gui.Icons.SEARCH_ID

@@ -9,6 +9,7 @@ import ru.hollowhorizon.hollowengine.client.ui.inspector.*
 import ru.hollowhorizon.hollowengine.client.ui.widgets.*
 import ru.hollowhorizon.hollowengine.client.utils.lang
 import ru.hollowhorizon.hollowengine.common.scene.*
+import ru.hollowhorizon.hollowengine.generated.Lang
 
 private fun label(key: String) = "hollowengine.gui.prefab.$key".lang
 private fun Enum<*>.title() = label(name.lowercase())
@@ -45,7 +46,7 @@ internal fun PrefabPlacementInspector(state: SceneEditorState) {
             }
         }
     }
-    Section(label("applies"), id = "prefab-placement") {
+    Section(Lang.Hollowengine.Gui.Prefab.APPLIES.lang, id = "prefab-placement") {
         Picker("prefab-owner", owner.title()) {
             PrefabOwner.entries.map { type ->
                 UiDropdownItem(type.title(), enabled = type != owner) {
@@ -55,12 +56,12 @@ internal fun PrefabPlacementInspector(state: SceneEditorState) {
         }
         document.placementIssue?.let { Hint(it) }
         if (requirements.isNotEmpty()) {
-            Section(label("inferred"), boxed = true) {
+            Section(Lang.Hollowengine.Gui.Prefab.INFERRED.lang, boxed = true) {
                 for (requirement in requirements) Hint(requirement)
             }
         }
     }
-    Section(label("conditions"), id = "prefab-conditions", help = label("conditions.hint")) {
+    Section(Lang.Hollowengine.Gui.Prefab.CONDITIONS.lang, id = "prefab-conditions", help = Lang.Hollowengine.Gui.Prefab.Conditions.HINT.lang) {
         var draft by remember(document, owner) { mutableStateOf<PrefabCondition?>(null) }
         for ((index, rule) in conditions.withIndex()) key(rule) {
             ConditionCard("prefab-condition-$index", owner, rule, conditions - rule, draft = false) { next ->
@@ -72,7 +73,7 @@ internal fun PrefabPlacementInspector(state: SceneEditorState) {
         }
         val pending = draft
         if (pending == null) {
-            Button(label("add"), id = "prefab-condition-add", icon = PartIcons.ADD, tags = listOf("placement-add")) {
+            Button(Lang.Hollowengine.Gui.Prefab.ADD.lang, id = "prefab-condition-add", icon = PartIcons.ADD, tags = listOf("placement-add")) {
                 draft = PrefabCondition(emptyList())
             }
         } else {
@@ -119,8 +120,8 @@ private fun ConditionCard(
         Row(tags = listOf("insp-input-row")) {
             Box(modifier = Modifier.size(0.px, UiLength.Fit).grow(1f)) {
                 Picker("$id-kind", label(if (rule.excluded) "excluded" else "required")) {
-                    listOf(option(label("required"), rule.copy(excluded = false)),
-                        option(label("excluded"), rule.copy(excluded = true)))
+                    listOf(option(Lang.Hollowengine.Gui.Prefab.REQUIRED.lang, rule.copy(excluded = false)),
+                        option(Lang.Hollowengine.Gui.Prefab.EXCLUDED.lang, rule.copy(excluded = true)))
                 }
             }
             if (rule.components.size > 1) Box(modifier = Modifier.size(0.px, UiLength.Fit).grow(1f)) {
@@ -132,7 +133,7 @@ private fun ConditionCard(
             InspectorIconButton(action, label(if (draft) "cancel" else "remove"), id = "$id-clear") { change(null) }
         }
         if (owner == PrefabOwner.OBJECT) Row(tags = listOf("insp-input-row")) {
-            Text(label("where"), tags = listOf("placement-where"))
+            Text(Lang.Hollowengine.Gui.Prefab.WHERE.lang, tags = listOf("placement-where"))
             Box(modifier = Modifier.size(0.px, UiLength.Fit).grow(1f)) {
                 Picker("$id-search", rule.search.title()) {
                     ComponentSearch.entries.filter { search ->
@@ -152,7 +153,7 @@ private fun ConditionCard(
                 }
                 if (rule.components.size > 1) {
                     val remaining = rule.copy(components = rule.components - raw)
-                    InspectorIconButton(InspectorIcons.CLOSE, "hollowengine.gui.prefab.remove_type".lang(name), id = "$id-remove-$raw") {
+                    InspectorIconButton(InspectorIcons.CLOSE, Lang.Hollowengine.Gui.Prefab.REMOVE_TYPE.lang(name), id = "$id-remove-$raw") {
                         change(remaining.takeIf(::unique))
                     }
                 }

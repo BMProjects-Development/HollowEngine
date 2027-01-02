@@ -22,6 +22,7 @@ import ru.hollowhorizon.hollowengine.common.scripting.source.ProjectScriptSource
 import ru.hollowhorizon.hollowengine.common.utils.DesktopUtil
 import ru.hollowhorizon.hollowengine.common.utils.ModList
 import java.io.File
+import ru.hollowhorizon.hollowengine.generated.Lang
 
 /**
  * The project panel's settings, export and import. Everything that touches the disk or waits for the
@@ -252,17 +253,17 @@ internal class HollowIdeProjectPackaging(
 
     private companion object {
         const val LANG = "hollowengine.gui.ide.project"
-        const val PROJECT_SAVED = "$LANG.settings.saved"
-        const val PROJECT_CREATED = "$LANG.create.saved"
-        const val PROJECT_ID_TAKEN = "$LANG.problem.id_taken"
-        const val MODS_REBUILDING = "$LANG.mods.rebuilding"
-        const val MODS_REBUILT = "$LANG.mods.rebuilt"
-        const val MODS_REBUILD_FAILED = "$LANG.mods.rebuild_failed"
-        const val EXPORT_TITLE = "$LANG.export.title"
-        const val EXPORT_DONE = "$LANG.export.done"
-        const val IMPORT_TITLE = "$LANG.import.title"
-        const val IMPORT_DONE = "$LANG.import.done"
-        const val IMPORT_DONE_BACKUP = "$LANG.import.done_backup"
+        const val PROJECT_SAVED = Lang.Hollowengine.Gui.Ide.Project.Settings.SAVED
+        const val PROJECT_CREATED = Lang.Hollowengine.Gui.Ide.Project.Create.SAVED
+        const val PROJECT_ID_TAKEN = Lang.Hollowengine.Gui.Ide.Project.Problem.ID_TAKEN
+        const val MODS_REBUILDING = Lang.Hollowengine.Gui.Ide.Project.Mods.REBUILDING
+        const val MODS_REBUILT = Lang.Hollowengine.Gui.Ide.Project.Mods.REBUILT
+        const val MODS_REBUILD_FAILED = Lang.Hollowengine.Gui.Ide.Project.Mods.REBUILD_FAILED
+        const val EXPORT_TITLE = Lang.Hollowengine.Gui.Ide.Project.Export.TITLE
+        const val EXPORT_DONE = Lang.Hollowengine.Gui.Ide.Project.Export.DONE
+        const val IMPORT_TITLE = Lang.Hollowengine.Gui.Ide.Project.Import.TITLE
+        const val IMPORT_DONE = Lang.Hollowengine.Gui.Ide.Project.Import.DONE
+        const val IMPORT_DONE_BACKUP = Lang.Hollowengine.Gui.Ide.Project.Import.DONE_BACKUP
     }
 }
 

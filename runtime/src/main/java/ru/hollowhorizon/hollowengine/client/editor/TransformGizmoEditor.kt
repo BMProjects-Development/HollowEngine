@@ -57,6 +57,7 @@ import java.util.*
 import kotlin.math.abs
 import kotlin.math.hypot
 import kotlin.math.max
+import ru.hollowhorizon.hollowengine.generated.Assets
 
 /**
  * The scene-node transform editor. The gizmo handles, bounds and light previews are projected
@@ -66,8 +67,8 @@ import kotlin.math.max
 @ClientOnly
 object TransformGizmoEditor {
 
-    internal const val MODEL_ICON = "hollowengine:textures/gui/icons/box.svg"
-    internal const val TRANSFORM_ICON = "hollowengine:textures/gui/icons/world.svg"
+    internal const val MODEL_ICON = Assets.Hollowengine.Textures.Gui.Icons.BOX_ID
+    internal const val TRANSFORM_ICON = Assets.Hollowengine.Textures.Gui.Icons.WORLD_ID
 
     private val entries = linkedMapOf<GizmoEntryId, GizmoEntry>()
 
@@ -433,7 +434,7 @@ object TransformGizmoEditor {
     private fun GizmoOverlayContent() {
         Box(
             id = "transform-gizmo-root",
-            modifier = Modifier.style("hollowengine:ui/styles/widgets.hss").size(100.percent, 100.percent)
+            modifier = Modifier.style(Assets.Hollowengine.Ui.Styles.WIDGETS_ID).size(100.percent, 100.percent)
                 .drawBehind(key = "transform-gizmo-layer") { drawGizmoLayer(this) },
         ) {
             labelState?.let { label ->
@@ -465,20 +466,20 @@ object TransformGizmoEditor {
     private fun contextMenuItems(entryId: GizmoEntryId): List<UiDropdownItem> = buildList {
         if (entries[entryId]?.editable != false) {
             add(
-                UiDropdownItem("Reset Transform", mark = UiMenuParts.icon("hollowengine:textures/gui/icons/general.svg")) {
+                UiDropdownItem("Reset Transform", mark = UiMenuParts.icon(Assets.Hollowengine.Textures.Gui.Icons.GENERAL_ID)) {
                     resetTransform(entryId)
                 },
             )
         }
         add(
-            UiDropdownItem("Copy Entity ID", mark = UiMenuParts.icon("hollowengine:textures/gui/icons/copy.svg")) {
+            UiDropdownItem("Copy Entity ID", mark = UiMenuParts.icon(Assets.Hollowengine.Textures.Gui.Icons.COPY_ID)) {
                 Minecraft.getInstance().keyboardHandler.clipboard = entryId.entityUuid.toString()
                 Minecraft.getInstance().player?.displayClientMessage(Component.literal("Entity id copied"), true)
                 contextMenuState = null
             },
         )
         add(
-            UiDropdownItem("Clear Selection", mark = UiMenuParts.icon("hollowengine:textures/gui/icons/remove.svg")) {
+            UiDropdownItem("Clear Selection", mark = UiMenuParts.icon(Assets.Hollowengine.Textures.Gui.Icons.REMOVE_ID)) {
                 clearSelection()
             },
         )

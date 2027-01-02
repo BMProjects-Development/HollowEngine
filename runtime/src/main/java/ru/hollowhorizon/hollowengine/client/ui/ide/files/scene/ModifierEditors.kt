@@ -6,6 +6,7 @@ import ru.hollowhorizon.hollowengine.client.ui.entity.ComponentEditors
 import ru.hollowhorizon.hollowengine.client.ui.inspector.*
 import ru.hollowhorizon.hollowengine.client.ui.style.*
 import ru.hollowhorizon.hollowengine.client.ui.widgets.*
+import ru.hollowhorizon.hollowengine.client.utils.lang
 import ru.hollowhorizon.hollowengine.common.scene.*
 import ru.hollowhorizon.hollowengine.common.ui.scene.*
 import ru.hollowhorizon.hollowengine.common.ui.scene.UiSize
@@ -13,6 +14,7 @@ import ru.hollowhorizon.hollowengine.common.ui.scene.UiBorder
 import ru.hollowhorizon.hollowengine.common.ui.scene.UiAlign
 import java.util.UUID
 import ru.hollowhorizon.hollowengine.client.ui.UiAlign as Alignment
+import ru.hollowhorizon.hollowengine.generated.Lang
 
 private fun <C : UiStyleModifier, T> SceneComponentScope<C>.set(prop: UiStyleProp<T>, value: T?) {
     change(SceneStyleModifiers.write(current, prop, value))
@@ -48,10 +50,10 @@ internal fun ComponentEditors.registerLayoutEditors() {
     register(UiPadding::class) { Insets(UiProps.Padding) }
     register(UiBorder::class) {
         Insets(UiProps.BorderWidth)
-        if (get(UiProps.BorderRadius) != null) NumberField((get(UiProps.BorderRadius) ?: 0f).toDouble(), "$id-radius", surfaceText("radius"), min = 0.0) {
+        if (get(UiProps.BorderRadius) != null) NumberField((get(UiProps.BorderRadius) ?: 0f).toDouble(), "$id-radius", Lang.Hollowengine.Gui.SceneUi.RADIUS.lang, min = 0.0) {
             set(UiProps.BorderRadius, it.toFloat())
         }
-        ColorSwatch("$id-border", surfaceText("color"), (get(UiProps.BorderPaint) as? UiPaint.Color)?.color) {
+        ColorSwatch("$id-border", Lang.Hollowengine.Gui.SceneUi.COLOR.lang, (get(UiProps.BorderPaint) as? UiPaint.Color)?.color) {
             set(UiProps.BorderPaint, it?.let(UiPaint::Color))
         }
         Details("details") { Fields() }
@@ -73,7 +75,7 @@ private fun <C : UiStyleModifier> SceneComponentScope<C>.Insets(prop: UiStylePro
     val referenceRect = if (outer) {
         frame?.parentOf(node)?.content
     } else frame?.layouts?.get(node.address)?.rect
-    ToggleRow(surfaceText("separate"), separate) { split ->
+    ToggleRow(Lang.Hollowengine.Gui.SceneUi.SEPARATE.lang, separate) { split ->
         if (!split) set(prop, UiInsets.all(v.left))
         separate = split
     }
@@ -104,13 +106,13 @@ internal fun ComponentEditors.registerPaintEditors() {
         }
     }
     register(UiCorners::class) {
-        NumberField((get(UiProps.BorderRadius) ?: 0f).toDouble(), "radius-$id", surfaceText("radius"),
+        NumberField((get(UiProps.BorderRadius) ?: 0f).toDouble(), "radius-$id", Lang.Hollowengine.Gui.SceneUi.RADIUS.lang,
             min = 0.0) {
             set(UiProps.BorderRadius, it.toFloat())
         }
     }
     register(UiTextStyle::class) {
-        ColorSwatch("foreground-$id", surfaceText("text_color"), get(UiProps.Foreground)) {
+        ColorSwatch("foreground-$id", Lang.Hollowengine.Gui.SceneUi.TEXT_COLOR.lang, get(UiProps.Foreground)) {
             set(UiProps.Foreground, it)
         }
         FontSizeField(state, node, id, current)

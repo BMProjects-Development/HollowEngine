@@ -15,6 +15,8 @@ import ru.hollowhorizon.hollowengine.client.utils.lang
 import ru.hollowhorizon.hollowengine.common.addons.HollowAddonsChangedEvent
 import ru.hollowhorizon.hollowengine.common.utils.Color
 import kotlin.math.abs
+import ru.hollowhorizon.hollowengine.generated.Assets
+import ru.hollowhorizon.hollowengine.generated.Lang
 
 @Composable
 internal fun rememberVideoApi(): VideoApi? {
@@ -50,7 +52,7 @@ fun Video(
     val api = rememberVideoApi()
     if (api == null) {
         VideoPlaceholder(id, tags, modifier) {
-            Text("hollowengine.gui.video.missing_addon".lang, tags = listOf("video-message"))
+            Text(Lang.Hollowengine.Gui.Video.MISSING_ADDON.lang, tags = listOf("video-message"))
         }
         return
     }
@@ -125,7 +127,7 @@ fun Video(
             )
         }
         if (state.failed) {
-            Text("hollowengine.gui.video.playback_failed".lang, tags = listOf("video-message"))
+            Text(Lang.Hollowengine.Gui.Video.PLAYBACK_FAILED.lang, tags = listOf("video-message"))
         }
 
         if (controls && !state.failed) {
@@ -397,9 +399,9 @@ private val ScrimStops = listOf(
     UiGradientStop(1f, Color(0f, 0f, 0f, 0.8f)),
 )
 
-private const val PlayIcon = "hollowengine:textures/gui/icons/play.svg"
-private const val PauseIcon = "hollowengine:textures/gui/icons/pause.svg"
-private const val VolumeIcon = "hollowengine:textures/gui/icons/volume.svg"
+private const val PlayIcon = Assets.Hollowengine.Textures.Gui.Icons.PLAY_ID
+private const val PauseIcon = Assets.Hollowengine.Textures.Gui.Icons.PAUSE_ID
+private const val VolumeIcon = Assets.Hollowengine.Textures.Gui.Icons.VOLUME_ID
 private const val SeekPreviewReleaseSeconds = 0.12
 private const val VolumeSliderWidth = 68f
 private const val VolumeThumbInset = 6f

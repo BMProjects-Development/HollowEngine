@@ -18,8 +18,10 @@ import ru.hollowhorizon.hollowengine.common.scene.RequiresExtension
 import ru.hollowhorizon.hollowengine.common.scene.RootOnly
 import kotlin.math.floor
 import kotlin.math.min
+import ru.hollowhorizon.hollowengine.generated.Assets
+import ru.hollowhorizon.hollowengine.generated.Lang
 
-private const val LANG = "hollowengine.component.hollowengine.entity.navigation"
+private const val LANG = Lang.Hollowengine.Component.Hollowengine.Entity.NAVIGATION
 
 /**
  * How an engine NPC finds its way and what it may do on it. Lives on the server only: the client sees
@@ -29,9 +31,9 @@ private const val LANG = "hollowengine.component.hollowengine.entity.navigation"
 @RootOnly
 @RequiresExtension(Entity::class)
 @SerialName("hollowengine:entity/navigation")
-@EditorIcon("hollowengine:textures/gui/icons/curve.svg")
-@EditorDescription("$LANG.hint")
-@EditorCategory("hollowengine.gui.component_categories.entities")
+@EditorIcon(Assets.Hollowengine.Textures.Gui.Icons.CURVE_ID)
+@EditorDescription(Lang.Hollowengine.Component.Hollowengine.Entity.Navigation.HINT)
+@EditorCategory(Lang.Hollowengine.Gui.ComponentCategories.ENTITIES)
 class NavigationComponent(
     var path: PathSettings = PathSettings(),
     var jumps: JumpSettings = JumpSettings(),
@@ -44,14 +46,14 @@ class NavigationComponent(
 @Serializable
 @SchemaType
 data class AvoidSettings(
-    @EditorDescription("$LANG.swim.hint")
+    @EditorDescription(Lang.Hollowengine.Component.Hollowengine.Entity.Navigation.Swim.HINT)
     val swim: Boolean = true,
-    @EditorDescription("$LANG.waterCost.hint")
+    @EditorDescription(Lang.Hollowengine.Component.Hollowengine.Entity.Navigation.WaterCost.HINT)
     @EditorRange(min = 0.0)
     val waterCost: Float = 8f,
-    @EditorDescription("$LANG.entities.hint")
+    @EditorDescription(Lang.Hollowengine.Component.Hollowengine.Entity.Navigation.Entities.HINT)
     val entities: Boolean = true,
-    @EditorDescription("$LANG.blocks.hint")
+    @EditorDescription(Lang.Hollowengine.Component.Hollowengine.Entity.Navigation.Blocks.HINT)
     val blocks: List<BlockCost> = emptyList(),
 )
 
@@ -62,9 +64,9 @@ data class AvoidSettings(
 @Serializable
 @SchemaType
 data class BlockCost(
-    @EditorDescription("$LANG.block.hint")
+    @EditorDescription(Lang.Hollowengine.Component.Hollowengine.Entity.Navigation.Block.HINT)
     val block: String = "",
-    @EditorDescription("$LANG.cost.hint")
+    @EditorDescription(Lang.Hollowengine.Component.Hollowengine.Entity.Navigation.Cost.HINT)
     val cost: Float = 8f,
 )
 
@@ -73,31 +75,31 @@ data class BlockCost(
 @SchemaType
 data class MovementSettings(
     /** Seconds from standing to full speed. */
-    @EditorDescription("$LANG.acceleration.hint")
+    @EditorDescription(Lang.Hollowengine.Component.Hollowengine.Entity.Navigation.Acceleration.HINT)
     @EditorRange(0.0, 3.0)
     val acceleration: Float = 0.3f,
     /** Seconds from full speed to a stop, at the end of the path and before sharp turns. */
-    @EditorDescription("$LANG.deceleration.hint")
+    @EditorDescription(Lang.Hollowengine.Component.Hollowengine.Entity.Navigation.Deceleration.HINT)
     @EditorRange(0.0, 3.0)
     val deceleration: Float = 0.5f,
     /** How much faster it walks on a long straight stretch; 1 never speeds up. */
-    @EditorDescription("$LANG.straightBoost.hint")
+    @EditorDescription(Lang.Hollowengine.Component.Hollowengine.Entity.Navigation.StraightBoost.HINT)
     @EditorRange(1.0, 2.0)
     val straightBoost: Float = 1.1f,
     /** How long, in blocks, a straight stretch ahead has to be for it to speed up. */
-    @EditorDescription("$LANG.straightLength.hint")
+    @EditorDescription(Lang.Hollowengine.Component.Hollowengine.Entity.Navigation.StraightLength.HINT)
     @EditorRange(min = 1.0)
     val straightLength: Float = 8f,
     /** The longest walk, in blocks, it takes backward to a point behind it rather than turning round; zero always turns. */
-    @EditorDescription("$LANG.backstep.hint")
+    @EditorDescription(Lang.Hollowengine.Component.Hollowengine.Entity.Navigation.Backstep.HINT)
     @EditorRange(min = 0.0)
     val backstep: Float = 2f,
     /** Its speed walking backward, as a share of walking forward. */
-    @EditorDescription("$LANG.backwardSpeed.hint")
+    @EditorDescription(Lang.Hollowengine.Component.Hollowengine.Entity.Navigation.BackwardSpeed.HINT)
     @EditorRange(0.1, 1.0, slider = true)
     val backwardSpeed: Float = 0.6f,
     /** Its speed walking sideways, as a share of walking forward. */
-    @EditorDescription("$LANG.sidewaysSpeed.hint")
+    @EditorDescription(Lang.Hollowengine.Component.Hollowengine.Entity.Navigation.SidewaysSpeed.HINT)
     @EditorRange(0.1, 1.0, slider = true)
     val sidewaysSpeed: Float = 0.8f,
 )
@@ -106,13 +108,13 @@ data class MovementSettings(
 @SchemaType
 data class PathSettings(
     /** Walks the found path in straight lines wherever nothing is in the way, instead of block by block. */
-    @EditorDescription("$LANG.straighten.hint")
+    @EditorDescription(Lang.Hollowengine.Component.Hollowengine.Entity.Navigation.Straighten.HINT)
     val straighten: Boolean = true,
     /** Steps off ledges higher than a block instead of looking for a way down. */
-    @EditorDescription("$LANG.dropDown.hint")
+    @EditorDescription(Lang.Hollowengine.Component.Hollowengine.Entity.Navigation.DropDown.HINT)
     val dropDown: Boolean = true,
     /** The fall damage the NPC accepts for a shorter way down, in half-hearts; zero falls only as far as it is safe. */
-    @EditorDescription("$LANG.fallDamage.hint")
+    @EditorDescription(Lang.Hollowengine.Component.Hollowengine.Entity.Navigation.FallDamage.HINT)
     @EditorRange(min = 0.0)
     val fallDamage: Float = 0f,
 )
@@ -121,24 +123,24 @@ data class PathSettings(
 @SchemaType
 data class JumpSettings(
     /** Jumps over gaps onto ground at the height it takes off from. */
-    @EditorDescription("$LANG.jumpLevel.hint")
+    @EditorDescription(Lang.Hollowengine.Component.Hollowengine.Entity.Navigation.JumpLevel.HINT)
     val jumpLevel: Boolean = true,
     /** Jumps over gaps onto ground a block higher. */
-    @EditorDescription("$LANG.jumpUp.hint")
+    @EditorDescription(Lang.Hollowengine.Component.Hollowengine.Entity.Navigation.JumpUp.HINT)
     val jumpUp: Boolean = true,
     /** Jumps over gaps onto lower ground. */
-    @EditorDescription("$LANG.jumpDown.hint")
+    @EditorDescription(Lang.Hollowengine.Component.Hollowengine.Entity.Navigation.JumpDown.HINT)
     val jumpDown: Boolean = true,
     /** The widest gap, in blocks, it tries to jump; the run-up decides whether it really can. */
-    @EditorDescription("$LANG.maxGap.hint")
+    @EditorDescription(Lang.Hollowengine.Component.Hollowengine.Entity.Navigation.MaxGap.HINT)
     @EditorRange(1.0, 4.0, slider = true)
     val maxGap: Int = 2,
     /** How many blocks of walking a jump is worth: it jumps when going around is longer by more than this. */
-    @EditorDescription("$LANG.jumpCost.hint")
+    @EditorDescription(Lang.Hollowengine.Component.Hollowengine.Entity.Navigation.JumpCost.HINT)
     @EditorRange(min = 0.0)
     val jumpCost: Float = 3f,
     /** How much faster than its own speed it runs up to a jump over a gap. */
-    @EditorDescription("$LANG.runUp.hint")
+    @EditorDescription(Lang.Hollowengine.Component.Hollowengine.Entity.Navigation.RunUp.HINT)
     @EditorRange(1.0, 3.0)
     val runUp: Float = 1.5f,
 ) {

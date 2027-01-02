@@ -1,5 +1,7 @@
 package ru.hollowhorizon.hollowengine.addons.narrative.scene.commands
 
+import ru.hollowhorizon.hollowengine.addons.narrative.generated.Assets
+import ru.hollowhorizon.hollowengine.addons.narrative.generated.Lang
 import ru.hollowhorizon.hollowengine.addons.narrative.story.StoryCategory
 import kotlinx.coroutines.delay
 import net.minecraft.server.level.ServerPlayer
@@ -23,8 +25,8 @@ import ru.hollowhorizon.hollowengine.common.time.ms
 
 /** `@wait 2s`. A restart in the middle waits only for what was left: the deadline is kept with the call. */
 @EditorCategory(StoryCategory.WAIT)
-@EditorName("hollowengine.gui.ide.story.kind.wait")
-@EditorIcon("hollowengine-narrative:textures/gui/icons/story/wait.svg")
+@EditorName(Lang.Hollowengine.Gui.Ide.Story.Kind.WAIT)
+@EditorIcon(Assets.HollowengineNarrative.Textures.Gui.Icons.Story.WAIT_ID)
 @EditorWidget("hollowengine-narrative:wait")
 @Action("wait")
 suspend fun waitFor(time: Duration) = action(time) {

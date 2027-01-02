@@ -57,6 +57,8 @@ import java.io.File
 import java.util.*
 import kotlin.math.pow
 import kotlin.math.roundToInt
+import ru.hollowhorizon.hollowengine.generated.Assets
+import ru.hollowhorizon.hollowengine.generated.Lang
 
 @SubscribeEvent
 fun onRegisterCommands(event: RegisterCommandsEvent) {
@@ -82,16 +84,16 @@ private fun CommandExtension.registerRegistryCommands() {
                 val store = source.server.runtimeContext.registrySnapshots
                 val missing = store.currentDiff().missingGroups()
                 when {
-                    !store.isWritable -> sendFailure("hollowengine.commands.registry_failed".mcTranslate())
+                    !store.isWritable -> sendFailure(Lang.Hollowengine.Commands.REGISTRY_FAILED.mcTranslate())
                     missing.isEmpty() -> {
-                        sendSuccess { "hollowengine.commands.registry_unchanged".mcTranslate() }
+                        sendSuccess { Lang.Hollowengine.Commands.REGISTRY_UNCHANGED.mcTranslate() }
                         SUCCESS
                     }
                     store.acceptChanges(missing) -> {
-                        sendSuccess(true) { "hollowengine.commands.registry_accepted".mcTranslate() }
+                        sendSuccess(true) { Lang.Hollowengine.Commands.REGISTRY_ACCEPTED.mcTranslate() }
                         SUCCESS
                     }
-                    else -> sendFailure("hollowengine.commands.registry_failed".mcTranslate())
+                    else -> sendFailure(Lang.Hollowengine.Commands.REGISTRY_FAILED.mcTranslate())
                 }
             }
         }
@@ -334,7 +336,7 @@ private fun CommandExtension.registerScriptingCommands() {
                 val id = ScriptPathArgument.getScript(this, "path")
                 if (!isNodeScriptPath(id.path)) {
                     return@executesWithScriptAccess sendFailure(
-                        "hollowengine.commands.scripting_state_requires_node_script"
+                        Lang.Hollowengine.Commands.SCRIPTING_STATE_REQUIRES_NODE_SCRIPT
                             .mcTranslate(ScriptRegistry.display(id))
                     )
                 }
@@ -513,7 +515,7 @@ private fun CommandContext<CommandSourceStack>.attachEntityNode(
 ): Int {
     val path = ScriptRegistry.display(id)
     if (!isNodeScriptPath(id.path)) {
-        return sendFailure("hollowengine.commands.scripting_state_requires_node_script".mcTranslate(path))
+        return sendFailure(Lang.Hollowengine.Commands.SCRIPTING_STATE_REQUIRES_NODE_SCRIPT.mcTranslate(path))
     }
     return if (NodeScriptRuntime.attach(entity, id, entry = state)) {
         sendSuccess(true) { "Attached node '$path' to ${entity.name.string}".literal }
@@ -607,8 +609,8 @@ private fun copyTargetPositionToClipboard(player: Player) {
 
 private fun getAvailableModels(): Collection<String> {
     val defaultModels = listOf(
-        "hollowengine:models/entity/player_model.gltf",
-        "hollowengine:models/entity/player_model_slim.gltf",
+        Assets.Hollowengine.Models.Entity.PLAYER_MODEL_ID,
+        Assets.Hollowengine.Models.Entity.PLAYER_MODEL_SLIM_ID,
         "hc:models/entity/hilda_regular.glb"
     )
 
@@ -745,7 +747,7 @@ private fun Double.roundTo(numFractionDigits: Int): Double {
 class CopyTextPacket(val text: String) : HollowPacket {
     override fun handle(player: Player) {
         player.sendSystemMessage(
-            "hollowengine.commands.copy".mcTranslate(text.literal)
+            Lang.Hollowengine.Commands.COPY.mcTranslate(text.literal)
                 .onHoverText("hollowengine.tooltips.copy".mcTranslate)
                 .onClickCopy(text)
         )

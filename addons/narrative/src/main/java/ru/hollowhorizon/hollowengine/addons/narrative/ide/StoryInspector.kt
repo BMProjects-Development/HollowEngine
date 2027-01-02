@@ -1,6 +1,7 @@
 package ru.hollowhorizon.hollowengine.addons.narrative.ide
 
 import androidx.compose.runtime.*
+import ru.hollowhorizon.hollowengine.addons.narrative.generated.Lang
 import ru.hollowhorizon.hollowengine.addons.narrative.graph.*
 import ru.hollowhorizon.hollowengine.addons.narrative.graph.StoryGraphEdits.renameVariable
 import ru.hollowhorizon.hollowengine.addons.narrative.ide.graph.*
@@ -9,10 +10,12 @@ import ru.hollowhorizon.hollowengine.client.ui.inspector.*
 import ru.hollowhorizon.hollowengine.client.ui.widgets.UiCodeEditor
 import ru.hollowhorizon.hollowengine.client.ui.widgets.UiTextDiagnostic
 import ru.hollowhorizon.hollowengine.client.ui.widgets.UiTextDiagnosticSeverity
+import ru.hollowhorizon.hollowengine.client.utils.lang
+import ru.hollowhorizon.hollowengine.generated.Assets as CoreAssets
 
-private const val AddIcon = "hollowengine:textures/gui/icons/add.svg"
-private const val RemoveIcon = "hollowengine:textures/gui/icons/remove.svg"
-private const val CodeIcon = "hollowengine:textures/gui/icons/code_editor.svg"
+private const val AddIcon = CoreAssets.Hollowengine.Textures.Gui.Icons.ADD_ID
+private const val RemoveIcon = CoreAssets.Hollowengine.Textures.Gui.Icons.REMOVE_ID
+private const val CodeIcon = CoreAssets.Hollowengine.Textures.Gui.Icons.CODE_EDITOR_ID
 private const val KotlinLine = 13
 private const val KotlinInset = 28
 private const val INSPECTOR_HEIGHT = 22f
@@ -25,7 +28,7 @@ internal fun storyInspector(state: StoryEditorState, selection: StorySelection?)
     val node = selection?.let { state.read()?.node(it.node) }
     return InspectorTarget(
         id = "story-node-$selection",
-        title = node?.let { StoryNodeKind.of(it).title } ?: storyLang("story"),
+        title = node?.let { StoryNodeKind.of(it).title } ?: Lang.Hollowengine.Gui.Ide.Story.STORY.lang,
         styles = listOf(StoryEditorStylesheet),
         history = state.context?.history,
         content = { if (node == null) StoryProperties(state) else NodeInspector(state, selection) },
@@ -36,7 +39,7 @@ internal fun storyInspector(state: StoryEditorState, selection: StorySelection?)
 private fun NodeInspector(state: StoryEditorState, selection: StorySelection) {
     val graph = state.read() ?: return
     val node = graph.node(selection.node) ?: return
-    if (node is StoryNode.Reroute) return Text(storyLang("reroute.help"), tags = listOf("story-muted"))
+    if (node is StoryNode.Reroute) return Text(Lang.Hollowengine.Gui.Ide.Story.Reroute.HELP.lang, tags = listOf("story-muted"))
     if (node is StoryNode.Function) return FunctionInspector(state, node)
     if (node is StoryNode.Parameters) {
         state.root()?.owners()?.get(node.id)?.let { FunctionInspector(state, it) }
@@ -87,7 +90,7 @@ private fun OpenCode(
     value: String,
     write: (String) -> Unit,
 ) {
-    InspectorIconButton(CodeIcon, storyLang("code.open")) { state.codeField = StoryCodeField(key, title, value, write) }
+    InspectorIconButton(CodeIcon, Lang.Hollowengine.Gui.Ide.Story.Code.OPEN.lang) { state.codeField = StoryCodeField(key, title, value, write) }
 }
 
 @Composable
@@ -108,9 +111,9 @@ private fun Problems(own: String?, found: List<UiTextDiagnostic>) {
 @Composable
 private fun StoryProperties(state: StoryEditorState) {
     val graph = state.read() ?: return
-    Section(storyLang("variables")) {
+    Section(Lang.Hollowengine.Gui.Ide.Story.VARIABLES.lang) {
         graph.variables.forEachIndexed { index, variable -> key(index) { VariableCard(state, graph, index, variable) } }
-        InspectorButton(storyLang("variable.add"), AddIcon) {
+        InspectorButton(Lang.Hollowengine.Gui.Ide.Story.Variable.ADD.lang, AddIcon) {
             val variable = newVariable(graph)
             state.openVariables += variable.name
             state.change(StoryUndo.ADD) { copy(variables = variables + variable) }
@@ -120,7 +123,7 @@ private fun StoryProperties(state: StoryEditorState) {
     val kotlin = StoryGraphCompiler.compile(state.root() ?: graph, state.functions)
     kotlin.problems.forEach { Text(StoryChecks.text(it), tags = listOf("story-inspector-problem")) }
     CollapsibleSection(
-        storyLang("kotlin"),
+        Lang.Hollowengine.Gui.Ide.Story.KOTLIN.lang,
         state.showsKotlin,
         id = "story-kotlin-section",
         onToggle = { state.showsKotlin = !state.showsKotlin },
@@ -143,7 +146,7 @@ private fun StoryProperties(state: StoryEditorState) {
 @Composable
 private fun StoryImports(state: StoryEditorState, graph: StoryGraph) {
     CollapsibleSection(
-        "${storyLang("imports")} (${graph.imports.size})",
+        "${Lang.Hollowengine.Gui.Ide.Story.IMPORTS.lang} (${graph.imports.size})",
         state.showsImports,
         id = "story-imports-section",
         onToggle = { state.showsImports = !state.showsImports },
@@ -153,7 +156,7 @@ private fun StoryImports(state: StoryEditorState, graph: StoryGraph) {
                 TextRow(
                     "", name, id = "st-import-$index",
                     trailing = {
-                        InspectorIconButton(RemoveIcon, storyLang("remove")) {
+                        InspectorIconButton(RemoveIcon, Lang.Hollowengine.Gui.Ide.Story.REMOVE.lang) {
                             state.change(StoryUndo.REMOVE) { copy(imports = imports.filterIndexed { at, _ -> at != index }) }
                         }
                     },
@@ -165,7 +168,7 @@ private fun StoryImports(state: StoryEditorState, graph: StoryGraph) {
             }
         }
         InspectorButton(
-            storyLang("import.add"),
+            Lang.Hollowengine.Gui.Ide.Story.Import.ADD.lang,
             AddIcon
         ) { state.change(StoryUndo.ADD) { copy(imports = imports + "") } }
     }
@@ -187,7 +190,7 @@ private fun VariableCard(state: StoryEditorState, graph: StoryGraph, index: Int,
             DisclosureArrow(open)
             Text(variable.name, tags = listOf("story-card-title"))
             Text(variable.type.orEmpty(), tags = listOf("story-card-type"), modifier = Modifier.grow(1f))
-            InspectorIconButton(RemoveIcon, storyLang("remove"), id = "st-variable-remove-$index") {
+            InspectorIconButton(RemoveIcon, Lang.Hollowengine.Gui.Ide.Story.REMOVE.lang, id = "st-variable-remove-$index") {
                 state.change(StoryUndo.REMOVE) { copy(variables = variables - variable) }
             }
         }
@@ -201,7 +204,7 @@ private fun VariableFields(state: StoryEditorState, graph: StoryGraph, index: In
     var draft by remember(variable.name) { mutableStateOf(variable.name) }
     val others = graph.variables.filter { it !== variable }.map { it.name }
     val wrong = StoryChecks.variableName(draft, others)
-    TextRow(storyLang("variable.name"), draft, id = "st-variable-name-$index") { typed ->
+    TextRow(Lang.Hollowengine.Gui.Ide.Story.Variable.NAME.lang, draft, id = "st-variable-name-$index") { typed ->
         draft = typed
         if (StoryChecks.variableName(typed, others) == null && StoryKotlin.isAvailable) {
             state.openVariables = state.openVariables - variable.name + typed
@@ -217,8 +220,8 @@ private fun VariableFields(state: StoryEditorState, graph: StoryGraph, index: In
 @Composable
 private fun VariableType(state: StoryEditorState, index: Int, variable: StoryVariable) {
     TextRow(
-        storyLang("variable.type"), variable.type.orEmpty(), id = "st-variable-type-$index",
-        completions = StoryInsight.type(state).completions, help = storyLang("variable.type.help"),
+        Lang.Hollowengine.Gui.Ide.Story.Variable.TYPE.lang, variable.type.orEmpty(), id = "st-variable-type-$index",
+        completions = StoryInsight.type(state).completions, help = Lang.Hollowengine.Gui.Ide.Story.Variable.Type.HELP.lang,
     ) { typed ->
         val type = typed.trim().ifEmpty { null }
         state.change(mergeKey = "variable-type/$index") {
@@ -238,17 +241,17 @@ private fun VariableInitial(state: StoryEditorState, index: Int, variable: Story
         }
     }
     TextRow(
-        storyLang("variable.initial"), variable.initial, id = "st-variable-$index",
+        Lang.Hollowengine.Gui.Ide.Story.Variable.INITIAL.lang, variable.initial, id = "st-variable-$index",
         completions = insight.completions, highlighter = insight.highlighter, diagnostics = insight.diagnostics,
-        highlightRevision = insight.highlightRevision, help = storyLang("variable.help"),
-        trailing = { OpenCode(state, key, storyLang("variable.initial"), variable.initial, write) },
+        highlightRevision = insight.highlightRevision, help = Lang.Hollowengine.Gui.Ide.Story.Variable.HELP.lang,
+        trailing = { OpenCode(state, key, Lang.Hollowengine.Gui.Ide.Story.Variable.INITIAL.lang, variable.initial, write) },
     ) { write(it) }
     Problems(StoryChecks.variable(variable), insight.diagnostics)
 }
 
 /** What can be written in a line: the markup of text, shown in place of a toolbar. */
 @Composable
-private fun FormatHint() = Text(storyLang("phrase.format"), tags = listOf("story-muted", "wrapped"))
+private fun FormatHint() = Text(Lang.Hollowengine.Gui.Ide.Story.Phrase.FORMAT.lang, tags = listOf("story-muted", "wrapped"))
 
 private fun newVariable(graph: StoryGraph): StoryVariable {
     val taken = graph.variables.mapTo(HashSet()) { it.name }

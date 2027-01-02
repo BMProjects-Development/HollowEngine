@@ -8,6 +8,7 @@ import net.minecraft.commands.CommandSourceStack
 import net.minecraft.network.chat.Component
 import ru.hollowhorizon.hollowengine.common.scripting.source.ScriptId
 import ru.hollowhorizon.hollowengine.common.scripting.source.ScriptRegistry
+import ru.hollowhorizon.hollowengine.generated.Lang
 
 /**
  * A script path as commands accept it: `scripts/nodes/quest.node.kts` for the local directory,
@@ -50,7 +51,7 @@ class ScriptPathArgument : ArgumentType<ScriptId> {
         private val EXAMPLES = listOf("scripts/nodes/example.node.kts", "my-addon:nodes/example.node.kts")
 
         private val EXPECTED_PATH = SimpleCommandExceptionType(
-            Component.translatable("hollowengine.commands.expected_script_path"),
+            Component.translatable(Lang.Hollowengine.Commands.EXPECTED_SCRIPT_PATH),
         )
 
         fun scriptPath(): ScriptPathArgument = ScriptPathArgument()

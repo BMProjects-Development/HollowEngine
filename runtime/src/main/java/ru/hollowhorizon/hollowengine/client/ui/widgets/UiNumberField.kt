@@ -10,6 +10,7 @@ import java.math.RoundingMode
 import kotlin.math.abs
 import kotlin.math.round
 import kotlin.math.roundToLong
+import ru.hollowhorizon.hollowengine.generated.Assets
 
 /** History of the document whose fields are being edited, including custom inspector widgets. */
 val LocalNumberFieldHistory = staticCompositionLocalOf<UndoHistory?> { null }
@@ -310,5 +311,5 @@ private const val DRAG_THRESHOLD = 3f
 /** How wide a field has to be for its value to keep clear of the arrows at its sides. */
 private const val ROOMY_WIDTH = 64f
 
-private const val LeftIcon = "hollowengine:textures/gui/icons/chevron_left.svg"
-private const val RightIcon = "hollowengine:textures/gui/icons/chevron_right.svg"
+private const val LeftIcon = Assets.Hollowengine.Textures.Gui.Icons.CHEVRON_LEFT_ID
+private const val RightIcon = Assets.Hollowengine.Textures.Gui.Icons.CHEVRON_RIGHT_ID

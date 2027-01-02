@@ -3,6 +3,7 @@ package ru.hollowhorizon.hollowengine.addons.narrative.cutscene.editor
 import androidx.compose.runtime.*
 import net.minecraft.client.Minecraft
 import ru.hollowhorizon.hollowengine.addons.narrative.cutscene.*
+import ru.hollowhorizon.hollowengine.addons.narrative.generated.Assets
 import ru.hollowhorizon.hollowengine.client.ui.*
 import ru.hollowhorizon.hollowengine.client.ui.ide.*
 import ru.hollowhorizon.hollowengine.client.ui.widgets.UiDropdownItem
@@ -11,7 +12,7 @@ import ru.hollowhorizon.hollowengine.client.utils.lang
 import ru.hollowhorizon.hollowengine.common.utils.math.QuatF
 import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
 
-internal const val CutsceneIcon = "hollowengine-narrative:textures/gui/icons/cutscene.svg"
+internal const val CutsceneIcon = Assets.HollowengineNarrative.Textures.Gui.Icons.CUTSCENE_ID
 private const val CutsceneExtension = CutsceneStorage.DOT_EXTENSION
 
 internal fun isCutscenePath(path: String): Boolean =
@@ -105,7 +106,7 @@ private fun CutsceneFileEditor(file: HollowIdeOpenFile) {
 @Composable
 private fun CutscenePreviewMessage(message: String) {
     Box(
-        modifier = Modifier.size(100.percent, 100.percent).style("hollowengine-narrative:ui/styles/cutscene.hss").inputTransparent(),
+        modifier = Modifier.size(100.percent, 100.percent).style(Assets.HollowengineNarrative.Ui.Styles.CUTSCENE_ID).inputTransparent(),
     ) {
         Text(
             message,

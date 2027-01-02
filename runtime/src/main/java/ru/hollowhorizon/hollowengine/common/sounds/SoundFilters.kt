@@ -20,8 +20,8 @@ import ru.hollowhorizon.hollowengine.common.utils.nbt.ForCompoundNBT
 import ru.hollowhorizon.hollowengine.common.utils.rl
 import ru.hollowhorizon.hollowengine.common.utils.nbt.TagModuleRevision
 import kotlin.reflect.KClass
+import ru.hollowhorizon.hollowengine.generated.Lang
 
-private const val LANG = "hollowengine.gui.sound_filter"
 
 /**
  * Something a sound passes through on its way to the listener: a filter that takes away frequencies, or an
@@ -113,14 +113,14 @@ class UnknownSoundFilter(
 /** Takes away what is above [cutoff], as a wall or water does. */
 @Serializable
 @SerialName(LowPassFilter.TYPE_ID)
-@EditorName("$LANG.low_pass")
+@EditorName(Lang.Hollowengine.Gui.SoundFilter.LOW_PASS)
 @SchemaType
 data class LowPassFilter(
-    @EditorName("$LANG.cutoff") @EditorDescription("$LANG.cutoff.hint") @EditorRange(
+    @EditorName(Lang.Hollowengine.Gui.SoundFilter.CUTOFF) @EditorDescription(Lang.Hollowengine.Gui.SoundFilter.Cutoff.HINT) @EditorRange(
         min = 20.0,
         max = 20000.0
     ) val cutoff: Float = 1000f,
-    @EditorName("$LANG.gain") @EditorRange(min = 0.0, max = 1.0, slider = true) val gain: Float = 1f,
+    @EditorName(Lang.Hollowengine.Gui.SoundFilter.GAIN) @EditorRange(min = 0.0, max = 1.0, slider = true) val gain: Float = 1f,
 ) : SoundFilter() {
     companion object {
         const val TYPE_ID = "hollowengine:sound/low_pass"
@@ -130,14 +130,14 @@ data class LowPassFilter(
 /** Takes away what is below [cutoff], as a small speaker does. */
 @Serializable
 @SerialName(HighPassFilter.TYPE_ID)
-@EditorName("$LANG.high_pass")
+@EditorName(Lang.Hollowengine.Gui.SoundFilter.HIGH_PASS)
 @SchemaType
 data class HighPassFilter(
-    @EditorName("$LANG.cutoff") @EditorDescription("$LANG.cutoff.hint") @EditorRange(
+    @EditorName(Lang.Hollowengine.Gui.SoundFilter.CUTOFF) @EditorDescription(Lang.Hollowengine.Gui.SoundFilter.Cutoff.HINT) @EditorRange(
         min = 20.0,
         max = 20000.0
     ) val cutoff: Float = 1000f,
-    @EditorName("$LANG.gain") @EditorRange(min = 0.0, max = 1.0, slider = true) val gain: Float = 1f,
+    @EditorName(Lang.Hollowengine.Gui.SoundFilter.GAIN) @EditorRange(min = 0.0, max = 1.0, slider = true) val gain: Float = 1f,
 ) : SoundFilter() {
     companion object {
         const val TYPE_ID = "hollowengine:sound/high_pass"
@@ -147,12 +147,12 @@ data class HighPassFilter(
 /** Keeps what lies between [low] and [high], as a radio or a telephone does. */
 @Serializable
 @SerialName(BandPassFilter.TYPE_ID)
-@EditorName("$LANG.band_pass")
+@EditorName(Lang.Hollowengine.Gui.SoundFilter.BAND_PASS)
 @SchemaType
 data class BandPassFilter(
-    @EditorName("$LANG.low") @EditorRange(min = 20.0, max = 20000.0) val low: Float = 300f,
-    @EditorName("$LANG.high") @EditorRange(min = 20.0, max = 20000.0) val high: Float = 3000f,
-    @EditorName("$LANG.gain") @EditorRange(min = 0.0, max = 1.0, slider = true) val gain: Float = 1f,
+    @EditorName(Lang.Hollowengine.Gui.SoundFilter.LOW) @EditorRange(min = 20.0, max = 20000.0) val low: Float = 300f,
+    @EditorName(Lang.Hollowengine.Gui.SoundFilter.HIGH) @EditorRange(min = 20.0, max = 20000.0) val high: Float = 3000f,
+    @EditorName(Lang.Hollowengine.Gui.SoundFilter.GAIN) @EditorRange(min = 0.0, max = 1.0, slider = true) val gain: Float = 1f,
 ) : SoundFilter() {
     companion object {
         const val TYPE_ID = "hollowengine:sound/band_pass"
@@ -162,32 +162,32 @@ data class BandPassFilter(
 /** The sound of a room, a cave or a hall: what comes back from the walls. */
 @Serializable
 @SerialName(ReverbFilter.TYPE_ID)
-@EditorName("$LANG.reverb")
+@EditorName(Lang.Hollowengine.Gui.SoundFilter.REVERB)
 @SchemaType
 data class ReverbFilter(
-    @EditorName("$LANG.decay") @EditorDescription("$LANG.decay.hint") @EditorRange(
+    @EditorName(Lang.Hollowengine.Gui.SoundFilter.DECAY) @EditorDescription(Lang.Hollowengine.Gui.SoundFilter.Decay.HINT) @EditorRange(
         min = 0.1,
         max = 20.0
     ) val decay: Float = 1.5f,
-    @EditorName("$LANG.density") @EditorDescription("$LANG.density.hint") @EditorRange(
+    @EditorName(Lang.Hollowengine.Gui.SoundFilter.DENSITY) @EditorDescription(Lang.Hollowengine.Gui.SoundFilter.Density.HINT) @EditorRange(
         min = 0.0,
         max = 1.0,
         slider = true
     ) val density: Float = 1f,
-    @EditorName("$LANG.diffusion") @EditorDescription("$LANG.diffusion.hint") @EditorRange(
+    @EditorName(Lang.Hollowengine.Gui.SoundFilter.DIFFUSION) @EditorDescription(Lang.Hollowengine.Gui.SoundFilter.Diffusion.HINT) @EditorRange(
         min = 0.0,
         max = 1.0,
         slider = true
     ) val diffusion: Float = 1f,
-    @EditorName("$LANG.damping") @EditorDescription("$LANG.damping.hint") @EditorRange(
+    @EditorName(Lang.Hollowengine.Gui.SoundFilter.DAMPING) @EditorDescription(Lang.Hollowengine.Gui.SoundFilter.Damping.HINT) @EditorRange(
         min = 0.0,
         max = 1.0,
         slider = true
     ) val damping: Float = 0.1f,
-    @EditorName("$LANG.reflections") @EditorRange(min = 0.0, max = 3.16) val reflections: Float = 0.05f,
-    @EditorName("$LANG.reflections_delay") @EditorRange(min = 0.0, max = 0.3) val reflectionsDelay: Float = 0.007f,
-    @EditorName("$LANG.late") @EditorRange(min = 0.0, max = 10.0) val late: Float = 1.26f,
-    @EditorName("$LANG.wet") @EditorDescription("$LANG.wet.hint") @EditorRange(
+    @EditorName(Lang.Hollowengine.Gui.SoundFilter.REFLECTIONS) @EditorRange(min = 0.0, max = 3.16) val reflections: Float = 0.05f,
+    @EditorName(Lang.Hollowengine.Gui.SoundFilter.REFLECTIONS_DELAY) @EditorRange(min = 0.0, max = 0.3) val reflectionsDelay: Float = 0.007f,
+    @EditorName(Lang.Hollowengine.Gui.SoundFilter.LATE) @EditorRange(min = 0.0, max = 10.0) val late: Float = 1.26f,
+    @EditorName(Lang.Hollowengine.Gui.SoundFilter.WET) @EditorDescription(Lang.Hollowengine.Gui.SoundFilter.Wet.HINT) @EditorRange(
         min = 0.0,
         max = 1.0,
         slider = true
@@ -201,22 +201,22 @@ data class ReverbFilter(
 /** Repeats of the sound that come back and die away: a delay. */
 @Serializable
 @SerialName(EchoFilter.TYPE_ID)
-@EditorName("$LANG.echo")
+@EditorName(Lang.Hollowengine.Gui.SoundFilter.ECHO)
 @SchemaType
 data class EchoFilter(
-    @EditorName("$LANG.delay") @EditorDescription("$LANG.delay.hint") @EditorRange(
+    @EditorName(Lang.Hollowengine.Gui.SoundFilter.DELAY) @EditorDescription(Lang.Hollowengine.Gui.SoundFilter.Delay.HINT) @EditorRange(
         min = 0.0,
         max = 0.207
     ) val delay: Float = 0.1f,
-    @EditorName("$LANG.stereo_delay") @EditorRange(min = 0.0, max = 0.404) val stereoDelay: Float = 0.1f,
-    @EditorName("$LANG.feedback") @EditorDescription("$LANG.feedback.hint") @EditorRange(
+    @EditorName(Lang.Hollowengine.Gui.SoundFilter.STEREO_DELAY) @EditorRange(min = 0.0, max = 0.404) val stereoDelay: Float = 0.1f,
+    @EditorName(Lang.Hollowengine.Gui.SoundFilter.FEEDBACK) @EditorDescription(Lang.Hollowengine.Gui.SoundFilter.Feedback.HINT) @EditorRange(
         min = 0.0,
         max = 1.0,
         slider = true
     ) val feedback: Float = 0.5f,
-    @EditorName("$LANG.damping") @EditorRange(min = 0.0, max = 0.99, slider = true) val damping: Float = 0.5f,
-    @EditorName("$LANG.spread") @EditorRange(min = -1.0, max = 1.0, slider = true) val spread: Float = -1f,
-    @EditorName("$LANG.wet") @EditorDescription("$LANG.wet.hint") @EditorRange(
+    @EditorName(Lang.Hollowengine.Gui.SoundFilter.DAMPING) @EditorRange(min = 0.0, max = 0.99, slider = true) val damping: Float = 0.5f,
+    @EditorName(Lang.Hollowengine.Gui.SoundFilter.SPREAD) @EditorRange(min = -1.0, max = 1.0, slider = true) val spread: Float = -1f,
+    @EditorName(Lang.Hollowengine.Gui.SoundFilter.WET) @EditorDescription(Lang.Hollowengine.Gui.SoundFilter.Wet.HINT) @EditorRange(
         min = 0.0,
         max = 1.0,
         slider = true
@@ -230,22 +230,22 @@ data class EchoFilter(
 /** Overdrives the sound until it breaks up, as a broken speaker or a radio does. */
 @Serializable
 @SerialName(DistortionFilter.TYPE_ID)
-@EditorName("$LANG.distortion")
+@EditorName(Lang.Hollowengine.Gui.SoundFilter.DISTORTION)
 @SchemaType
 data class DistortionFilter(
-    @EditorName("$LANG.edge")
-    @EditorDescription("$LANG.edge.hint")
+    @EditorName(Lang.Hollowengine.Gui.SoundFilter.EDGE)
+    @EditorDescription(Lang.Hollowengine.Gui.SoundFilter.Edge.HINT)
     @EditorRange(min = 0.0, max = 1.0, slider = true)
     val edge: Float = 0.2f,
-    @EditorName("$LANG.gain")
+    @EditorName(Lang.Hollowengine.Gui.SoundFilter.GAIN)
     @EditorRange(min = 0.01, max = 1.0, slider = true)
     val gain: Float = 0.05f,
-    @EditorName("$LANG.tone")
-    @EditorDescription("$LANG.tone.hint")
+    @EditorName(Lang.Hollowengine.Gui.SoundFilter.TONE)
+    @EditorDescription(Lang.Hollowengine.Gui.SoundFilter.Tone.HINT)
     @EditorRange(min = 80.0, max = 24000.0)
     val tone: Float = 8000f,
-    @EditorName("$LANG.mix")
-    @EditorDescription("$LANG.mix.hint")
+    @EditorName(Lang.Hollowengine.Gui.SoundFilter.MIX)
+    @EditorDescription(Lang.Hollowengine.Gui.SoundFilter.Mix.HINT)
     @EditorRange(min = 0.0, max = 1.0, slider = true)
     val mix: Float = 1f,
 ) : SoundFilter() {

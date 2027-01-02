@@ -8,6 +8,7 @@ import ru.hollowhorizon.hollowengine.client.ui.widgets.UiDropdown
 import ru.hollowhorizon.hollowengine.client.ui.widgets.UiDropdownItem
 import ru.hollowhorizon.hollowengine.client.ui.widgets.UiMenuParts
 import ru.hollowhorizon.hollowengine.common.utils.Color
+import ru.hollowhorizon.hollowengine.generated.Assets
 
 /**
  * The text lab: every font source and every inline effect, each with its parameters editable live,
@@ -292,12 +293,12 @@ private val TextLabFonts = listOf(
     TextLabFont(
         "Noto Sans · TTF→MSDF",
         "noto",
-        "hollowengine:fonts/noto_sans.ttf",
+        Assets.Hollowengine.Fonts.NOTO_SANS_ID,
     ),
     TextLabFont(
         "ZHDH · TTF→MSDF",
         "zhdh",
-        "hollowengine:fonts/font.ttf",
+        Assets.Hollowengine.Fonts.FONT_ID,
     ),
 )
 

@@ -16,11 +16,12 @@ import ru.hollowhorizon.hollowengine.common.media.VideoPlayerComponent
 import ru.hollowhorizon.hollowengine.common.scene.ComponentRegistry
 import ru.hollowhorizon.hollowengine.common.scene.hasComponentType
 import ru.hollowhorizon.hollowengine.common.scripting.nodes.NodeFactory
+import ru.hollowhorizon.hollowengine.generated.Lang
 
 @Composable
 internal fun ComponentAvailabilityHint(component: Any) {
     if (component.hasComponentType<VideoPlayerComponent>() && rememberVideoApi() == null) {
-        Text("hollowengine.gui.video.missing_addon".lang, tags = listOf("insp-hint", "warning"))
+        Text(Lang.Hollowengine.Gui.Video.MISSING_ADDON.lang, tags = listOf("insp-hint", "warning"))
     }
 }
 

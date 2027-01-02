@@ -17,6 +17,8 @@ import ru.hollowhorizon.hollowengine.common.scene.*
 import ru.hollowhorizon.hollowengine.common.ui.scene.UiFilter
 import ru.hollowhorizon.hollowengine.common.utils.Color
 import java.util.UUID
+import ru.hollowhorizon.hollowengine.generated.Assets
+import ru.hollowhorizon.hollowengine.generated.Lang
 
 private fun SceneEditorState.stateFilter(node: SceneObject, id: UUID) =
     config(node, id)?.takeIf { it.isType<UiFilter>() && it.complete }
@@ -43,7 +45,7 @@ internal fun UiFilterEffect.resetParameters(): UiFilterEffect =
 
 internal fun UiFilterEffect.displayName(): String =
     ShaderMaterials.read(graphPath)?.filterLabel?.takeIf(String::isNotBlank)?.lang
-        ?: graphPath.substringAfterLast('/').removeSuffix(ShaderTarget.POST.extension).ifBlank { surfaceText("graph") }
+        ?: graphPath.substringAfterLast('/').removeSuffix(ShaderTarget.POST.extension).ifBlank { Lang.Hollowengine.Gui.SceneUi.GRAPH.lang }
 
 @Composable
 private fun FilterSample(effect: UiFilterEffect) {
@@ -83,16 +85,16 @@ internal fun FilterSection(state: SceneEditorState, node: SceneObject, id: UUID,
         Box(modifier = Modifier.size(0.px).grow(1f))
         val defaults = value.resetParameters()
         if (defaults != value || filter[UiFilter::surfaces].isNotEmpty()) {
-            InspectorIconButton("hollowengine:textures/gui/icons/gizmo_rotate.svg", surfaceText("reset_filter"), "filter-reset-$id") {
+            InspectorIconButton(Assets.Hollowengine.Textures.Gui.Icons.GIZMO_ROTATE_ID, Lang.Hollowengine.Gui.SceneUi.RESET_FILTER.lang, "filter-reset-$id") {
                 state.ui.edits.change(node, id, filter.with(UiFilter::effect, defaults).with(UiFilter::surfaces, emptyMap()))
             }
         }
     }
     MaterialPicker(id, value.graphPath, filter[UiFilter::backdrop], ::choose)
     when (value) {
-        is UiFilterEffect.Grayscale -> NumberField(value.amount.toDouble(), "amount-$id", surfaceText("amount"),
+        is UiFilterEffect.Grayscale -> NumberField(value.amount.toDouble(), "amount-$id", Lang.Hollowengine.Gui.SceneUi.AMOUNT.lang,
             slider = true, min = 0.0, max = 1.0, step = 0.01) { set(value.copy(amount = it.toFloat())) }
-        is UiFilterEffect.Blur -> NumberField(value.radius.toDouble(), "blur-$id", surfaceText("radius"),
+        is UiFilterEffect.Blur -> NumberField(value.radius.toDouble(), "blur-$id", Lang.Hollowengine.Gui.SceneUi.RADIUS.lang,
             min = 0.0, step = 0.25) {
             set(value.copy(radius = it.toFloat()))
         }
@@ -108,24 +110,24 @@ internal fun FilterSection(state: SceneEditorState, node: SceneObject, id: UUID,
 internal fun MaskGradientFields(
     id: String, value: UiFilterEffect.LinearMask, radial: Boolean, set: (UiFilterEffect.LinearMask) -> Unit,
 ) {
-    if (!radial) NumberField(value.angle.toDouble(), "angle-$id", surfaceText("rotation"), step = 1.0) { set(value.copy(angle = it.toFloat())) }
+    if (!radial) NumberField(value.angle.toDouble(), "angle-$id", Lang.Hollowengine.Gui.SceneUi.ROTATION.lang, step = 1.0) { set(value.copy(angle = it.toFloat())) }
     value.stops.forEachIndexed { i, stop ->
         Row(tags = listOf("insp-input-row")) {
             for (position in listOf(true, false)) {
                 NumberField((if (position) stop.position else stop.alpha).toDouble(), "stop-$id-$i-$position",
-                    if (position) surfaceText("stop") else surfaceText("alpha"),
+                    if (position) Lang.Hollowengine.Gui.SceneUi.STOP.lang else Lang.Hollowengine.Gui.SceneUi.ALPHA.lang,
                     min = 0.0, max = 1.0, step = 0.01, modifier = Modifier.size(0.px).grow(1f)) { next ->
                     val updated = if (position) stop.copy(position = next.toFloat()) else stop.copy(alpha = next.toFloat())
                     set(value.copy(stops = value.stops.toMutableList().apply { set(i, updated) }))
                 }
             }
-            InspectorIconButton(InspectorIcons.REMOVE, surfaceText("remove_stop"), "remove-stop-$id-$i") {
+            InspectorIconButton(InspectorIcons.REMOVE, Lang.Hollowengine.Gui.SceneUi.REMOVE_STOP.lang, "remove-stop-$id-$i") {
                 set(value.copy(stops = value.stops.toMutableList().apply { removeAt(i) }))
             }
         }
     }
     if (value.stops.size < UiFilterEffect.LinearMask.MAX_STOPS) {
-        InspectorIconButton(InspectorIcons.ADD, surfaceText("add_stop"), "add-stop-$id") {
+        InspectorIconButton(InspectorIcons.ADD, Lang.Hollowengine.Gui.SceneUi.ADD_STOP.lang, "add-stop-$id") {
             set(value.copy(stops = (value.stops + MaskStop(0.5f, 0.5f)).sortedBy { it.position }))
         }
     }

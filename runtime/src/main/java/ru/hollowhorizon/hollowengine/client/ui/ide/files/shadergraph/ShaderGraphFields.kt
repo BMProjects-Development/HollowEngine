@@ -12,6 +12,7 @@ import ru.hollowhorizon.hollowengine.client.ui.widgets.UiCodeInsight
 import ru.hollowhorizon.hollowengine.client.ui.widgets.UiDropdownItem
 import ru.hollowhorizon.hollowengine.client.ui.widgets.UiMenuParts
 import ru.hollowhorizon.hollowengine.client.utils.lang
+import ru.hollowhorizon.hollowengine.generated.Lang
 
 internal fun ShaderGraphProperty.displayName() = label.ifBlank { name }.lang
 
@@ -70,10 +71,10 @@ internal fun OptionField(
 
         ShaderOptionKind.PROPERTY -> {
             val names = graph.properties.map { it.name }
-            val label = graph.property(current)?.displayName() ?: current.ifEmpty { graphText("pick_property") }
+            val label = graph.property(current)?.displayName() ?: current.ifEmpty { Lang.Hollowengine.Gui.Shadergraph.PICK_PROPERTY.lang }
             Chip(id, label) { x, y ->
                 val items = if (names.isEmpty()) {
-                    listOf(UiDropdownItem(graphText("no_properties"), enabled = false))
+                    listOf(UiDropdownItem(Lang.Hollowengine.Gui.Shadergraph.NO_PROPERTIES.lang, enabled = false))
                 } else {
                     names.map { name ->
                         UiDropdownItem(graph.property(name)?.displayName() ?: name, mark = UiMenuParts.radio(name == current)) {

@@ -20,6 +20,7 @@ import ru.hollowhorizon.hollowengine.common.registry.ModItems
 import ru.hollowhorizon.hollowengine.common.registry.ModTabs
 import ru.hollowhorizon.hollowengine.common.scene.setModel
 import net.minecraft.network.chat.Component as ChatComponent
+import ru.hollowhorizon.hollowengine.generated.Lang
 
 class NpcTool : Item(Properties().stacksTo(1)), CreativeTab {
 
@@ -78,5 +79,5 @@ private fun openEditor(player: Player, target: Entity) {
 }
 
 private fun denied(player: Player) {
-    player.displayClientMessage(ChatComponent.translatable("hollowengine.gui.entity_editor.no_permission"), true)
+    player.displayClientMessage(ChatComponent.translatable(Lang.Hollowengine.Gui.EntityEditor.NO_PERMISSION), true)
 }

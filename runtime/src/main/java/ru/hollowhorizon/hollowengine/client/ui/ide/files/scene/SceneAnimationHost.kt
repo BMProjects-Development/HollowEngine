@@ -42,6 +42,7 @@ import java.nio.file.Files
 import java.nio.file.Path
 import java.util.*
 import kotlin.io.path.extension
+import ru.hollowhorizon.hollowengine.generated.Lang
 
 /** One `.anim` clip available in the scene/prefab editor (from `<asset>.hemeta/` or an [AnimatorComponent]). */
 internal data class SceneAnimOption(
@@ -464,9 +465,9 @@ internal fun NewSceneAnimationDialog(state: SceneEditorState, onClose: () -> Uni
     var name by remember(state) { mutableStateOf(state.animations.suggestNewName()) }
     val valid = state.animations.isValidNewName(name)
 
-    InspectorDialog("scene-new-anim-dialog", "hollowengine.gui.prefab_editor.new_animation_title".lang, 320f, onClose) {
+    InspectorDialog("scene-new-anim-dialog", Lang.Hollowengine.Gui.PrefabEditor.NEW_ANIMATION_TITLE.lang, 320f, onClose) {
         Column(modifier = Modifier.size(100.percent, UiLength.Fit).gap(6.px)) {
-            FieldLabel("hollowengine.gui.prefab_editor.new_animation_name".lang, null)
+            FieldLabel(Lang.Hollowengine.Gui.PrefabEditor.NEW_ANIMATION_NAME.lang, null)
             TextField(
                 value = name,
                 id = "scene-new-anim-name",
@@ -477,8 +478,8 @@ internal fun NewSceneAnimationDialog(state: SceneEditorState, onClose: () -> Uni
             )
             Row(modifier = Modifier.size(100.percent, UiLength.Fit).gap(4.px)) {
                 Box(modifier = Modifier.grow(1f))
-                InspectorButton("hollowengine.gui.prefab_editor.cancel".lang) { onClose() }
-                InspectorButton("hollowengine.gui.prefab_editor.create".lang, tags = listOf("primary")) {
+                InspectorButton(Lang.Hollowengine.Gui.PrefabEditor.CANCEL.lang) { onClose() }
+                InspectorButton(Lang.Hollowengine.Gui.PrefabEditor.CREATE.lang, tags = listOf("primary")) {
                     if (!valid) return@InspectorButton
                     if (state.animations.createNewAnimation(name) != null) onClose()
                 }

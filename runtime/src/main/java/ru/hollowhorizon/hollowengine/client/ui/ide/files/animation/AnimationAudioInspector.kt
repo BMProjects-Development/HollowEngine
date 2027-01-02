@@ -11,13 +11,14 @@ import ru.hollowhorizon.hollowengine.common.scene.SceneObject
 import ru.hollowhorizon.hollowengine.common.sounds.MediaSource
 import ru.hollowhorizon.hollowengine.common.sounds.SoundPlayback
 import ru.hollowhorizon.hollowengine.common.sounds.SoundSource
+import ru.hollowhorizon.hollowengine.generated.Assets
 
 internal fun audioInspectorTarget(session: AnimationTimelineSession, id: String, removed: () -> Unit): InspectorTarget {
     val lanes = session.audio
     return InspectorTarget(
         id = "anim-audio-$id",
         title = session.document.animation.locateSound(id)?.clip?.title() ?: animationText("audio"),
-        icon = "hollowengine:textures/gui/icons/vfx/node_sound.svg",
+        icon = Assets.Hollowengine.Textures.Gui.Icons.Vfx.NODE_SOUND_ID,
         subtitle = animationText("audio"),
         history = session.timeline.history,
     ) {
@@ -99,7 +100,7 @@ internal fun audioTrackInspector(session: AnimationTimelineSession, owner: Scene
     return InspectorTarget(
         id = id,
         title = lanes.label(owner),
-        icon = "hollowengine:textures/gui/icons/volume.svg",
+        icon = Assets.Hollowengine.Textures.Gui.Icons.VOLUME_ID,
         subtitle = animationText("audio_track"),
         history = session.timeline.history,
     ) {

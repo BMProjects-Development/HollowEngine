@@ -12,16 +12,18 @@ import ru.hollowhorizon.hollowengine.common.events.LogicalSide
 import ru.hollowhorizon.hollowengine.common.scene.AllowMultiple
 import ru.hollowhorizon.hollowengine.common.scene.Component
 import ru.hollowhorizon.hollowengine.common.scene.Runtime
+import ru.hollowhorizon.hollowengine.generated.Assets
+import ru.hollowhorizon.hollowengine.generated.Lang
 
 /** Draws whatever the entity wears in [slot] at this node. */
 @Registerable
 @AllowMultiple
 @Syncable
 @SerialName("hollowengine:rig/item")
-@EditorName("hollowengine.gui.rig_editor.kind_item")
+@EditorName(Lang.Hollowengine.Gui.RigEditor.KIND_ITEM)
 @Runtime(ClientItemSlot::class, LogicalSide.CLIENT)
-@EditorCategory("hollowengine.gui.component_categories.animation")
-@EditorIcon("hollowengine:textures/gui/icons/box.svg")
+@EditorCategory(Lang.Hollowengine.Gui.ComponentCategories.ANIMATION)
+@EditorIcon(Assets.Hollowengine.Textures.Gui.Icons.BOX_ID)
 open class ItemSlot(var slot: RigItemSlot = RigItemSlot.MAINHAND) : Component()
 
 @Serializable

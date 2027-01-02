@@ -2,6 +2,7 @@ package ru.hollowhorizon.hollowengine.addons.physics.ragdoll
 
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import ru.hollowhorizon.hollowengine.addons.physics.generated.Lang
 import ru.hollowhorizon.hollowengine.api.SchemaType
 import ru.hollowhorizon.hollowengine.common.models.AnimationControllerStateSpec
 import ru.hollowhorizon.hollowengine.common.models.AnimatorStateType
@@ -57,7 +58,7 @@ data class RagdollStateSpec(
             id = TYPE_ID,
             specClass = RagdollStateSpec::class,
             serializer = serializer(),
-            titleKey = "hollowengine.gui.animator_editor.state_kind_ragdoll",
+            titleKey = Lang.Hollowengine.Gui.AnimatorEditor.STATE_KIND_RAGDOLL,
             createDefault = { id -> RagdollStateSpec(id = id) },
         )
     }

@@ -3,13 +3,15 @@ package ru.hollowhorizon.hollowengine.addons.narrative.ide.graph
 import androidx.compose.runtime.Composable
 import net.minecraft.client.Minecraft
 import org.lwjgl.glfw.GLFW
+import ru.hollowhorizon.hollowengine.addons.narrative.generated.Lang
 import ru.hollowhorizon.hollowengine.addons.narrative.ide.StoryEditorState
-import ru.hollowhorizon.hollowengine.addons.narrative.ide.storyLang
 import ru.hollowhorizon.hollowengine.client.slots.SlotIcons
 import ru.hollowhorizon.hollowengine.client.ui.*
 import ru.hollowhorizon.hollowengine.client.ui.widgets.tooltipOnHover
+import ru.hollowhorizon.hollowengine.client.utils.lang
+import ru.hollowhorizon.hollowengine.generated.Assets as CoreAssets
 
-private const val SLOT_ICON = "hollowengine:textures/gui/icons/box.svg"
+private const val SLOT_ICON = CoreAssets.Hollowengine.Textures.Gui.Icons.BOX_ID
 private const val ROW = 9
 private const val HOTBAR = 0
 private const val MAIN = 9
@@ -23,7 +25,7 @@ internal fun SlotButton(state: StoryEditorState, id: String, field: StoryRowFiel
         SLOT_ICON,
         id = "st-slot-$id",
         tags = listOf("st-row-button"),
-        modifier = Modifier.input(hoverable = true, clickable = true).tooltipOnHover(storyLang("slot.pick"))
+        modifier = Modifier.input(hoverable = true, clickable = true).tooltipOnHover(Lang.Hollowengine.Gui.Ide.Story.Slot.PICK.lang)
             .onPress { event ->
                 if (event.button == GLFW.GLFW_MOUSE_BUTTON_LEFT) state.slotField = field
                 event.consume()
@@ -76,15 +78,15 @@ internal fun StorySlotDialog(state: StoryEditorState, field: StoryRowField) {
         onDismiss = { state.slotField = null },
     ) {
         Column(tags = listOf("story-slot-grid")) {
-            Text(storyLang("slot.equipment"), tags = listOf("story-slot-title"))
+            Text(Lang.Hollowengine.Gui.Ide.Story.Slot.EQUIPMENT.lang, tags = listOf("story-slot-title"))
             Row(tags = listOf("story-slot-row")) {
                 (ARMOR + 3 downTo ARMOR).zip(SlotIcons.Armor).forEach { (index, icon) -> Slot(index, icon) }
                 Box(tags = listOf("story-slot-gap"))
                 Slot(OFFHAND, SlotIcons.SHIELD)
             }
-            Text(storyLang("slot.inventory"), tags = listOf("story-slot-title"))
+            Text(Lang.Hollowengine.Gui.Ide.Story.Slot.INVENTORY.lang, tags = listOf("story-slot-title"))
             (0 until 3).forEach { row -> Slots(MAIN + row * ROW until MAIN + (row + 1) * ROW) }
-            Text(storyLang("slot.hotbar"), tags = listOf("story-slot-title"))
+            Text(Lang.Hollowengine.Gui.Ide.Story.Slot.HOTBAR.lang, tags = listOf("story-slot-title"))
             Slots(HOTBAR until HOTBAR + ROW)
         }
     }

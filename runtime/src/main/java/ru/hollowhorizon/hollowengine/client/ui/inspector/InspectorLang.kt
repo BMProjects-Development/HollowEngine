@@ -1,6 +1,7 @@
 package ru.hollowhorizon.hollowengine.client.ui.inspector
 
 import ru.hollowhorizon.hollowengine.client.utils.lang
+import ru.hollowhorizon.hollowengine.generated.Assets
 
 /** Wording shared by every inspector, whichever editor opened it. */
 object InspectorLang {
@@ -27,13 +28,13 @@ object InspectorLang {
 }
 
 internal object InspectorIcons {
-    const val DRIVER = "hollowengine:textures/gui/icons/driver.svg"
-    const val CURVE = "hollowengine:textures/gui/icons/curve.svg"
-    const val ADD = "hollowengine:textures/gui/icons/add.svg"
-    const val REMOVE = "hollowengine:textures/gui/icons/remove.svg"
-    const val FOLDER = "hollowengine:textures/gui/icons/folder.svg"
-    const val OPEN = "hollowengine:textures/gui/icons/link.svg"
-    const val NEW_FILE = "hollowengine:textures/gui/icons/actions/new_file.svg"
-    const val SEARCH = "hollowengine:textures/gui/icons/search.svg"
-    const val CLOSE = "hollowengine:textures/gui/icons/cross.svg"
+    const val DRIVER = Assets.Hollowengine.Textures.Gui.Icons.DRIVER_ID
+    const val CURVE = Assets.Hollowengine.Textures.Gui.Icons.CURVE_ID
+    const val ADD = Assets.Hollowengine.Textures.Gui.Icons.ADD_ID
+    const val REMOVE = Assets.Hollowengine.Textures.Gui.Icons.REMOVE_ID
+    const val FOLDER = Assets.Hollowengine.Textures.Gui.Icons.FOLDER_ID
+    const val OPEN = Assets.Hollowengine.Textures.Gui.Icons.LINK_ID
+    const val NEW_FILE = Assets.Hollowengine.Textures.Gui.Icons.Actions.NEW_FILE_ID
+    const val SEARCH = Assets.Hollowengine.Textures.Gui.Icons.SEARCH_ID
+    const val CLOSE = Assets.Hollowengine.Textures.Gui.Icons.CROSS_ID
 }

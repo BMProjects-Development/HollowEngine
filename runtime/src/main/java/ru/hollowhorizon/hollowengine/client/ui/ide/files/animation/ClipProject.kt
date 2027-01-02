@@ -10,6 +10,7 @@ import java.nio.file.Files
 import java.nio.file.LinkOption.NOFOLLOW_LINKS
 import java.nio.file.Path
 import kotlin.io.path.extension
+import ru.hollowhorizon.hollowengine.generated.Lang
 
 /** File ownership and history for one editable animation. The caller supplies the live editor views. */
 internal class ClipProject(
@@ -91,7 +92,7 @@ internal class ClipProject(
         val file: Path,
         val refresh: (AnimationClipPlacement?) -> Unit,
     ) : UndoStep {
-        override val label = UndoLabel(animationKey("extract_clip"))
+        override val label = UndoLabel(Lang.Hollowengine.Gui.MontageEditor.EXTRACT_CLIP)
         private val bytes = AnimationFormat.write(result.clip)
         private val id = result.placement.clip
         private var removed = false

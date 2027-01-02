@@ -2,25 +2,27 @@ package ru.hollowhorizon.hollowengine.addons.physics.collider
 
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import ru.hollowhorizon.hollowengine.addons.physics.generated.Lang
 import ru.hollowhorizon.hollowengine.api.SchemaType
 import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorDescription
 import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorName
 import ru.hollowhorizon.hollowengine.common.colliders.ColliderShapeSpec
 import ru.hollowhorizon.hollowengine.common.colliders.ColliderShapeType
 import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
+import ru.hollowhorizon.hollowengine.generated.Lang as CoreLang
 
-private const val LANG = "hollowengine.gui.rig_editor.collider.shape"
+private const val LANG = CoreLang.Hollowengine.Gui.RigEditor.Collider.SHAPE
 
 /** Which axis of the collider's box a round shape stands along. */
 @Serializable
 enum class ShapeAxis {
-    @EditorName("$LANG.axis.x")
+    @EditorName(Lang.Hollowengine.Gui.RigEditor.Collider.Shape.Axis.X)
     X,
 
-    @EditorName("$LANG.axis.y")
+    @EditorName(Lang.Hollowengine.Gui.RigEditor.Collider.Shape.Axis.Y)
     Y,
 
-    @EditorName("$LANG.axis.z")
+    @EditorName(Lang.Hollowengine.Gui.RigEditor.Collider.Shape.Axis.Z)
     Z,
 }
 
@@ -38,8 +40,8 @@ data object SphereColliderShape : ColliderShapeSpec() {
 @SerialName(CapsuleColliderShape.TYPE_ID)
 @SchemaType
 data class CapsuleColliderShape(
-    @EditorName("$LANG.axis")
-    @EditorDescription("$LANG.axis.hint")
+    @EditorName(Lang.Hollowengine.Gui.RigEditor.Collider.Shape.AXIS)
+    @EditorDescription(Lang.Hollowengine.Gui.RigEditor.Collider.Shape.Axis.HINT)
     val axis: ShapeAxis = ShapeAxis.Y,
 ) : ColliderShapeSpec() {
     companion object {
@@ -52,8 +54,8 @@ data class CapsuleColliderShape(
 @SerialName(CylinderColliderShape.TYPE_ID)
 @SchemaType
 data class CylinderColliderShape(
-    @EditorName("$LANG.axis")
-    @EditorDescription("$LANG.axis.hint")
+    @EditorName(Lang.Hollowengine.Gui.RigEditor.Collider.Shape.AXIS)
+    @EditorDescription(Lang.Hollowengine.Gui.RigEditor.Collider.Shape.Axis.HINT)
     val axis: ShapeAxis = ShapeAxis.Y,
 ) : ColliderShapeSpec() {
     companion object {
@@ -68,8 +70,8 @@ data class CylinderColliderShape(
 @SerialName(HullColliderShape.TYPE_ID)
 @SchemaType
 data class HullColliderShape(
-    @EditorName("$LANG.points")
-    @EditorDescription("$LANG.points.hint")
+    @EditorName(Lang.Hollowengine.Gui.RigEditor.Collider.Shape.POINTS)
+    @EditorDescription(Lang.Hollowengine.Gui.RigEditor.Collider.Shape.Points.HINT)
     val points: List<Vec3f> = OCTAHEDRON,
 ) : ColliderShapeSpec() {
     companion object {
@@ -86,9 +88,9 @@ data class HullColliderShape(
 
 internal object PhysicsColliderShapes {
     val TYPES: List<ColliderShapeType<*>> = listOf(
-        ColliderShapeType(SphereColliderShape.TYPE_ID, SphereColliderShape::class, SphereColliderShape.serializer(), "$LANG.sphere"),
-        ColliderShapeType(CapsuleColliderShape.TYPE_ID, CapsuleColliderShape::class, CapsuleColliderShape.serializer(), "$LANG.capsule"),
-        ColliderShapeType(CylinderColliderShape.TYPE_ID, CylinderColliderShape::class, CylinderColliderShape.serializer(), "$LANG.cylinder"),
-        ColliderShapeType(HullColliderShape.TYPE_ID, HullColliderShape::class, HullColliderShape.serializer(), "$LANG.hull"),
+        ColliderShapeType(SphereColliderShape.TYPE_ID, SphereColliderShape::class, SphereColliderShape.serializer(), Lang.Hollowengine.Gui.RigEditor.Collider.Shape.SPHERE),
+        ColliderShapeType(CapsuleColliderShape.TYPE_ID, CapsuleColliderShape::class, CapsuleColliderShape.serializer(), Lang.Hollowengine.Gui.RigEditor.Collider.Shape.CAPSULE),
+        ColliderShapeType(CylinderColliderShape.TYPE_ID, CylinderColliderShape::class, CylinderColliderShape.serializer(), Lang.Hollowengine.Gui.RigEditor.Collider.Shape.CYLINDER),
+        ColliderShapeType(HullColliderShape.TYPE_ID, HullColliderShape::class, HullColliderShape.serializer(), Lang.Hollowengine.Gui.RigEditor.Collider.Shape.HULL),
     )
 }

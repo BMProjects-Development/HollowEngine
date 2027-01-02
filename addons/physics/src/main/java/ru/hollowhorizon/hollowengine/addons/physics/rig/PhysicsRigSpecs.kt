@@ -2,6 +2,7 @@ package ru.hollowhorizon.hollowengine.addons.physics.rig
 
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import ru.hollowhorizon.hollowengine.addons.physics.generated.Lang
 import ru.hollowhorizon.hollowengine.api.SchemaType
 import ru.hollowhorizon.hollowengine.api.Registerable
 import ru.hollowhorizon.hollowengine.api.Syncable
@@ -10,8 +11,9 @@ import ru.hollowhorizon.hollowengine.common.colliders.Collider
 import ru.hollowhorizon.hollowengine.common.scene.*
 import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
 import kotlin.math.abs
+import ru.hollowhorizon.hollowengine.generated.Assets as CoreAssets
+import ru.hollowhorizon.hollowengine.generated.Lang as CoreLang
 
-private const val LANG = "hollowengine.gui.rig_editor.physics"
 
 @Serializable
 @SchemaType
@@ -31,17 +33,17 @@ data class RigVector(val x: Float = 0f, val y: Float = 0f, val z: Float = 0f) {
 @Serializable
 @SchemaType
 data class BodyCollision(
-    @EditorName("$LANG.collision.with_rig")
-    @EditorDescription("$LANG.collision.with_rig.hint")
+    @EditorName(Lang.Hollowengine.Gui.RigEditor.Physics.Collision.WITH_RIG)
+    @EditorDescription(Lang.Hollowengine.Gui.RigEditor.Physics.Collision.WithRig.HINT)
     val withRig: Boolean = true,
-    @EditorBone @EditorName("$LANG.collision.ignores")
-    @EditorDescription("$LANG.collision.ignores.hint")
+    @EditorBone @EditorName(Lang.Hollowengine.Gui.RigEditor.Physics.Collision.IGNORES)
+    @EditorDescription(Lang.Hollowengine.Gui.RigEditor.Physics.Collision.Ignores.HINT)
     val ignores: Set<String> = emptySet(),
-    @EditorName("$LANG.collision.pushes_out")
-    @EditorDescription("$LANG.collision.pushes_out.hint")
+    @EditorName(Lang.Hollowengine.Gui.RigEditor.Physics.Collision.PUSHES_OUT)
+    @EditorDescription(Lang.Hollowengine.Gui.RigEditor.Physics.Collision.PushesOut.HINT)
     val pushesOut: Boolean = false,
-    @EditorName("$LANG.collision.push")
-    @EditorDescription("$LANG.collision.push.hint")
+    @EditorName(Lang.Hollowengine.Gui.RigEditor.Physics.Collision.PUSH)
+    @EditorDescription(Lang.Hollowengine.Gui.RigEditor.Physics.Collision.Push.HINT)
     val push: Float = 1f,
 ) {
     val isSolid: Boolean get() = push >= 1f
@@ -53,33 +55,33 @@ data class BodyCollision(
 @Registerable
 @Syncable
 @SerialName(RigidBody.TYPE_ID)
-@EditorCategory("hollowengine.gui.component_categories.physics")
-@EditorIcon("hollowengine:textures/gui/icons/box.svg")
+@EditorCategory(CoreLang.Hollowengine.Gui.ComponentCategories.PHYSICS)
+@EditorIcon(CoreAssets.Hollowengine.Textures.Gui.Icons.BOX_ID)
 @RequiresExtension(SceneWorldSpace::class)
 class RigidBody(
     @EditorWidget(EditorWidgets.COLLIDERS)
-    @EditorName("$LANG.body.colliders")
-    @EditorDescription("$LANG.body.colliders.hint")
+    @EditorName(Lang.Hollowengine.Gui.RigEditor.Physics.Body.COLLIDERS)
+    @EditorDescription(Lang.Hollowengine.Gui.RigEditor.Physics.Body.Colliders.HINT)
     var colliders: List<String> = emptyList(),
-    @EditorName("$LANG.body.density")
-    @EditorDescription("$LANG.body.density.hint")
+    @EditorName(Lang.Hollowengine.Gui.RigEditor.Physics.Body.DENSITY)
+    @EditorDescription(Lang.Hollowengine.Gui.RigEditor.Physics.Body.Density.HINT)
     var density: Float = 1050f,
-    @EditorName("$LANG.body.linear_damping")
-    @EditorDescription("$LANG.body.linear_damping.hint")
+    @EditorName(Lang.Hollowengine.Gui.RigEditor.Physics.Body.LINEAR_DAMPING)
+    @EditorDescription(Lang.Hollowengine.Gui.RigEditor.Physics.Body.LinearDamping.HINT)
     var linearDamping: Float = 0.05f,
-    @EditorName("$LANG.body.angular_damping")
-    @EditorDescription("$LANG.body.angular_damping.hint")
+    @EditorName(Lang.Hollowengine.Gui.RigEditor.Physics.Body.ANGULAR_DAMPING)
+    @EditorDescription(Lang.Hollowengine.Gui.RigEditor.Physics.Body.AngularDamping.HINT)
     var angularDamping: Float = 0.15f,
-    @EditorName("$LANG.body.gravity")
-    @EditorDescription("$LANG.body.gravity.hint")
+    @EditorName(Lang.Hollowengine.Gui.RigEditor.Physics.Body.GRAVITY)
+    @EditorDescription(Lang.Hollowengine.Gui.RigEditor.Physics.Body.Gravity.HINT)
     var gravityFactor: Float = 1f,
-    @EditorName("$LANG.body.friction")
-    @EditorDescription("$LANG.body.friction.hint")
+    @EditorName(Lang.Hollowengine.Gui.RigEditor.Physics.Body.FRICTION)
+    @EditorDescription(Lang.Hollowengine.Gui.RigEditor.Physics.Body.Friction.HINT)
     var friction: Float = 0.6f,
-    @EditorName("$LANG.body.restitution")
-    @EditorDescription("$LANG.body.restitution.hint")
+    @EditorName(Lang.Hollowengine.Gui.RigEditor.Physics.Body.RESTITUTION)
+    @EditorDescription(Lang.Hollowengine.Gui.RigEditor.Physics.Body.Restitution.HINT)
     var restitution: Float = 0f,
-    @EditorName("$LANG.body.collision")
+    @EditorName(Lang.Hollowengine.Gui.RigEditor.Physics.Body.COLLISION)
     var collision: BodyCollision = BodyCollision(),
 ) : Component() {
     /** The colliders of [bone] this body is made of: those it names, or every one when it names none. */
@@ -97,9 +99,9 @@ class RigidBody(
 @Serializable
 @SchemaType
 data class AxisLimit(
-    @EditorName("$LANG.axis.min") @EditorDescription("$LANG.axis.min.hint") val min: Float = 0f,
+    @EditorName(Lang.Hollowengine.Gui.RigEditor.Physics.Axis.MIN) @EditorDescription(Lang.Hollowengine.Gui.RigEditor.Physics.Axis.Min.HINT) val min: Float = 0f,
 
-    @EditorName("$LANG.axis.max") @EditorDescription("$LANG.axis.max.hint") val max: Float = 0f,
+    @EditorName(Lang.Hollowengine.Gui.RigEditor.Physics.Axis.MAX) @EditorDescription(Lang.Hollowengine.Gui.RigEditor.Physics.Axis.Max.HINT) val max: Float = 0f,
 ) {
     val isLocked: Boolean get() = max - min < MIN_RANGE
 
@@ -121,14 +123,14 @@ data class AxisLimit(
 @Serializable
 @SchemaType
 data class JointLimits(
-    @EditorName("$LANG.limits.x")
-    @EditorDescription("$LANG.limits.x.hint")
+    @EditorName(Lang.Hollowengine.Gui.RigEditor.Physics.Limits.X)
+    @EditorDescription(Lang.Hollowengine.Gui.RigEditor.Physics.Limits.XGroup.HINT)
     val x: AxisLimit = AxisLimit(-30f, 30f),
-    @EditorName("$LANG.limits.y")
-    @EditorDescription("$LANG.limits.y.hint")
+    @EditorName(Lang.Hollowengine.Gui.RigEditor.Physics.Limits.Y)
+    @EditorDescription(Lang.Hollowengine.Gui.RigEditor.Physics.Limits.YGroup.HINT)
     val y: AxisLimit = AxisLimit(-55f, 55f),
-    @EditorName("$LANG.limits.z")
-    @EditorDescription("$LANG.limits.z.hint")
+    @EditorName(Lang.Hollowengine.Gui.RigEditor.Physics.Limits.Z)
+    @EditorDescription(Lang.Hollowengine.Gui.RigEditor.Physics.Limits.ZGroup.HINT)
     val z: AxisLimit = AxisLimit(-55f, 55f),
 ) {
     val axes: List<AxisLimit> get() = listOf(x, y, z)
@@ -153,19 +155,19 @@ data class JointLimits(
 @Syncable
 @RequiresComponent(RigidBody::class)
 @SerialName(Joint.TYPE_ID)
-@EditorCategory("hollowengine.gui.component_categories.physics")
-@EditorIcon("hollowengine:textures/gui/icons/link.svg")
+@EditorCategory(CoreLang.Hollowengine.Gui.ComponentCategories.PHYSICS)
+@EditorIcon(CoreAssets.Hollowengine.Textures.Gui.Icons.LINK_ID)
 @RequiresExtension(SceneWorldSpace::class)
 class Joint(
     parent: SceneObject? = null,
-    @EditorName("$LANG.joint.limits")
+    @EditorName(Lang.Hollowengine.Gui.RigEditor.Physics.Joint.LIMITS)
     var limits: JointLimits = JointLimits(),
-    @EditorName("$LANG.joint.pivot")
-    @EditorDescription("$LANG.joint.pivot.hint")
+    @EditorName(Lang.Hollowengine.Gui.RigEditor.Physics.Joint.PIVOT)
+    @EditorDescription(Lang.Hollowengine.Gui.RigEditor.Physics.Joint.Pivot.HINT)
     var pivot: RigVector = RigVector.ZERO,
 ) : Component() {
-    @EditorName("$LANG.joint.parent")
-    @EditorDescription("$LANG.joint.parent.hint")
+    @EditorName(Lang.Hollowengine.Gui.RigEditor.Physics.Joint.PARENT)
+    @EditorDescription(Lang.Hollowengine.Gui.RigEditor.Physics.Joint.Parent.HINT)
     var parent: SceneObject? by nodeRef()
 
     init {

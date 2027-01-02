@@ -11,8 +11,9 @@ import ru.hollowhorizon.hollowengine.common.scene.AllowMultiple
 import ru.hollowhorizon.hollowengine.common.scene.Component
 import ru.hollowhorizon.hollowengine.common.scene.RequiresComponent
 import ru.hollowhorizon.hollowengine.common.scene.Runtime
+import ru.hollowhorizon.hollowengine.generated.Assets
+import ru.hollowhorizon.hollowengine.generated.Lang
 
-private const val LANG = "hollowengine.gui.rig_editor.weld"
 
 /**
  * Welds a mesh's seam face to a neighboring [bone] so two rigid cubes meeting at an elbow, knee,
@@ -23,32 +24,32 @@ private const val LANG = "hollowengine.gui.rig_editor.weld"
 @Syncable
 @RequiresComponent(Mesh::class)
 @SerialName("hollowengine:rig/mesh_weld")
-@EditorName("hollowengine.gui.rig_editor.kind_mesh_weld")
+@EditorName(Lang.Hollowengine.Gui.RigEditor.KIND_MESH_WELD)
 @Runtime(ClientMeshWeld::class, LogicalSide.CLIENT)
-@EditorCategory("hollowengine.gui.component_categories.geometry")
-@EditorIcon("hollowengine:textures/gui/icons/link.svg")
+@EditorCategory(Lang.Hollowengine.Gui.ComponentCategories.GEOMETRY)
+@EditorIcon(Assets.Hollowengine.Textures.Gui.Icons.LINK_ID)
 open class MeshWeldSpec(
-    @EditorName("$LANG.bone")
-    @EditorDescription("$LANG.bone.hint")
+    @EditorName(Lang.Hollowengine.Gui.RigEditor.Weld.BONE)
+    @EditorDescription(Lang.Hollowengine.Gui.RigEditor.Weld.Bone.HINT)
     @EditorBone
     @EditorNotAnimated
     var bone: String = "",
-    @EditorName("$LANG.mode")
-    @EditorDescription("$LANG.mode.hint")
+    @EditorName(Lang.Hollowengine.Gui.RigEditor.Weld.MODE)
+    @EditorDescription(Lang.Hollowengine.Gui.RigEditor.Weld.Mode.HINT)
     @EditorNotAnimated
     var mode: MeshWeldMode = MeshWeldMode.SHARP,
-    @EditorName("$LANG.smoothness")
-    @EditorDescription("$LANG.smoothness.hint")
+    @EditorName(Lang.Hollowengine.Gui.RigEditor.Weld.SMOOTHNESS)
+    @EditorDescription(Lang.Hollowengine.Gui.RigEditor.Weld.Smoothness.HINT)
     @EditorRange(MIN_SMOOTHNESS, MAX_SMOOTHNESS)
     @EditorNotAnimated
     var smoothness: Float = 0.5f,
-    @EditorName("$LANG.segments")
-    @EditorDescription("$LANG.segments.hint")
+    @EditorName(Lang.Hollowengine.Gui.RigEditor.Weld.SEGMENTS)
+    @EditorDescription(Lang.Hollowengine.Gui.RigEditor.Weld.Segments.HINT)
     @EditorRange(1.0, MAX_SEGMENTS.toDouble())
     @EditorNotAnimated
     var segments: Int = 4,
-    @EditorName("$LANG.miter_limit")
-    @EditorDescription("$LANG.miter_limit.hint")
+    @EditorName(Lang.Hollowengine.Gui.RigEditor.Weld.MITER_LIMIT)
+    @EditorDescription(Lang.Hollowengine.Gui.RigEditor.Weld.MiterLimit.HINT)
     @EditorRange(1.0, MAX_MITER_LIMIT)
     @EditorNotAnimated
     var miterLimit: Float = 2.0f,
@@ -77,10 +78,10 @@ open class MeshWeldSpec(
 @Serializable
 enum class MeshWeldMode {
     /** Keeps straight cube sides meeting cleanly along the joint's bisector plane with volume preservation. */
-    @EditorName("$LANG.mode.sharp")
+    @EditorName(Lang.Hollowengine.Gui.RigEditor.Weld.Mode.SHARP)
     SHARP,
 
     /** Subdivides the bend zone near the joint and curves it smoothly along a circular arc. */
-    @EditorName("$LANG.mode.smooth")
+    @EditorName(Lang.Hollowengine.Gui.RigEditor.Weld.Mode.SMOOTH)
     SMOOTH,
 }

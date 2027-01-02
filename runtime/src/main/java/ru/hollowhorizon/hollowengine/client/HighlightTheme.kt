@@ -8,10 +8,11 @@ import ru.hollowhorizon.hollowengine.client.ui.style.HssScope
 import ru.hollowhorizon.hollowengine.client.ui.style.parseColor
 import ru.hollowhorizon.hollowengine.client.ui.style.parseHss
 import ru.hollowhorizon.hollowengine.common.utils.Color
+import ru.hollowhorizon.hollowengine.generated.Assets
 
 /** Analysis workers and UI surfaces share one immutable palette per resource revision. */
 internal object SyntaxPalette {
-    private val location = ResourceLocation.parse("hollowengine:ui/styles/syntax.hss")
+    private val location = ResourceLocation.parse(Assets.Hollowengine.Ui.Styles.SYNTAX_ID)
     private data class Snapshot(val revision: Long, val colors: Map<String, Color>)
 
     @Volatile

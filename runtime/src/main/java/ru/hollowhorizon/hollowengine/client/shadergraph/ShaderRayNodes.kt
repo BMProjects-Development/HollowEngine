@@ -2,6 +2,7 @@ package ru.hollowhorizon.hollowengine.client.shadergraph
 
 import ru.hollowhorizon.hollowengine.client.shadergraph.ShaderNodeCategory.RAY
 import ru.hollowhorizon.hollowengine.client.shadergraph.ShaderPinType.*
+import ru.hollowhorizon.hollowengine.generated.Assets
 
 /**
  * Shapes that are not there, traced along the ray from the eye: what lets a graph draw a hole, a
@@ -51,7 +52,7 @@ internal object ShaderRayNodes {
     /** Where a point lands on the screen; Ahead is 0 for one behind the eye, where UV means nothing. */
     private fun screen() = shaderNode("hollowengine:ray/screen_position", RAY) {
         group("screen")
-        icon(graphIcon("coordinates"))
+        icon(Assets.Hollowengine.Textures.Gui.Icons.Graph.COORDINATES_ID)
         reads(ShaderInput.SCREEN_PROJECTION)
         val point = input("Point", 0f, 0f, -4f, type = VEC3)
         output("UV", VEC2) { "${ShaderInput.SCREEN_PROJECTION.glsl}(${point.code}).xy" }

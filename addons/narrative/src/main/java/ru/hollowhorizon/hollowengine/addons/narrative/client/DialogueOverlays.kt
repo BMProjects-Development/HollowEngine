@@ -3,6 +3,7 @@ package ru.hollowhorizon.hollowengine.addons.narrative.client
 import androidx.compose.runtime.*
 import net.minecraft.client.gui.screens.ChatScreen
 import org.lwjgl.glfw.GLFW
+import ru.hollowhorizon.hollowengine.addons.narrative.generated.Assets
 import ru.hollowhorizon.hollowengine.addons.narrative.poll.ChoiceOverlay
 import ru.hollowhorizon.hollowengine.addons.narrative.poll.ChoiceUiKeys
 import ru.hollowhorizon.hollowengine.addons.narrative.poll.ChoiceView
@@ -21,7 +22,7 @@ import ru.hollowhorizon.hollowengine.common.ui.text.FormattedTextParser
 
 @ClientOnly
 internal object DialogueOverlays {
-    const val STYLESHEET = "hollowengine-narrative:ui/styles/dialogue-overlay.hss"
+    const val STYLESHEET = Assets.HollowengineNarrative.Ui.Styles.DIALOGUE_OVERLAY_ID
     var speechBounds by mutableStateOf<UiRect?>(null)
 
     var screenOpen by mutableStateOf(false)

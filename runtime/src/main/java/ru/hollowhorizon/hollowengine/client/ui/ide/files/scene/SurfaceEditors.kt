@@ -6,6 +6,7 @@ import ru.hollowhorizon.hollowengine.client.ui.entity.ComponentEditors
 import ru.hollowhorizon.hollowengine.client.ui.inspector.*
 import ru.hollowhorizon.hollowengine.client.ui.style.*
 import ru.hollowhorizon.hollowengine.client.ui.widgets.*
+import ru.hollowhorizon.hollowengine.client.utils.lang
 import ru.hollowhorizon.hollowengine.common.scene.*
 import ru.hollowhorizon.hollowengine.common.ui.scene.*
 import net.minecraft.resources.ResourceLocation
@@ -18,6 +19,7 @@ import ru.hollowhorizon.hollowengine.common.ui.panels.UiPanel
 import ru.hollowhorizon.hollowengine.common.ui.panels.UiPanelBackdrop
 import ru.hollowhorizon.hollowengine.common.ui.scene.UiImage
 import java.util.UUID
+import ru.hollowhorizon.hollowengine.generated.Lang
 
 internal fun ComponentEditors.registerSurfaceEditors() {
     registerLayoutEditors()
@@ -44,11 +46,11 @@ internal fun ComponentEditors.registerSurfaceEditors() {
     }
     register(ScreenProjection::class) {
         val source = current.refAddress("source")?.let(node::resolveAddress)?.config<UiSurface>()
-        if (source == null && current.refAddress("source") != null) surfaceHint(surfaceText("missing_target"))
+        if (source == null && current.refAddress("source") != null) surfaceHint(Lang.Hollowengine.Gui.SceneUi.MISSING_TARGET.lang)
         Fields(exclude = setOf("source", "hudLayer", "placement"))
         val layers = remember { VanillaHudLayers.all.map { it.toString() }.sorted() }
-        TextRow(surfaceText("hud_layer"), current[ScreenProjection::hudLayer].orEmpty(), "hud-$id",
-            completions = assetCompletions(layers), help = surfaceText("hud_hint")) { name ->
+        TextRow(Lang.Hollowengine.Gui.SceneUi.HUD_LAYER.lang, current[ScreenProjection::hudLayer].orEmpty(), "hud-$id",
+            completions = assetCompletions(layers), help = Lang.Hollowengine.Gui.SceneUi.HUD_HINT.lang) { name ->
             change(current.with(ScreenProjection::hudLayer, name.takeIf { it.isNotBlank() }))
         }
         if (!current[ScreenProjection::hudLayer].isNullOrBlank()) {
@@ -68,7 +70,7 @@ internal fun ComponentEditors.registerSurfaceEditors() {
         Panel(current[UiPanel::panel]) { path -> change(current.with(UiPanel::panel, path)) }
         var open by remember(id) { mutableStateOf(false) }
         fun label(mode: UiPanelBackdrop) = surfaceText("panel_${mode.name.lowercase()}")
-        surfaceHint(surfaceText("panel_backdrop"))
+        surfaceHint(Lang.Hollowengine.Gui.SceneUi.PANEL_BACKDROP.lang)
         UiDropdown("panel-backdrop-$id", label(current[UiPanel::backdrop]), open, { open = it },
             UiPanelBackdrop.entries.map { mode ->
                 UiDropdownItem(label(mode), mark = UiMenuParts.radio(current[UiPanel::backdrop] == mode)) {
@@ -109,14 +111,14 @@ private fun SceneComponentScope<*>.TextContent() {
     Fields()
     if (node.config<UiTextStyle>(true) != null) return
     val styleId = remember(node) { UUID.randomUUID() }
-    ColorSwatch("new-text-$id", surfaceText("text_color"), null) {
+    ColorSwatch("new-text-$id", Lang.Hollowengine.Gui.SceneUi.TEXT_COLOR.lang, null) {
         state.ui.edits.write(node, styleId, SceneStyleModifiers.write(ComponentConfig.of<UiTextStyle>(), UiProps.Foreground, it))
     }
 }
 
 @Composable
 private fun SceneComponentScope<*>.Panel(panel: String, onChange: (String) -> Unit) {
-    VfxAssetRow(surfaceText("panel_id"), panel, id = "panel-$id",
+    VfxAssetRow(Lang.Hollowengine.Gui.SceneUi.PANEL_ID.lang, panel, id = "panel-$id",
         candidates = { UiDefinitionRegistry.panelIds.map { it.toString() }.sorted() },
         exists = { ResourceLocation.tryParse(it)?.let(UiDefinitionRegistry::panel) != null },
         onChange = onChange)
@@ -125,7 +127,7 @@ private fun SceneComponentScope<*>.Panel(panel: String, onChange: (String) -> Un
 @Composable
 private fun SceneComponentScope<*>.Source(field: String) {
     var other by remember(id) { mutableStateOf(current.refAddress(field) != null) }
-    CollapsibleSection(surfaceText("other_source"), other, "source-$id", onToggle = { other = !other }) {
+    CollapsibleSection(Lang.Hollowengine.Gui.SceneUi.OTHER_SOURCE.lang, other, "source-$id", onToggle = { other = !other }) {
         Fields(only = setOf(field))
     }
 }

@@ -24,19 +24,8 @@ import ru.hollowhorizon.hollowengine.common.network.ReloadServerResourcesPacket
 import ru.hollowhorizon.hollowengine.common.utils.DesktopUtil
 import ru.hollowhorizon.hollowengine.common.utils.isProduction
 import ru.hollowhorizon.hollowengine.common.utils.openUrl
-
-private const val ReloadIcon = "hollowengine:textures/gui/icons/reload.svg"
-private const val ReformatIcon = "hollowengine:textures/gui/icons/code_editor.svg"
-private const val SaveIcon = "hollowengine:textures/gui/icons/save.svg"
-private const val SaveAllIcon = "hollowengine:textures/gui/icons/save_all.svg"
-private const val TelegramIcon = "hollowengine:textures/gui/icons/telegram.svg"
-private const val DiscordIcon = "hollowengine:textures/gui/icons/discord.svg"
-private const val ModFolderIcon = "hollowengine:textures/gui/icons/actions/reveal.svg"
-private const val DocsIcon = "hollowengine:textures/gui/icons/info.svg"
-private const val GitHubIcon = "hollowengine:textures/gui/icons/github.svg"
-private const val KeyboardIcon = "hollowengine:textures/gui/icons/keyboard.svg"
-private const val ImportIcon = "hollowengine:textures/gui/icons/load.svg"
-private const val ExportIcon = "hollowengine:textures/gui/icons/export.svg"
+import ru.hollowhorizon.hollowengine.generated.Assets
+import ru.hollowhorizon.hollowengine.generated.Lang
 
 internal const val MenuLang = "hollowengine.gui.ide.menu"
 private const val DocsUrl = "https://0mods.team/docs/hollowengine"
@@ -54,43 +43,43 @@ internal fun hollowIdeFileMenuItems(
 ): List<UiDropdownItem> {
     val focused = focusedFile()
     return listOfNotNull(
-        UiDropdownItem("$MenuLang.search".lang, mark = UiMenuParts.icon(SearchIcon), tail = UiMenuParts.shortcut(HollowKeys.SEARCH.shortcut), onClick = onSearch),
-        UiDropdownItem("$MenuLang.save".lang, mark = UiMenuParts.icon(SaveIcon), enabled = focused != null, tail = UiMenuParts.shortcut(HollowKeys.SAVE.shortcut), separatorBefore = true) {
+        UiDropdownItem(Lang.Hollowengine.Gui.Ide.Menu.SEARCH.lang, mark = UiMenuParts.icon(SearchIcon), tail = UiMenuParts.shortcut(HollowKeys.SEARCH.shortcut), onClick = onSearch),
+        UiDropdownItem(Lang.Hollowengine.Gui.Ide.Menu.SAVE.lang, mark = UiMenuParts.icon(Assets.Hollowengine.Textures.Gui.Icons.SAVE_ID), enabled = focused != null, tail = UiMenuParts.shortcut(HollowKeys.SAVE.shortcut), separatorBefore = true) {
             focused?.let { file ->
                 model.save(file.path)
                 dock.updateItem(file.dockItem())
             }
         },
-        UiDropdownItem("$MenuLang.save_all".lang, mark = UiMenuParts.icon(SaveAllIcon), enabled = model.files.values.any { it.dirty }) {
+        UiDropdownItem(Lang.Hollowengine.Gui.Ide.Menu.SAVE_ALL.lang, mark = UiMenuParts.icon(Assets.Hollowengine.Textures.Gui.Icons.SAVE_ALL_ID), enabled = model.files.values.any { it.dirty }) {
             model.saveAll()
             model.files.values.forEach { dock.updateItem(it.dockItem()) }
         },
         UiDropdownItem(
-            label = "$MenuLang.reformat".lang,
-            mark = UiMenuParts.icon(ReformatIcon),
+            label = Lang.Hollowengine.Gui.Ide.Menu.REFORMAT.lang,
+            mark = UiMenuParts.icon(Assets.Hollowengine.Textures.Gui.Icons.CODE_EDITOR_ID),
             enabled = focused != null && canReformat(focused),
             tail = UiMenuParts.shortcut(HollowKeys.FORMAT.shortcut),
         ) {
             focused?.let(onReformat)
         },
-        UiDropdownItem("hollowengine.gui.ide.project.settings".lang, mark = UiMenuParts.icon(OptionsIcon), separatorBefore = true) {
+        UiDropdownItem(Lang.Hollowengine.Gui.Ide.Project.SETTINGS.lang, mark = UiMenuParts.icon(OptionsIcon), separatorBefore = true) {
             packaging.openSettings()
         },
-        UiDropdownItem("hollowengine.gui.ide.project.import".lang, mark = UiMenuParts.icon(ImportIcon)) { packaging.startImport() },
-        UiDropdownItem("hollowengine.gui.ide.project.export".lang, mark = UiMenuParts.icon(ExportIcon)) { packaging.openExport() },
+        UiDropdownItem(Lang.Hollowengine.Gui.Ide.Project.IMPORT.lang, mark = UiMenuParts.icon(Assets.Hollowengine.Textures.Gui.Icons.LOAD_ID)) { packaging.startImport() },
+        UiDropdownItem(Lang.Hollowengine.Gui.Ide.Project.EXPORT.lang, mark = UiMenuParts.icon(Assets.Hollowengine.Textures.Gui.Icons.EXPORT_ID)) { packaging.openExport() },
         UiDropdownItem(
-            "hollowengine.gui.ide.file.reload_client_resources".lang,
-            mark = UiMenuParts.icon(ReloadIcon),
+            Lang.Hollowengine.Gui.Ide.File.RELOAD_CLIENT_RESOURCES.lang,
+            mark = UiMenuParts.icon(Assets.Hollowengine.Textures.Gui.Icons.RELOAD_ID),
             tail = UiMenuParts.shortcut("F3+T"),
             separatorBefore = true,
         ) {
             ClientResources.reload()
         },
         // The server refuses the reload without operator rights anyway.
-        UiDropdownItem("hollowengine.gui.ide.file.reload_server_resources".lang, mark = UiMenuParts.icon(ReloadIcon)) {
+        UiDropdownItem(Lang.Hollowengine.Gui.Ide.File.RELOAD_SERVER_RESOURCES.lang, mark = UiMenuParts.icon(Assets.Hollowengine.Textures.Gui.Icons.RELOAD_ID)) {
             ReloadServerResourcesPacket().send()
         }.takeIf { operator },
-        UiDropdownItem("hollowengine.gui.ide.file.open_mod_folder".lang, mark = UiMenuParts.icon(ModFolderIcon)) {
+        UiDropdownItem(Lang.Hollowengine.Gui.Ide.File.OPEN_MOD_FOLDER.lang, mark = UiMenuParts.icon(Assets.Hollowengine.Textures.Gui.Icons.Actions.REVEAL_ID)) {
             DesktopUtil.openInExplorer(DirectoryManager.HOLLOW_ENGINE.toFile())
         },
     )
@@ -126,7 +115,7 @@ internal fun hollowIdeWindowMenuItems(
     ) {
         dock.stripesVisible = !dock.stripesVisible
     } + UiDropdownItem(
-        label = "$MenuLang.reset_layout".lang,
+        label = Lang.Hollowengine.Gui.Ide.Menu.RESET_LAYOUT.lang,
         onClick = onResetLayout,
     )
 }
@@ -146,19 +135,19 @@ internal fun hollowIdeToolMenuItems(
 
     return buildList {
         if (operator) add(UiDropdownItem(
-            label = "hollowengine.gui.ide.editor_mode".lang,
+            label = Lang.Hollowengine.Gui.Ide.EDITOR_MODE.lang,
             mark = UiMenuParts.check(EditorMode.isEnabled),
             closeOnClick = false,
         ) {
             EditorMode.toggle()
         })
         if (operator && !isProduction) {
-            add(gizmoMode("hollowengine.gui.ide.gizmo.translate", GizmoEditMode.TRANSLATE))
-            add(gizmoMode("hollowengine.gui.ide.gizmo.rotate", GizmoEditMode.ROTATE))
-            add(gizmoMode("hollowengine.gui.ide.gizmo.scale", GizmoEditMode.SCALE))
+            add(gizmoMode(Lang.Hollowengine.Gui.Ide.Gizmo.TRANSLATE, GizmoEditMode.TRANSLATE))
+            add(gizmoMode(Lang.Hollowengine.Gui.Ide.Gizmo.ROTATE, GizmoEditMode.ROTATE))
+            add(gizmoMode(Lang.Hollowengine.Gui.Ide.Gizmo.SCALE, GizmoEditMode.SCALE))
         }
         if (!HollowEngineConfig.debugMode) return@buildList
-        add(optionMenu("hollowengine.gui.ide.light_clusters", ClusterDebug.entries, SceneLights.debug) {
+        add(optionMenu(Lang.Hollowengine.Gui.Ide.LIGHT_CLUSTERS, ClusterDebug.entries, SceneLights.debug) {
             SceneLights.debug = it
         }.copy(separatorBefore = true))
         add(UiDropdownItem(
@@ -186,17 +175,17 @@ private fun <E : Enum<E>> optionMenu(key: String, options: List<E>, selected: E,
 
 internal fun hollowIdeSettingsMenuItems(): List<UiDropdownItem> {
     return listOf(
-        optionMenu("hollowengine.gui.graphics.shadows", LocalShadowQuality.entries, HollowEngineConfig.localShadowQuality) {
+        optionMenu(Lang.Hollowengine.Gui.Graphics.SHADOWS, LocalShadowQuality.entries, HollowEngineConfig.localShadowQuality) {
             HollowEngineConfig.localShadowQuality = it
         },
-        optionMenu("hollowengine.gui.graphics.volumes", VolumeQuality.entries, HollowEngineConfig.volumeQuality) {
+        optionMenu(Lang.Hollowengine.Gui.Graphics.VOLUMES, VolumeQuality.entries, HollowEngineConfig.volumeQuality) {
             HollowEngineConfig.volumeQuality = it
         },
-        optionMenu("hollowengine.gui.graphics.reflections", ScreenReflectionQuality.entries, HollowEngineConfig.screenSpaceReflections) {
+        optionMenu(Lang.Hollowengine.Gui.Graphics.REFLECTIONS, ScreenReflectionQuality.entries, HollowEngineConfig.screenSpaceReflections) {
             HollowEngineConfig.screenSpaceReflections = it
         },
         UiDropdownItem.slider(
-            "hollowengine.gui.ide.gui_scale".lang,
+            Lang.Hollowengine.Gui.Ide.GUI_SCALE.lang,
             UiDropdownSlider(
                 value = HollowIdeScale.guiScale,
                 min = 0f,
@@ -211,10 +200,10 @@ internal fun hollowIdeSettingsMenuItems(): List<UiDropdownItem> {
 
 internal fun hollowIdeHelpMenuItems(onShowKeymap: () -> Unit): List<UiDropdownItem> {
     return listOf(
-        UiDropdownItem("hollowengine.gui.ide.docs".lang, mark = UiMenuParts.icon(DocsIcon)) { openUrl(DocsUrl) },
-        UiDropdownItem("$MenuLang.shortcuts".lang, mark = UiMenuParts.icon(KeyboardIcon), tail = UiMenuParts.shortcut(HollowKeys.KEYMAP.shortcut), onClick = onShowKeymap),
-        UiDropdownItem("GitHub", mark = UiMenuParts.icon(GitHubIcon), separatorBefore = true) { openUrl(RepositoryUrl) },
-        UiDropdownItem("Telegram", mark = UiMenuParts.icon(TelegramIcon)) { openUrl("https://t.me/hollowengine") },
-        UiDropdownItem("Discord", mark = UiMenuParts.icon(DiscordIcon)) { openUrl("https://discord.gg/qKpPhkwGCY") },
+        UiDropdownItem(Lang.Hollowengine.Gui.Ide.DOCS.lang, mark = UiMenuParts.icon(Assets.Hollowengine.Textures.Gui.Icons.INFO_ID)) { openUrl(DocsUrl) },
+        UiDropdownItem(Lang.Hollowengine.Gui.Ide.Menu.SHORTCUTS.lang, mark = UiMenuParts.icon(Assets.Hollowengine.Textures.Gui.Icons.KEYBOARD_ID), tail = UiMenuParts.shortcut(HollowKeys.KEYMAP.shortcut), onClick = onShowKeymap),
+        UiDropdownItem("GitHub", mark = UiMenuParts.icon(Assets.Hollowengine.Textures.Gui.Icons.GITHUB_ID), separatorBefore = true) { openUrl(RepositoryUrl) },
+        UiDropdownItem("Telegram", mark = UiMenuParts.icon(Assets.Hollowengine.Textures.Gui.Icons.TELEGRAM_ID)) { openUrl("https://t.me/hollowengine") },
+        UiDropdownItem("Discord", mark = UiMenuParts.icon(Assets.Hollowengine.Textures.Gui.Icons.DISCORD_ID)) { openUrl("https://discord.gg/qKpPhkwGCY") },
     )
 }

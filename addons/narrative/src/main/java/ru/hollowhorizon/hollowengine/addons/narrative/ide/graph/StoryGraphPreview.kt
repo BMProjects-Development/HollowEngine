@@ -2,6 +2,8 @@ package ru.hollowhorizon.hollowengine.addons.narrative.ide.graph
 
 import androidx.compose.runtime.*
 import org.lwjgl.glfw.GLFW
+import ru.hollowhorizon.hollowengine.addons.narrative.generated.Assets
+import ru.hollowhorizon.hollowengine.addons.narrative.generated.Lang
 import ru.hollowhorizon.hollowengine.addons.narrative.graph.StoryGraph
 import ru.hollowhorizon.hollowengine.addons.narrative.graph.StoryFieldForm
 import ru.hollowhorizon.hollowengine.addons.narrative.graph.StoryGraphEdits.withGroupChanged
@@ -21,22 +23,25 @@ import ru.hollowhorizon.hollowengine.client.ui.ide.preview.HollowIdeViewMode
 import ru.hollowhorizon.hollowengine.client.ui.inspector.*
 import ru.hollowhorizon.hollowengine.client.ui.layout.UiRect
 import ru.hollowhorizon.hollowengine.client.ui.widgets.*
+import ru.hollowhorizon.hollowengine.client.utils.lang
 import ru.hollowhorizon.hollowengine.common.utils.Color
+import ru.hollowhorizon.hollowengine.generated.Assets as CoreAssets
+import ru.hollowhorizon.hollowengine.generated.Lang as CoreLang
 
 private const val CanvasId = "story-graph"
-private const val StoryGraphStylesheet = "hollowengine-narrative:ui/styles/story-graph.hss"
-private const val BackIcon = "hollowengine:textures/gui/icons/graph/back.svg"
+private const val StoryGraphStylesheet = Assets.HollowengineNarrative.Ui.Styles.STORY_GRAPH_ID
+private const val BackIcon = CoreAssets.Hollowengine.Textures.Gui.Icons.Graph.BACK_ID
 private const val ColumnStep = 340f
 private const val RowStep = 170f
-private const val RemoveIcon = "hollowengine:textures/gui/icons/remove.svg"
-private const val AddIcon = "hollowengine:textures/gui/icons/add.svg"
+private const val RemoveIcon = CoreAssets.Hollowengine.Textures.Gui.Icons.REMOVE_ID
+private const val AddIcon = CoreAssets.Hollowengine.Textures.Gui.Icons.ADD_ID
 
 /** The `.story` file as nodes and the links between them. */
 internal val StoryGraphFilePreview = HollowIdeFilePreview(
     id = "story-graph",
     defaultMode = HollowIdeViewMode.PREVIEW,
-    icon = "hollowengine:textures/gui/icons/files/story.svg",
-    title = "hollowengine.gui.ide.story.graph",
+    icon = CoreAssets.Hollowengine.Textures.Gui.Icons.Files.STORY_ID,
+    title = Lang.Hollowengine.Gui.Ide.Story.GRAPH,
     matcher = { it.endsWith(".story", ignoreCase = true) },
 ) { StoryGraphPreview(it) }
 
@@ -141,7 +146,7 @@ private fun ScopeBack(state: StoryGraphState) {
         id = "st-scope-back",
         tags = listOf("st-scope-back"),
         modifier = Modifier.position(8.px, 8.px).input(hoverable = true, clickable = true)
-            .tooltipOnHover(storyLang("function.back")).onPress { event ->
+            .tooltipOnHover(Lang.Hollowengine.Gui.Ide.Story.Function.BACK.lang).onPress { event ->
                 if (event.button == GLFW.GLFW_MOUSE_BUTTON_LEFT) state.scope = null
                 event.consume()
             },
@@ -156,7 +161,7 @@ private fun PublishStoryCrumbs(context: HollowIdePreviewContext, state: StoryGra
     SideEffect {
         context.publishCrumbs(
             if (function == null) emptyList() else listOf(
-                HollowIdePreviewCrumb(storyLang("story"), StoryNodeKind.START.icon) { state.scope = null },
+                HollowIdePreviewCrumb(Lang.Hollowengine.Gui.Ide.Story.STORY.lang, StoryNodeKind.START.icon) { state.scope = null },
                 HollowIdePreviewCrumb(function.name, StoryNodeKind.FUNCTION.icon),
             ),
         )
@@ -209,7 +214,7 @@ private fun StoryNodeView(
             (if (warning) "warning" else "error").takeIf { problem != null }),
     ) {
         val open = state.functionInside(node)?.let { target ->
-            GraphNodeOpen(storyLang("function.enter")) { state.scope = target }
+            GraphNodeOpen(Lang.Hollowengine.Gui.Ide.Story.Function.ENTER.lang) { state.scope = target }
         }
         GraphNodeHeader(node.id, box.title, box.icon, box.width, box.collapsed, problem, box.color, warning, open) {
             state.change { copy(collapsed = if (node.id in collapsed) collapsed - node.id else collapsed + node.id) }
@@ -329,7 +334,7 @@ private fun StoryRowView(
                     },
             ) {
                 Image(AddIcon, tags = listOf("st-row-button"))
-                Text(row.addLabel ?: storyLang("choice.add"), tags = listOf("gn-pin-hint"))
+                Text(row.addLabel ?: Lang.Hollowengine.Gui.Ide.Story.Choice.ADD.lang, tags = listOf("gn-pin-hint"))
             }
         }
     }
@@ -419,7 +424,7 @@ private fun groupInspector(state: StoryEditorState, id: String): InspectorTarget
     val group = state.read()?.groups?.firstOrNull { it.id == id } ?: return null
     return InspectorTarget(
         id = "story-group-$id",
-        title = graphEditorText("group"),
+        title = CoreLang.Hollowengine.Gui.Graph.Editor.GROUP.lang,
         subtitle = group.id,
         history = state.context?.history
     ) {
@@ -431,22 +436,22 @@ private fun groupInspector(state: StoryEditorState, id: String): InspectorTarget
 private fun GroupFields(state: StoryEditorState, group: StoryNodeGroup) {
     fun change(update: (StoryNodeGroup) -> StoryNodeGroup) =
         state.change(mergeKey = "group/${group.id}") { withGroupChanged(group.id, update) }
-    Section(graphEditorText("group")) {
-        TextRow(storyLang("group.title"), group.title, id = "st-group-title-${group.id}") { title ->
+    Section(CoreLang.Hollowengine.Gui.Graph.Editor.GROUP.lang) {
+        TextRow(Lang.Hollowengine.Gui.Ide.Story.Group.TITLE.lang, group.title, id = "st-group-title-${group.id}") { title ->
             change {
                 it.copy(
                     title = title
                 )
             }
         }
-        Label(storyLang("group.color"))
+        Label(Lang.Hollowengine.Gui.Ide.Story.Group.COLOR.lang)
         val current = group.color.takeIf { it in GraphGroupColors.all } ?: GraphGroupColors.all.keys.first()
         Pills(
             GraphGroupColors.all.keys.toList(),
             current,
             { storyLang("color.$it") }) { color -> change { it.copy(color = color) } }
         ToggleRow(
-            graphEditorText("collapse_group"),
+            CoreLang.Hollowengine.Gui.Graph.Editor.COLLAPSE_GROUP.lang,
             group.collapsed
         ) { collapsed -> change { it.copy(collapsed = collapsed) } }
     }

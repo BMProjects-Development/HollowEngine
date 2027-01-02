@@ -4,6 +4,7 @@ import androidx.compose.runtime.Composable
 import ru.hollowhorizon.hollowengine.client.ui.Column
 import ru.hollowhorizon.hollowengine.client.ui.Text
 import ru.hollowhorizon.hollowengine.client.ui.style.MinecraftHssResourceLoader
+import ru.hollowhorizon.hollowengine.generated.Assets
 
 /**
  * Covers the game while something else drives it for a moment, such as a tool moving the camera to
@@ -24,6 +25,6 @@ class HollowWaitScreen(private val heading: String, private val message: String)
     override fun shouldCloseOnEsc(): Boolean = false
 
     private companion object {
-        const val STYLESHEET = "hollowengine:ui/styles/wait-screen.hss"
+        const val STYLESHEET = Assets.Hollowengine.Ui.Styles.WAIT_SCREEN_ID
     }
 }

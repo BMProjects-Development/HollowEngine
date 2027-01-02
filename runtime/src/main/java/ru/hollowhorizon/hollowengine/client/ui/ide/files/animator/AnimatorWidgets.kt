@@ -4,8 +4,9 @@ import androidx.compose.runtime.Composable
 import ru.hollowhorizon.hollowengine.client.models.internal.animator.AnimatorEvaluationContext
 import ru.hollowhorizon.hollowengine.client.ui.widgets.ExpressionEditing
 import ru.hollowhorizon.hollowengine.client.ui.inspector.TextRow
+import ru.hollowhorizon.hollowengine.generated.Assets
 
-internal const val AnimatorStylesheet = "hollowengine:ui/styles/animator-editor.hss"
+internal const val AnimatorStylesheet = Assets.Hollowengine.Ui.Styles.ANIMATOR_EDITOR_ID
 
 @Composable
 internal fun ExpressionField(

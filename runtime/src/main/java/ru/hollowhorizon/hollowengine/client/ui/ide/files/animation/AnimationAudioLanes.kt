@@ -20,6 +20,7 @@ import ru.hollowhorizon.hollowengine.common.scene.SceneAddress
 import ru.hollowhorizon.hollowengine.common.sounds.MediaSource
 import ru.hollowhorizon.hollowengine.common.sounds.SoundSource
 import ru.hollowhorizon.hollowengine.common.utils.Color
+import ru.hollowhorizon.hollowengine.generated.Lang
 
 internal fun SoundSource.displayPath() = when (this) {
     is SoundSource.Event -> "event:$id"
@@ -156,7 +157,7 @@ internal class AnimationAudioLanes(private val session: AnimationTimelineSession
 
     fun edit(merge: String? = null, block: (AnimationAsset) -> AnimationAsset) {
         if (document.readOnly) return
-        document.edit(mergeKey = merge, label = UndoLabel(animationKey("audio_edit")), change = block)
+        document.edit(mergeKey = merge, label = UndoLabel(Lang.Hollowengine.Gui.MontageEditor.AUDIO_EDIT), change = block)
         session.sync()
     }
 

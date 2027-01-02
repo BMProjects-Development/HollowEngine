@@ -4,9 +4,11 @@ import androidx.compose.runtime.Composable
 import ru.hollowhorizon.hollowengine.client.ui.widgets.IconButton
 import ru.hollowhorizon.hollowengine.client.utils.lang
 import ru.hollowhorizon.hollowengine.common.scene.SceneObject
+import ru.hollowhorizon.hollowengine.generated.Assets
+import ru.hollowhorizon.hollowengine.generated.Lang
 
-internal const val SceneEyeOpenIcon = "hollowengine:textures/gui/icons/timeline/eye.svg"
-internal const val SceneEyeClosedIcon = "hollowengine:textures/gui/icons/timeline/eye_off.svg"
+internal const val SceneEyeOpenIcon = Assets.Hollowengine.Textures.Gui.Icons.Timeline.EYE_ID
+internal const val SceneEyeClosedIcon = Assets.Hollowengine.Textures.Gui.Icons.Timeline.EYE_OFF_ID
 
 /** Inline trailing visibility toggle rendered in scene hierarchy tree rows. */
 @Composable
@@ -17,7 +19,7 @@ internal fun SceneNodeEyeButton(
 ) {
     IconButton(
         icon = if (visible) SceneEyeOpenIcon else SceneEyeClosedIcon,
-        tooltip = "hollowengine.gui.rig_editor.toggle_visibility".lang,
+        tooltip = Lang.Hollowengine.Gui.RigEditor.TOGGLE_VISIBILITY.lang,
         id = id,
         iconSize = 11f,
         tags = listOf("inline"),

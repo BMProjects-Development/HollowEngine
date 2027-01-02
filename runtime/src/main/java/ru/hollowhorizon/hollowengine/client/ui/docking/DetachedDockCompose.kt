@@ -2,6 +2,7 @@ package ru.hollowhorizon.hollowengine.client.ui.docking
 
 import androidx.compose.runtime.Composable
 import ru.hollowhorizon.hollowengine.client.ui.*
+import ru.hollowhorizon.hollowengine.generated.Assets
 
 @Composable
 internal fun DetachedDockSpace(
@@ -19,7 +20,7 @@ internal fun DetachedDockSpace(
     Box(
         id = window.id,
         tags = listOf(DockTags.Stack, "detached-dock-window"),
-        modifier = Modifier.style("hollowengine:ui/styles/docking.hss").size(100.percent, 100.percent)
+        modifier = Modifier.style(Assets.Hollowengine.Ui.Styles.DOCKING_ID).size(100.percent, 100.percent)
             .input(hoverable = true).then(DockDropZoneMarker(DockDropTarget.Pane(DockTarget(window.stack.id)))),
     ) {
         Column(modifier = Modifier.size(100.percent, 100.percent)) {

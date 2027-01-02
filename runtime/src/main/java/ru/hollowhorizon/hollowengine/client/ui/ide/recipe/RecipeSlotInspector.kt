@@ -11,8 +11,10 @@ import ru.hollowhorizon.hollowengine.client.ui.widgets.RegistryCompletions
 import ru.hollowhorizon.hollowengine.client.ui.widgets.itemTooltip
 import ru.hollowhorizon.hollowengine.client.utils.lang
 import ru.hollowhorizon.hollowengine.common.addons.HollowAddonRuntimeEnvironment
+import ru.hollowhorizon.hollowengine.generated.Assets
+import ru.hollowhorizon.hollowengine.generated.Lang
 
-private const val RemoveIcon = "hollowengine:textures/gui/icons/remove.svg"
+private const val RemoveIcon = Assets.Hollowengine.Textures.Gui.Icons.REMOVE_ID
 private const val MaxCount = 99
 
 /**
@@ -28,7 +30,7 @@ internal fun recipeSlotInspector(session: RecipeEditorSession, binding: RecipeSl
     content = { SlotInspector(session, binding) },
 )
 
-internal const val RecipeEditorStylesheet = "hollowengine:ui/styles/recipe-editor.hss"
+internal const val RecipeEditorStylesheet = Assets.Hollowengine.Ui.Styles.RECIPE_EDITOR_ID
 
 @Composable
 private fun SlotInspector(session: RecipeEditorSession, binding: RecipeSlotBinding) {
@@ -39,20 +41,20 @@ private fun SlotInspector(session: RecipeEditorSession, binding: RecipeSlotBindi
         RecipeSlotKind.RESULT -> ResultInspector(session, binding, RecipeResult.of(value))
     }
     if (value != null) {
-        InspectorButton(recipeLang("inspector.clear").lang, RemoveIcon) { session.write(binding, null) }
+        InspectorButton(Lang.Hollowengine.Gui.RecipeEditor.Inspector.CLEAR.lang, RemoveIcon) { session.write(binding, null) }
     }
 }
 
 @Composable
 private fun IngredientInspector(session: RecipeEditorSession, binding: RecipeSlotBinding, ingredient: RecipeIngredient?) {
     if (ingredient == null) {
-        Hint(recipeLang("inspector.empty").lang)
+        Hint(Lang.Hollowengine.Gui.RecipeEditor.Inspector.EMPTY.lang)
         return
     }
     val alternatives = ingredient.alternatives
     val json = ingredient.json
     when {
-        alternatives != null -> Section(recipeLang("inspector.alternatives").lang(alternatives.size)) {
+        alternatives != null -> Section(Lang.Hollowengine.Gui.RecipeEditor.Inspector.ALTERNATIVES.lang(alternatives.size)) {
             alternatives.forEachIndexed { index, alternative ->
                 AlternativeRow(index, alternative) { next ->
                     val rest = alternatives.toMutableList()
@@ -60,15 +62,15 @@ private fun IngredientInspector(session: RecipeEditorSession, binding: RecipeSlo
                     session.write(binding, RecipeIngredient.of(rest)?.json)
                 }
             }
-            Hint(recipeLang("inspector.alternatives_hint").lang)
+            Hint(Lang.Hollowengine.Gui.RecipeEditor.Inspector.ALTERNATIVES_HINT.lang)
         }
 
         json.isJsonObject && RecipeComponents.isComponents(json.asJsonObject) ->
             ComponentsIngredient(session, binding, json.asJsonObject)
 
-        else -> Section(recipeLang("inspector.custom").lang) {
+        else -> Section(Lang.Hollowengine.Gui.RecipeEditor.Inspector.CUSTOM.lang) {
             Text(json.toPrettyJson(), tags = listOf("recipe-json"))
-            Hint(recipeLang("inspector.custom_hint").lang)
+            Hint(Lang.Hollowengine.Gui.RecipeEditor.Inspector.CUSTOM_HINT.lang)
         }
     }
 }
@@ -91,28 +93,28 @@ private fun AlternativeRow(index: Int, alternative: JsonObject, onChange: (JsonO
                 onChange(JsonObject().apply { addProperty(if (tag) "tag" else "item", text.trim().removePrefix("#")) })
             }
         }
-        InspectorIconButton(RemoveIcon, recipeLang("inspector.remove").lang) { onChange(null) }
+        InspectorIconButton(RemoveIcon, Lang.Hollowengine.Gui.RecipeEditor.Inspector.REMOVE.lang) { onChange(null) }
     }
 }
 
 @Composable
 private fun ComponentsIngredient(session: RecipeEditorSession, binding: RecipeSlotBinding, json: JsonObject) {
-    Section(recipeLang("inspector.components").lang) {
+    Section(Lang.Hollowengine.Gui.RecipeEditor.Inspector.COMPONENTS.lang) {
         RecipeComponents.base(json)?.let { base ->
-            Readonly(recipeLang("inspector.items").lang, RecipeIngredient(base).label)
+            Readonly(Lang.Hollowengine.Gui.RecipeEditor.Inspector.ITEMS.lang, RecipeIngredient(base).label)
         }
         RecipeComponents.components(json)?.let { Text(it.toPrettyJson(), tags = listOf("recipe-json")) }
         if (HollowAddonRuntimeEnvironment.platform == RuntimePlatform.NEOFORGE) {
             ToggleRow(
-                recipeLang("inspector.strict").lang,
+                Lang.Hollowengine.Gui.RecipeEditor.Inspector.STRICT.lang,
                 json.primitive("strict")?.asBoolean ?: false,
                 switch = true,
-                hint = recipeLang("inspector.strict_hint").lang,
+                hint = Lang.Hollowengine.Gui.RecipeEditor.Inspector.STRICT_HINT.lang,
             ) { strict ->
                 session.write(binding, json.deepCopy().apply { put("strict", JsonPrimitive(true).takeIf { strict }) })
             }
         }
-        InspectorButton(recipeLang("inspector.drop_components").lang) {
+        InspectorButton(Lang.Hollowengine.Gui.RecipeEditor.Inspector.DROP_COMPONENTS.lang) {
             session.write(binding, withoutComponents(json))
         }
     }
@@ -129,21 +131,21 @@ private fun withoutComponents(json: JsonObject): JsonElement? {
 @Composable
 private fun ResultInspector(session: RecipeEditorSession, binding: RecipeSlotBinding, result: RecipeResult?) {
     if (result == null) {
-        Hint(recipeLang("inspector.empty").lang)
+        Hint(Lang.Hollowengine.Gui.RecipeEditor.Inspector.EMPTY.lang)
         return
     }
-    TextRow(recipeLang("inspector.item").lang, result.id, id = "recipe-result-id", completions = idCompletions(tag = false)) { text ->
+    TextRow(Lang.Hollowengine.Gui.RecipeEditor.Inspector.ITEM.lang, result.id, id = "recipe-result-id", completions = idCompletions(tag = false)) { text ->
         session.write(binding, result.withId(text.trim(), keepComponents = true).json)
     }
     if (binding.counted) {
-        NumberRow(recipeLang("count").lang, result.count, id = "recipe-result-count", min = 1, max = MaxCount) { count ->
+        NumberRow(Lang.Hollowengine.Gui.RecipeEditor.COUNT.lang, result.count, id = "recipe-result-count", min = 1, max = MaxCount) { count ->
             session.write(binding, result.withCount(count).json)
         }
     }
     result.components?.let { components ->
-        Section(recipeLang("inspector.components").lang) {
+        Section(Lang.Hollowengine.Gui.RecipeEditor.Inspector.COMPONENTS.lang) {
             Text(components.toPrettyJson(), tags = listOf("recipe-json"))
-            InspectorButton(recipeLang("inspector.drop_components").lang) {
+            InspectorButton(Lang.Hollowengine.Gui.RecipeEditor.Inspector.DROP_COMPONENTS.lang) {
                 session.write(binding, result.withComponents(null).json)
             }
         }

@@ -7,6 +7,8 @@ import ru.hollowhorizon.hollowengine.addons.physics.collider.JoltColliderFactory
 import ru.hollowhorizon.hollowengine.addons.physics.collider.JoltColliderShapes
 import ru.hollowhorizon.hollowengine.addons.physics.collider.PhysicsColliderShapes
 import ru.hollowhorizon.hollowengine.addons.physics.collider.ProceduralPhysicsColliderFitter
+import ru.hollowhorizon.hollowengine.addons.physics.generated.Assets
+import ru.hollowhorizon.hollowengine.addons.physics.generated.Lang
 import ru.hollowhorizon.hollowengine.addons.physics.ragdoll.RagdollReplicas
 import ru.hollowhorizon.hollowengine.addons.physics.ragdoll.RagdollState
 import ru.hollowhorizon.hollowengine.addons.physics.ragdoll.RagdollStateSpec
@@ -47,9 +49,9 @@ class HollowPhysicsAddon : HollowAddonEntrypoint {
         RigOverlays.register(PhysicsRigOverlay.ID, PhysicsRigOverlay).closeWith(scope)
         SceneGenerators.register(
             id = RagdollSceneGenerator.ID,
-            titleKey = "hollowengine.gui.rig_editor.generate_ragdoll",
+            titleKey = Lang.Hollowengine.Gui.RigEditor.GENERATE_RAGDOLL,
             generator = RagdollSceneGenerator,
-            icon = "hollowengine-physics:textures/gui/icons/ragdoll.svg",
+            icon = Assets.HollowenginePhysics.Textures.Gui.Icons.RAGDOLL_ID,
         ).closeWith(scope)
         ColliderFitters.register(HullFitter.ID, HullFitter).closeWith(scope)
         ColliderFitters.registerProcedural(ProceduralPhysicsColliderFitter.ID, ProceduralPhysicsColliderFitter).closeWith(scope)

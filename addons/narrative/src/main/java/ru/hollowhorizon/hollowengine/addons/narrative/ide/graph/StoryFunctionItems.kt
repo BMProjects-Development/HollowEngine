@@ -1,15 +1,16 @@
 package ru.hollowhorizon.hollowengine.addons.narrative.ide.graph
 
+import ru.hollowhorizon.hollowengine.addons.narrative.generated.Lang
 import ru.hollowhorizon.hollowengine.addons.narrative.graph.StoryGraph
 import ru.hollowhorizon.hollowengine.addons.narrative.graph.StoryNode
 import ru.hollowhorizon.hollowengine.addons.narrative.ide.StoryCatalog
 import ru.hollowhorizon.hollowengine.addons.narrative.ide.StoryCategories
 import ru.hollowhorizon.hollowengine.addons.narrative.ide.StoryEditorState
 import ru.hollowhorizon.hollowengine.addons.narrative.ide.StoryNodeKind
-import ru.hollowhorizon.hollowengine.addons.narrative.ide.storyLang
 import ru.hollowhorizon.hollowengine.addons.narrative.story.StoryLibrary
 import ru.hollowhorizon.hollowengine.client.ui.widgets.UiDropdownItem
 import ru.hollowhorizon.hollowengine.client.ui.widgets.UiMenuParts
+import ru.hollowhorizon.hollowengine.client.utils.lang
 import ru.hollowhorizon.hollowengine.common.scripting.source.ScriptId
 import ru.hollowhorizon.hollowengine.common.scripting.source.ScriptRegistry
 
@@ -40,7 +41,7 @@ internal object StoryFunctionItems {
         val sections = listOfNotNull(create?.let(::listOf), own.takeIf { it.isNotEmpty() }, others.takeIf { it.isNotEmpty() })
         if (sections.isEmpty()) return null
         return UiDropdownItem(
-            storyLang("add.functions"),
+            Lang.Hollowengine.Gui.Ide.Story.Add.FUNCTIONS.lang,
             mark = UiMenuParts.icon(StoryNodeKind.FUNCTION.icon, StoryCategories.tint(StoryNodeKind.FUNCTION.color)),
             children = sections.flatMapIndexed { index, items ->
                 items.mapIndexed { at, item -> item.copy(separatorBefore = index > 0 && at == 0) }

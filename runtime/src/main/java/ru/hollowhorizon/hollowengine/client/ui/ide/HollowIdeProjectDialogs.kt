@@ -10,16 +10,18 @@ import ru.hollowhorizon.hollowengine.client.ui.widgets.UiMenuParts
 import ru.hollowhorizon.hollowengine.client.utils.lang
 import ru.hollowhorizon.hollowengine.common.addons.HollowAddonEnvironment
 import ru.hollowhorizon.hollowengine.bootstrap.runtime.RuntimePlatform
+import ru.hollowhorizon.hollowengine.generated.Assets
+import ru.hollowhorizon.hollowengine.generated.Lang
 
 private const val LANG = "hollowengine.gui.ide.project"
-private const val SettingsIcon = "hollowengine:textures/gui/icons/options.svg"
-private const val ImportIcon = "hollowengine:textures/gui/icons/load.svg"
-private const val ExportIcon = "hollowengine:textures/gui/icons/export.svg"
+private const val SettingsIcon = Assets.Hollowengine.Textures.Gui.Icons.OPTIONS_SVG_ID
+private const val ImportIcon = Assets.Hollowengine.Textures.Gui.Icons.LOAD_ID
+private const val ExportIcon = Assets.Hollowengine.Textures.Gui.Icons.EXPORT_ID
 
 internal fun ExplorerMenuBuilder.projectActions(packaging: HollowIdeProjectPackaging) {
-    action("$LANG.settings".lang, SettingsIcon, run = packaging::openSettings)
-    action("$LANG.import".lang, ImportIcon, run = packaging::startImport)
-    action("$LANG.export".lang, ExportIcon, run = packaging::openExport)
+    action(Lang.Hollowengine.Gui.Ide.Project.SETTINGS.lang, SettingsIcon, run = packaging::openSettings)
+    action(Lang.Hollowengine.Gui.Ide.Project.IMPORT.lang, ImportIcon, run = packaging::startImport)
+    action(Lang.Hollowengine.Gui.Ide.Project.EXPORT.lang, ExportIcon, run = packaging::openExport)
 }
 
 @Composable
@@ -32,21 +34,21 @@ internal fun HollowIdeProjectDialogs(packaging: HollowIdeProjectPackaging) {
 
 @Composable
 private fun RestartNoticeDialog(packaging: HollowIdeProjectPackaging) {
-    ProjectDialog("project-restart-notice", "$LANG.create.restart_title".lang, packaging::dismissRestartNotice) {
-        Paragraph("$LANG.create.restart_message".lang)
+    ProjectDialog("project-restart-notice", Lang.Hollowengine.Gui.Ide.Project.Create.RESTART_TITLE.lang, packaging::dismissRestartNotice) {
+        Paragraph(Lang.Hollowengine.Gui.Ide.Project.Create.RESTART_MESSAGE.lang)
         Actions {
-            DialogButton("project-restart-notice-ok", "$LANG.close".lang, primary = true, onClick = packaging::dismissRestartNotice)
+            DialogButton("project-restart-notice-ok", Lang.Hollowengine.Gui.Ide.Project.CLOSE.lang, primary = true, onClick = packaging::dismissRestartNotice)
         }
     }
 }
 
 @Composable
 private fun SettingsDialog(packaging: HollowIdeProjectPackaging, form: ProjectSettingsForm) {
-    val title = if (form.isInitialSetup) "$LANG.create.title".lang else "$LANG.settings.title".lang
+    val title = if (form.isInitialSetup) Lang.Hollowengine.Gui.Ide.Project.Create.TITLE.lang else Lang.Hollowengine.Gui.Ide.Project.Settings.TITLE.lang
     ProjectDialog("project-settings", title, packaging::cancelSettings, dismissible = !form.isInitialSetup) {
         val focus = LocalUiFocusRequester.current
         LaunchedEffect(Unit) { focus.request("project-settings-id") }
-        if (form.isInitialSetup) Paragraph("$LANG.create.hint".lang, "project-dialog-hint")
+        if (form.isInitialSetup) Paragraph(Lang.Hollowengine.Gui.Ide.Project.Create.HINT.lang, "project-dialog-hint")
         val viewport = LocalUiViewport.current
         Column(
             id = "project-settings-fields",
@@ -55,33 +57,33 @@ private fun SettingsDialog(packaging: HollowIdeProjectPackaging, form: ProjectSe
                 .maxSize(height = (viewport.height - DialogChromeHeight).coerceAtLeast(MinScrollHeight).px)
                 .scrollable(horizontal = false, hasHorizontalScrollbar = false),
         ) {
-            Field("$LANG.field.id".lang, form.id, "project-settings-id", "$LANG.field.id.hint".lang) { form.id = it }
-            Field("$LANG.field.name".lang, form.name, "project-settings-name", form.id) { form.name = it }
-            Field("$LANG.field.version".lang, form.version, "project-settings-version") { form.version = it }
+            Field(Lang.Hollowengine.Gui.Ide.Project.Field.ID.lang, form.id, "project-settings-id", Lang.Hollowengine.Gui.Ide.Project.Field.Id.HINT.lang) { form.id = it }
+            Field(Lang.Hollowengine.Gui.Ide.Project.Field.NAME.lang, form.name, "project-settings-name", form.id) { form.name = it }
+            Field(Lang.Hollowengine.Gui.Ide.Project.Field.VERSION.lang, form.version, "project-settings-version") { form.version = it }
             EnvironmentField(form)
             PlatformField(form)
-            Field("$LANG.field.description".lang, form.description, "project-settings-description") {
+            Field(Lang.Hollowengine.Gui.Ide.Project.Field.DESCRIPTION.lang, form.description, "project-settings-description") {
                 form.description = it
             }
             Field(
-                "$LANG.field.authors".lang,
+                Lang.Hollowengine.Gui.Ide.Project.Field.AUTHORS.lang,
                 form.authors,
                 "project-settings-authors",
-                "$LANG.field.authors.hint".lang
+                Lang.Hollowengine.Gui.Ide.Project.Field.Authors.HINT.lang
             ) {
                 form.authors = it
             }
-            Field("$LANG.field.license".lang, form.license, "project-settings-license", "All Rights Reserved") {
+            Field(Lang.Hollowengine.Gui.Ide.Project.Field.LICENSE.lang, form.license, "project-settings-license", "All Rights Reserved") {
                 form.license = it
             }
             Field(
-                "$LANG.field.icon".lang,
+                Lang.Hollowengine.Gui.Ide.Project.Field.ICON.lang,
                 form.icon,
                 "project-settings-icon",
-                "$LANG.field.icon.hint".lang
+                Lang.Hollowengine.Gui.Ide.Project.Field.Icon.HINT.lang
             ) { form.icon = it }
             if (form.dependencyChoices.isNotEmpty()) {
-                Text("$LANG.field.dependencies".lang, tags = listOf("project-dialog-label"))
+                Text(Lang.Hollowengine.Gui.Ide.Project.Field.DEPENDENCIES.lang, tags = listOf("project-dialog-label"))
                 CheckboxList("project-settings-dependencies") {
                     form.dependencyChoices.forEach { addon ->
                         CheckboxRow("project-dependency-$addon", addon, addon in form.dependencies) {
@@ -95,11 +97,11 @@ private fun SettingsDialog(packaging: HollowIdeProjectPackaging, form: ProjectSe
         Errors(form.errors)
         Actions {
             if (form.isInitialSetup) {
-                DialogButton("project-settings-import", "$LANG.import".lang, onClick = packaging::startImport)
+                DialogButton("project-settings-import", Lang.Hollowengine.Gui.Ide.Project.IMPORT.lang, onClick = packaging::startImport)
             } else {
-                DialogButton("project-settings-cancel", "$LANG.cancel".lang, onClick = packaging::cancelSettings)
+                DialogButton("project-settings-cancel", Lang.Hollowengine.Gui.Ide.Project.CANCEL.lang, onClick = packaging::cancelSettings)
             }
-            val confirmLabel = if (form.isInitialSetup) "$LANG.create.button".lang else "$LANG.save".lang
+            val confirmLabel = if (form.isInitialSetup) Lang.Hollowengine.Gui.Ide.Project.Create.BUTTON.lang else Lang.Hollowengine.Gui.Ide.Project.SAVE.lang
             DialogButton("project-settings-save", confirmLabel, primary = true, onClick = packaging::saveSettings)
         }
     }
@@ -109,7 +111,7 @@ private fun SettingsDialog(packaging: HollowIdeProjectPackaging, form: ProjectSe
 private fun EnvironmentField(form: ProjectSettingsForm) {
     var expanded by remember { mutableStateOf(false) }
     Column(tags = listOf("project-dialog-field"), modifier = Modifier.size(100.percent, UiLength.Fit)) {
-        Text("$LANG.field.environment".lang, tags = listOf("project-dialog-label"))
+        Text(Lang.Hollowengine.Gui.Ide.Project.Field.ENVIRONMENT.lang, tags = listOf("project-dialog-label"))
         UiDropdown(
             id = "project-settings-environment",
             label = form.environment.label(),
@@ -130,8 +132,8 @@ private fun HollowAddonEnvironment.label(): String = "$LANG.environment.${name.l
 @Composable
 private fun PlatformField(form: ProjectSettingsForm) {
     Column(tags = listOf("project-dialog-field"), modifier = Modifier.size(100.percent, UiLength.Fit)) {
-        Text("$LANG.field.platform".lang, tags = listOf("project-dialog-label"))
-        Paragraph("$LANG.field.platform.hint".lang, "project-dialog-hint")
+        Text(Lang.Hollowengine.Gui.Ide.Project.Field.PLATFORM.lang, tags = listOf("project-dialog-label"))
+        Paragraph(Lang.Hollowengine.Gui.Ide.Project.Field.Platform.HINT.lang, "project-dialog-hint")
         RuntimePlatform.entries.forEach { loader ->
             CheckboxRow("project-platform-${loader.id()}", loader.displayName(), form.platform.names(loader)) { checked ->
                 form.platform = form.platform.with(loader, checked)
@@ -143,22 +145,22 @@ private fun PlatformField(form: ProjectSettingsForm) {
 @Composable
 private fun ModDependenciesField(form: ProjectSettingsForm) {
     Column(tags = listOf("project-dialog-field"), modifier = Modifier.size(100.percent, UiLength.Fit)) {
-        Text("$LANG.field.mods".lang, tags = listOf("project-dialog-label"))
-        Paragraph("$LANG.field.mods.hint".lang, "project-dialog-hint")
+        Text(Lang.Hollowengine.Gui.Ide.Project.Field.MODS.lang, tags = listOf("project-dialog-label"))
+        Paragraph(Lang.Hollowengine.Gui.Ide.Project.Field.Mods.HINT.lang, "project-dialog-hint")
         TextField(
             value = form.modFilter,
             onChange = { form.modFilter = it },
-            placeholder = "$LANG.field.mods.filter".lang,
+            placeholder = Lang.Hollowengine.Gui.Ide.Project.Field.Mods.FILTER.lang,
             id = "project-settings-mod-filter",
             tags = listOf("project-dialog-input"),
             modifier = Modifier.size(100.percent, 22.px),
         )
         CheckboxList("project-settings-mods") {
             val mods = form.visibleModChoices
-            if (mods.isEmpty()) Paragraph("$LANG.field.mods.none".lang, "project-dialog-hint")
+            if (mods.isEmpty()) Paragraph(Lang.Hollowengine.Gui.Ide.Project.Field.Mods.NONE.lang, "project-dialog-hint")
             mods.forEach { mod ->
                 val label = when {
-                    !form.isInstalled(mod) -> "$LANG.field.mods.missing".lang(mod.id)
+                    !form.isInstalled(mod) -> Lang.Hollowengine.Gui.Ide.Project.Field.Mods.MISSING.lang(mod.id)
                     mod.name == mod.id -> mod.id
                     else -> "${mod.name} (${mod.id})"
                 }
@@ -198,15 +200,15 @@ private const val CheckboxListHeight = 96f
 
 @Composable
 private fun ExportDialog(packaging: HollowIdeProjectPackaging, form: ProjectExportForm) {
-    ProjectDialog("project-export", "$LANG.export.title".lang, packaging::cancelExport) {
+    ProjectDialog("project-export", Lang.Hollowengine.Gui.Ide.Project.Export.TITLE.lang, packaging::cancelExport) {
         val result = form.result
         if (result != null) {
-            Paragraph("$LANG.export.done_message".lang(result.absolutePath))
+            Paragraph(Lang.Hollowengine.Gui.Ide.Project.Export.DONE_MESSAGE.lang(result.absolutePath))
             Actions {
-                DialogButton("project-export-show", "$LANG.show_in_explorer".lang, onClick = packaging::showExported)
+                DialogButton("project-export-show", Lang.Hollowengine.Gui.Ide.Project.SHOW_IN_EXPLORER.lang, onClick = packaging::showExported)
                 DialogButton(
                     "project-export-close",
-                    "$LANG.close".lang,
+                    Lang.Hollowengine.Gui.Ide.Project.CLOSE.lang,
                     primary = true,
                     onClick = packaging::cancelExport
                 )
@@ -215,7 +217,7 @@ private fun ExportDialog(packaging: HollowIdeProjectPackaging, form: ProjectExpo
             val properties = packaging.properties
             val blocked = properties.problems().isNotEmpty()
             Paragraph("${properties.displayName} (${properties.id})")
-            Field("$LANG.field.version".lang, form.version, "project-export-version") { form.version = it }
+            Field(Lang.Hollowengine.Gui.Ide.Project.Field.VERSION.lang, form.version, "project-export-version") { form.version = it }
             val focus = LocalUiFocusRequester.current
             LaunchedEffect(Unit) { focus.request("project-export-version") }
             Row(
@@ -227,10 +229,10 @@ private fun ExportDialog(packaging: HollowIdeProjectPackaging, form: ProjectExpo
                     onCheckedChange = { form.includeSources = it },
                     id = "project-export-sources",
                 )
-                Text("$LANG.export.sources".lang)
+                Text(Lang.Hollowengine.Gui.Ide.Project.Export.SOURCES.lang)
             }
-            Paragraph("$LANG.export.sources.hint".lang, "project-dialog-hint")
-            Text("$LANG.export.output".lang, tags = listOf("project-dialog-label"))
+            Paragraph(Lang.Hollowengine.Gui.Ide.Project.Export.Sources.HINT.lang, "project-dialog-hint")
+            Text(Lang.Hollowengine.Gui.Ide.Project.Export.OUTPUT.lang, tags = listOf("project-dialog-label"))
             Row(
                 tags = listOf("project-dialog-path-row"),
                 modifier = Modifier.size(100.percent, UiLength.Fit).alignItems(vertical = UiAlign.CENTER),
@@ -242,7 +244,7 @@ private fun ExportDialog(packaging: HollowIdeProjectPackaging, form: ProjectExpo
                 )
                 DialogButton(
                     "project-export-choose",
-                    "$LANG.choose".lang,
+                    Lang.Hollowengine.Gui.Ide.Project.CHOOSE.lang,
                     enabled = !form.running,
                     onClick = packaging::chooseExportFile,
                 )
@@ -252,13 +254,13 @@ private fun ExportDialog(packaging: HollowIdeProjectPackaging, form: ProjectExpo
             Actions {
                 DialogButton(
                     "project-export-cancel",
-                    "$LANG.cancel".lang,
+                    Lang.Hollowengine.Gui.Ide.Project.CANCEL.lang,
                     enabled = !form.running,
                     onClick = packaging::cancelExport,
                 )
                 DialogButton(
                     "project-export-run",
-                    "$LANG.export.button".lang,
+                    Lang.Hollowengine.Gui.Ide.Project.Export.BUTTON.lang,
                     primary = true,
                     enabled = !form.running && !blocked,
                     onClick = packaging::runExport,
@@ -270,30 +272,30 @@ private fun ExportDialog(packaging: HollowIdeProjectPackaging, form: ProjectExpo
 
 @Composable
 private fun ImportDialog(packaging: HollowIdeProjectPackaging, form: ProjectImportForm) {
-    ProjectDialog("project-import", "$LANG.import.title".lang, packaging::cancelImport) {
+    ProjectDialog("project-import", Lang.Hollowengine.Gui.Ide.Project.Import.TITLE.lang, packaging::cancelImport) {
         val plan = form.plan
         if (plan == null) {
             Errors(form.errors)
             Actions {
                 DialogButton(
                     "project-import-close",
-                    "$LANG.close".lang,
+                    Lang.Hollowengine.Gui.Ide.Project.CLOSE.lang,
                     primary = true,
                     onClick = packaging::cancelImport
                 )
             }
         } else {
             Paragraph(
-                "$LANG.import.question".lang(
+                Lang.Hollowengine.Gui.Ide.Project.Import.QUESTION.lang(
                     plan.properties.displayName,
                     plan.properties.version,
                     form.file.name
                 )
             )
-            Paragraph("$LANG.import.warning".lang, "project-dialog-warning")
+            Paragraph(Lang.Hollowengine.Gui.Ide.Project.Import.WARNING.lang, "project-dialog-warning")
             plan.conflictingAddon?.let { addon ->
                 Paragraph(
-                    "$LANG.import.conflict".lang(addon),
+                    Lang.Hollowengine.Gui.Ide.Project.Import.CONFLICT.lang(addon),
                     "project-dialog-warning"
                 )
             }
@@ -301,13 +303,13 @@ private fun ImportDialog(packaging: HollowIdeProjectPackaging, form: ProjectImpo
             Actions {
                 DialogButton(
                     "project-import-cancel",
-                    "$LANG.cancel".lang,
+                    Lang.Hollowengine.Gui.Ide.Project.CANCEL.lang,
                     enabled = !form.running,
                     onClick = packaging::cancelImport,
                 )
                 DialogButton(
                     "project-import-run",
-                    "$LANG.import.button".lang,
+                    Lang.Hollowengine.Gui.Ide.Project.Import.BUTTON.lang,
                     primary = true,
                     enabled = !form.running,
                     onClick = packaging::confirmImport,

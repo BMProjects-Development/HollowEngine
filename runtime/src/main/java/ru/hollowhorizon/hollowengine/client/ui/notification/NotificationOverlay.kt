@@ -9,9 +9,10 @@ import ru.hollowhorizon.hollowengine.client.ui.widgets.IconButton
 import ru.hollowhorizon.hollowengine.common.events.ClientOnly
 import ru.hollowhorizon.hollowengine.common.events.SubscribeEvent
 import ru.hollowhorizon.hollowengine.common.events.client.render.RenderTickEvent
+import ru.hollowhorizon.hollowengine.generated.Assets
 
-private const val NotificationStylesheet = "hollowengine:ui/styles/notifications.hss"
-private const val CloseIcon = "hollowengine:textures/gui/icons/cross.svg"
+private const val NotificationStylesheet = Assets.Hollowengine.Ui.Styles.NOTIFICATIONS_ID
+private const val CloseIcon = Assets.Hollowengine.Textures.Gui.Icons.CROSS_ID
 private const val SliverWidth = 25f
 
 /**

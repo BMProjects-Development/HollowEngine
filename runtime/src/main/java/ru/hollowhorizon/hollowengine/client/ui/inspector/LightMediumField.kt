@@ -9,6 +9,7 @@ import ru.hollowhorizon.hollowengine.client.ui.widgets.*
 import ru.hollowhorizon.hollowengine.client.utils.lang
 import ru.hollowhorizon.hollowengine.common.models.*
 import ru.hollowhorizon.hollowengine.common.scene.*
+import ru.hollowhorizon.hollowengine.generated.Lang
 
 internal object LightMediumField : InspectorComponentWidget {
     override val siblings = emptySet<String>()
@@ -54,7 +55,7 @@ internal object LightMediumField : InspectorComponentWidget {
         CollapsibleSection(
             MEDIUM_LANG.lang, open || query.isNotBlank(), path, trailing = {
                 if (reset != null) InspectorIconButton(
-                    InspectorIcons.REMOVE, "hollowengine.gui.inspector.reset_value".lang, "$path-reset", onClick = reset,
+                    InspectorIcons.REMOVE, Lang.Hollowengine.Gui.Inspector.RESET_VALUE.lang, "$path-reset", onClick = reset,
                 )
                 Box(tags = listOf("insp-shadow-switch"), attributes = mapOf("keyed" to (animated?.isAnimated(enabled) != null).toString())) {
                     AnimatedField(animated, enabled) {

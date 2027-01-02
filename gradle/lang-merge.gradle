@@ -88,10 +88,9 @@ tasks.register("mergeLang") {
     group = "build"
     description = "Merges split and legacy lang files into standard locale json files."
 
-    inputs.dir(splitLangDir)
-    if (legacyLangDir.exists()) {
-        inputs.dir(legacyLangDir)
-    }
+    inputs.files(splitLangDir)
+    inputs.files(legacyLangDir)
+    inputs.property("modId", modId)
     outputs.dir(mergedLangDir)
 
     doLast {
@@ -112,5 +111,78 @@ tasks.register("mergeLang") {
             def sortedTranslations = new TreeMap<>(merged[locale])
             outputFile.write(JsonOutput.prettyPrint(JsonOutput.toJson(sortedTranslations)), StandardCharsets.UTF_8.name())
         }
+    }
+}
+
+def generatedLangDir = layout.buildDirectory.dir("generated/sources/lang/kotlin")
+def generatedPackage = project.ext.has("resourcePackage") ? project.ext.get("resourcePackage") : "ru.hollowhorizon.hollowengine.generated"
+
+def langIdentifier = { String part, boolean leaf ->
+    def words = part.split(/[^A-Za-z0-9]+/).findAll { !it.isEmpty() }
+    def name = leaf ? words.join("_").toUpperCase(Locale.ROOT) :
+            words.collect { it.substring(0, 1).toUpperCase(Locale.ROOT) + it.substring(1) }.join("")
+    if (name.isEmpty() || name.charAt(0).isDigit()) {
+        return leaf ? "NUM_${name}" : "Num${name}"
+    }
+    name
+}
+
+def writeLangNodes
+writeLangNodes = { Map node, StringBuilder builder, String indent ->
+    def names = [:]
+    def claim = { String name, String key ->
+        def previous = names.putIfAbsent(name, key)
+        if (previous != null) {
+            throw new GradleException("Conflicting generated translation name '${name}': '${previous}' and '${key}'")
+        }
+    }
+    node.leaves.each { part, key ->
+        def name = langIdentifier(part, true)
+        claim(name, key)
+        builder.append("${indent}const val ${name} = ${JsonOutput.toJson(key).replace('$', '\\$')}\n")
+    }
+    node.children.each { part, child ->
+        def name = langIdentifier(part, false)
+        // A key can also be the prefix of other keys (e.g. limits.x and limits.x.min).
+        if (node.leaves.containsKey(part) && name == langIdentifier(part, true)) {
+            name += "Group"
+        }
+        claim(name, child.prefix)
+        builder.append("${indent}object ${name} {\n")
+        writeLangNodes(child, builder, indent + "    ")
+        builder.append("${indent}}\n")
+    }
+}
+
+tasks.register("generateLang") {
+    group = "build"
+    description = "Generates Kotlin constants for the merged en_us translation keys."
+    dependsOn("mergeLang")
+    inputs.dir(mergedLangDir)
+    inputs.property("generatedPackage", generatedPackage)
+    outputs.dir(generatedLangDir)
+
+    doLast {
+        def canonical = mergedLangDir.get().file("en_us.json").asFile
+        def keys = decodeLangFile(canonical, jsonSlurper).keySet().sort()
+        def root = [prefix: "", leaves: new TreeMap(), children: new TreeMap()]
+        keys.each { String key ->
+            def parts = key.split(/\./, -1)
+            def node = root
+            parts.take(parts.length - 1).each { part ->
+                def prefix = node.prefix.isEmpty() ? part : "${node.prefix}.${part}"
+                node = node.children.computeIfAbsent(part) {
+                    [prefix: prefix, leaves: new TreeMap(), children: new TreeMap()]
+                }
+            }
+            node.leaves[parts.last()] = key
+        }
+        def builder = new StringBuilder("// --- GENERATED CODE, DO NOT MODIFY! --- //\npackage ${generatedPackage}\n\nobject Lang {\n")
+        writeLangNodes(root, builder, "    ")
+        builder.append("}\n")
+        def outputFile = generatedLangDir.get().file("${generatedPackage.replace('.', '/')}/Lang.kt").asFile
+        generatedLangDir.get().asFile.deleteDir()
+        outputFile.parentFile.mkdirs()
+        outputFile.write(builder.toString(), StandardCharsets.UTF_8.name())
     }
 }

@@ -2,6 +2,7 @@ package ru.hollowhorizon.hollowengine.client.ui.widgets
 
 import androidx.compose.runtime.*
 import ru.hollowhorizon.hollowengine.client.ui.*
+import ru.hollowhorizon.hollowengine.generated.Assets
 
 /** The model [model] playing its clip [clip], with how far into it the clip is when it runs longer than a second. */
 data class ModelClipPreview(val model: String, val clip: String) : UiCompletionPreview {
@@ -23,7 +24,7 @@ data class ModelClipPreview(val model: String, val clip: String) : UiCompletionP
         }
         Column(
             tags = listOf("model-clip-preview"),
-            modifier = Modifier.style("hollowengine:ui/styles/model-editor.hss").size(PREVIEW_SIZE.px, UiLength.Fit),
+            modifier = Modifier.style(Assets.Hollowengine.Ui.Styles.MODEL_EDITOR_ID).size(PREVIEW_SIZE.px, UiLength.Fit),
         ) {
             Model(viewer, modifier = Modifier.size(100.percent, PREVIEW_SIZE.px))
             val current = viewer.currentAnimation?.takeIf { it.name == clip }

@@ -18,6 +18,7 @@ import ru.hollowhorizon.hollowengine.client.utils.lang
 import ru.hollowhorizon.hollowengine.common.animation.CurveInterpolation
 import ru.hollowhorizon.hollowengine.common.utils.Color
 import kotlin.math.abs
+import ru.hollowhorizon.hollowengine.generated.Assets
 
 internal const val LaneContentId = "timeline-lane-content"
 
@@ -604,13 +605,13 @@ internal fun TimelineContextMenu(
     )
 }
 
-private const val PulseIcon = "hollowengine:textures/gui/icons/timeline/key_add.svg"
-private const val GraphIcon = "hollowengine:textures/gui/icons/timeline/smooth.svg"
-private const val PresetIcon = "hollowengine:textures/gui/icons/timeline/preset.svg"
-private const val RemoveIcon = "hollowengine:textures/gui/icons/timeline/delete.svg"
-private const val CopyIcon = "hollowengine:textures/gui/icons/timeline/copy.svg"
-private const val CutIcon = "hollowengine:textures/gui/icons/timeline/cut.svg"
-private const val PasteIcon = "hollowengine:textures/gui/icons/timeline/paste.svg"
+private const val PulseIcon = Assets.Hollowengine.Textures.Gui.Icons.Timeline.KEY_ADD_ID
+private const val GraphIcon = Assets.Hollowengine.Textures.Gui.Icons.Timeline.SMOOTH_ID
+private const val PresetIcon = Assets.Hollowengine.Textures.Gui.Icons.Timeline.PRESET_ID
+private const val RemoveIcon = Assets.Hollowengine.Textures.Gui.Icons.Timeline.DELETE_ID
+private const val CopyIcon = Assets.Hollowengine.Textures.Gui.Icons.Timeline.COPY_ID
+private const val CutIcon = Assets.Hollowengine.Textures.Gui.Icons.Timeline.CUT_ID
+private const val PasteIcon = Assets.Hollowengine.Textures.Gui.Icons.Timeline.PASTE_ID
 
 @Composable
 private fun TrackDopePointer(host: SegmentTransformHost) {

@@ -12,6 +12,7 @@ import ru.hollowhorizon.hollowengine.common.scripting.ide.Position
 import ru.hollowhorizon.hollowengine.common.scripting.ide.Range
 import ru.hollowhorizon.hollowengine.common.scripting.ide.Severity
 import ru.hollowhorizon.hollowengine.common.scripting.ide.TextEdit
+import ru.hollowhorizon.hollowengine.generated.Lang
 
 /**
  * Imports the file never mentions, plus imports it mentions twice.
@@ -40,7 +41,7 @@ internal fun unusedImportDiagnostics(file: KtFile): List<Diagnostic> {
     if (problems.isEmpty()) return emptyList()
 
     val removeAll = DiagnosticFix(
-        title = "hollowengine.gui.ide.editor.fix.remove_unused_imports",
+        title = Lang.Hollowengine.Gui.Ide.Editor.Fix.REMOVE_UNUSED_IMPORTS,
         edits = problems.map { it.removal },
         titleArgs = listOf(problems.size.toString()),
     )
@@ -50,7 +51,7 @@ internal fun unusedImportDiagnostics(file: KtFile): List<Diagnostic> {
             severity = Severity.WARNING,
             message = problem.message,
             fixes = buildList {
-                add(DiagnosticFix("hollowengine.gui.ide.editor.fix.remove_import", listOf(problem.removal)))
+                add(DiagnosticFix(Lang.Hollowengine.Gui.Ide.Editor.Fix.REMOVE_IMPORT, listOf(problem.removal)))
                 if (problems.size > 1) add(removeAll)
             },
         )

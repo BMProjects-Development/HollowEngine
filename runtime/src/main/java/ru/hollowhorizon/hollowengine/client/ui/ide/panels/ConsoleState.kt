@@ -12,15 +12,16 @@ import ru.hollowhorizon.hollowengine.client.ui.ide.HollowIdeEditorSession
 import ru.hollowhorizon.hollowengine.client.ui.widgets.UiTextDiagnostic
 import ru.hollowhorizon.hollowengine.common.logging.HollowLogStore
 import ru.hollowhorizon.hollowengine.common.scripting.source.ProjectScriptSource
+import ru.hollowhorizon.hollowengine.generated.Lang
 
 /** What the console's input line does with its text. */
 internal enum class ConsoleInputMode(val langKey: String) {
-    COMMAND("hollowengine.gui.console.mode.command"), KOTLIN("hollowengine.gui.console.mode.kotlin"),
+    COMMAND(Lang.Hollowengine.Gui.Console.Mode.COMMAND), KOTLIN(Lang.Hollowengine.Gui.Console.Mode.KOTLIN),
 }
 
 /** The pages of the bottom tool window. */
 internal enum class ConsoleTab(val langKey: String) {
-    LOGS("hollowengine.gui.console.tab.logs"), PROBLEMS("hollowengine.gui.console.tab.problems"),
+    LOGS(Lang.Hollowengine.Gui.Console.Tab.LOGS), PROBLEMS(Lang.Hollowengine.Gui.Console.Tab.PROBLEMS),
 }
 
 /**

@@ -15,15 +15,15 @@ import ru.hollowhorizon.hollowengine.client.ui.widgets.*
 import ru.hollowhorizon.hollowengine.client.utils.lang
 import ru.hollowhorizon.hollowengine.common.files.DirectoryManager.fromReadablePath
 import java.io.File
+import ru.hollowhorizon.hollowengine.generated.Assets
+import ru.hollowhorizon.hollowengine.generated.Lang
 
 internal const val SoundsFileName = "sounds.json"
 
 private const val ListWidth = 220f
-private const val AddIcon = "hollowengine:textures/gui/icons/add.svg"
-private const val RemoveIcon = "hollowengine:textures/gui/icons/remove.svg"
-private const val SoundIcon = "hollowengine:textures/gui/icons/file_sound.png"
-
-private fun key(name: String) = "hollowengine.gui.sounds_editor.$name"
+private const val AddIcon = Assets.Hollowengine.Textures.Gui.Icons.ADD_ID
+private const val RemoveIcon = Assets.Hollowengine.Textures.Gui.Icons.REMOVE_ID
+private const val SoundIcon = Assets.Hollowengine.Textures.Gui.Icons.FILE_SOUND_ID
 
 internal fun String.isSoundsFile(): Boolean = substringAfterLast('/').equals(SoundsFileName, ignoreCase = true)
 
@@ -75,14 +75,14 @@ internal fun SoundsPreview(context: HollowIdePreviewContext) {
 
     Column(
         tags = listOf("ide-file-panel", "sounds-editor-root"),
-        modifier = Modifier.style(InspectorStylesheet).style("hollowengine:ui/styles/sounds-editor.hss").focusScope(),
+        modifier = Modifier.style(InspectorStylesheet).style(Assets.Hollowengine.Ui.Styles.SOUNDS_EDITOR_ID).focusScope(),
     ) {
         Row(tags = listOf("sounds-editor-toolbar"), modifier = Modifier.alignItems(vertical = UiAlign.CENTER)) {
-            Text(key("title").lang, tags = listOf("sounds-editor-title"), modifier = Modifier.grow(1f))
+            Text(Lang.Hollowengine.Gui.SoundsEditor.TITLE.lang, tags = listOf("sounds-editor-title"), modifier = Modifier.grow(1f))
             Row(modifier = Modifier.gap(5.px).alignItems(vertical = UiAlign.CENTER)) {
                 Box(tags = listOf("sounds-editor-status-dot") + if (file.dirty) listOf("dirty") else listOf("saved"))
                 Text(
-                    (if (file.dirty) key("unsaved") else key("saved")).lang,
+                    (if (file.dirty) Lang.Hollowengine.Gui.SoundsEditor.UNSAVED else Lang.Hollowengine.Gui.SoundsEditor.SAVED).lang,
                     tags = listOf("sounds-editor-status") + if (file.dirty) listOf("dirty") else emptyList(),
                 )
             }
@@ -96,18 +96,18 @@ internal fun SoundsPreview(context: HollowIdePreviewContext) {
                 TextField(
                     value = state.query,
                     onChange = { state.query = it },
-                    placeholder = key("search").lang,
+                    placeholder = Lang.Hollowengine.Gui.SoundsEditor.SEARCH.lang,
                     tags = listOf("sounds-editor-search"),
                     modifier = Modifier.size(100.percent, 22.px),
                 )
-                SoundsButton(key("add_event"), AddIcon, modifier = Modifier.size(100.percent, 24.px)) {
+                SoundsButton(Lang.Hollowengine.Gui.SoundsEditor.ADD_EVENT, AddIcon, modifier = Modifier.size(100.percent, 24.px)) {
                     state.selected = model.addEvent()
                     markChanged()
                 }
                 val filtered =
                     model.events.filter { state.query.isBlank() || it.name.contains(state.query, ignoreCase = true) }
                 if (filtered.isEmpty()) {
-                    Text(key("no_events").lang, tags = listOf("sounds-editor-empty"))
+                    Text(Lang.Hollowengine.Gui.SoundsEditor.NO_EVENTS.lang, tags = listOf("sounds-editor-empty"))
                 }
                 LazyColumn(
                     tags = listOf("sounds-editor-list-scroll"),
@@ -138,7 +138,7 @@ internal fun SoundsPreview(context: HollowIdePreviewContext) {
             ) {
                 val event = current
                 if (event == null) {
-                    Text(key("placeholder").lang, tags = listOf("sounds-editor-placeholder"))
+                    Text(Lang.Hollowengine.Gui.SoundsEditor.PLACEHOLDER.lang, tags = listOf("sounds-editor-placeholder"))
                 } else {
                     EventDetail(
                         event = event,
@@ -172,11 +172,11 @@ private fun EventRow(
             },
     ) {
         Text(
-            event.name.ifBlank { key("unnamed").lang },
+            event.name.ifBlank { Lang.Hollowengine.Gui.SoundsEditor.UNNAMED.lang },
             tags = listOf("sounds-editor-event-label"),
             modifier = Modifier.grow(1f),
         )
-        Text(key("event_sounds").lang.format(event.sounds.size), tags = listOf("sounds-editor-event-count"))
+        Text(Lang.Hollowengine.Gui.SoundsEditor.EVENT_SOUNDS.lang.format(event.sounds.size), tags = listOf("sounds-editor-event-count"))
         SoundsIconButton(RemoveIcon, tags = listOf("sounds-editor-event-delete"), onClick = onDelete)
     }
 }
@@ -187,7 +187,7 @@ private fun EventDetail(
     soundCompletions: UiCompletionContributor?,
     onChanged: () -> Unit,
 ) {
-    LabeledField(key("name").lang) {
+    LabeledField(Lang.Hollowengine.Gui.SoundsEditor.NAME.lang) {
         TextField(
             value = event.name,
             onChange = { event.name = sanitizeEventName(it); onChanged() },
@@ -196,7 +196,7 @@ private fun EventDetail(
             modifier = Modifier.size(100.percent, 22.px),
         )
     }
-    LabeledField(key("subtitle").lang) {
+    LabeledField(Lang.Hollowengine.Gui.SoundsEditor.SUBTITLE.lang) {
         TextField(
             value = event.subtitle,
             onChange = { event.subtitle = it; onChanged() },
@@ -209,7 +209,7 @@ private fun EventDetail(
         tags = listOf("sounds-editor-toggle"),
         modifier = Modifier.size(100.percent, 20.px).alignItems(vertical = UiAlign.CENTER)
     ) {
-        Text(key("replace").lang, tags = listOf("sounds-editor-label"), modifier = Modifier.grow(1f))
+        Text(Lang.Hollowengine.Gui.SoundsEditor.REPLACE.lang, tags = listOf("sounds-editor-label"), modifier = Modifier.grow(1f))
         Checkbox(
             checked = event.replace,
             variant = UiCheckboxVariant.SWITCH,
@@ -222,11 +222,11 @@ private fun EventDetail(
         modifier = Modifier.size(100.percent, 24.px).alignItems(vertical = UiAlign.CENTER)
     ) {
         Text(
-            key("sounds").lang.format(event.sounds.size),
+            Lang.Hollowengine.Gui.SoundsEditor.SOUNDS.lang.format(event.sounds.size),
             tags = listOf("sounds-editor-section-title"),
             modifier = Modifier.grow(1f)
         )
-        SoundsButton(key("add_sound"), AddIcon, modifier = Modifier.size(112.px, 22.px)) {
+        SoundsButton(Lang.Hollowengine.Gui.SoundsEditor.ADD_SOUND, AddIcon, modifier = Modifier.size(112.px, 22.px)) {
             event.sounds += SoundEntry()
             onChanged()
         }
@@ -264,14 +264,14 @@ private fun SoundCard(
             SoundsIconButton(RemoveIcon, tags = listOf("sounds-editor-sound-delete"), onClick = onDelete)
         }
 
-        NumberRow(key("volume").lang, sound.volume, min = 0f, max = 1f, slider = true) {
+        NumberRow(Lang.Hollowengine.Gui.SoundsEditor.VOLUME.lang, sound.volume, min = 0f, max = 1f, slider = true) {
             sound.volume = it; onChanged()
         }
-        NumberRow(key("pitch").lang, sound.pitch, min = 0.5f, max = 2f, slider = true) { sound.pitch = it; onChanged() }
+        NumberRow(Lang.Hollowengine.Gui.SoundsEditor.PITCH.lang, sound.pitch, min = 0.5f, max = 2f, slider = true) { sound.pitch = it; onChanged() }
 
         Row(modifier = Modifier.size(100.percent, 22.px).gap(6.px).alignItems(vertical = UiAlign.CENTER)) {
-            NumberRow(key("weight").lang, sound.weight, min = 1) { sound.weight = it; onChanged() }
-            NumberRow(key("attenuation").lang, sound.attenuationDistance, min = 0) {
+            NumberRow(Lang.Hollowengine.Gui.SoundsEditor.WEIGHT.lang, sound.weight, min = 1) { sound.weight = it; onChanged() }
+            NumberRow(Lang.Hollowengine.Gui.SoundsEditor.ATTENUATION.lang, sound.attenuationDistance, min = 0) {
                 sound.attenuationDistance = it; onChanged()
             }
         }
@@ -279,7 +279,7 @@ private fun SoundCard(
         Row(modifier = Modifier.size(100.percent, 20.px).gap(10.px).alignItems(vertical = UiAlign.CENTER)) {
             ToggleRow("stream", sound.stream) { sound.stream = it; onChanged() }
             ToggleRow("preload", sound.preload) { sound.preload = it; onChanged() }
-            Text("${key("type").lang}:", tags = listOf("sounds-editor-label"))
+            Text("${Lang.Hollowengine.Gui.SoundsEditor.TYPE.lang}:", tags = listOf("sounds-editor-label"))
             val typeId = "sounds-editor-type-$index"
             var typeOpen by remember { mutableStateOf(false) }
             UiDropdown(

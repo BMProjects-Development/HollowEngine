@@ -8,10 +8,13 @@ import ru.hollowhorizon.hollowengine.client.ui.inspector.InspectorIconButton
 import ru.hollowhorizon.hollowengine.client.ui.layout.UiRect
 import ru.hollowhorizon.hollowengine.client.ui.style.UiPaint
 import ru.hollowhorizon.hollowengine.client.ui.widgets.*
+import ru.hollowhorizon.hollowengine.client.utils.lang
 import ru.hollowhorizon.hollowengine.common.utils.Color
 import ru.hollowhorizon.hollowengine.common.utils.ColorGradient
 import ru.hollowhorizon.hollowengine.common.utils.ColorGradientStop
 import ru.hollowhorizon.hollowengine.common.vfx.*
+import ru.hollowhorizon.hollowengine.generated.Assets
+import ru.hollowhorizon.hollowengine.generated.Lang
 
 /**
  * Color property: color, gradient over time, or a value per channel.
@@ -59,7 +62,7 @@ fun VfxColorRow(
                         event.consume()
                     },
             )
-            InspectorIconButton(KeyframeIcon, vfxText("driven_show"), tags = listOf("insp-inline-icon")) { focus(property) }
+            InspectorIconButton(KeyframeIcon, Lang.Hollowengine.Gui.Vfx.DRIVEN_SHOW.lang, tags = listOf("insp-inline-icon")) { focus(property) }
         }
         if (open) {
             Popup(anchorBounds = anchor, id = "vfx-color-popup", tags = listOf("vfx-popup"), onDismiss = { open = false }) {
@@ -77,7 +80,7 @@ fun VfxColorRow(
             VfxFieldLabel(label, hint)
             if (value is VfxColorValue.Channels) {
                 Text(
-                    vfxText("color_channels"),
+                    Lang.Hollowengine.Gui.Vfx.COLOR_CHANNELS.lang,
                     modifier = Modifier.size(0.px, UiLength.Fit).grow(1f).fontSize(9f).foreground(HintTint),
                 )
             } else {
@@ -127,7 +130,7 @@ private fun GradientEditor(value: VfxColorValue.Gradient, onChange: (VfxColorVal
         ColorPalette(value, modifier = Modifier.size(100.percent, 14.px)) {}
         Row(modifier = Modifier.size(100.percent).gap(3.px).alignItems(vertical = UiAlign.CENTER)) {
             VfxSourcePicker(value.input) { onChange(value.copy(input = it)) }
-            InspectorButton(vfxText("stop_add")) {
+            InspectorButton(Lang.Hollowengine.Gui.Vfx.STOP_ADD.lang) {
                 val last = value.gradient.stops.lastOrNull()
                 val position = ((last?.position ?: 0f) + 0.25f).coerceAtMost(1f)
                 val stops = value.gradient.stops + ColorGradientStop(position, last?.color ?: Color.WHITE)
@@ -151,7 +154,7 @@ private fun GradientEditor(value: VfxColorValue.Gradient, onChange: (VfxColorVal
                             event.consume()
                         },
                 )
-                Text(vfxText("stop_at"), modifier = Modifier.fontSize(8f).foreground(HintTint))
+                Text(Lang.Hollowengine.Gui.Vfx.STOP_AT.lang, modifier = Modifier.fontSize(8f).foreground(HintTint))
                 NumberField(
                     value = stop.position.toDouble(),
                     modifier = Modifier.size(0.px, UiLength.Fit).grow(1f),
@@ -164,7 +167,7 @@ private fun GradientEditor(value: VfxColorValue.Gradient, onChange: (VfxColorVal
                         )
                     )
                 }
-                InspectorIconButton(RemoveIcon, vfxText("key_remove"), tags = listOf("insp-inline-icon")) {
+                InspectorIconButton(RemoveIcon, Lang.Hollowengine.Gui.Vfx.KEY_REMOVE.lang, tags = listOf("insp-inline-icon")) {
                     onChange(value.copy(gradient = value.gradient.withoutStop(index)))
                 }
             }
@@ -268,9 +271,9 @@ private fun ColorKindPicker(current: String, onChange: (VfxColorValue) -> Unit) 
 }
 
 private fun colorKindIcon(kind: String): String = when (kind) {
-    "solid" -> "hollowengine:textures/gui/icons/vfx/color_solid.svg"
-    "gradient" -> "hollowengine:textures/gui/icons/vfx/color_gradient.svg"
-    else -> "hollowengine:textures/gui/icons/vfx/color_channels.svg"
+    "solid" -> Assets.Hollowengine.Textures.Gui.Icons.Vfx.COLOR_SOLID_ID
+    "gradient" -> Assets.Hollowengine.Textures.Gui.Icons.Vfx.COLOR_GRADIENT_ID
+    else -> Assets.Hollowengine.Textures.Gui.Icons.Vfx.COLOR_CHANNELS_ID
 }
 
 private fun ColorGradient.withStop(index: Int, stop: ColorGradientStop): ColorGradient =
@@ -288,8 +291,8 @@ internal fun VfxDrivenValue.writeColor(previous: Color, next: Color) {
 }
 
 private const val PaletteWidth = 26f
-private const val RemoveIcon = "hollowengine:textures/gui/icons/vfx/remove.svg"
-private const val KeyframeIcon = "hollowengine:textures/gui/icons/vfx/key.svg"
+private const val RemoveIcon = Assets.Hollowengine.Textures.Gui.Icons.Vfx.REMOVE_ID
+private const val KeyframeIcon = Assets.Hollowengine.Textures.Gui.Icons.Vfx.KEY_ID
 
 private val Accent = Color(0.84f, 0.5f, 0.11f, 1f)
 private val CheckerLight = Color(0.32f, 0.33f, 0.36f, 1f)

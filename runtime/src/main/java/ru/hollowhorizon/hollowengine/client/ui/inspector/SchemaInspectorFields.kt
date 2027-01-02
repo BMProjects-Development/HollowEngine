@@ -19,6 +19,7 @@ import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
 import ru.hollowhorizon.hollowengine.common.utils.math.Vec3d
 import java.util.UUID
 import kotlin.reflect.KType
+import ru.hollowhorizon.hollowengine.generated.Lang
 
 /** The descriptor supplies labels and the visible projection. Generated indices belong to the full schema. */
 @Composable
@@ -98,7 +99,7 @@ private fun ConfigField(
     if (field !in data) {
         Row(tags = listOf("insp-input-row")) {
             FieldLabel(label, ComponentLabels.fieldDescription(parent, index))
-            InspectorButton("hollowengine.gui.inspector.default_value".lang, icon = InspectorIcons.ADD,
+            InspectorButton(Lang.Hollowengine.Gui.Inspector.DEFAULT_VALUE.lang, icon = InspectorIcons.ADD,
                 id = "$path-override") {
                 val initial = data[field] ?: field.initialValue(owner, descriptor.nonNullOriginal, hints)
                 if (initial != null || descriptor.isNullable) onChange(data.with(field, initial))
@@ -112,7 +113,7 @@ private fun ConfigField(
                 onChange(data.with(field, it))
             }
         }
-        InspectorIconButton(InspectorIcons.REMOVE, "hollowengine.gui.inspector.reset_value".lang,
+        InspectorIconButton(InspectorIcons.REMOVE, Lang.Hollowengine.Gui.Inspector.RESET_VALUE.lang,
             id = "$path-reset") { onChange(data.reset(field)) }
     }
 }

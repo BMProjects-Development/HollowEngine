@@ -17,6 +17,7 @@ import ru.hollowhorizon.hollowengine.common.ui.panels.UiPanel
 import ru.hollowhorizon.hollowengine.common.utils.Color
 import ru.hollowhorizon.hollowengine.common.vfx.VfxNodeSpec
 import java.util.*
+import ru.hollowhorizon.hollowengine.generated.Lang
 
 internal data class AnimationComponentKey(
     val path: List<String>,
@@ -125,7 +126,7 @@ internal class AnimationAttachments(
             val seed = runCatching { ComponentJson.format.decodeFromString(codec, initial) }.getOrNull() ?: continue
             config = config.with(field, seed)
         }
-        return write(key, config, true, label = UndoLabel("hollowengine.gui.rig_editor.attach"))
+        return write(key, config, true, label = UndoLabel(Lang.Hollowengine.Gui.RigEditor.ATTACH))
     }
 
     fun write(
@@ -145,7 +146,7 @@ internal class AnimationAttachments(
     }
 
     fun removeComponent(key: AnimationComponentKey) {
-        document.edit(label = UndoLabel(animationKey("remove_attachment"))) { asset ->
+        document.edit(label = UndoLabel(Lang.Hollowengine.Gui.MontageEditor.REMOVE_ATTACHMENT)) { asset ->
             asset.copy(
                 attachments = asset.attachments.filterNot { it.componentKey() == key },
                 properties = asset.properties.filterNot(key::matches),
@@ -230,7 +231,7 @@ internal class AnimationAttachments(
         }
 
     private fun editAttachment(key: AnimationComponentKey, change: (AnimationAttachment) -> AnimationAttachment) {
-        document.edit(label = UndoLabel(animationKey("edit_window"))) { anim ->
+        document.edit(label = UndoLabel(Lang.Hollowengine.Gui.MontageEditor.EDIT_WINDOW)) { anim ->
             anim.copy(attachments = anim.attachments.map { attachment ->
                 if (attachment.componentKey() == key) change(attachment) else attachment
             })

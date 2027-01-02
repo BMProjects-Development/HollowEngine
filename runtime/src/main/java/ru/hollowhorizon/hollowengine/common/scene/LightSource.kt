@@ -22,6 +22,8 @@ import ru.hollowhorizon.hollowengine.common.textures.TextureConsumer
 import ru.hollowhorizon.hollowengine.common.textures.TextureSource
 import ru.hollowhorizon.hollowengine.common.utils.Color
 import kotlin.math.sqrt
+import ru.hollowhorizon.hollowengine.generated.Assets
+import ru.hollowhorizon.hollowengine.generated.Lang
 
 /**
  * Range is in blocks, independent of model scale. Color is sRGB with an intensity fade.
@@ -63,23 +65,23 @@ sealed class LightSource(
     }
 }
 
-internal const val MEDIUM_LANG = "hollowengine.gui.light_volume"
-const val DEFAULT_BEAM_MATERIAL = "hollowengine:materials/light_beam.material"
+internal const val MEDIUM_LANG = Lang.Hollowengine.Gui.LIGHT_VOLUME
+const val DEFAULT_BEAM_MATERIAL = Assets.Hollowengine.Materials.LIGHT_BEAM_ID
 
 /** A beam scatters only its owner's light. A shared medium also attenuates the scene. */
 @Serializable
 @SchemaType
 data class LightMedium(
-    @EditorName("$MEDIUM_LANG.enabled") val enabled: Boolean = false,
-    @EditorName("$MEDIUM_LANG.shared") val shared: Boolean = false,
-    @EditorName("$MEDIUM_LANG.material") val material: MaterialRef = MaterialRef.Inline(MaterialSpec(DEFAULT_BEAM_MATERIAL)),
+    @EditorName(Lang.Hollowengine.Gui.LightVolume.ENABLED) val enabled: Boolean = false,
+    @EditorName(Lang.Hollowengine.Gui.LightVolume.SHARED) val shared: Boolean = false,
+    @EditorName(Lang.Hollowengine.Gui.LightVolume.MATERIAL) val material: MaterialRef = MaterialRef.Inline(MaterialSpec(DEFAULT_BEAM_MATERIAL)),
 )
 
 @Registerable
 @Syncable
 @SerialName("hollowengine:point_light")
-@EditorCategory("hollowengine.gui.component_categories.environment")
-@EditorIcon("hollowengine:textures/gui/icons/light_point.svg")
+@EditorCategory(Lang.Hollowengine.Gui.ComponentCategories.ENVIRONMENT)
+@EditorIcon(Assets.Hollowengine.Textures.Gui.Icons.LIGHT_POINT_ID)
 class PointLight(
     color: Color = Color.WHITE,
     intensity: Float = LightSource.DEFAULT_INTENSITY,
@@ -90,20 +92,20 @@ class PointLight(
     override var volume: LightMedium = LightMedium(),
 ) : LightSource(color, intensity, range)
 
-private const val PROJECTION_LANG = "hollowengine.component.hollowengine.spot_light.projection"
+private const val PROJECTION_LANG = Lang.Hollowengine.Component.Hollowengine.SpotLight.PROJECTION
 
 /** Vertical field of view in degrees. The image follows local +Y and keeps its aspect ratio by default. */
 @Serializable
 @SchemaType
 data class LightProjection(
-    @EditorName("$PROJECTION_LANG.texture")
-    @EditorDescription("$PROJECTION_LANG.texture_hint")
+    @EditorName(Lang.Hollowengine.Component.Hollowengine.SpotLight.Projection.TEXTURE)
+    @EditorDescription(Lang.Hollowengine.Component.Hollowengine.SpotLight.Projection.TEXTURE_HINT)
     val texture: TextureSource = TextureSource.Asset(""),
-    @EditorName("$PROJECTION_LANG.fov")
+    @EditorName(Lang.Hollowengine.Component.Hollowengine.SpotLight.Projection.FOV)
     @EditorRange(min = MIN_FOV, max = MAX_FOV, slider = true)
     val fieldOfView: Float = 45f,
-    @EditorName("$PROJECTION_LANG.aspect")
-    @EditorDescription("$PROJECTION_LANG.aspect_hint")
+    @EditorName(Lang.Hollowengine.Component.Hollowengine.SpotLight.Projection.ASPECT)
+    @EditorDescription(Lang.Hollowengine.Component.Hollowengine.SpotLight.Projection.ASPECT_HINT)
     @EditorDefault("1.0")
     @EditorRange(min = 0.001)
     val aspectRatio: Float? = null,
@@ -118,9 +120,9 @@ data class LightProjection(
 @Registerable
 @Syncable
 @SerialName("hollowengine:spot_light")
-@EditorCategory("hollowengine.gui.component_categories.environment")
-@EditorIcon("hollowengine:textures/gui/icons/light_spot.svg")
-@EditorDescription("hollowengine.component.hollowengine.spot_light.hint")
+@EditorCategory(Lang.Hollowengine.Gui.ComponentCategories.ENVIRONMENT)
+@EditorIcon(Assets.Hollowengine.Textures.Gui.Icons.LIGHT_SPOT_ID)
+@EditorDescription(Lang.Hollowengine.Component.Hollowengine.SpotLight.HINT)
 class SpotLight(
     color: Color = Color.WHITE,
     intensity: Float = LightSource.DEFAULT_INTENSITY,
@@ -130,7 +132,7 @@ class SpotLight(
     @EditorName(LIGHT_SHADOWS_LANG) @EditorWidget(EditorWidgets.LIGHT_SHADOWS)
     override var shadows: LightShadows = LightShadows(),
     @EditorName(PROJECTION_LANG)
-    @EditorDescription("$PROJECTION_LANG.hint")
+    @EditorDescription(Lang.Hollowengine.Component.Hollowengine.SpotLight.Projection.HINT)
     var projection: LightProjection? = null,
     @EditorName(MEDIUM_LANG) @EditorWidget(EditorWidgets.LIGHT_MEDIUM)
     override var volume: LightMedium = LightMedium(),

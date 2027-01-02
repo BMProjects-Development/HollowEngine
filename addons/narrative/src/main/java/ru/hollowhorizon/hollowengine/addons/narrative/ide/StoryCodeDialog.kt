@@ -1,19 +1,21 @@
 package ru.hollowhorizon.hollowengine.addons.narrative.ide
 
 import androidx.compose.runtime.*
+import ru.hollowhorizon.hollowengine.addons.narrative.generated.Lang
 import ru.hollowhorizon.hollowengine.addons.narrative.ide.graph.StoryRowField
 import ru.hollowhorizon.hollowengine.client.ui.*
 import ru.hollowhorizon.hollowengine.client.ui.inspector.InspectorIconButton
 import ru.hollowhorizon.hollowengine.client.ui.ide.HollowIdeFontSize
 import ru.hollowhorizon.hollowengine.client.ui.widgets.ColorPicker
 import ru.hollowhorizon.hollowengine.client.ui.widgets.UiCodeEditor
+import ru.hollowhorizon.hollowengine.client.utils.lang
 import ru.hollowhorizon.hollowengine.common.utils.Color
+import ru.hollowhorizon.hollowengine.generated.Assets as CoreAssets
 
 private const val WIDTH = 560
 private const val HEIGHT = 340
 private const val OPAQUE = 0xFF shl 24
 private const val HEX = 16
-private const val CloseIcon = "hollowengine:textures/gui/icons/close.png"
 
 /** Kotlin of a field opened in a full editor. */
 class StoryCodeField(val key: StoryFieldKey, val title: String, val value: String, val write: (String) -> Unit)
@@ -36,7 +38,7 @@ internal fun StoryCodeDialog(state: StoryEditorState, field: StoryCodeField) {
             Row(tags = listOf("story-code-head")) {
                 Text(field.title, tags = listOf("story-code-title"), modifier = Modifier.grow(1f))
                 expected?.let { Text(it, tags = listOf("story-code-type")) }
-                InspectorIconButton(CloseIcon, storyLang("code.close"), id = "story-code-close") {
+                InspectorIconButton(CoreAssets.Hollowengine.Textures.Gui.Icons.CLOSE_ID, Lang.Hollowengine.Gui.Ide.Story.Code.CLOSE.lang, id = "story-code-close") {
                     state.codeField = null
                 }
             }

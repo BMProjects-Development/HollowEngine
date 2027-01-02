@@ -15,6 +15,7 @@ import org.jetbrains.kotlin.psi.KtProperty
 import org.jetbrains.kotlin.psi.KtSimpleNameExpression
 import ru.hollowhorizon.hollowengine.common.scripting.ide.DiagnosticFix
 import ru.hollowhorizon.hollowengine.common.scripting.ide.TextEdit
+import ru.hollowhorizon.hollowengine.generated.Lang
 
 context(session: KaSession)
 internal fun unusedVariableFix(property: KtProperty): DiagnosticFix? {
@@ -35,7 +36,7 @@ internal fun unusedVariableFix(property: KtProperty): DiagnosticFix? {
             end = (lineEnd + 1).coerceAtMost(text.length)
         }
     }
-    return DiagnosticFix("hollowengine.gui.ide.editor.fix.remove_unused_variable", listOf(TextEdit(start, end, replacement)))
+    return DiagnosticFix(Lang.Hollowengine.Gui.Ide.Editor.Fix.REMOVE_UNUSED_VARIABLE, listOf(TextEdit(start, end, replacement)))
 }
 
 context(session: KaSession)

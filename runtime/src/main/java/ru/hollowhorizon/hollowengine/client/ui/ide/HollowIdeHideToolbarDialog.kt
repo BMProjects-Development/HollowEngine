@@ -5,6 +5,7 @@ import ru.hollowhorizon.hollowengine.client.ui.*
 import ru.hollowhorizon.hollowengine.client.ui.widgets.Button
 import ru.hollowhorizon.hollowengine.client.ui.widgets.UiButtonKind
 import ru.hollowhorizon.hollowengine.client.utils.lang
+import ru.hollowhorizon.hollowengine.generated.Lang
 
 @Composable
 internal fun HollowIdeHideToolbarDialog(
@@ -30,11 +31,11 @@ internal fun HollowIdeHideToolbarDialog(
                 .maxSize(width = 300.px),
         ) {
             Text(
-                "hollowengine.gui.ide.popups.hide_toolbar_title".lang,
+                Lang.Hollowengine.Gui.Ide.Popups.HIDE_TOOLBAR_TITLE.lang,
                 tags = listOf("ide-hide-toolbar-dialog-title"),
             )
             Text(
-                "hollowengine.gui.ide.popups.hide_toolbar_message".lang,
+                Lang.Hollowengine.Gui.Ide.Popups.HIDE_TOOLBAR_MESSAGE.lang,
                 tags = listOf("ide-hide-toolbar-dialog-message"),
                 modifier = Modifier.size(100.percent, UiLength.Fit).textWrap(),
             )
@@ -47,7 +48,7 @@ internal fun HollowIdeHideToolbarDialog(
                     onCheckedChange = { doNotShowAgain = it },
                     id = "ide-hide-toolbar-dialog-checkbox",
                 )
-                Text("hollowengine.gui.ide.popups.do_not_show_again".lang)
+                Text(Lang.Hollowengine.Gui.Ide.Popups.DO_NOT_SHOW_AGAIN.lang)
             }
             Row(
                 tags = listOf("ide-hide-toolbar-dialog-actions"),
@@ -55,12 +56,12 @@ internal fun HollowIdeHideToolbarDialog(
             ) {
                 DialogButton(
                     id = "ide-hide-toolbar-dialog-cancel",
-                    label = "hollowengine.gui.ide.popups.cancel".lang,
+                    label = Lang.Hollowengine.Gui.Ide.Popups.CANCEL.lang,
                     onClick = onCancel,
                 )
                 DialogButton(
                     id = "ide-hide-toolbar-dialog-confirm",
-                    label = "hollowengine.gui.ide.popups.hide".lang,
+                    label = Lang.Hollowengine.Gui.Ide.Popups.HIDE.lang,
                     primary = true,
                     onClick = { onConfirm(doNotShowAgain) },
                 )

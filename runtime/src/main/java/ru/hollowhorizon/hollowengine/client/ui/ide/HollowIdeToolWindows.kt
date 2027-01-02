@@ -6,6 +6,8 @@ import ru.hollowhorizon.hollowengine.client.ui.docking.DockTarget
 import ru.hollowhorizon.hollowengine.client.ui.docking.DockingState
 import ru.hollowhorizon.hollowengine.client.utils.lang
 import ru.hollowhorizon.hollowengine.common.config.HollowEngineConfig
+import ru.hollowhorizon.hollowengine.generated.Assets
+import ru.hollowhorizon.hollowengine.generated.Lang
 
 /**
  * A window the IDE can open from the Windows menu. Its placement is declared once here instead of
@@ -42,14 +44,14 @@ internal class HollowIdeToolWindow(
 internal object HollowIdeToolWindows {
     val Project = HollowIdeToolWindow(
         id = ProjectTreeId,
-        titleKey = "hollowengine.gui.ide.project_tree",
+        titleKey = Lang.Hollowengine.Gui.Ide.PROJECT_TREE,
         icon = ProjectIcon,
         placement = DockPlacement.LEFT,
         anchors = listOf(HollowIdePanelAnchor.EDITORS),
     )
     val Console = HollowIdeToolWindow(
         id = ConsoleId,
-        titleKey = "hollowengine.gui.ide.console",
+        titleKey = Lang.Hollowengine.Gui.Ide.CONSOLE,
         icon = ConsoleIcon,
         placement = DockPlacement.BOTTOM,
         anchors = listOf(HollowIdePanelAnchor.EDITORS, HollowIdePanelAnchor.PROJECT),
@@ -59,7 +61,7 @@ internal object HollowIdeToolWindows {
     )
     val Timeline = HollowIdeToolWindow(
         id = TimelineId,
-        titleKey = "hollowengine.gui.ide.windows.timeline",
+        titleKey = Lang.Hollowengine.Gui.Ide.Windows.TIMELINE,
         icon = CutsceneIcon,
         placement = DockPlacement.BOTTOM,
         anchors = listOf(HollowIdePanelAnchor.EDITORS, HollowIdePanelAnchor.PROJECT),
@@ -69,9 +71,9 @@ internal object HollowIdeToolWindows {
     )
     val Scene = HollowIdeToolWindow(
         id = SceneId,
-        titleKey = "hollowengine.gui.ide.windows.scene",
-        titleOverride = { "hollowengine.gui.ide.windows.scene_read_only".takeIf { IdeScenes.current?.readOnly == true } },
-        icon = "hollowengine:textures/gui/icons/layers.svg",
+        titleKey = Lang.Hollowengine.Gui.Ide.Windows.SCENE,
+        titleOverride = { Lang.Hollowengine.Gui.Ide.Windows.SCENE_READ_ONLY.takeIf { IdeScenes.current?.readOnly == true } },
+        icon = Assets.Hollowengine.Textures.Gui.Icons.LAYERS_ID,
         placement = DockPlacement.LEFT,
         anchors = listOf(HollowIdePanelAnchor.PROJECT, HollowIdePanelAnchor.EDITORS),
         minWidth = 160f,
@@ -79,7 +81,7 @@ internal object HollowIdeToolWindows {
     )
     val Inspector = HollowIdeToolWindow(
         id = InspectorId,
-        titleKey = "hollowengine.gui.ide.windows.inspector",
+        titleKey = Lang.Hollowengine.Gui.Ide.Windows.INSPECTOR,
         icon = OptionsIcon,
         placement = DockPlacement.RIGHT,
         anchors = listOf(HollowIdePanelAnchor.EDITORS, HollowIdePanelAnchor.TIMELINE, HollowIdePanelAnchor.PROJECT),
@@ -88,7 +90,7 @@ internal object HollowIdeToolWindows {
     )
     val GameViewport = HollowIdeToolWindow(
         id = GameViewportId,
-        titleKey = "hollowengine.gui.ide.windows.game_viewport",
+        titleKey = Lang.Hollowengine.Gui.Ide.Windows.GAME_VIEWPORT,
         icon = CutsceneIcon,
         placement = DockPlacement.TOP,
         anchors = listOf(HollowIdePanelAnchor.TIMELINE, HollowIdePanelAnchor.EDITORS, HollowIdePanelAnchor.PROJECT),
@@ -98,8 +100,8 @@ internal object HollowIdeToolWindows {
     )
     val History = HollowIdeToolWindow(
         id = HistoryId,
-        titleKey = "hollowengine.gui.history.title",
-        icon = "hollowengine:textures/gui/icons/history.svg",
+        titleKey = Lang.Hollowengine.Gui.History.TITLE,
+        icon = Assets.Hollowengine.Textures.Gui.Icons.HISTORY_ID,
         placement = DockPlacement.RIGHT,
         anchors = listOf(HollowIdePanelAnchor.EDITORS, HollowIdePanelAnchor.PROJECT),
         minWidth = 160f,
@@ -108,7 +110,7 @@ internal object HollowIdeToolWindows {
     )
     val UiProfiler = HollowIdeToolWindow(
         id = UiProfilerId,
-        titleKey = "hollowengine.gui.ide.tools.ui_profiler",
+        titleKey = Lang.Hollowengine.Gui.Ide.Tools.UI_PROFILER,
         icon = OptionsIcon,
         placement = DockPlacement.BOTTOM,
         anchors = listOf(HollowIdePanelAnchor.TIMELINE, HollowIdePanelAnchor.PROJECT),

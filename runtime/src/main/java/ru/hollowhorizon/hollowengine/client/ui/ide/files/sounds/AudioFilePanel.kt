@@ -28,6 +28,8 @@ import ru.hollowhorizon.hollowengine.common.utils.Color
 import java.nio.ByteOrder
 import kotlin.math.abs
 import kotlin.math.max
+import ru.hollowhorizon.hollowengine.generated.Assets
+import ru.hollowhorizon.hollowengine.generated.Lang
 
 /**
  * An audio file opened in the IDE: its waveform, to listen to from anywhere in it. A press on the waveform goes there.
@@ -52,8 +54,8 @@ internal fun AudioFilePanel(path: String) {
                 if (state.playing) PAUSE_ICON else PLAY_ICON,
                 text(if (state.playing) "pause" else "play"),
             ) { if (state.playing) state.pause() else state.play() }
-            InspectorIconButton(STOP_ICON, text("stop")) { state.stop() }
-            InspectorIconButton(LOOP_ICON, text("loop"), active = state.loop) { state.loop = !state.loop }
+            InspectorIconButton(STOP_ICON, Lang.Hollowengine.Gui.AudioPreview.STOP.lang) { state.stop() }
+            InspectorIconButton(LOOP_ICON, Lang.Hollowengine.Gui.AudioPreview.LOOP.lang, active = state.loop) { state.loop = !state.loop }
             Text(
                 "${clock(state.cursor)} / ${clock(state.duration)}",
                 modifier = Modifier.fontSize(10f).foreground(AnimatorColors.Text),
@@ -131,8 +133,8 @@ private class AudioFileState(path: String) {
         analyzeAudio(source).onSuccess { (blocks, seconds, format) ->
             peaks = blocks
             duration = seconds
-            info = "${format.sampleRate.toInt()} Hz | ${if (format.channels == 1) text("mono") else text("stereo")}"
-        }.onFailure { error = text("unreadable").format(it.message ?: it.javaClass.simpleName) }
+            info = "${format.sampleRate.toInt()} Hz | ${if (format.channels == 1) Lang.Hollowengine.Gui.AudioPreview.MONO.lang else Lang.Hollowengine.Gui.AudioPreview.STEREO.lang}"
+        }.onFailure { error = Lang.Hollowengine.Gui.AudioPreview.UNREADABLE.lang.format(it.message ?: it.javaClass.simpleName) }
     }
 
     /** Moves the cursor along with what plays, once a frame. */
@@ -203,10 +205,10 @@ private fun text(key: String) = "hollowengine.gui.audio_preview.$key".lang
 private val WAVE_COLOR = Color(0.44f, 0.74f, 0.85f)
 private const val BLOCK = 256
 private const val CHUNK = 65_536
-private const val PLAY_ICON = "hollowengine:textures/gui/icons/play.svg"
-private const val PAUSE_ICON = "hollowengine:textures/gui/icons/pause.svg"
-private const val STOP_ICON = "hollowengine:textures/gui/icons/stop.svg"
-private const val LOOP_ICON = "hollowengine:textures/gui/icons/loops.svg"
+private const val PLAY_ICON = Assets.Hollowengine.Textures.Gui.Icons.PLAY_ID
+private const val PAUSE_ICON = Assets.Hollowengine.Textures.Gui.Icons.PAUSE_ID
+private const val STOP_ICON = Assets.Hollowengine.Textures.Gui.Icons.STOP_SVG_ID
+private const val LOOP_ICON = Assets.Hollowengine.Textures.Gui.Icons.LOOPS_ID
 
 /** What the IDE opens as audio. Video containers, though they may carry sound, open as video. */
 internal val AudioFileExtensions: List<String>

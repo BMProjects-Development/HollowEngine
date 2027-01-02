@@ -24,6 +24,7 @@ import ru.hollowhorizon.hollowengine.common.utils.math.TrsTransformF
 import ru.hollowhorizon.hollowengine.common.vfx.VfxBranch
 import ru.hollowhorizon.hollowengine.common.vfx.VfxNodeSpec
 import java.util.*
+import ru.hollowhorizon.hollowengine.generated.Lang
 
 internal object WorldSceneComponentEditor {
     private val changes = ChangeSignal()
@@ -35,7 +36,7 @@ internal object WorldSceneComponentEditor {
         if (root == null || root === entity.sceneObjectOrNull) {
             val sceneTypes = sceneComponentChoices(scene, syncOnly = true)
             if (sceneTypes.isNotEmpty()) add(UiDropdownItem(
-                "hollowengine.gui.rig_editor.attach_scene".lang,
+                Lang.Hollowengine.Gui.RigEditor.ATTACH_SCENE.lang,
                 mark = UiMenuParts.icon(PartIcons.ADD),
                 children = componentTypeItems(sceneTypes) { value ->
                     val id = UUID.randomUUID()
@@ -67,7 +68,7 @@ internal object WorldSceneComponentEditor {
         val effects = vfxNodeDescriptors(path)
         if (effects.isNotEmpty()) add(
             UiDropdownItem(
-                "hollowengine.gui.rig_editor.attach_effect_part".lang,
+                Lang.Hollowengine.Gui.RigEditor.ATTACH_EFFECT_PART.lang,
                 mark = UiMenuParts.icon(PartIcons.EFFECT),
                 children = componentTypeItems(effects) { descriptor ->
                     val prefab = VfxBranch.singleNodePrefab(descriptor)
@@ -80,7 +81,7 @@ internal object WorldSceneComponentEditor {
         if (types.isNotEmpty()) {
             add(
                 UiDropdownItem(
-                    "hollowengine.gui.rig_editor.attach".lang,
+                    Lang.Hollowengine.Gui.RigEditor.ATTACH.lang,
                     mark = UiMenuParts.icon(PartIcons.ADD),
                     children = componentTypeItems(types) { value ->
                         val id = UUID.randomUUID()

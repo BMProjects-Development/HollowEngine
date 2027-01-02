@@ -11,6 +11,7 @@ import ru.hollowhorizon.hollowengine.common.models.MaterialRef
 import ru.hollowhorizon.hollowengine.common.models.Mesh
 import ru.hollowhorizon.hollowengine.common.scene.*
 import java.util.UUID
+import ru.hollowhorizon.hollowengine.generated.Lang
 
 /** Rebase each link on its mesh, which may belong to another nested prefab. */
 internal fun ComponentConfig.sharedLayer(mesh: SceneObject, owner: SceneObject, id: UUID): MaterialRef.Instance? {
@@ -44,10 +45,10 @@ internal fun SceneComponentScope<MaterialInstance>.MeshAssignments() {
         }
         if (isEmpty()) add(UiDropdownItem(InspectorLang.nothingFound, enabled = false))
     }
-    UiDropdown("material-meshes-$id", "hollowengine.gui.scene_mesh.choose_meshes".lang, open, { open = it },
+    UiDropdown("material-meshes-$id", Lang.Hollowengine.Gui.SceneMesh.CHOOSE_MESHES.lang, open, { open = it },
         items, icon = InspectorIcons.OPEN, tags = listOf("texture-source"), search = InspectorLang.search)
     if (selected.isEmpty()) return
-    InspectorButton("hollowengine.gui.scene_mesh.apply_layer".lang(selected.size), InspectorIcons.ADD, "material-apply-$id") {
+    InspectorButton(Lang.Hollowengine.Gui.SceneMesh.APPLY_LAYER.lang(selected.size), InspectorIcons.ADD, "material-apply-$id") {
         state.prefabDocument.history.transaction {
             state.prefabDocument.batch {
                 for (target in selected) {

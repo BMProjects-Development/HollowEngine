@@ -9,6 +9,7 @@ import ru.hollowhorizon.hollowengine.client.ui.style.UiPaint
 import ru.hollowhorizon.hollowengine.client.ui.style.UiRadialGradient
 import ru.hollowhorizon.hollowengine.client.ui.style.UiShadow
 import ru.hollowhorizon.hollowengine.common.utils.Color
+import ru.hollowhorizon.hollowengine.generated.Assets
 
 @Composable
 internal fun shapesDemo() {
@@ -34,16 +35,16 @@ internal fun shapesDemo() {
             ),
         )
     )
-    val svgHexagon = svgResource("hollowengine:ui/shapes/hexagon.svg")
-    val svgBadge = svgResource("hollowengine:ui/shapes/badge-check.svg")
-    val svgUnderline = svgResource("hollowengine:ui/shapes/underline.svg")
-    val engineLogo = svgResource("hollowengine:textures/gui/logo/logo.svg")
-    val nbtIcon = svgResource("hollowengine:textures/gui/icons/nbt.svg")
-    val consoleIcon = svgResource("hollowengine:textures/gui/icons/console.svg")
-    val lightSpotIcon = svgResourceDocument("hollowengine:textures/gui/icons/light_spot.svg")
-    val pipelineSvg = svgResourceDocument("hollowengine:ui/shapes/demo-pipeline.svg")
-    val questMapSvg = svgResourceDocument("hollowengine:ui/shapes/demo-quest-map.svg")
-    val viewportStackSvg = svgResourceDocument("hollowengine:ui/shapes/demo-viewport-stack.svg")
+    val svgHexagon = svgResource(Assets.Hollowengine.Ui.Shapes.HEXAGON_ID)
+    val svgBadge = svgResource(Assets.Hollowengine.Ui.Shapes.BADGE_CHECK_ID)
+    val svgUnderline = svgResource(Assets.Hollowengine.Ui.Shapes.UNDERLINE_ID)
+    val engineLogo = svgResource(Assets.Hollowengine.Textures.Gui.Logo.LOGO_ID)
+    val nbtIcon = svgResource(Assets.Hollowengine.Textures.Gui.Icons.NBT_ID)
+    val consoleIcon = svgResource(Assets.Hollowengine.Textures.Gui.Icons.CONSOLE_ID)
+    val lightSpotIcon = svgResourceDocument(Assets.Hollowengine.Textures.Gui.Icons.LIGHT_SPOT_ID)
+    val pipelineSvg = svgResourceDocument(Assets.Hollowengine.Ui.Shapes.DEMO_PIPELINE_ID)
+    val questMapSvg = svgResourceDocument(Assets.Hollowengine.Ui.Shapes.DEMO_QUEST_MAP_ID)
+    val viewportStackSvg = svgResourceDocument(Assets.Hollowengine.Ui.Shapes.DEMO_VIEWPORT_STACK_ID)
 
     Box(tags = listOf("shapes-stage"), modifier = Modifier.scrollable()) {
         Column(tags = listOf("shape-card", "hss-path-card"), modifier = Modifier.position(20.px, 20.px)) {

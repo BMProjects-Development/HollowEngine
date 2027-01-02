@@ -12,6 +12,8 @@ import ru.hollowhorizon.hollowengine.client.ui.style.UiFilterMask
 import ru.hollowhorizon.hollowengine.client.ui.style.UiProps
 import ru.hollowhorizon.hollowengine.common.animation.ClipTimed
 import ru.hollowhorizon.hollowengine.common.scene.*
+import ru.hollowhorizon.hollowengine.generated.Assets
+import ru.hollowhorizon.hollowengine.generated.Lang
 
 /** Component identity and attachment rules live here. The schema plugin derives the fields below. */
 abstract class UiStyleModifier : UiWidgetModifier()
@@ -20,57 +22,57 @@ abstract class UiStyleModifier : UiWidgetModifier()
 @Syncable
 @SerialName("hollowengine:ui/gap")
 @RequiresComponent(UiContainer::class)
-@EditorCategory("hollowengine.gui.component_categories.layout")
-@EditorIcon("hollowengine:textures/gui/icons/swap_axes.svg")
+@EditorCategory(Lang.Hollowengine.Gui.ComponentCategories.LAYOUT)
+@EditorIcon(Assets.Hollowengine.Textures.Gui.Icons.SWAP_AXES_ID)
 class UiGap : UiStyleModifier()
 
 @Registerable
 @Syncable
 @SerialName("hollowengine:ui/size")
-@EditorCategory("hollowengine.gui.component_categories.layout")
-@EditorIcon("hollowengine:textures/gui/icons/gizmo_scale.svg")
+@EditorCategory(Lang.Hollowengine.Gui.ComponentCategories.LAYOUT)
+@EditorIcon(Assets.Hollowengine.Textures.Gui.Icons.GIZMO_SCALE_ID)
 class UiSize : UiStyleModifier()
 
 @Registerable
 @Syncable
 @SerialName("hollowengine:ui/padding")
-@EditorCategory("hollowengine.gui.component_categories.layout")
-@EditorIcon("hollowengine:textures/gui/icons/compress.svg")
+@EditorCategory(Lang.Hollowengine.Gui.ComponentCategories.LAYOUT)
+@EditorIcon(Assets.Hollowengine.Textures.Gui.Icons.COMPRESS_ID)
 class UiPadding : UiStyleModifier()
 
 @Registerable
 @Syncable
 @SerialName("hollowengine:ui/margin")
-@EditorCategory("hollowengine.gui.component_categories.layout")
-@EditorIcon("hollowengine:textures/gui/icons/maximize.svg")
+@EditorCategory(Lang.Hollowengine.Gui.ComponentCategories.LAYOUT)
+@EditorIcon(Assets.Hollowengine.Textures.Gui.Icons.MAXIMIZE_ID)
 class UiMargin : UiStyleModifier()
 
 @Registerable
 @Syncable
 @SerialName("hollowengine:ui/align")
-@EditorCategory("hollowengine.gui.component_categories.layout")
-@EditorIcon("hollowengine:textures/gui/icons/actions/align.svg")
+@EditorCategory(Lang.Hollowengine.Gui.ComponentCategories.LAYOUT)
+@EditorIcon(Assets.Hollowengine.Textures.Gui.Icons.Actions.ALIGN_ID)
 class UiAlign : UiStyleModifier()
 
 @Registerable
 @Syncable
 @SerialName("hollowengine:ui/layer")
-@EditorCategory("hollowengine.gui.component_categories.layout")
-@EditorIcon("hollowengine:textures/gui/icons/layers.svg")
+@EditorCategory(Lang.Hollowengine.Gui.ComponentCategories.LAYOUT)
+@EditorIcon(Assets.Hollowengine.Textures.Gui.Icons.LAYERS_ID)
 class UiLayer : UiStyleModifier()
 
 @Registerable
 @Syncable
 @SerialName("hollowengine:ui/style")
-@EditorCategory("hollowengine.gui.component_categories.appearance")
-@EditorIcon("hollowengine:textures/gui/icons/options.svg")
+@EditorCategory(Lang.Hollowengine.Gui.ComponentCategories.APPEARANCE)
+@EditorIcon(Assets.Hollowengine.Textures.Gui.Icons.OPTIONS_SVG_ID)
 class UiStyle(var tags: List<String> = emptyList()) : UiWidgetModifier()
 
 @Registerable
 @Syncable
 @SerialName("hollowengine:ui/background")
-@EditorCategory("hollowengine.gui.component_categories.appearance")
-@EditorIcon("hollowengine:textures/gui/icons/graph/color.svg")
+@EditorCategory(Lang.Hollowengine.Gui.ComponentCategories.APPEARANCE)
+@EditorIcon(Assets.Hollowengine.Textures.Gui.Icons.Graph.COLOR_ID)
 class UiBackground : UiStyleModifier(), ClipTimed, ComponentValidation {
     override fun configurationProblem(owner: ComponentOwner) = SurfaceImages.problem(owner as SceneObject, this)
 }
@@ -78,95 +80,95 @@ class UiBackground : UiStyleModifier(), ClipTimed, ComponentValidation {
 @Registerable
 @Syncable
 @SerialName("hollowengine:ui/border")
-@EditorCategory("hollowengine.gui.component_categories.appearance")
-@EditorIcon("hollowengine:textures/gui/icons/timeline/frame.svg")
+@EditorCategory(Lang.Hollowengine.Gui.ComponentCategories.APPEARANCE)
+@EditorIcon(Assets.Hollowengine.Textures.Gui.Icons.Timeline.FRAME_ID)
 class UiBorder : UiStyleModifier()
 
 @Registerable
 @Syncable
 @SerialName("hollowengine:ui/corners")
-@EditorCategory("hollowengine.gui.component_categories.appearance")
-@EditorIcon("hollowengine:textures/gui/icons/corners.svg")
+@EditorCategory(Lang.Hollowengine.Gui.ComponentCategories.APPEARANCE)
+@EditorIcon(Assets.Hollowengine.Textures.Gui.Icons.CORNERS_ID)
 class UiCorners : UiStyleModifier()
 
 @Registerable
 @Syncable
 @SerialName("hollowengine:ui/shadow")
-@EditorCategory("hollowengine.gui.component_categories.appearance")
-@EditorIcon("hollowengine:textures/gui/icons/shadow.svg")
+@EditorCategory(Lang.Hollowengine.Gui.ComponentCategories.APPEARANCE)
+@EditorIcon(Assets.Hollowengine.Textures.Gui.Icons.SHADOW_ID)
 class UiBoxShadow : UiStyleModifier()
 
 @Registerable
 @Syncable
 @SerialName("hollowengine:ui/text_effects")
 @RequiresComponent(UiText::class, UiButton::class, match = ComponentMatch.ANY)
-@EditorCategory("hollowengine.gui.component_categories.appearance")
-@EditorIcon("hollowengine:textures/gui/icons/view/text.svg")
+@EditorCategory(Lang.Hollowengine.Gui.ComponentCategories.APPEARANCE)
+@EditorIcon(Assets.Hollowengine.Textures.Gui.Icons.View.TEXT_ID)
 class UiTextEffects : UiStyleModifier()
 
 @Registerable
 @Syncable
 @SerialName("hollowengine:ui/opacity")
-@EditorCategory("hollowengine.gui.component_categories.appearance")
-@EditorIcon("hollowengine:textures/gui/icons/graph/blend.svg")
+@EditorCategory(Lang.Hollowengine.Gui.ComponentCategories.APPEARANCE)
+@EditorIcon(Assets.Hollowengine.Textures.Gui.Icons.Graph.BLEND_ID)
 class UiOpacity : UiStyleModifier()
 
 @Registerable
 @Syncable
 @SerialName("hollowengine:ui/clip")
-@EditorCategory("hollowengine.gui.component_categories.appearance")
-@EditorIcon("hollowengine:textures/gui/icons/graph/mask.svg")
+@EditorCategory(Lang.Hollowengine.Gui.ComponentCategories.APPEARANCE)
+@EditorIcon(Assets.Hollowengine.Textures.Gui.Icons.Graph.MASK_ID)
 class UiClip : UiStyleModifier()
 
 @Registerable
 @Syncable
 @SerialName("hollowengine:ui/text_style")
 @RequiresComponent(UiText::class, UiButton::class, match = ComponentMatch.ANY)
-@EditorCategory("hollowengine.gui.component_categories.appearance")
-@EditorIcon("hollowengine:textures/gui/icons/view/text.svg")
+@EditorCategory(Lang.Hollowengine.Gui.ComponentCategories.APPEARANCE)
+@EditorIcon(Assets.Hollowengine.Textures.Gui.Icons.View.TEXT_ID)
 class UiTextStyle : UiStyleModifier()
 
 @Registerable
 @Syncable
 @SerialName("hollowengine:ui/scroll")
 @RequiresComponent(UiContainer::class)
-@EditorCategory("hollowengine.gui.component_categories.input")
-@EditorIcon("hollowengine:textures/gui/icons/auto_scroll.svg")
+@EditorCategory(Lang.Hollowengine.Gui.ComponentCategories.INPUT)
+@EditorIcon(Assets.Hollowengine.Textures.Gui.Icons.AUTO_SCROLL_ID)
 class UiScroll(var vertical: Boolean = true, var horizontal: Boolean = false) : UiWidgetModifier()
 
 @Registerable
 @Syncable
 @SerialName("hollowengine:ui/focus")
-@EditorCategory("hollowengine.gui.component_categories.input")
-@EditorIcon("hollowengine:textures/gui/icons/keyboard.svg")
+@EditorCategory(Lang.Hollowengine.Gui.ComponentCategories.INPUT)
+@EditorIcon(Assets.Hollowengine.Textures.Gui.Icons.KEYBOARD_ID)
 class UiFocus : UiStyleModifier()
 
 @Registerable
 @Syncable
 @SerialName("hollowengine:ui/input")
-@EditorCategory("hollowengine.gui.component_categories.input")
-@EditorIcon("hollowengine:textures/gui/icons/mouse.svg")
+@EditorCategory(Lang.Hollowengine.Gui.ComponentCategories.INPUT)
+@EditorIcon(Assets.Hollowengine.Textures.Gui.Icons.MOUSE_SVG_ID)
 class UiInput : UiStyleModifier()
 
 @Registerable
 @Syncable
 @SerialName("hollowengine:ui/input_transparent")
-@EditorCategory("hollowengine.gui.component_categories.input")
-@EditorIcon("hollowengine:textures/gui/icons/invisible.svg")
+@EditorCategory(Lang.Hollowengine.Gui.ComponentCategories.INPUT)
+@EditorIcon(Assets.Hollowengine.Textures.Gui.Icons.INVISIBLE_ID)
 class UiInputTransparent : UiWidgetModifier()
 
 @Registerable
 @Syncable
 @SerialName("hollowengine:ui/pivot")
-@EditorCategory("hollowengine.gui.component_categories.layout")
-@EditorIcon("hollowengine:textures/gui/icons/gizmo_rotate.svg")
+@EditorCategory(Lang.Hollowengine.Gui.ComponentCategories.LAYOUT)
+@EditorIcon(Assets.Hollowengine.Textures.Gui.Icons.GIZMO_ROTATE_ID)
 class UiPivot : UiStyleModifier()
 
 @Registerable
 @Syncable
 @SerialName("hollowengine:ui/anchor")
-@EditorCategory("hollowengine.gui.component_categories.layout")
-@EditorIcon("hollowengine:textures/gui/icons/timeline/pin.svg")
+@EditorCategory(Lang.Hollowengine.Gui.ComponentCategories.LAYOUT)
+@EditorIcon(Assets.Hollowengine.Textures.Gui.Icons.Timeline.PIN_ID)
 class UiAnchor(
     var targetPoint: AnchorPoint = AnchorPoint(),
     var selfPoint: AnchorPoint = AnchorPoint(),
@@ -185,8 +187,8 @@ class UiAnchor(
 @Syncable
 @AllowMultiple
 @SerialName("hollowengine:ui/filter")
-@EditorCategory("hollowengine.gui.component_categories.appearance")
-@EditorIcon("hollowengine:textures/gui/icons/timeline/filter.svg")
+@EditorCategory(Lang.Hollowengine.Gui.ComponentCategories.APPEARANCE)
+@EditorIcon(Assets.Hollowengine.Textures.Gui.Icons.Timeline.FILTER_ID)
 class UiFilter(
     var effect: UiFilterEffect = UiFilterEffect.Grayscale(0f),
     var backdrop: Boolean = false,

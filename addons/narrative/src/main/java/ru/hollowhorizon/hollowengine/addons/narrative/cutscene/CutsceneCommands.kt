@@ -8,6 +8,7 @@ import net.minecraft.commands.arguments.ResourceLocationArgument
 import net.minecraft.commands.arguments.UuidArgument
 import net.minecraft.resources.ResourceLocation
 import net.minecraft.server.level.ServerPlayer
+import ru.hollowhorizon.hollowengine.addons.narrative.generated.Lang
 import ru.hollowhorizon.hollowengine.common.commands.CommandExtension
 import ru.hollowhorizon.hollowengine.common.commands.arg
 import ru.hollowhorizon.hollowengine.common.commands.sendFailure
@@ -36,7 +37,7 @@ internal fun CommandExtension.registerCutsceneCommands() {
             executes {
                 val runs = CutsceneStreams.active(source.level)
                 for (run in runs) sendSuccess(false) { run.entry() }
-                if (runs.isEmpty()) sendSuccess(false) { "hollowengine.commands.cutscene.empty".mcTranslate }
+                if (runs.isEmpty()) sendSuccess(false) { Lang.Hollowengine.Commands.Cutscene.EMPTY.mcTranslate }
                 runs.size
             }
         }
@@ -81,7 +82,7 @@ private fun Context.handle(): CutsceneHandle? {
     return CutsceneStreams.active(source.level).firstOrNull { it.id == id }
 }
 
-private fun CutsceneHandle.entry() = "hollowengine.commands.cutscene.entry".mcTranslate(id.toString(), path, viewers.size)
+private fun CutsceneHandle.entry() = Lang.Hollowengine.Commands.Cutscene.ENTRY.mcTranslate(id.toString(), path, viewers.size)
 
 private fun Context.play(viewers: Collection<ServerPlayer>, shared: Boolean = false): Int = try {
     val path = ResourceLocationArgument.getId(this, "name").toString()
@@ -89,7 +90,7 @@ private fun Context.play(viewers: Collection<ServerPlayer>, shared: Boolean = fa
     sendSuccess { run.entry() }
     viewers.size
 } catch (failure: Exception) {
-    sendFailure("hollowengine.commands.cutscene.failed".mcTranslate(failure.message ?: failure.javaClass.simpleName))
+    sendFailure(Lang.Hollowengine.Commands.Cutscene.FAILED.mcTranslate(failure.message ?: failure.javaClass.simpleName))
 }
 
 private fun Context.join(viewers: Collection<ServerPlayer>): Int {
@@ -101,7 +102,7 @@ private fun Context.end(viewers: Collection<ServerPlayer>, skip: Boolean) =
     report(viewers.count { CutsceneStreams.endShow(it, skip) })
 
 private fun Context.report(count: Int): Int {
-    if (count == 0) return sendFailure("hollowengine.commands.cutscene.refused".mcTranslate)
-    sendSuccess { "hollowengine.commands.cutscene.changed".mcTranslate(count) }
+    if (count == 0) return sendFailure(Lang.Hollowengine.Commands.Cutscene.REFUSED.mcTranslate)
+    sendSuccess { Lang.Hollowengine.Commands.Cutscene.CHANGED.mcTranslate(count) }
     return count
 }

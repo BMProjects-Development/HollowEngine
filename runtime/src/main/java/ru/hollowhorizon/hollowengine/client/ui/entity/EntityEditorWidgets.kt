@@ -10,19 +10,20 @@ import ru.hollowhorizon.hollowengine.client.ui.Modifier
 import ru.hollowhorizon.hollowengine.client.ui.rotate
 import ru.hollowhorizon.hollowengine.client.ui.widgets.tooltipOnHover
 import ru.hollowhorizon.hollowengine.client.utils.lang
+import ru.hollowhorizon.hollowengine.generated.Assets
 
 internal object EntityEditorIcons {
-    const val ADD = "hollowengine:textures/gui/icons/add.svg"
-    const val REMOVE = "hollowengine:textures/gui/icons/remove.svg"
-    const val SEARCH = "hollowengine:textures/gui/icons/search.svg"
-    const val RELOAD = "hollowengine:textures/gui/icons/reload.svg"
-    const val ZOOM_RESET = "hollowengine:textures/gui/icons/zoom_out.svg"
-    const val SCRIPT = "hollowengine:textures/gui/icons/file_kts.svg"
-    const val COMPONENT = "hollowengine:textures/gui/icons/box.svg"
-    const val CLOSE = "hollowengine:textures/gui/icons/cross.svg"
-    const val STATE = "hollowengine:textures/gui/icons/state.svg"
-    const val EYE = "hollowengine:textures/gui/icons/timeline/eye.svg"
-    const val EYE_OFF = "hollowengine:textures/gui/icons/timeline/eye_off.svg"
+    const val ADD = Assets.Hollowengine.Textures.Gui.Icons.ADD_ID
+    const val REMOVE = Assets.Hollowengine.Textures.Gui.Icons.REMOVE_ID
+    const val SEARCH = Assets.Hollowengine.Textures.Gui.Icons.SEARCH_ID
+    const val RELOAD = Assets.Hollowengine.Textures.Gui.Icons.RELOAD_ID
+    const val ZOOM_RESET = Assets.Hollowengine.Textures.Gui.Icons.ZOOM_OUT_ID
+    const val SCRIPT = Assets.Hollowengine.Textures.Gui.Icons.FILE_KTS_ID
+    const val COMPONENT = Assets.Hollowengine.Textures.Gui.Icons.BOX_ID
+    const val CLOSE = Assets.Hollowengine.Textures.Gui.Icons.CROSS_ID
+    const val STATE = Assets.Hollowengine.Textures.Gui.Icons.STATE_ID
+    const val EYE = Assets.Hollowengine.Textures.Gui.Icons.Timeline.EYE_ID
+    const val EYE_OFF = Assets.Hollowengine.Textures.Gui.Icons.Timeline.EYE_OFF_ID
 }
 
 internal object EntityEditorLang {

@@ -8,6 +8,7 @@ import ru.hollowhorizon.hollowengine.client.ui.*
 import ru.hollowhorizon.hollowengine.client.ui.layout.UiRect
 import ru.hollowhorizon.hollowengine.client.ui.scroll.rememberScrollState
 import ru.hollowhorizon.hollowengine.common.utils.Color
+import ru.hollowhorizon.hollowengine.generated.Assets
 
 data class UiDropdownSlider(
     val value: Float,
@@ -117,7 +118,7 @@ fun UiDropdown(
     ContextMenu(id, anchorBounds, items, search = search, onExpandedChange = onExpandedChange)
 }
 
-private const val SearchIcon = "hollowengine:textures/gui/icons/search.svg"
+private const val SearchIcon = Assets.Hollowengine.Textures.Gui.Icons.SEARCH_ID
 
 /** How long the pointer may rest on its way to an open submenu before the item under it takes over. */
 private const val SubmenuIntentMillis = 300L

@@ -14,6 +14,8 @@ import ru.hollowhorizon.hollowengine.common.events.LogicalSide
 import ru.hollowhorizon.hollowengine.common.scene.Component
 import ru.hollowhorizon.hollowengine.common.scene.RequiresComponent
 import ru.hollowhorizon.hollowengine.common.scene.Runtime
+import ru.hollowhorizon.hollowengine.generated.Assets
+import ru.hollowhorizon.hollowengine.generated.Lang
 
 private const val DEFAULT_THICKNESS = 1.0f / 32.0f
 private const val MAX_THICKNESS = 1.0
@@ -23,13 +25,13 @@ private const val MAX_THICKNESS = 1.0
 @Syncable
 @RequiresComponent(Mesh::class)
 @SerialName(MeshExtrusionSpec.TYPE_ID)
-@EditorName("hollowengine.gui.rig_editor.kind_mesh_extrusion")
+@EditorName(Lang.Hollowengine.Gui.RigEditor.KIND_MESH_EXTRUSION)
 @Runtime(ClientMeshExtrusion::class, LogicalSide.CLIENT)
-@EditorCategory("hollowengine.gui.component_categories.geometry")
-@EditorIcon("hollowengine:textures/gui/icons/gizmo_scale.svg")
+@EditorCategory(Lang.Hollowengine.Gui.ComponentCategories.GEOMETRY)
+@EditorIcon(Assets.Hollowengine.Textures.Gui.Icons.GIZMO_SCALE_ID)
 open class MeshExtrusionSpec(
-    @EditorName("hollowengine.gui.rig_editor.extrusion_thickness")
-    @EditorDescription("hollowengine.gui.rig_editor.extrusion_thickness_hint")
+    @EditorName(Lang.Hollowengine.Gui.RigEditor.EXTRUSION_THICKNESS)
+    @EditorDescription(Lang.Hollowengine.Gui.RigEditor.EXTRUSION_THICKNESS_HINT)
     @EditorRange(-MAX_THICKNESS, MAX_THICKNESS)
     @EditorNotAnimated
     var thickness: Float = DEFAULT_THICKNESS,

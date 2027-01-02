@@ -1,5 +1,6 @@
 package ru.hollowhorizon.hollowengine.client.ui.ide.files.vfx
 
+import ru.hollowhorizon.hollowengine.client.utils.lang
 import ru.hollowhorizon.hollowengine.common.scene.*
 
 import androidx.compose.runtime.*
@@ -12,6 +13,7 @@ import ru.hollowhorizon.hollowengine.client.ui.inspector.ToggleRow
 import ru.hollowhorizon.hollowengine.client.ui.widgets.tooltipOnHover
 import ru.hollowhorizon.hollowengine.common.decals.Decal
 import ru.hollowhorizon.hollowengine.common.vfx.*
+import ru.hollowhorizon.hollowengine.generated.Lang
 
 internal fun collectVfxBeamTargets(
     root: SceneObject,
@@ -90,7 +92,7 @@ internal fun NodeHead(
             checked = enabled,
             id = "vfx-node-enabled-$fieldKey",
             tags = listOf("insp-checkbox"),
-            modifier = Modifier.tooltipOnHover(vfxText("enabled")),
+            modifier = Modifier.tooltipOnHover(Lang.Hollowengine.Gui.Vfx.ENABLED.lang),
             onCheckedChange = onEnabled,
         )
         TextField(
@@ -98,7 +100,7 @@ internal fun NodeHead(
             readOnly = !canRename,
             id = "scene-node-name-$fieldKey",
             fontSize = 9f,
-            placeholder = vfxText("name"),
+            placeholder = Lang.Hollowengine.Gui.Vfx.NAME.lang,
             tags = listOf("insp-input", "insp-inline-input"),
             modifier = Modifier.size(0.px, 22.px).grow(1f)
                 .onUnfocus { finish(true) }
@@ -133,17 +135,17 @@ private fun ParticleFields(document: VfxNodeEditing, state: VfxInspectorState, n
     val look = node[VfxParticleRendererSpec::particle]
     fun update(next: VfxAppearance) = document.replace(node.with(VfxParticleRendererSpec::particle, next))
 
-    Folding(state, "particle", vfxText("section_particle"), VfxIcons.PARTICLE) {
+    Folding(state, "particle", Lang.Hollowengine.Gui.Vfx.SECTION_PARTICLE.lang, VfxIcons.PARTICLE) {
         if (!node.isType<VfxTrailSpec>()) {
-            ToggleRow(vfxText("uniform_size"), look.uniformSize) { update(look.copy(uniformSize = it)) }
-            VfxVec3Row(vfxText("size"), look.size, "particle.size", vfxText("size_hint"), uniform = look.uniformSize) {
+            ToggleRow(Lang.Hollowengine.Gui.Vfx.UNIFORM_SIZE.lang, look.uniformSize) { update(look.copy(uniformSize = it)) }
+            VfxVec3Row(Lang.Hollowengine.Gui.Vfx.SIZE.lang, look.size, "particle.size", Lang.Hollowengine.Gui.Vfx.SIZE_HINT.lang, uniform = look.uniformSize) {
                 update(look.copy(size = it))
             }
-            VfxVec3Row(vfxText("spin"), look.rotation, "particle.rotation", vfxText("spin_hint")) {
+            VfxVec3Row(Lang.Hollowengine.Gui.Vfx.SPIN.lang, look.rotation, "particle.rotation", Lang.Hollowengine.Gui.Vfx.SPIN_HINT.lang) {
                 update(look.copy(rotation = it))
             }
         }
-        VfxColorRow(vfxText("color"), look.color, "particle.color", vfxText("color_hint")) {
+        VfxColorRow(Lang.Hollowengine.Gui.Vfx.COLOR.lang, look.color, "particle.color", Lang.Hollowengine.Gui.Vfx.COLOR_HINT.lang) {
             update(look.copy(color = it))
         }
     }

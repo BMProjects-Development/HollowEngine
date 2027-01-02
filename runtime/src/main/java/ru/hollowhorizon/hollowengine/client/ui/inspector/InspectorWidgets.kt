@@ -15,6 +15,7 @@ import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorWidgets
 import ru.hollowhorizon.hollowengine.common.scene.ComponentConfig
 import ru.hollowhorizon.hollowengine.common.utils.rl
 import java.util.UUID
+import ru.hollowhorizon.hollowengine.generated.Lang
 
 /** A field handed to a registered editor: what it is called, its type, its value as JSON, and where edits go. */
 class InspectorWidgetField(
@@ -74,9 +75,9 @@ object InspectorWidgets {
             @Composable
             override fun Content(field: InspectorWidgetField) = SceneSourceSection(
                 id = "scene-source/${field.path}",
-                title = field.label ?: "hollowengine.gui.ide.objects.scene_source".lang,
-                placeholder = "hollowengine.gui.ide.objects.scene_source_placeholder".lang,
-                clearTooltip = "hollowengine.gui.ide.objects.scene_source_clear".lang,
+                title = field.label ?: Lang.Hollowengine.Gui.Ide.Objects.SCENE_SOURCE.lang,
+                placeholder = Lang.Hollowengine.Gui.Ide.Objects.SCENE_SOURCE_PLACEHOLDER.lang,
+                clearTooltip = Lang.Hollowengine.Gui.Ide.Objects.SCENE_SOURCE_CLEAR.lang,
                 current = (field.value as? JsonPrimitive)?.contentOrNull.orEmpty(),
             ) { field.onChange(JsonPrimitive(it)) }
         })

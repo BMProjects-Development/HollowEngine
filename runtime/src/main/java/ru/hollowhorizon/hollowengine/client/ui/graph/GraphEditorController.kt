@@ -12,6 +12,9 @@ import ru.hollowhorizon.hollowengine.client.ui.widgets.UiDropdownItem
 import ru.hollowhorizon.hollowengine.client.ui.widgets.UiMenuParts
 import ru.hollowhorizon.hollowengine.client.ui.widgets.UiKeyInput
 import kotlin.math.hypot
+import ru.hollowhorizon.hollowengine.client.utils.lang
+import ru.hollowhorizon.hollowengine.generated.Assets
+import ru.hollowhorizon.hollowengine.generated.Lang
 
 /**
  * What every node graph does under the pointer and the keys: picking and dragging nodes, drawing links, dropping a node
@@ -366,8 +369,8 @@ class GraphEditorController(val canvasId: String, val state: GraphEditorState) {
             return
         }
         val edits = if (!model.isRemovable(node)) emptyList() else listOf(
-            UiDropdownItem(graphEditorText("duplicate"), tail = UiMenuParts.shortcut(HollowKeys.DUPLICATE.shortcut), onClick = ::duplicateSelection),
-            UiDropdownItem(graphEditorText("delete_node"), tail = UiMenuParts.shortcut(HollowKeys.DELETE.shortcut), onClick = ::deleteSelection),
+            UiDropdownItem(Lang.Hollowengine.Gui.Graph.Editor.DUPLICATE.lang, tail = UiMenuParts.shortcut(HollowKeys.DUPLICATE.shortcut), onClick = ::duplicateSelection),
+            UiDropdownItem(Lang.Hollowengine.Gui.Graph.Editor.DELETE_NODE.lang, tail = UiMenuParts.shortcut(HollowKeys.DELETE.shortcut), onClick = ::deleteSelection),
         )
         menu = GraphMenu(screenX, screenY, joinItemGroups(own, edits, organizeItems(chosen)))
     }
@@ -382,10 +385,10 @@ class GraphEditorController(val canvasId: String, val state: GraphEditorState) {
             listOfNotNull(
                 UiDropdownItem(graphEditorText(if (collapsed) "expand_group" else "collapse_group")) { model.toggleGroup(group) },
                 UiDropdownItem(
-                    graphEditorText("ungroup"), mark = UiMenuParts.icon(UngroupIcon), tail = UiMenuParts.shortcut(HollowKeys.UNGROUP.shortcut),
+                    Lang.Hollowengine.Gui.Graph.Editor.UNGROUP.lang, mark = UiMenuParts.icon(UngroupIcon), tail = UiMenuParts.shortcut(HollowKeys.UNGROUP.shortcut),
                 ) { select(model.ungroup(GraphSelection(members, group = group))) },
                 if (collapsed) null else arrangeItem(members),
-                UiDropdownItem(graphEditorText("delete_group_nodes"), separatorBefore = true) { deleteGroupWithNodes(group) },
+                UiDropdownItem(Lang.Hollowengine.Gui.Graph.Editor.DELETE_GROUP_NODES.lang, separatorBefore = true) { deleteGroupWithNodes(group) },
             ),
         )
     }
@@ -397,7 +400,7 @@ class GraphEditorController(val canvasId: String, val state: GraphEditorState) {
             pointer.screenX, pointer.screenY,
             listOf(
                 graphRerouteItem { select(model.addReroute(link, pointer.graphX, pointer.graphY)) },
-                UiDropdownItem(graphEditorText("delete_link"), tail = UiMenuParts.shortcut(HollowKeys.DELETE.shortcut)) {
+                UiDropdownItem(Lang.Hollowengine.Gui.Graph.Editor.DELETE_LINK.lang, tail = UiMenuParts.shortcut(HollowKeys.DELETE.shortcut)) {
                     model.removeLink(link)
                     select(GraphSelection.None)
                 },
@@ -463,11 +466,11 @@ class GraphEditorController(val canvasId: String, val state: GraphEditorState) {
         val grouped = nodes.any(model::isGrouped)
         return listOfNotNull(
             UiDropdownItem(
-                graphEditorText("group_nodes"), mark = UiMenuParts.icon(GroupIcon), tail = UiMenuParts.shortcut(HollowKeys.GROUP.shortcut),
+                Lang.Hollowengine.Gui.Graph.Editor.GROUP_NODES.lang, mark = UiMenuParts.icon(GroupIcon), tail = UiMenuParts.shortcut(HollowKeys.GROUP.shortcut),
             ) { select(model.groupNodes(nodes)) }.takeIf { nodes.isNotEmpty() },
-            UiDropdownItem(graphEditorText("leave_group")) { model.setMembership(nodes, null) }.takeIf { grouped },
+            UiDropdownItem(Lang.Hollowengine.Gui.Graph.Editor.LEAVE_GROUP.lang) { model.setMembership(nodes, null) }.takeIf { grouped },
             UiDropdownItem(
-                graphEditorText("ungroup"), mark = UiMenuParts.icon(UngroupIcon), tail = UiMenuParts.shortcut(HollowKeys.UNGROUP.shortcut),
+                Lang.Hollowengine.Gui.Graph.Editor.UNGROUP.lang, mark = UiMenuParts.icon(UngroupIcon), tail = UiMenuParts.shortcut(HollowKeys.UNGROUP.shortcut),
             ) { select(model.ungroup(chosen)) }.takeIf { grouped },
             arrangeItem(nodes),
         )
@@ -509,11 +512,11 @@ class GraphEditorController(val canvasId: String, val state: GraphEditorState) {
         /** How soon a second press on a node has to follow the first to open it. */
         const val DOUBLE_PRESS_MILLIS = 400L
 
-        const val GroupIcon = "hollowengine:textures/gui/icons/actions/group.svg"
-        const val UngroupIcon = "hollowengine:textures/gui/icons/actions/ungroup.svg"
+        const val GroupIcon = Assets.Hollowengine.Textures.Gui.Icons.Actions.GROUP_ID
+        const val UngroupIcon = Assets.Hollowengine.Textures.Gui.Icons.Actions.UNGROUP_ID
     }
 }
 
 /** The item that puts a reroute where a link was dropped, or on the link that was clicked. */
 fun graphRerouteItem(onPick: () -> Unit) =
-    UiDropdownItem(graphEditorText("reroute"), mark = UiMenuParts.icon("hollowengine:textures/gui/icons/actions/reroute.svg"), onClick = onPick)
+    UiDropdownItem(Lang.Hollowengine.Gui.Graph.Editor.REROUTE.lang, mark = UiMenuParts.icon(Assets.Hollowengine.Textures.Gui.Icons.Actions.REROUTE_ID), onClick = onPick)

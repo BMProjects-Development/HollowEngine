@@ -18,6 +18,7 @@ import ru.hollowhorizon.hollowengine.client.ui.widgets.*
 import ru.hollowhorizon.hollowengine.client.utils.lang
 import ru.hollowhorizon.hollowengine.common.utils.Color
 import kotlin.math.*
+import ru.hollowhorizon.hollowengine.generated.Lang
 
 internal fun surfaceText(key: String) = "hollowengine.gui.scene_ui.$key".lang
 
@@ -57,12 +58,12 @@ internal fun SurfaceViewControls(state: SceneEditorState) {
                 ui.fit()
             }
             Row(modifier = Modifier.gap(3.px)) {
-                Button(surfaceText("source"), "preview-source", active = !ui.viewportSize && ui.manual == null) {
+                Button(Lang.Hollowengine.Gui.SceneUi.SOURCE.lang, "preview-source", active = !ui.viewportSize && ui.manual == null) {
                     ui.viewportSize = false
                     ui.manual = null
                     ui.fit()
                 }
-                Button(surfaceText("viewport"), "preview-viewport", active = ui.viewportSize && ui.manual == null) {
+                Button(Lang.Hollowengine.Gui.SceneUi.VIEWPORT.lang, "preview-viewport", active = ui.viewportSize && ui.manual == null) {
                     ui.viewportSize = true
                     ui.manual = null
                     ui.fit()
@@ -80,22 +81,22 @@ internal fun SurfaceViewControls(state: SceneEditorState) {
             Button("${view.size.width} × ${view.size.height}", "surface-size",
                 active = sizing, tooltip = sizeLabel) { sizing = !sizing }
             if (ui.navigatesStage || ui.mode == SurfaceMode.UI && state.selectedAddress != null) {
-                val label = surfaceText("focus")
+                val label = Lang.Hollowengine.Gui.SceneUi.FOCUS.lang
                 val hint = if (ui.navigatesStage) HollowKeys.VIEW_SELECTED.hint(label) else label
                 IconButton(Icons + "zoom_in.svg", hint, "surface-focus", iconSize = 12f) { ui.focusSelected() }
             }
             if (ui.mode == SurfaceMode.UI) {
-                if (widget != null && widget.refAddress("camera") == null) IconButton(Icons + "camera.svg", surfaceText("orbit"), "view-orbit",
+                if (widget != null && widget.refAddress("camera") == null) IconButton(Icons + "camera.svg", Lang.Hollowengine.Gui.SceneUi.ORBIT.lang, "view-orbit",
                     active = ui.orbit, iconSize = 12f) { ui.orbit = !ui.orbit }
-                IconButton(Icons + "gizmo_scale.svg", surfaceText("scaling"), "surface-scale",
+                IconButton(Icons + "gizmo_scale.svg", Lang.Hollowengine.Gui.SceneUi.SCALING.lang, "surface-scale",
                     active = ui.scaling, iconSize = 12f) { ui.scaling = !ui.scaling }
-                IconButton(Icons + "timeline/snap.svg", surfaceText("snap"), "surface-snap",
+                IconButton(Icons + "timeline/snap.svg", Lang.Hollowengine.Gui.SceneUi.SNAP.lang, "surface-snap",
                     active = ui.snapping, iconSize = 12f) { ui.snapping = !ui.snapping }
-                IconButton(Icons + "checkerboard.svg", surfaceText("checker"), "surface-checker",
+                IconButton(Icons + "checkerboard.svg", Lang.Hollowengine.Gui.SceneUi.CHECKER.lang, "surface-checker",
                     active = ui.checker, iconSize = 12f) { ui.checker = !ui.checker }
             }
-            Button("${(view.scale * 100).roundToInt()}%", "surface-actual", tooltip = surfaceText("actual")) { ui.actual() }
-            IconButton(Icons + "timeline/frame.svg", surfaceText("controls"), "surface-fit", iconSize = 12f) { ui.fit() }
+            Button("${(view.scale * 100).roundToInt()}%", "surface-actual", tooltip = Lang.Hollowengine.Gui.SceneUi.ACTUAL.lang) { ui.actual() }
+            IconButton(Icons + "timeline/frame.svg", Lang.Hollowengine.Gui.SceneUi.CONTROLS.lang, "surface-fit", iconSize = 12f) { ui.fit() }
         }
     }
 }

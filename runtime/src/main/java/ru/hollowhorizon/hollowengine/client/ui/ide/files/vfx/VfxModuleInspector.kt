@@ -14,6 +14,7 @@ import ru.hollowhorizon.hollowengine.common.vfx.VfxModuleTypes
 import ru.hollowhorizon.hollowengine.common.vfx.VfxSimulationSpace
 import ru.hollowhorizon.hollowengine.common.vfx.modules.*
 import kotlin.reflect.KClass
+import ru.hollowhorizon.hollowengine.generated.Lang
 
 /**
  * The modules of an emitter, one folding section each, and a menu of what can still be added.
@@ -24,7 +25,7 @@ internal fun VfxModuleSections(document: VfxNodeEditing, state: VfxInspectorStat
         val type = VfxModuleTypes.of(module)
         val typeId = type?.id ?: (module as? UnknownVfxModuleSpec)?.typeId ?: module.javaClass.name
         val name = type?.titleKey?.lang ?: typeId
-        val title = if (module.enabled) name else "$name (${vfxText("off")})"
+        val title = if (module.enabled) name else "$name (${Lang.Hollowengine.Gui.Vfx.OFF.lang})"
         Folding(
             state,
             "module-${document.fieldKey}-$index-$typeId",
@@ -33,13 +34,13 @@ internal fun VfxModuleSections(document: VfxNodeEditing, state: VfxInspectorStat
             trailing = {
                 InspectorIconButton(
                     VfxIcons.TOGGLE,
-                    vfxText("module_enabled"),
+                    Lang.Hollowengine.Gui.Vfx.MODULE_ENABLED.lang,
                     active = module.enabled,
                     tags = listOf("insp-inline-icon"),
                 ) { document.replaceModule(emitter, index, module.withEnabled(!module.enabled)) }
                 InspectorIconButton(
                     VfxIcons.REMOVE,
-                    vfxText("module_remove"),
+                    Lang.Hollowengine.Gui.Vfx.MODULE_REMOVE.lang,
                     tags = listOf("insp-inline-icon", "danger"),
                 ) { document.removeModule(emitter, index) }
             },
@@ -62,7 +63,7 @@ private fun AddModuleButton(document: VfxNodeEditing, emitter: ComponentConfig) 
     var anchor by remember { mutableStateOf(UiRect.Zero) }
 
     Box(modifier = Modifier.size(100.percent).onPlaced { anchor = it }) {
-        InspectorButton(vfxText("module_add"), icon = VfxIcons.ADD) { open = true }
+        InspectorButton(Lang.Hollowengine.Gui.Vfx.MODULE_ADD.lang, icon = VfxIcons.ADD) { open = true }
     }
     if (!open) return
 
@@ -104,7 +105,7 @@ private fun ModuleFields(
             Pills(VfxSimulationSpace.entries, module.space, { vfxText("space_${it.name.lowercase()}") }) {
                 replace(module.copy(space = it))
             }
-            VfxVec3Row(vfxText("velocity"), module.velocity, property("velocity"), vfxText("velocity_hint")) {
+            VfxVec3Row(Lang.Hollowengine.Gui.Vfx.VELOCITY.lang, module.velocity, property("velocity"), Lang.Hollowengine.Gui.Vfx.VELOCITY_HINT.lang) {
                 replace(module.copy(velocity = it))
             }
         }
@@ -113,32 +114,32 @@ private fun ModuleFields(
             Pills(VfxForceKind.entries, module.kind, { vfxText("force_${it.name.lowercase()}") }) {
                 replace(module.copy(kind = it))
             }
-            VfxValueRow(vfxText("strength"), module.strength, property("strength"), vfxText("force_strength_hint")) {
+            VfxValueRow(Lang.Hollowengine.Gui.Vfx.STRENGTH.lang, module.strength, property("strength"), Lang.Hollowengine.Gui.Vfx.FORCE_STRENGTH_HINT.lang) {
                 replace(module.copy(strength = it))
             }
             if (module.kind == VfxForceKind.DIRECTIONAL || module.kind == VfxForceKind.VORTEX) {
-                VfxFloat3Row(vfxText("direction"), module.direction) { replace(module.copy(direction = it)) }
+                VfxFloat3Row(Lang.Hollowengine.Gui.Vfx.DIRECTION.lang, module.direction) { replace(module.copy(direction = it)) }
             }
             if (module.kind != VfxForceKind.DIRECTIONAL) {
-                VfxFloat3Row(vfxText("force_center"), module.center, hint = vfxText("force_center_hint")) {
+                VfxFloat3Row(Lang.Hollowengine.Gui.Vfx.FORCE_CENTER.lang, module.center, hint = Lang.Hollowengine.Gui.Vfx.FORCE_CENTER_HINT.lang) {
                     replace(module.copy(center = it))
                 }
             }
-            VfxValueRow(vfxText("radius"), module.radius, property("radius"), vfxText("force_radius_hint")) {
+            VfxValueRow(Lang.Hollowengine.Gui.Vfx.RADIUS.lang, module.radius, property("radius"), Lang.Hollowengine.Gui.Vfx.FORCE_RADIUS_HINT.lang) {
                 replace(module.copy(radius = it))
             }
-            ToggleRow(vfxText("falloff"), module.falloff) { replace(module.copy(falloff = it)) }
+            ToggleRow(Lang.Hollowengine.Gui.Vfx.FALLOFF.lang, module.falloff) { replace(module.copy(falloff = it)) }
         }
 
         is VfxNoiseSpec -> {
-            VfxValueRow(vfxText("strength"), module.strength, property("strength")) { replace(module.copy(strength = it)) }
-            VfxValueRow(vfxText("frequency"), module.frequency, property("frequency"), vfxText("frequency_hint")) {
+            VfxValueRow(Lang.Hollowengine.Gui.Vfx.STRENGTH.lang, module.strength, property("strength")) { replace(module.copy(strength = it)) }
+            VfxValueRow(Lang.Hollowengine.Gui.Vfx.FREQUENCY.lang, module.frequency, property("frequency"), Lang.Hollowengine.Gui.Vfx.FREQUENCY_HINT.lang) {
                 replace(module.copy(frequency = it))
             }
-            VfxNumberRow(vfxText("scroll_speed"), module.scrollSpeed, vfxText("scroll_speed_hint"), property = property("scrollSpeed")) {
+            VfxNumberRow(Lang.Hollowengine.Gui.Vfx.SCROLL_SPEED.lang, module.scrollSpeed, Lang.Hollowengine.Gui.Vfx.SCROLL_SPEED_HINT.lang, property = property("scrollSpeed")) {
                 replace(module.copy(scrollSpeed = it))
             }
-            VfxIntRow(vfxText("octaves"), module.octaves, vfxText("octaves_hint"), min = 1, max = 4, property = property("octaves")) {
+            VfxIntRow(Lang.Hollowengine.Gui.Vfx.OCTAVES.lang, module.octaves, Lang.Hollowengine.Gui.Vfx.OCTAVES_HINT.lang, min = 1, max = 4, property = property("octaves")) {
                 replace(module.copy(octaves = it))
             }
         }
@@ -148,35 +149,35 @@ private fun ModuleFields(
                 replace(module.copy(action = it))
             }
             if (module.action == VfxCollisionAction.BOUNCE) {
-                VfxNumberRow(vfxText("bounce"), module.bounce, vfxText("bounce_hint"), min = 0f, max = 1f, property = property("bounce")) {
+                VfxNumberRow(Lang.Hollowengine.Gui.Vfx.BOUNCE.lang, module.bounce, Lang.Hollowengine.Gui.Vfx.BOUNCE_HINT.lang, min = 0f, max = 1f, property = property("bounce")) {
                     replace(module.copy(bounce = it))
                 }
             }
             if (module.action != VfxCollisionAction.DIE) {
-                VfxNumberRow(vfxText("friction"), module.friction, vfxText("friction_hint"), min = 0f, max = 1f, property = property("friction")) {
+                VfxNumberRow(Lang.Hollowengine.Gui.Vfx.FRICTION.lang, module.friction, Lang.Hollowengine.Gui.Vfx.FRICTION_HINT.lang, min = 0f, max = 1f, property = property("friction")) {
                     replace(module.copy(friction = it))
                 }
-                VfxNumberRow(vfxText("lifetime_loss"), module.lifetimeLoss, vfxText("lifetime_loss_hint"), min = 0f, property = property("lifetimeLoss")) {
+                VfxNumberRow(Lang.Hollowengine.Gui.Vfx.LIFETIME_LOSS.lang, module.lifetimeLoss, Lang.Hollowengine.Gui.Vfx.LIFETIME_LOSS_HINT.lang, min = 0f, property = property("lifetimeLoss")) {
                     replace(module.copy(lifetimeLoss = it))
                 }
             }
-            VfxNumberRow(vfxText("hit_radius"), module.radius, vfxText("hit_radius_hint"), min = 0f, max = 1f, property = property("radius")) {
+            VfxNumberRow(Lang.Hollowengine.Gui.Vfx.HIT_RADIUS.lang, module.radius, Lang.Hollowengine.Gui.Vfx.HIT_RADIUS_HINT.lang, min = 0f, max = 1f, property = property("radius")) {
                 replace(module.copy(radius = it))
             }
         }
 
         is VfxUvAnimationSpec -> {
-            VfxIntRow(vfxText("uv_columns"), module.columns, min = 1, max = 64, property = property("columns")) { replace(module.copy(columns = it)) }
-            VfxIntRow(vfxText("uv_rows"), module.rows, min = 1, max = 64, property = property("rows")) { replace(module.copy(rows = it)) }
-            VfxIntRow(vfxText("uv_frames"), module.frames, vfxText("uv_frames_hint"), min = 0, max = 4096, property = property("frames")) {
+            VfxIntRow(Lang.Hollowengine.Gui.Vfx.UV_COLUMNS.lang, module.columns, min = 1, max = 64, property = property("columns")) { replace(module.copy(columns = it)) }
+            VfxIntRow(Lang.Hollowengine.Gui.Vfx.UV_ROWS.lang, module.rows, min = 1, max = 64, property = property("rows")) { replace(module.copy(rows = it)) }
+            VfxIntRow(Lang.Hollowengine.Gui.Vfx.UV_FRAMES.lang, module.frames, Lang.Hollowengine.Gui.Vfx.UV_FRAMES_HINT.lang, min = 0, max = 4096, property = property("frames")) {
                 replace(module.copy(frames = it))
             }
             Pills(VfxUvMode.entries, module.mode, { vfxText("uv_${it.name.lowercase()}") }) {
                 replace(module.copy(mode = it))
             }
             when (module.mode) {
-                VfxUvMode.FPS -> VfxNumberRow(vfxText("fps"), module.fps, min = 0f, property = property("fps")) { replace(module.copy(fps = it)) }
-                VfxUvMode.OVER_LIFETIME -> VfxNumberRow(vfxText("cycles"), module.cycles, vfxText("cycles_hint"), min = 0f, property = property("cycles")) {
+                VfxUvMode.FPS -> VfxNumberRow(Lang.Hollowengine.Gui.Vfx.FPS.lang, module.fps, min = 0f, property = property("fps")) { replace(module.copy(fps = it)) }
+                VfxUvMode.OVER_LIFETIME -> VfxNumberRow(Lang.Hollowengine.Gui.Vfx.CYCLES.lang, module.cycles, Lang.Hollowengine.Gui.Vfx.CYCLES_HINT.lang, min = 0f, property = property("cycles")) {
                     replace(module.copy(cycles = it))
                 }
 
@@ -184,7 +185,7 @@ private fun ModuleFields(
             }
         }
 
-        else -> Hint(vfxText("module_unknown"))
+        else -> Hint(Lang.Hollowengine.Gui.Vfx.MODULE_UNKNOWN.lang)
     }
 }
 

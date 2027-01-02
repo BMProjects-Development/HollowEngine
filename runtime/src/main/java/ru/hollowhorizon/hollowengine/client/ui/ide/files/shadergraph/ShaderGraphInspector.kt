@@ -5,7 +5,6 @@ import ru.hollowhorizon.hollowengine.client.shadergraph.*
 import ru.hollowhorizon.hollowengine.client.ui.*
 import ru.hollowhorizon.hollowengine.client.ui.graph.GraphGroupColors
 import ru.hollowhorizon.hollowengine.client.ui.graph.GraphSelection
-import ru.hollowhorizon.hollowengine.client.ui.graph.graphEditorText
 import ru.hollowhorizon.hollowengine.client.ui.ide.HollowIdeOverlay
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.HollowIdeShaderGraphDocument
 import ru.hollowhorizon.hollowengine.client.ui.inspector.*
@@ -14,10 +13,12 @@ import ru.hollowhorizon.hollowengine.client.ui.widgets.UiDropdownItem
 import ru.hollowhorizon.hollowengine.client.ui.widgets.UiMenuParts
 import ru.hollowhorizon.hollowengine.client.utils.lang
 import ru.hollowhorizon.hollowengine.common.utils.Color
+import ru.hollowhorizon.hollowengine.generated.Assets
+import ru.hollowhorizon.hollowengine.generated.Lang
 
-private const val GraphIcon = "hollowengine:textures/gui/icons/files/shader.svg"
-private const val RemoveIcon = "hollowengine:textures/gui/icons/remove.svg"
-private const val GroupIcon = "hollowengine:textures/gui/icons/actions/group.svg"
+private const val GraphIcon = Assets.Hollowengine.Textures.Gui.Icons.Files.SHADER_ID
+private const val RemoveIcon = Assets.Hollowengine.Textures.Gui.Icons.REMOVE_ID
+private const val GroupIcon = Assets.Hollowengine.Textures.Gui.Icons.Actions.GROUP_ID
 
 /**
  * What the inspector shows for [selection]: the one node selected, or the graph with its properties,
@@ -29,14 +30,14 @@ internal fun shaderGraphInspectorTarget(
     selection: GraphSelection,
     state: ShaderGraphEditorState,
 ): InspectorTarget {
-    fun title(value: String) = if (document.readOnly) "$value (${graphText("read_only")})" else value
+    fun title(value: String) = if (document.readOnly) "$value (${Lang.Hollowengine.Gui.Shadergraph.READ_ONLY.lang})" else value
     selection.group?.let(document.graph::group)?.let { group ->
         return InspectorTarget(
-            id = "shadergraph-group-${group.id}", title = title(graphEditorText("group")), subtitle = group.id,
+            id = "shadergraph-group-${group.id}", title = title(Lang.Hollowengine.Gui.Graph.Editor.GROUP.lang), subtitle = group.id,
             icon = GroupIcon, history = document.history,
         ) {
             document.graph.group(group.id)?.let {
-                if (document.readOnly) Readonly(graphText("group_title"), it.title) else GroupFields(document, it)
+                if (document.readOnly) Readonly(Lang.Hollowengine.Gui.Shadergraph.GROUP_TITLE.lang, it.title) else GroupFields(document, it)
             }
         }
     }
@@ -44,10 +45,10 @@ internal fun shaderGraphInspectorTarget(
     val selectedKind = selected?.let { ShaderNodeTypes.of(it) }
     if (selected != null && selectedKind?.id == ShaderNodeLibrary.REROUTE) {
         return InspectorTarget(
-            id = "shadergraph-node-${selected.id}", title = title(graphEditorText("reroute")), subtitle = selected.id,
+            id = "shadergraph-node-${selected.id}", title = title(Lang.Hollowengine.Gui.Graph.Editor.REROUTE.lang), subtitle = selected.id,
             icon = GraphIcon, history = document.history,
         ) {
-            Hint(graphText("reroute_hint"))
+            Hint(Lang.Hollowengine.Gui.Shadergraph.REROUTE_HINT.lang)
         }
     }
     if (selected != null && selectedKind != null) {
@@ -59,7 +60,7 @@ internal fun shaderGraphInspectorTarget(
             val kind = node?.let { ShaderNodeTypes.of(it.withCurrentDefaults()) }
             if (node != null && kind != null) {
                 val issues = state.diagnostics.filter { it.node == node.id }
-                if (issues.isNotEmpty()) Section(graphText("problems")) {
+                if (issues.isNotEmpty()) Section(Lang.Hollowengine.Gui.Shadergraph.PROBLEMS.lang) {
                     issues.forEach { Hint(problemText(it)) }
                 }
                 if (document.readOnly) ReadOnlyNode(document, node, kind, state.types)
@@ -70,17 +71,17 @@ internal fun shaderGraphInspectorTarget(
     }
     return InspectorTarget(id = "shadergraph", title = title(graphText("target.${document.target.name.lowercase()}")), icon = GraphIcon, history = document.history) {
         state.context?.let { context ->
-            Section(graphText("call.context")) {
+            Section(Lang.Hollowengine.Gui.Shadergraph.Call.CONTEXT.lang) {
                 InspectorButton(context.owner.substringAfterLast('/'), id = "gn-caller") {
                     HollowIdeOverlay.openPath(context.owner)
                 }
-                InspectorButton(graphText("call.clear"), id = "gn-caller-clear") { state.context = null }
+                InspectorButton(Lang.Hollowengine.Gui.Shadergraph.Call.CLEAR.lang, id = "gn-caller-clear") { state.context = null }
             }
         }
         PreviewOutput(document, state)
         if (document.readOnly) ReadOnlyGraph(document.graph) else GraphFields(document)
-        Section(graphText("problems")) {
-            if (state.diagnostics.isEmpty()) Hint(graphText("no_problems"))
+        Section(Lang.Hollowengine.Gui.Shadergraph.PROBLEMS.lang) {
+            if (state.diagnostics.isEmpty()) Hint(Lang.Hollowengine.Gui.Shadergraph.NO_PROBLEMS.lang)
             state.diagnostics.forEach { problem -> Hint(listOfNotNull(problem.node, problemText(problem)).joinToString(": ")) }
         }
     }
@@ -92,7 +93,7 @@ private fun NodeFields(
 ) {
     SocketInspector(document, node, types)
     if (kind.options.isNotEmpty()) {
-        Section(graphText("options")) {
+        Section(Lang.Hollowengine.Gui.Shadergraph.OPTIONS.lang) {
             kind.options.forEach { option ->
                 val current = node.options[option.name] ?: option.default
                 fun set(value: String) = document.edit { it.withOption(node.id, option.name, value) }
@@ -118,7 +119,7 @@ private fun NodeFields(
                     ShaderOptionKind.PROPERTY -> {
                         Label(optionTitle(option))
                         val names = document.graph.properties.map { it.name }
-                        if (names.isEmpty()) Hint(graphText("no_properties")) else Pills(names, current,
+                        if (names.isEmpty()) Hint(Lang.Hollowengine.Gui.Shadergraph.NO_PROPERTIES.lang) else Pills(names, current,
                             { key -> document.graph.property(key)?.displayName() ?: key }, ::set)
                     }
                 }
@@ -127,18 +128,18 @@ private fun NodeFields(
     }
     if (node.type == ShaderNodeLibrary.PROPERTY) {
         val index = document.graph.properties.indexOfFirst { it.name == node.options["property"] }
-        if (index >= 0) Section(graphText("properties")) {
+        if (index >= 0) Section(Lang.Hollowengine.Gui.Shadergraph.PROPERTIES.lang) {
             PropertyFields(document, index, document.graph.properties[index])
         }
     }
     if (node.type == ShaderNodeLibrary.PRINCIPLED_VOLUME && node.volumeMode == VolumeMode.SHELL) {
-        Hint(graphText("volume.shell_hint"))
+        Hint(Lang.Hollowengine.Gui.Shadergraph.Volume.SHELL_HINT.lang)
     }
     val overrides = kind.category == ShaderNodeCategory.SHADING || node.type == ShaderNodeLibrary.FUNCTION_CALL
     val (linked, free) = kind.inputs(node).partition { document.graph.linkInto(node.id, it.name) != null }
     val editable = free.filter { it.fallback == null && it.type.fixed?.width != 0 }
     if (editable.isNotEmpty() || overrides && linked.isNotEmpty()) {
-        Section(graphText("inputs")) {
+        Section(Lang.Hollowengine.Gui.Shadergraph.INPUTS.lang) {
             if (overrides) {
                 for (pin in linked) {
                     val edge = document.graph.linkInto(node.id, pin.name) ?: continue
@@ -156,7 +157,7 @@ private fun NodeFields(
                     val inherited = document.graph.inheritedPins(node, kind, types)
                     for (pin in available) {
                         val name = node.pinLabel(pin.name, false)
-                        val source = if (pin.name in inherited) graphText("socket.inherited")
+                        val source = if (pin.name in inherited) Lang.Hollowengine.Gui.Shadergraph.Socket.INHERITED.lang
                             else displayValue(pin.default, pin.type.fixed?.width ?: pin.default.size)
                         add(UiDropdownItem(name, tail = UiMenuParts.shortcut(source), searchText = "$name ${pin.name}") {
                             document.edit { it.withOverride(node.id, pin, true) }
@@ -166,7 +167,7 @@ private fun NodeFields(
             } else for (pin in editable) ValueRow(document, node, pin)
         }
     }
-    if (node.canPreview(kind)) ToggleRow(graphText("show_preview"), kind.showsPreview(node)) { shown ->
+    if (node.canPreview(kind)) ToggleRow(Lang.Hollowengine.Gui.Shadergraph.SHOW_PREVIEW.lang, kind.showsPreview(node)) { shown ->
         document.edit { it.withPreview(node.id, shown) }
     }
 }
@@ -175,13 +176,13 @@ private fun NodeFields(
 @Composable
 private fun GroupFields(document: HollowIdeShaderGraphDocument, group: ShaderGraphGroup) {
     fun change(update: (ShaderGraphGroup) -> ShaderGraphGroup) = document.edit { it.withGroupChanged(group.id, update) }
-    Section(graphEditorText("group")) {
-        TextRow(graphText("group_title"), group.title, id = "gn-group-title-${group.id}") { title -> change { it.copy(title = title) } }
-        Label(graphText("group_color"))
+    Section(Lang.Hollowengine.Gui.Graph.Editor.GROUP.lang) {
+        TextRow(Lang.Hollowengine.Gui.Shadergraph.GROUP_TITLE.lang, group.title, id = "gn-group-title-${group.id}") { title -> change { it.copy(title = title) } }
+        Label(Lang.Hollowengine.Gui.Shadergraph.GROUP_COLOR.lang)
         val current = group.color.takeIf { it in GraphGroupColors.all } ?: GraphGroupColors.all.keys.first()
         Pills(GraphGroupColors.all.keys.toList(), current, { graphText("color.$it") }) { color -> change { it.copy(color = color) } }
-        ToggleRow(graphEditorText("collapse_group"), group.collapsed) { collapsed -> change { it.copy(collapsed = collapsed) } }
-        InspectorButton(graphEditorText("ungroup")) { document.edit { it.withoutGroup(group.id) } }
+        ToggleRow(Lang.Hollowengine.Gui.Graph.Editor.COLLAPSE_GROUP.lang, group.collapsed) { collapsed -> change { it.copy(collapsed = collapsed) } }
+        InspectorButton(Lang.Hollowengine.Gui.Graph.Editor.UNGROUP.lang) { document.edit { it.withoutGroup(group.id) } }
     }
 }
 
@@ -220,7 +221,7 @@ private fun PreviewOutput(document: HollowIdeShaderGraphDocument, state: ShaderG
     val graph = document.graph
     if (!graph.hasVolume || !graph.hasSurface) return
     val current = state.localVolumePreview ?: graph.preview.volume
-    Section(graphText("preview_output")) {
+    Section(Lang.Hollowengine.Gui.Shadergraph.PREVIEW_OUTPUT.lang) {
         Pills(listOf(false, true), current, { graphText(if (it) "pin.volume" else "pin.surface") }) { volume ->
             if (document.readOnly) state.localVolumePreview = volume
             else document.edit { it.withPreviewSettings(it.preview.copy(volume = volume)) }
@@ -234,37 +235,37 @@ private fun GraphFields(document: HollowIdeShaderGraphDocument) {
     if (document.graph.hasSurface) ShaderRenderSettings("gn-render", document.graph.state) { next ->
         document.edit { it.copy(state = next) }
     }
-    Section(graphText("preview")) {
+    Section(Lang.Hollowengine.Gui.Shadergraph.PREVIEW.lang) {
         when (document.graph.target) {
             ShaderTarget.SURFACE, ShaderTarget.FUNCTION -> {
-                Label(graphText("preview_mesh"))
+                Label(Lang.Hollowengine.Gui.Shadergraph.PREVIEW_MESH.lang)
                 Pills(ShaderPreviewMesh.entries, preview.mesh, { graphText("mesh.${it.name.lowercase()}") }) { mesh ->
                     document.edit { it.withPreviewSettings(preview.copy(mesh = mesh)) }
                 }
-                ToggleRow(graphText("preview_rotate"), preview.rotate) { rotate ->
+                ToggleRow(Lang.Hollowengine.Gui.Shadergraph.PREVIEW_ROTATE.lang, preview.rotate) { rotate ->
                     document.edit { it.withPreviewSettings(preview.copy(rotate = rotate)) }
                 }
-                TextureRow(graphText("preview_texture"), preview.texture, id = "gn-preview-texture", presets = true) { texture ->
+                TextureRow(Lang.Hollowengine.Gui.Shadergraph.PREVIEW_TEXTURE.lang, preview.texture, id = "gn-preview-texture", presets = true) { texture ->
                     document.edit { it.withPreviewSettings(preview.copy(texture = texture)) }
                 }
             }
 
             ShaderTarget.POST -> {
-                TextRow(graphText("filter_label"), document.graph.filterLabel, id = "gn-filter-label") { name ->
+                TextRow(Lang.Hollowengine.Gui.Shadergraph.FILTER_LABEL.lang, document.graph.filterLabel, id = "gn-filter-label") { name ->
                     document.edit { it.copy(filterLabel = name) }
                 }
-                TextureRow(graphText("preview_scene"), preview.scene, id = "gn-preview-scene") { scene ->
+                TextureRow(Lang.Hollowengine.Gui.Shadergraph.PREVIEW_SCENE.lang, preview.scene, id = "gn-preview-scene") { scene ->
                     document.edit { it.withPreviewSettings(preview.copy(scene = scene)) }
                 }
-                TextureRow(graphText("preview_scene_depth"), preview.sceneDepth, id = "gn-preview-scene-depth") { depth ->
+                TextureRow(Lang.Hollowengine.Gui.Shadergraph.PREVIEW_SCENE_DEPTH.lang, preview.sceneDepth, id = "gn-preview-scene-depth") { depth ->
                     document.edit { it.withPreviewSettings(preview.copy(sceneDepth = depth)) }
                 }
             }
         }
     }
-    if (document.target != ShaderTarget.FUNCTION) Section(graphText("properties")) {
+    if (document.target != ShaderTarget.FUNCTION) Section(Lang.Hollowengine.Gui.Shadergraph.PROPERTIES.lang) {
         document.graph.properties.forEachIndexed { index, property -> PropertyFields(document, index, property) }
-        InspectorButton(graphText("add_property"), id = "gn-property-add") {
+        InspectorButton(Lang.Hollowengine.Gui.Shadergraph.ADD_PROPERTY.lang, id = "gn-property-add") {
             document.edit { it.withProperty(ShaderGraphProperty(it.freePropertyName(), ShaderType.FLOAT, listOf(0f))) }
         }
     }
@@ -288,11 +289,11 @@ private fun PropertyFields(document: HollowIdeShaderGraphDocument, index: Int, p
         Row(modifier = Modifier.size(0.px).grow(1f)) {
             NameRow("", property.name, id = "gn-property-$index") { name -> change(property.copy(name = name)) }
         }
-        InspectorIconButton(RemoveIcon, graphText("remove_property"), "gn-property-remove-$index", tags = listOf("insp-inline-icon", "danger")) {
+        InspectorIconButton(RemoveIcon, Lang.Hollowengine.Gui.Shadergraph.REMOVE_PROPERTY.lang, "gn-property-remove-$index", tags = listOf("insp-inline-icon", "danger")) {
             document.edit { it.withoutProperty(property.name) }
         }
     }
-    TextRow(graphText("socket.label"), property.label, id = "gn-label-$index") { change(property.copy(label = it)) }
+    TextRow(Lang.Hollowengine.Gui.Shadergraph.Socket.LABEL.lang, property.label, id = "gn-label-$index") { change(property.copy(label = it)) }
     PillFlow {
         for (type in ShaderType.propertyTypes) {
             Pill(type.title(), type == property.type, id = "gn-property-$index-${type.name}") {
@@ -311,12 +312,12 @@ private fun PropertyFields(document: HollowIdeShaderGraphDocument, index: Int, p
         }
     }
     if (property.type == ShaderType.TEXTURE) {
-        TextureRow(graphText("texture"), property.texture, id = "gn-property-texture-$index",
+        TextureRow(Lang.Hollowengine.Gui.Shadergraph.TEXTURE.lang, property.texture, id = "gn-property-texture-$index",
             presets = document.target == ShaderTarget.SURFACE) { texture ->
             change(property.copy(texture = texture))
         }
     } else if (property.type == ShaderType.COLOR) {
-        GraphColorField("gn-property-$index", graphText("socket.default"), property.default, 4) {
+        GraphColorField("gn-property-$index", Lang.Hollowengine.Gui.Shadergraph.Socket.DEFAULT.lang, property.default, 4) {
             change(property.copy(default = it))
         }
     } else {

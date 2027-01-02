@@ -9,6 +9,8 @@ import ru.hollowhorizon.hollowengine.common.scene.*
 import ru.hollowhorizon.hollowengine.common.scene.pose.poseEngine
 import ru.hollowhorizon.hollowengine.common.utils.nbt.ForUuid
 import java.util.UUID
+import ru.hollowhorizon.hollowengine.generated.Assets
+import ru.hollowhorizon.hollowengine.generated.Lang
 
 /** A missing component id selects the object's local transform. */
 @Serializable
@@ -46,9 +48,9 @@ internal fun List<DriverInput>.validInputName(name: String) = name.isNotEmpty() 
 @AllowMultiple
 @Syncable
 @SerialName("hollowengine:driver")
-@EditorName("hollowengine.gui.drivers.title")
-@EditorIcon("hollowengine:textures/gui/icons/driver.svg")
-@EditorCategory("hollowengine.gui.component_categories.animation")
+@EditorName(Lang.Hollowengine.Gui.Drivers.TITLE)
+@EditorIcon(Assets.Hollowengine.Textures.Gui.Icons.DRIVER_ID)
+@EditorCategory(Lang.Hollowengine.Gui.ComponentCategories.ANIMATION)
 class Driver(
     @EditorWidget(EditorWidgets.DRIVER) @EditorNotAnimated var output: DriverProperty = DriverProperty(),
     @EditorNotAnimated var expression: String = "",

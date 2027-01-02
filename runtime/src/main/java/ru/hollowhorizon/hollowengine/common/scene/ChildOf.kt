@@ -14,10 +14,12 @@ import ru.hollowhorizon.hollowengine.common.utils.math.MutableMat4f
 import ru.hollowhorizon.hollowengine.common.utils.math.QuatF
 import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
 import ru.hollowhorizon.hollowengine.common.utils.math.eulerRotationXyz
+import ru.hollowhorizon.hollowengine.generated.Assets
+import ru.hollowhorizon.hollowengine.generated.Lang
 
 private const val ZERO_OFFSET = "[0,0,0]"
 private const val UNIT_SCALE = "[1,1,1]"
-private const val LANG = "hollowengine.component.hollowengine.constraint.child_of"
+private const val LANG = Lang.Hollowengine.Component.Hollowengine.Constraint.CHILD_OF
 
 /** A node follows visually. A scene moves its owner once after the target has finished posing. */
 @Registerable
@@ -26,35 +28,35 @@ private const val LANG = "hollowengine.component.hollowengine.constraint.child_o
 @Syncable
 @SerialName(ChildOf.TYPE_ID)
 @EditorName(LANG)
-@EditorDescription("$LANG.hint")
-@EditorCategory("hollowengine.gui.component_categories.animation")
-@EditorIcon("hollowengine:textures/gui/icons/link.svg")
+@EditorDescription(Lang.Hollowengine.Component.Hollowengine.Constraint.ChildOf.HINT)
+@EditorCategory(Lang.Hollowengine.Gui.ComponentCategories.ANIMATION)
+@EditorIcon(Assets.Hollowengine.Textures.Gui.Icons.LINK_ID)
 class ChildOf(
     target: SceneAddress? = null,
-    @EditorName("$LANG.positionOffset")
-    @EditorDescription("$LANG.positionOffset.hint")
+    @EditorName(Lang.Hollowengine.Component.Hollowengine.Constraint.ChildOf.POSITIONOFFSET)
+    @EditorDescription(Lang.Hollowengine.Component.Hollowengine.Constraint.ChildOf.PositionOffset.HINT)
     @EditorDefault(ZERO_OFFSET)
     var positionOffset: Vec3f = Vec3f.ZERO,
-    @EditorName("$LANG.rotationOffset")
-    @EditorDescription("$LANG.rotationOffset.hint")
+    @EditorName(Lang.Hollowengine.Component.Hollowengine.Constraint.ChildOf.ROTATIONOFFSET)
+    @EditorDescription(Lang.Hollowengine.Component.Hollowengine.Constraint.ChildOf.RotationOffset.HINT)
     @EditorDefault(ZERO_OFFSET)
     var rotationOffset: Vec3f = Vec3f.ZERO,
-    @EditorName("$LANG.scaleOffset")
-    @EditorDescription("$LANG.scaleOffset.hint")
+    @EditorName(Lang.Hollowengine.Component.Hollowengine.Constraint.ChildOf.SCALEOFFSET)
+    @EditorDescription(Lang.Hollowengine.Component.Hollowengine.Constraint.ChildOf.ScaleOffset.HINT)
     @EditorDefault(UNIT_SCALE)
     var scaleOffset: Vec3f = Vec3f.ONES,
-    @EditorName("$LANG.weight")
+    @EditorName(Lang.Hollowengine.Component.Hollowengine.Constraint.ChildOf.WEIGHT)
     @EditorRange(0.0, 1.0, slider = true)
     @EditorDefault("1.0")
     var weight: Float = 1f,
-    @EditorName("$LANG.collision")
-    @EditorDescription("$LANG.collision.hint")
+    @EditorName(Lang.Hollowengine.Component.Hollowengine.Constraint.ChildOf.COLLISION)
+    @EditorDescription(Lang.Hollowengine.Component.Hollowengine.Constraint.ChildOf.Collision.HINT)
     var collision: SceneCollision = SceneCollision.RESPECT,
 ) : Component(), ComponentValidation {
     override fun configurationProblem(owner: ComponentOwner) = targetProblem(owner, targetAddress)
 
-    @EditorName("$LANG.target")
-    @EditorDescription("$LANG.target.hint")
+    @EditorName(Lang.Hollowengine.Component.Hollowengine.Constraint.ChildOf.TARGET)
+    @EditorDescription(Lang.Hollowengine.Component.Hollowengine.Constraint.ChildOf.Target.HINT)
     var target: SceneObject? by nodeRef(target)
 
     val targetAddress: SceneAddress? get() = refAddress("target")

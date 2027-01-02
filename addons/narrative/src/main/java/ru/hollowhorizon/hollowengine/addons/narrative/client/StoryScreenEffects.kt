@@ -6,6 +6,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import net.minecraft.client.Minecraft
 import net.minecraft.client.renderer.RenderType
+import ru.hollowhorizon.hollowengine.addons.narrative.generated.Assets
 import ru.hollowhorizon.hollowengine.addons.narrative.speech.StoryText
 import ru.hollowhorizon.hollowengine.client.camera.CameraPose
 import ru.hollowhorizon.hollowengine.client.camera.CameraPoseSource
@@ -83,7 +84,7 @@ object StoryFadeOverlay {
             host.setContent {
                 Box(
                     modifier = Modifier.size(100.percent, 100.percent).inputTransparent()
-                        .style("hollowengine-narrative:ui/styles/story-fade.hss").opacity(textAlpha),
+                        .style(Assets.HollowengineNarrative.Ui.Styles.STORY_FADE_ID).opacity(textAlpha),
                 ) {
                     FormattedText(
                         text,

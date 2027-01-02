@@ -7,6 +7,7 @@ import ru.hollowhorizon.hollowengine.api.schema.SchemaCopyable
 import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorDescription
 import ru.hollowhorizon.hollowengine.common.utils.nbt.ForUuid
 import java.util.UUID
+import ru.hollowhorizon.hollowengine.generated.Lang
 
 @Serializable
 @SchemaType
@@ -22,9 +23,9 @@ data class AnchorPoint(val x: Float = 0.5f, val y: Float = 0.5f)
 data class ViewInfluence(
     val maxDistance: Float? = null,
     val fadeStart: Float? = null,
-    @EditorDescription("hollowengine.gui.scene_ui.frustum_hint")
+    @EditorDescription(Lang.Hollowengine.Gui.SceneUi.FRUSTUM_HINT)
     val requireInView: Boolean = false,
-    @EditorDescription("hollowengine.gui.scene_ui.los_hint")
+    @EditorDescription(Lang.Hollowengine.Gui.SceneUi.LOS_HINT)
     val requireLineOfSight: Boolean = false,
 ) {
     companion object {

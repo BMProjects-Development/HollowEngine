@@ -24,6 +24,7 @@ import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
 import ru.hollowhorizon.hollowengine.common.utils.math.eulerDegreesXyz
 import ru.hollowhorizon.hollowengine.common.utils.math.eulerRotationXyz
 import ru.hollowhorizon.hollowengine.common.vfx.*
+import ru.hollowhorizon.hollowengine.generated.Lang
 
 internal fun Any.materialInstanceName(): String? = when (this) {
     is MaterialInstance -> name
@@ -148,7 +149,7 @@ internal fun ChildOfKeepPoseActions(
     Column(tags = listOf("insp-section")) {
         if (canAttach) {
             InspectorButton(
-                label = "hollowengine.component.hollowengine.constraint.child_of.attach_keep_pose".lang,
+                label = Lang.Hollowengine.Component.Hollowengine.Constraint.ChildOf.ATTACH_KEEP_POSE.lang,
                 id = "$idPrefix-attach-keep-pose",
                 modifier = Modifier.size(100.percent, UiLength.Fit),
                 tags = listOf("primary"),
@@ -156,7 +157,7 @@ internal fun ChildOfKeepPoseActions(
         }
         if (canDetach) {
             InspectorButton(
-                label = "hollowengine.component.hollowengine.constraint.child_of.detach_keep_pose".lang,
+                label = Lang.Hollowengine.Component.Hollowengine.Constraint.ChildOf.DETACH_KEEP_POSE.lang,
                 id = "$idPrefix-detach-keep-pose",
                 modifier = Modifier.size(100.percent, UiLength.Fit),
             ) { onDetachKeepPose() }
@@ -241,9 +242,9 @@ internal fun sceneNodeInspector(
     if (!node.isSynthetic) {
         SceneSourceSection(
             id = "$key/source",
-            title = "hollowengine.gui.ide.objects.scene_source".lang,
-            placeholder = "hollowengine.gui.ide.objects.scene_source_placeholder".lang,
-            clearTooltip = "hollowengine.gui.ide.objects.scene_source_clear".lang,
+            title = Lang.Hollowengine.Gui.Ide.Objects.SCENE_SOURCE.lang,
+            placeholder = Lang.Hollowengine.Gui.Ide.Objects.SCENE_SOURCE_PLACEHOLDER.lang,
+            clearTooltip = Lang.Hollowengine.Gui.Ide.Objects.SCENE_SOURCE_CLEAR.lang,
             current = node.sceneSource?.location.orEmpty(),
             owner = node,
         ) { next ->
@@ -266,20 +267,20 @@ internal fun sceneNodeInspector(
         )
     }
     CollapsibleSection(
-        title = vfxText("section_transform"),
+        title = Lang.Hollowengine.Gui.Vfx.SECTION_TRANSFORM.lang,
         expanded = transformOpen,
         id = "$key-transform",
         icon = VfxIcons.TRANSFORM,
         onToggle = { transformOpen = !transformOpen },
     ) {
         CompositionLocalProvider(LocalDriverMenu provides driverMenu(node, null, null, openDriver)) {
-            VfxFloat3Row(vfxText("position"), liveTransform.position, "position") {
+            VfxFloat3Row(Lang.Hollowengine.Gui.Vfx.POSITION.lang, liveTransform.position, "position") {
                 applyTransform(liveTransform.copy(position = it), "pos")
             }
             SceneRotationRow(node) {
                 applyTransform(liveTransform.copy(rotation = it), "rot")
             }
-            VfxScaleRow(vfxText("scale"), liveTransform.scale, key = key, property = "scale") {
+            VfxScaleRow(Lang.Hollowengine.Gui.Vfx.SCALE.lang, liveTransform.scale, key = key, property = "scale") {
                 applyTransform(liveTransform.copy(scale = it), "scale")
             }
         }
@@ -292,7 +293,7 @@ internal fun SceneRotationRow(node: SceneObject, change: (Vec3f) -> Unit) {
     var reference by remember(node) { mutableStateOf(Vec3f.ZERO) }
     val angles = node.localTransform.rotation.eulerDegreesXyz(reference)
     SideEffect { reference = angles }
-    VfxFloat3Row(vfxText("rotation"), angles, "rotation", step = 1.0) {
+    VfxFloat3Row(Lang.Hollowengine.Gui.Vfx.ROTATION.lang, angles, "rotation", step = 1.0) {
         reference = it
         change(it)
     }
@@ -368,13 +369,13 @@ internal fun SceneSourceSection(
         }
         (issue ?: owner?.sourceProblem)?.let { Hint(it) }
         candidate?.let { next ->
-            Hint("hollowengine.gui.prefab.warning".lang)
+            Hint(Lang.Hollowengine.Gui.Prefab.WARNING.lang)
             Row(tags = listOf("insp-input-row")) {
-                InspectorButton("hollowengine.gui.prefab.replace".lang, id = "$id-replace") {
+                InspectorButton(Lang.Hollowengine.Gui.Prefab.REPLACE.lang, id = "$id-replace") {
                     candidate = null
                     onChange(next)
                 }
-                InspectorButton("hollowengine.gui.prefab.cancel".lang, id = "$id-cancel") {
+                InspectorButton(Lang.Hollowengine.Gui.Prefab.CANCEL.lang, id = "$id-cancel") {
                     draft = current
                     candidate = null
                 }

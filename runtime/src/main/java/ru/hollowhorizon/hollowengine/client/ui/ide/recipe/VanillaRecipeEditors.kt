@@ -6,6 +6,7 @@ import com.google.gson.JsonElement
 import ru.hollowhorizon.hollowengine.client.ui.Text
 import ru.hollowhorizon.hollowengine.client.utils.lang
 import ru.hollowhorizon.hollowengine.common.utils.rl
+import ru.hollowhorizon.hollowengine.generated.Lang
 
 /** Editors for the recipe types vanilla reads from data packs; the special crafting ones have no fields. */
 internal object VanillaRecipeEditors {
@@ -30,7 +31,7 @@ internal object VanillaRecipeEditors {
 @Composable
 private fun ShapedEditor(recipe: RecipeEditing) {
     if (shapedCells(recipe.json) == null) {
-        Text(recipeLang("shaped.too_large").lang, tags = listOf("recipe-note"))
+        Text(Lang.Hollowengine.Gui.RecipeEditor.Shaped.TOO_LARGE.lang, tags = listOf("recipe-note"))
         return
     }
     RecipeLayout {
@@ -50,9 +51,9 @@ private fun ShapedEditor(recipe: RecipeEditing) {
         RecipeArrow()
         recipe.ResultSlot()
     }
-    recipe.ChoiceField("category", recipeLang("category"), CraftingCategories, default = "misc")
-    recipe.StringField("group", recipeLang("group"))
-    recipe.ToggleField("show_notification", recipeLang("show_notification"), default = true)
+    recipe.ChoiceField("category", Lang.Hollowengine.Gui.RecipeEditor.CATEGORY, CraftingCategories, default = "misc")
+    recipe.StringField("group", Lang.Hollowengine.Gui.RecipeEditor.GROUP)
+    recipe.ToggleField("show_notification", Lang.Hollowengine.Gui.RecipeEditor.SHOW_NOTIFICATION, default = true)
 }
 
 @Composable
@@ -79,8 +80,8 @@ private fun ShapelessEditor(recipe: RecipeEditing) {
         RecipeArrow()
         recipe.ResultSlot()
     }
-    recipe.ChoiceField("category", recipeLang("category"), CraftingCategories, default = "misc")
-    recipe.StringField("group", recipeLang("group"))
+    recipe.ChoiceField("category", Lang.Hollowengine.Gui.RecipeEditor.CATEGORY, CraftingCategories, default = "misc")
+    recipe.StringField("group", Lang.Hollowengine.Gui.RecipeEditor.GROUP)
 }
 
 @Composable
@@ -91,10 +92,10 @@ private fun CookingEditor(recipe: RecipeEditing, defaultTime: Int) {
         RecipeArrow()
         recipe.ResultSlot(count = false)
     }
-    recipe.FloatField("experience", recipeLang("experience"))
-    recipe.IntField("cookingtime", recipeLang("cooking_time"), default = defaultTime, min = 1)
-    recipe.ChoiceField("category", recipeLang("category"), CookingCategories, default = "misc")
-    recipe.StringField("group", recipeLang("group"))
+    recipe.FloatField("experience", Lang.Hollowengine.Gui.RecipeEditor.EXPERIENCE)
+    recipe.IntField("cookingtime", Lang.Hollowengine.Gui.RecipeEditor.COOKING_TIME, default = defaultTime, min = 1)
+    recipe.ChoiceField("category", Lang.Hollowengine.Gui.RecipeEditor.CATEGORY, CookingCategories, default = "misc")
+    recipe.StringField("group", Lang.Hollowengine.Gui.RecipeEditor.GROUP)
 }
 
 @Composable
@@ -104,7 +105,7 @@ private fun StonecuttingEditor(recipe: RecipeEditing) {
         RecipeArrow()
         recipe.ResultSlot()
     }
-    recipe.StringField("group", recipeLang("group"))
+    recipe.StringField("group", Lang.Hollowengine.Gui.RecipeEditor.GROUP)
 }
 
 @Composable

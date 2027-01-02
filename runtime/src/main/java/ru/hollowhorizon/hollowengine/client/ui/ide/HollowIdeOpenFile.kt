@@ -15,6 +15,7 @@ import ru.hollowhorizon.hollowengine.common.files.DirectoryManager
 import ru.hollowhorizon.hollowengine.common.files.DirectoryManager.fromReadablePath
 import java.nio.file.Files
 import java.util.*
+import ru.hollowhorizon.hollowengine.generated.Lang
 
 internal enum class HollowIdeFileOperationResult {
     Success, InvalidName, AlreadyExists, NotFound,
@@ -76,7 +77,7 @@ class HollowIdeOpenFile internal constructor(
     internal var autosaveInFlight = false
 
     fun dockItem(): DockItem {
-        val label = if (remote == null) title else "hollowengine.gui.ide.remote.tab".lang(title)
+        val label = if (remote == null) title else Lang.Hollowengine.Gui.Ide.Remote.TAB.lang(title)
         return DockItem(id, label, IconHelper.forPath(remoteLanguagePath ?: path).toString(), dirty = hasUnsavedChanges)
     }
 

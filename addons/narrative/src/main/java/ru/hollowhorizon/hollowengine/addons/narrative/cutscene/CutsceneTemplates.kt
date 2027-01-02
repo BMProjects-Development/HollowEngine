@@ -1,5 +1,6 @@
 package ru.hollowhorizon.hollowengine.addons.narrative.cutscene
 
+import ru.hollowhorizon.hollowengine.addons.narrative.generated.Lang
 import ru.hollowhorizon.hollowengine.common.textures.textureSource
 import ru.hollowhorizon.hollowengine.common.animation.*
 import ru.hollowhorizon.hollowengine.common.scene.*
@@ -12,6 +13,7 @@ import ru.hollowhorizon.hollowengine.common.utils.math.QuatF
 import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
 import ru.hollowhorizon.hollowengine.common.utils.math.deg
 import java.util.UUID
+import ru.hollowhorizon.hollowengine.generated.Assets as CoreAssets
 
 /** Templates are copied into a new document so every component and key stays editable. */
 internal object CutsceneTemplates {
@@ -46,7 +48,7 @@ internal object CutsceneTemplates {
         view.addComponent<UiBox>()
         val background = view.addComponent<UiBackground>()
         val material = UiFilterEffect.Shader(
-            "hollowengine:materials/transitions/wipe.post",
+            CoreAssets.Hollowengine.Materials.Transitions.WIPE_ID,
             arguments = mapOf("Progress" to 0f),
             providers = mapOf("ImageA" to view.textureSource(day), "ImageB" to view.textureSource(dusk)),
         )
@@ -103,7 +105,7 @@ internal object CutsceneTemplates {
                 ),
                 PropertyAnimationTrack(
                     target, label.componentId, "text",
-                    discrete = listOf(text(1f, label.text), text(2.5f, "hollowengine.gui.ide.cutscene.next_caption")),
+                    discrete = listOf(text(1f, label.text), text(2.5f, Lang.Hollowengine.Gui.Ide.Cutscene.NEXT_CAPTION)),
                 ),
             ),
         )

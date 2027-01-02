@@ -14,6 +14,7 @@ import ru.hollowhorizon.hollowengine.client.ui.widgets.*
 import ru.hollowhorizon.hollowengine.client.utils.lang
 import ru.hollowhorizon.hollowengine.common.animation.*
 import ru.hollowhorizon.hollowengine.common.files.DirectoryManager
+import ru.hollowhorizon.hollowengine.generated.Lang
 
 internal class ClipExtraction(
     private val session: AnimationTimelineSession,
@@ -127,7 +128,7 @@ internal fun ClipExtractionDialog(session: AnimationTimelineSession, path: Strin
             }
             Text(animationText(hint), modifier = Modifier.fontSize(9f))
             AnimationDialogActions(
-                "clip-cancel", "clip-create", "hollowengine.gui.prefab_editor.create".lang,
+                "clip-cancel", "clip-create", Lang.Hollowengine.Gui.PrefabEditor.CREATE.lang,
                 !conflict && valid && span > AnimationClipPlacement.DURATION_EPSILON, ::close,
             ) {
                 runCatching { extraction.create(name, selected.copy(start = start, end = end)) }

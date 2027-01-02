@@ -4,6 +4,8 @@ import ru.hollowhorizon.hollowengine.client.shadergraph.*
 import ru.hollowhorizon.hollowengine.client.ui.widgets.UiDropdownItem
 import ru.hollowhorizon.hollowengine.client.ui.widgets.UiMenuParts
 import ru.hollowhorizon.hollowengine.client.utils.lang
+import ru.hollowhorizon.hollowengine.generated.Assets
+import ru.hollowhorizon.hollowengine.generated.Lang
 
 /** Resolved prototypes keep a function's interface in the same link menus as built-in nodes. */
 internal fun addNodeItems(
@@ -37,33 +39,33 @@ internal fun addNodeItems(
         if (target.target == ShaderTarget.SURFACE && graph.target == ShaderTarget.POST) continue
         val node = ShaderNodeLibrary.call(path, target)
         if (!accepts(node)) continue
-        calls += UiDropdownItem(path, mark = UiMenuParts.icon(graphIcon("enter"))) { onPick(node) }
+        calls += UiDropdownItem(path, mark = UiMenuParts.icon(Assets.Hollowengine.Textures.Gui.Icons.Graph.ENTER_ID)) { onPick(node) }
     }
     val blank = ShaderGraphNode("call", ShaderNodeLibrary.FUNCTION_CALL)
     if (accepts(blank)) {
-        calls += UiDropdownItem(graphText("call.select"), separatorBefore = calls.isNotEmpty()) { onPick(blank) }
+        calls += UiDropdownItem(Lang.Hollowengine.Gui.Shadergraph.Call.SELECT.lang, separatorBefore = calls.isNotEmpty()) { onPick(blank) }
     }
     if (calls.isNotEmpty()) items.getOrPut(ShaderNodeCategory.FUNCTION) { mutableListOf() }.addAll(calls)
     return ShaderNodeCategory.entries.mapNotNull { category ->
         val children = items[category] ?: return@mapNotNull null
         UiDropdownItem(
             graphText("category.${category.name.lowercase()}"), mark = UiMenuParts.icon(category.icon()), children = children,
-            childSearch = graphText("call.select").takeIf { category == ShaderNodeCategory.FUNCTION },
+            childSearch = Lang.Hollowengine.Gui.Shadergraph.Call.SELECT.lang.takeIf { category == ShaderNodeCategory.FUNCTION },
         )
     }
 }
 
 internal fun ShaderGraphNode.title(): String =
     if (type == ShaderNodeLibrary.FUNCTION_CALL) options["path"]?.substringAfterLast('/')?.substringAfter(':')
-        ?.takeIf(String::isNotBlank) ?: graphText("call.select")
+        ?.takeIf(String::isNotBlank) ?: Lang.Hollowengine.Gui.Shadergraph.Call.SELECT.lang
     else ShaderNodeTypes.of(type)?.title() ?: type.substringAfterLast('/')
 
 internal fun ShaderType.title(): String = when (this) {
-    ShaderType.COLOR -> graphText("socket.color")
-    ShaderType.TEXTURE -> graphText("texture")
+    ShaderType.COLOR -> Lang.Hollowengine.Gui.Shadergraph.Socket.COLOR.lang
+    ShaderType.TEXTURE -> Lang.Hollowengine.Gui.Shadergraph.TEXTURE.lang
     ShaderType.BUNDLE -> "Bundle"
     ShaderType.BSDF -> "BSDF"
-    ShaderType.VOLUME -> graphText("pin.volume")
+    ShaderType.VOLUME -> Lang.Hollowengine.Gui.Shadergraph.Pin.VOLUME.lang
     else -> glsl
 }
 

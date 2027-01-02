@@ -12,6 +12,7 @@ import ru.hollowhorizon.hollowengine.common.scene.*
 import ru.hollowhorizon.hollowengine.common.scene.pose.poseEngineOrNull
 import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
 import ru.hollowhorizon.hollowengine.common.vfx.VfxEmitterSpec
+import ru.hollowhorizon.hollowengine.generated.Lang
 
 internal fun SceneAddress.displayName(): String = path.lastOrNull().orEmpty()
 
@@ -456,7 +457,7 @@ internal class AnimationTimelineTracks(
 
     private fun nodeGroupPath(address: SceneAddress): List<String> {
         address.owner?.let { id ->
-            val label = attachments.actorLabels[id] ?: "hollowengine.gui.ide.objects.participant.missing".lang
+            val label = attachments.actorLabels[id] ?: Lang.Hollowengine.Gui.Ide.Objects.Participant.MISSING.lang
             return listOf(label) + if (address.isScene) listOf(animationText("scene_motion"))
             else listOf(attachments.actors[id]?.name ?: animationText("model")) + address.path
         }
@@ -489,7 +490,7 @@ internal class AnimationTimelineTracks(
 
     private fun componentGroupPath(key: AnimationComponentKey, spec: Any): List<String> {
         if (key.owner != null) return nodeGroupPath(requireNotNull(key.target)) + componentLabel(spec)
-        if (key.isScene) return listOf("hollowengine.gui.ide.windows.scene".lang, componentLabel(spec))
+        if (key.isScene) return listOf(Lang.Hollowengine.Gui.Ide.Windows.SCENE.lang, componentLabel(spec))
         val address = SceneAddress.self(key.path)
         if (key.path.isNotEmpty() && isSceneActorNode(address)) return nodeGroupPath(address) + componentLabel(spec)
         return listOf("${key.boneName() ?: animationText("model")} (${componentLabel(spec)})")

@@ -24,6 +24,7 @@ import ru.hollowhorizon.hollowengine.common.decals.Decal
 import ru.hollowhorizon.hollowengine.common.models.*
 import ru.hollowhorizon.hollowengine.common.scene.*
 import java.util.UUID
+import ru.hollowhorizon.hollowengine.generated.Lang
 
 internal fun Any.meshLayers(): List<*> = when (this) {
     is Mesh -> layers
@@ -113,8 +114,6 @@ internal object InspectorMaterialField : InspectorWidget {
     }
 }
 
-private fun materialText(key: String) = "hollowengine.gui.material_ref.$key".lang
-
 internal enum class MaterialEditorTarget {
     MESH, RIBBON, DECAL, VOLUME;
 
@@ -144,7 +143,7 @@ internal fun MaterialSpecEditor(
                 edit(value.copy(graph = it ?: DEFAULT_MODEL_MATERIAL))
             }
         } else {
-            Label(materialText("graph"))
+            Label(Lang.Hollowengine.Gui.MaterialRef.GRAPH.lang)
             GraphPicker(id, value.graph, ShaderTarget.SURFACE, compatible = target::accepts) { edit(value.copy(graph = it)) }
         }
         if (graph?.target != ShaderTarget.SURFACE) {
@@ -191,13 +190,13 @@ internal fun MaterialSpecEditor(
                 (visible == null || it.name in visible) && it.name !in invalid && it.matches(filter)
             }.groupBy { it.group }
             for ((index, group) in groups.entries.withIndex()) key(group.key) {
-                val name = group.key.ifBlank { "hollowengine.gui.material_ref.parameters" }
+                val name = group.key.ifBlank { Lang.Hollowengine.Gui.MaterialRef.PARAMETERS }
                 val section = "material-group-$id-$name"
                 var open by remember(id, value.graph) { mutableStateOf(index < 2) }
                 CollapsibleSection(name.lang, open || filter.isNotBlank(), section, onToggle = { open = !open }) {
                     for (property in group.value) key(property.name) {
                         val key = property.name
-                        if (definition.usage.invalid(key)) Hint(property.title + " • " + graphText("invalid_condition"))
+                        if (definition.usage.invalid(key)) Hint(property.title + " • " + Lang.Hollowengine.Gui.Shadergraph.INVALID_CONDITION.lang)
                         val missing = definition.missingModelTexture(property, textures, defaults)
                         val path = effect.parameterPath(prefix, property)
                         val keyed = tracks.any { it == path || it.startsWith("$path.") } ||
@@ -211,7 +210,7 @@ internal fun MaterialSpecEditor(
                             id, definition, property, effect, shown, prefix, tracks,
                             missing == null && definition.usage.active(key, shown.arguments), ::change,
                             reset = if (canReset) ::reset else null,
-                            disabledHint = missing?.let { "hollowengine.gui.material_ref.needs_texture".lang(it.title) },
+                            disabledHint = missing?.let { Lang.Hollowengine.Gui.MaterialRef.NEEDS_TEXTURE.lang(it.title) },
                         )
                     }
                 }
@@ -241,17 +240,17 @@ internal fun MaterialSpecEditor(
 private fun UnusedParameters(id: String, effect: Shader, keys: List<String>, searching: Boolean, change: (Shader) -> Unit) {
     var open by remember(id) { mutableStateOf(false) }
     CollapsibleSection(
-        materialText("unused"), open || searching, "material-unused-$id", onToggle = { open = !open },
+        Lang.Hollowengine.Gui.MaterialRef.UNUSED.lang, open || searching, "material-unused-$id", onToggle = { open = !open },
         trailing = { Text(keys.size.toString(), tags = listOf("material-state-count")) },
     ) {
-        Hint(materialText("unused_hint"))
+        Hint(Lang.Hollowengine.Gui.MaterialRef.UNUSED_HINT.lang)
         for (name in keys) key(name) {
             val value = effect.source(name)?.hint()
                 ?: effect.arguments[name]?.toString() ?: effect.colors[name]?.toString()
                 ?: effect.vectors[name]?.joinToString().orEmpty()
             Row(tags = listOf("material-property")) {
                 Column(tags = listOf("material-fields")) { Readonly(name, value) }
-                InspectorIconButton(InspectorIcons.REMOVE, materialText("remove_unused"), "material-remove-$id-$name") {
+                InspectorIconButton(InspectorIcons.REMOVE, Lang.Hollowengine.Gui.MaterialRef.REMOVE_UNUSED.lang, "material-remove-$id-$name") {
                     change(effect.withoutParameter(name))
                 }
             }

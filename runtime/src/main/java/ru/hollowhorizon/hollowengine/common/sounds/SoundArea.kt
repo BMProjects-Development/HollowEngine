@@ -11,8 +11,8 @@ import ru.hollowhorizon.hollowengine.common.utils.math.MutableVec3f
 import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
 import ru.hollowhorizon.hollowengine.common.utils.math.eulerRotationXyz
 import kotlin.math.*
+import ru.hollowhorizon.hollowengine.generated.Lang
 
-private const val LANG = "hollowengine.gui.sound_area"
 
 /**
  * One piece of the space a sound fills, in the space of what plays it. Inside any piece the sound is all
@@ -30,15 +30,15 @@ sealed interface SoundArea : SchemaCopyable {
 
     @Serializable
     @SerialName("box")
-    @EditorName("$LANG.box")
+    @EditorName(Lang.Hollowengine.Gui.SoundArea.BOX)
     @SchemaType
     data class Box(
-        @EditorName("$LANG.offset")
+        @EditorName(Lang.Hollowengine.Gui.SoundArea.OFFSET)
         override val offset: Vec3f = Vec3f.ZERO,
         /** Euler degrees, applied X, then Y, then Z. */
-        @EditorName("$LANG.rotation")
+        @EditorName(Lang.Hollowengine.Gui.SoundArea.ROTATION)
         val rotation: Vec3f = Vec3f.ZERO,
-        @EditorName("$LANG.size")
+        @EditorName(Lang.Hollowengine.Gui.SoundArea.SIZE)
         val size: Vec3f = Vec3f(4f, 3f, 4f),
     ) : SoundArea {
         override fun depth(point: Vec3f, nearest: MutableVec3f): Float {
@@ -65,12 +65,12 @@ sealed interface SoundArea : SchemaCopyable {
 
     @Serializable
     @SerialName("sphere")
-    @EditorName("$LANG.sphere")
+    @EditorName(Lang.Hollowengine.Gui.SoundArea.SPHERE)
     @SchemaType
     data class Sphere(
-        @EditorName("$LANG.offset")
+        @EditorName(Lang.Hollowengine.Gui.SoundArea.OFFSET)
         override val offset: Vec3f = Vec3f.ZERO,
-        @EditorName("$LANG.radius")
+        @EditorName(Lang.Hollowengine.Gui.SoundArea.RADIUS)
         @EditorRange(min = 0.0)
         val radius: Float = 4f,
     ) : SoundArea {

@@ -22,6 +22,8 @@ import ru.hollowhorizon.hollowengine.common.scene.SceneObject
 import ru.hollowhorizon.hollowengine.common.scene.nodeRef
 import ru.hollowhorizon.hollowengine.common.scene.refAddress
 import ru.hollowhorizon.hollowengine.common.ui.scene.UiCompatible
+import ru.hollowhorizon.hollowengine.generated.Assets
+import ru.hollowhorizon.hollowengine.generated.Lang
 
 /**
  * Binds a `.animator` asset to a [SceneObject], driving animation playback on one target model
@@ -31,10 +33,10 @@ import ru.hollowhorizon.hollowengine.common.ui.scene.UiCompatible
 @AllowMultiple
 @Syncable
 @SerialName("hollowengine:animator")
-@EditorIcon("hollowengine:textures/gui/icons/files/animator.svg")
+@EditorIcon(Assets.Hollowengine.Textures.Gui.Icons.Files.ANIMATOR_ID)
 @Runtime(SceneAnimator::class, LogicalSide.CLIENT)
 @Runtime(ServerSceneAnimator::class, LogicalSide.SERVER)
-@EditorCategory("hollowengine.gui.component_categories.animation")
+@EditorCategory(Lang.Hollowengine.Gui.ComponentCategories.ANIMATION)
 open class AnimatorComponent(
     @EditorAsset("animator")
     @EditorNotAnimated
@@ -44,7 +46,7 @@ open class AnimatorComponent(
     @EditorNotAnimated
     var layers: List<AnimatorLayerSpec> = emptyList(),
 ) : Component(), SharedTemplateComponent, UiCompatible {
-    @EditorDescription("hollowengine.component.hollowengine.animator.target.hint")
+    @EditorDescription(Lang.Hollowengine.Component.Hollowengine.Animator.Target.HINT)
     @EditorNotAnimated
     var target: SceneObject? by nodeRef(target)
 

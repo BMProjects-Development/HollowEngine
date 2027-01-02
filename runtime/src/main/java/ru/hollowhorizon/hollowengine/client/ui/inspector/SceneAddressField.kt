@@ -17,14 +17,16 @@ import ru.hollowhorizon.hollowengine.api.schema.SchemaField
 import ru.hollowhorizon.hollowengine.common.scene.Component
 import java.util.UUID
 import kotlin.reflect.KClass
+import ru.hollowhorizon.hollowengine.generated.Assets
+import ru.hollowhorizon.hollowengine.generated.Lang
 
 /** The [ComponentOwner] whose component or attachment fields are currently being edited in the inspector. */
 val LocalInspectorSceneOwner: ProvidableCompositionLocal<ComponentOwner?> = compositionLocalOf { null }
 
 private object SceneNodeIcons {
-    const val MODEL = "hollowengine:textures/gui/icons/files/rig.svg"
-    const val BONE = "hollowengine:textures/gui/icons/graph.svg"
-    const val MESH = "hollowengine:textures/gui/icons/box.svg"
+    const val MODEL = Assets.Hollowengine.Textures.Gui.Icons.Files.RIG_ID
+    const val BONE = Assets.Hollowengine.Textures.Gui.Icons.GRAPH_ID
+    const val MESH = Assets.Hollowengine.Textures.Gui.Icons.BOX_ID
 }
 
 /** Delegated component references serialize as addresses but retain the property's target type. */
@@ -62,7 +64,7 @@ internal object SceneAddressPicker {
     }
 
     private fun sceneOption(id: UUID?, self: Boolean): Option {
-        val label = "hollowengine.gui.ide.windows.scene".lang
+        val label = Lang.Hollowengine.Gui.Ide.Windows.SCENE.lang
         return Option(SceneAddress.scene(id), label, label, 0, SceneNodeIcons.MODEL, self)
     }
 
@@ -134,16 +136,16 @@ internal object SceneAddressPicker {
     fun formatDisplay(
         owner: ComponentOwner?,
         address: SceneAddress?,
-        noneText: String = sceneNodeText("none"),
-        selfSuffix: String = sceneNodeText("self"),
-        missingSuffix: String = sceneNodeText("missing"),
+        noneText: String = Lang.Hollowengine.Gui.Inspector.SceneNode.NONE.lang,
+        selfSuffix: String = Lang.Hollowengine.Gui.Inspector.SceneNode.SELF.lang,
+        missingSuffix: String = Lang.Hollowengine.Gui.Inspector.SceneNode.MISSING.lang,
         type: KClass<*>? = null,
     ): String {
         if (address == null) return noneText
         val ownerPrefix = address.owner?.let { "[${formatOwnerId(owner, it)}] " }.orEmpty()
         if (owner != null) {
             val resolved = owner.resolveOwner(address)
-            if (resolved is Scene && resolved.matchesTarget(type)) return ownerPrefix + "hollowengine.gui.ide.windows.scene".lang
+            if (resolved is Scene && resolved.matchesTarget(type)) return ownerPrefix + Lang.Hollowengine.Gui.Ide.Windows.SCENE.lang
             if (resolved is SceneObject && resolved.matchesTarget(type)) {
                 val pathText = generateSequence(resolved) { it.parent }.toList().asReversed()
                     .joinToString(" / ", transform = ::nodeLabel)
@@ -281,7 +283,7 @@ private fun SceneAddressPopup(
             selected
         }
     }
-    val selfText = sceneNodeText("self")
+    val selfText = Lang.Hollowengine.Gui.Inspector.SceneNode.SELF.lang
 
     Popup(
         anchorBounds = anchor,
@@ -295,8 +297,8 @@ private fun SceneAddressPopup(
                 current = scope,
                 label = {
                     when (it) {
-                        AddressPickScope.LOCAL -> sceneNodeText("scope_local")
-                        AddressPickScope.EXTERNAL -> sceneNodeText("scope_external")
+                        AddressPickScope.LOCAL -> Lang.Hollowengine.Gui.Inspector.SceneNode.SCOPE_LOCAL.lang
+                        AddressPickScope.EXTERNAL -> Lang.Hollowengine.Gui.Inspector.SceneNode.SCOPE_EXTERNAL.lang
                     }
                 },
             ) { scope = it }
@@ -305,7 +307,7 @@ private fun SceneAddressPopup(
         TextField(
             value = query,
             id = "$id-search",
-            placeholder = sceneNodeText("search"),
+            placeholder = Lang.Hollowengine.Gui.Inspector.SceneNode.SEARCH.lang,
             fontSize = 9f,
             onChange = { query = it },
             tags = listOf("insp-input"),
@@ -319,17 +321,17 @@ private fun SceneAddressPopup(
             if (nullable && selected != null) {
                 SceneAddressRow(
                     id = "$id-clear",
-                    label = sceneNodeText("clear"),
+                    label = Lang.Hollowengine.Gui.Inspector.SceneNode.CLEAR.lang,
                     icon = null,
                     depth = 0,
                     selected = false,
                 ) { onPick(null) }
             }
             when {
-                owner == null -> Text(sceneNodeText("no_scene"), tags = listOf("insp-hint"))
+                owner == null -> Text(Lang.Hollowengine.Gui.Inspector.SceneNode.NO_SCENE.lang, tags = listOf("insp-hint"))
                 scope == AddressPickScope.LOCAL -> {
                     if (matches.isEmpty()) {
-                        Text(sceneNodeText("no_matches"), tags = listOf("insp-hint"))
+                        Text(Lang.Hollowengine.Gui.Inspector.SceneNode.NO_MATCHES.lang, tags = listOf("insp-hint"))
                     } else {
                         matches.forEachIndexed { index, option ->
                             key("local-$index-${option.address}") {

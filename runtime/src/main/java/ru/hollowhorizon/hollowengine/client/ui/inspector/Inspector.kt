@@ -7,9 +7,10 @@ import ru.hollowhorizon.hollowengine.client.ui.*
 import ru.hollowhorizon.hollowengine.client.ui.scroll.UiScrollHandle
 import ru.hollowhorizon.hollowengine.client.ui.scroll.rememberScrollState
 import ru.hollowhorizon.hollowengine.client.ui.widgets.LocalNumberFieldHistory
+import ru.hollowhorizon.hollowengine.generated.Assets
 
 /** The one stylesheet every inspector pulls in; editors add their own chrome on top. */
-const val InspectorStylesheet = "hollowengine:ui/styles/inspector.hss"
+const val InspectorStylesheet = Assets.Hollowengine.Ui.Styles.INSPECTOR_ID
 
 /**
  * One thing an inspector shows.

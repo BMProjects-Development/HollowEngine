@@ -5,6 +5,7 @@ import kotlin.reflect.KClass
 import ru.hollowhorizon.hollowengine.client.ui.material as buildMaterial
 import ru.hollowhorizon.hollowengine.api.extensions.ExtensionPoints
 import ru.hollowhorizon.hollowengine.common.utils.rl
+import ru.hollowhorizon.hollowengine.generated.Assets
 
 /** Only effects with a shorthand or a dedicated editor need a descriptor. Other presets come from filterLabel. */
 private class FilterPreset<T : UiFilterEffect>(
@@ -46,15 +47,15 @@ class HssFilterAlias(
 }
 
 internal object UiFilterPresets {
-    private val gray = FilterPreset(Grayscale::class, "hollowengine:materials/ui/grayscale.post",
+    private val gray = FilterPreset(Grayscale::class, Assets.Hollowengine.Materials.Ui.GRAYSCALE_ID,
         "grayscale", "1", parse = { Grayscale(parseFilterAmount(it)) }) { path, it ->
         Shader(path, arguments = mapOf("Amount" to it.amount.coerceIn(0f, 1f)))
     }
-    private val blur = FilterPreset(Blur::class, "hollowengine:materials/ui/blur.post",
+    private val blur = FilterPreset(Blur::class, Assets.Hollowengine.Materials.Ui.BLUR_ID,
         "blur", "4px", parse = { Blur(parseScalar(it).coerceAtLeast(0f)) }) { path, it ->
         Shader(path, arguments = mapOf("Radius" to it.radius))
     }
-    private val mask = FilterPreset(LinearMask::class, "hollowengine:materials/ui/linear_mask.post",
+    private val mask = FilterPreset(LinearMask::class, Assets.Hollowengine.Materials.Ui.LINEAR_MASK_ID,
         "linear-gradient", "90deg, transparent, white", backdrop = false, parse = ::parseLinearMask) { path, it ->
         Shader(path, arguments = mapOf("Angle" to it.angle, "Count" to it.stops.size.toFloat()))
     }

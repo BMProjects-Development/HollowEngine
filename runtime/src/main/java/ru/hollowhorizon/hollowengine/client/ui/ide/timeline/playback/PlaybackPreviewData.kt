@@ -11,6 +11,7 @@ import ru.hollowhorizon.hollowengine.common.utils.expressions.Coercions
 import ru.hollowhorizon.hollowengine.common.utils.expressions.Declarations
 import ru.hollowhorizon.hollowengine.common.utils.expressions.Expression
 import ru.hollowhorizon.hollowengine.common.utils.expressions.mathNamespace
+import ru.hollowhorizon.hollowengine.generated.Assets
 
 /**
  * The data an editor previews a montage or an effect with, in place of an entity or a handle: a short script of
@@ -94,5 +95,5 @@ internal fun PreviewDataSection(preview: PlaybackPreview) {
     }
 }
 
-internal const val PREVIEW_RESET_ICON = "hollowengine:textures/gui/icons/vfx/restart.svg"
+internal const val PREVIEW_RESET_ICON = Assets.Hollowengine.Textures.Gui.Icons.Vfx.RESTART_ID
 private const val PREVIEW_DATA_HEIGHT = 64

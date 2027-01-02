@@ -10,6 +10,7 @@ import ru.hollowhorizon.hollowengine.api.extensions.ExtensionPoints
 import ru.hollowhorizon.hollowengine.common.utils.nbt.TagModuleRevision
 import ru.hollowhorizon.hollowengine.common.utils.rl
 import kotlin.reflect.KClass
+import ru.hollowhorizon.hollowengine.generated.Lang
 
 /**
  * One kind of controller state: how it is stored, and what the editor calls it.
@@ -38,7 +39,7 @@ object AnimatorStateTypes {
                 id = "hollowengine:animator/state/clip",
                 specClass = ClipStateSpec::class,
                 serializer = ClipStateSpec.serializer(),
-                titleKey = "hollowengine.gui.animator_editor.state_kind_clip",
+                titleKey = Lang.Hollowengine.Gui.AnimatorEditor.STATE_KIND_CLIP,
                 createDefault = { id -> ClipStateSpec(id = id, animation = id) },
             )
         )
@@ -47,7 +48,7 @@ object AnimatorStateTypes {
                 id = "hollowengine:animator/state/blend",
                 specClass = BlendStateSpec::class,
                 serializer = BlendStateSpec.serializer(),
-                titleKey = "hollowengine.gui.animator_editor.state_kind_blend",
+                titleKey = Lang.Hollowengine.Gui.AnimatorEditor.STATE_KIND_BLEND,
                 createDefault = { id -> BlendStateSpec(id = id, x = AnimationExpression("horizontal_speed")) },
             )
         )

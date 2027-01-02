@@ -10,6 +10,7 @@ import ru.hollowhorizon.hollowengine.api.extensions.ExtensionPoints
 import ru.hollowhorizon.hollowengine.common.utils.nbt.TagModuleRevision
 import ru.hollowhorizon.hollowengine.common.utils.rl
 import kotlin.reflect.KClass
+import ru.hollowhorizon.hollowengine.generated.Lang
 
 /**
  * One kind of animator layer: how it is stored, and what the editor calls it.
@@ -38,7 +39,7 @@ object AnimatorLayerTypes {
                 id = "hollowengine:animator/clip",
                 specClass = ClipAnimationLayerSpec::class,
                 serializer = ClipAnimationLayerSpec.serializer(),
-                titleKey = "hollowengine.gui.animator_editor.kind_clip",
+                titleKey = Lang.Hollowengine.Gui.AnimatorEditor.KIND_CLIP,
                 createDefault = { ClipAnimationLayerSpec(animation = "idle") },
             )
         )
@@ -47,7 +48,7 @@ object AnimatorLayerTypes {
                 id = "hollowengine:animator/controller",
                 specClass = AnimationControllerLayerSpec::class,
                 serializer = AnimationControllerLayerSpec.serializer(),
-                titleKey = "hollowengine.gui.animator_editor.kind_controller",
+                titleKey = Lang.Hollowengine.Gui.AnimatorEditor.KIND_CONTROLLER,
                 createDefault = { AnimationControllerLayerSpec() },
             )
         )

@@ -41,3 +41,18 @@ tasks.named<ProcessResources>("processResources") {
         into("hollowengine-mcp/docs")
     }
 }
+
+extra["resourcePackage"] = "ru.hollowhorizon.hollowengine.addons.mcp.generated"
+extra["langModId"] = "hollowengine-mcp"
+apply(from = rootProject.file("gradle/lang-merge.gradle"))
+
+extensions.getByType<SourceSetContainer>().named("main") {
+    java.srcDir(layout.buildDirectory.dir("generated/sources/lang/kotlin"))
+}
+
+tasks.named("compileKotlin") {
+    dependsOn("generateLang")
+}
+tasks.named("compileJava") {
+    dependsOn("generateLang")
+}

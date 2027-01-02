@@ -21,6 +21,7 @@ import ru.hollowhorizon.hollowengine.common.models.modelSource
 import ru.hollowhorizon.hollowengine.common.models.poseName
 import ru.hollowhorizon.hollowengine.common.scene.*
 import ru.hollowhorizon.hollowengine.common.vfx.*
+import ru.hollowhorizon.hollowengine.generated.Lang
 
 /** Collects persistent non-synthetic targets inside an open prefab for rebinding broken operations. */
 internal object BrokenOpRebindPicker {
@@ -62,7 +63,7 @@ internal fun sceneEditorInspectorTarget(state: SceneEditorState, title: String):
         return playbackInspectorTarget(
             lanes = activeSession.playback,
             pick = playbackPick,
-            eventHint = "hollowengine.gui.montage_editor.event_hint".lang,
+            eventHint = Lang.Hollowengine.Gui.MontageEditor.EVENT_HINT.lang,
             history = activeSession.timeline.history,
             onRemoved = { state.animations.playbackPick = null },
         )
@@ -297,9 +298,9 @@ private fun unifiedNodeInspector(state: SceneEditorState, address: SceneAddress)
             if (!live.isSynthetic && !live.isUiNode()) {
                 SceneSourceSection(
                     id = "scene-source-$key",
-                    title = "hollowengine.gui.ide.objects.scene_source".lang,
-                    placeholder = "hollowengine.gui.ide.objects.scene_source_placeholder".lang,
-                    clearTooltip = "hollowengine.gui.ide.objects.scene_source_clear".lang,
+                    title = Lang.Hollowengine.Gui.Ide.Objects.SCENE_SOURCE.lang,
+                    placeholder = Lang.Hollowengine.Gui.Ide.Objects.SCENE_SOURCE_PLACEHOLDER.lang,
+                    clearTooltip = Lang.Hollowengine.Gui.Ide.Objects.SCENE_SOURCE_CLEAR.lang,
                     current = live.sceneSource?.location.orEmpty(),
                     owner = live,
                 ) { next ->
@@ -320,7 +321,7 @@ private fun unifiedNodeInspector(state: SceneEditorState, address: SceneAddress)
                 val fallbackName = if (live.modelSource != null) live.poseName else live.name
                 val nodeAddress = editableSession.addressFor(relPath, fallbackName)
                 val hasHeld = editableSession.hasHeldBone(nodeAddress)
-                Folding(state, "transform", vfxText("section_transform"), VfxIcons.TRANSFORM) {
+                Folding(state, "transform", Lang.Hollowengine.Gui.Vfx.SECTION_TRANSFORM.lang, VfxIcons.TRANSFORM) {
                     AnimationKeyStatusBanner(
                         isRecording = editableSession.isRecording,
                         hasHeld = hasHeld,
@@ -349,7 +350,7 @@ private fun unifiedNodeInspector(state: SceneEditorState, address: SceneAddress)
                                     }
                                 } else when (property) {
                                     NodeTrackProperty.POSITION -> VfxFloat3Row(
-                                        vfxText("position"),
+                                        Lang.Hollowengine.Gui.Vfx.POSITION.lang,
                                         liveTransform.position,
                                         "position"
                                     ) {
@@ -369,7 +370,7 @@ private fun unifiedNodeInspector(state: SceneEditorState, address: SceneAddress)
                                     }
 
                                     NodeTrackProperty.SCALE -> VfxScaleRow(
-                                        vfxText("scale"),
+                                        Lang.Hollowengine.Gui.Vfx.SCALE.lang,
                                         liveTransform.scale,
                                         key = key,
                                         property = "scale"
@@ -398,14 +399,14 @@ private fun unifiedNodeInspector(state: SceneEditorState, address: SceneAddress)
                 }
                 editableSession.BoneExpressions(nodeAddress)
             } else {
-                Folding(state, "transform", vfxText("section_transform"), VfxIcons.TRANSFORM) {
-                    VfxFloat3Row(vfxText("position"), liveTransform.position, "position") {
+                Folding(state, "transform", Lang.Hollowengine.Gui.Vfx.SECTION_TRANSFORM.lang, VfxIcons.TRANSFORM) {
+                    VfxFloat3Row(Lang.Hollowengine.Gui.Vfx.POSITION.lang, liveTransform.position, "position") {
                         vfxDocument.editNodePose(address, liveTransform.copy(position = it), mergeKey = "pose-pos:$key")
                     }
                     SceneRotationRow(live) {
                         vfxDocument.editNodePose(address, liveTransform.copy(rotation = it), mergeKey = "pose-rot:$key")
                     }
-                    VfxScaleRow(vfxText("scale"), liveTransform.scale, key = key, property = "scale") {
+                    VfxScaleRow(Lang.Hollowengine.Gui.Vfx.SCALE.lang, liveTransform.scale, key = key, property = "scale") {
                         vfxDocument.editNodePose(address, liveTransform.copy(scale = it), mergeKey = "pose-scale:$key")
                     }
                 }
@@ -447,9 +448,9 @@ private fun unifiedRootInspector(state: SceneEditorState, title: String): Inspec
         SceneComponentMenu(state, document.root)
         SceneSourceSection(
             id = "$rootId/base",
-            title = "hollowengine.gui.ide.objects.prefab_base".lang,
-            placeholder = "hollowengine.gui.ide.objects.prefab_base_placeholder".lang,
-            clearTooltip = "hollowengine.gui.ide.objects.prefab_base_clear".lang,
+            title = Lang.Hollowengine.Gui.Ide.Objects.PREFAB_BASE.lang,
+            placeholder = Lang.Hollowengine.Gui.Ide.Objects.PREFAB_BASE_PLACEHOLDER.lang,
+            clearTooltip = Lang.Hollowengine.Gui.Ide.Objects.PREFAB_BASE_CLEAR.lang,
             current = document.prefab.base.orEmpty(),
             baseType = document.prefab.ownerType,
             owner = document.root,
@@ -465,16 +466,16 @@ private fun unifiedRootInspector(state: SceneEditorState, title: String): Inspec
         if (state.hasLivePreview) {
             Box(tags = listOf("insp-divider"))
             PreviewDataSection(state.playbackPreview)
-            Folding(state, "stats", vfxText("section_stats"), VfxIcons.STATS) {
-                Readonly(vfxText("nodes"), countVfxNodes(document.root).toString())
-                Readonly(vfxText("expressions"), (state.preview.previewRoot?.let(::countVfxExpressions) ?: 0).toString())
+            Folding(state, "stats", Lang.Hollowengine.Gui.Vfx.SECTION_STATS.lang, VfxIcons.STATS) {
+                Readonly(Lang.Hollowengine.Gui.Vfx.NODES.lang, countVfxNodes(document.root).toString())
+                Readonly(Lang.Hollowengine.Gui.Vfx.EXPRESSIONS.lang, (state.preview.previewRoot?.let(::countVfxExpressions) ?: 0).toString())
             }
         }
 
         val generators = SceneGenerators.all
         if (generators.isNotEmpty() && document.prefab.ownerType == PrefabOwner.OBJECT) {
             Box(tags = listOf("insp-divider"))
-            Section("hollowengine.gui.rig_editor.generate".lang, id = "$rootId-generate") {
+            Section(Lang.Hollowengine.Gui.RigEditor.GENERATE.lang, id = "$rootId-generate") {
                 for (entry in generators) {
                     InspectorButton(
                         label = entry.titleKey.lang,
@@ -496,7 +497,7 @@ private fun DiagnosticsSection(
     diagnostics: List<PrefabDiagnostic>,
 ) {
     Section(
-        "hollowengine.gui.ide.objects.prefab_diagnostics".lang(diagnostics.size),
+        Lang.Hollowengine.Gui.Ide.Objects.PREFAB_DIAGNOSTICS.lang(diagnostics.size),
         id = "$rootId-diagnostics",
     ) {
         diagnostics.forEachIndexed { index, diagnostic ->
@@ -514,7 +515,7 @@ private fun DiagnosticsSection(
                         Box(modifier = Modifier.onPlaced { rebindAnchor = it }) {
                             InspectorIconButton(
                                 PartIcons.ATTACHMENT,
-                                "hollowengine.gui.ide.objects.prefab_rebind_broken_op".lang,
+                                Lang.Hollowengine.Gui.Ide.Objects.PREFAB_REBIND_BROKEN_OP.lang,
                                 id = "$rootId/diag-$index-rebind",
                                 tags = listOf("insp-pick-button"),
                             ) {
@@ -524,7 +525,7 @@ private fun DiagnosticsSection(
                     }
                     InspectorIconButton(
                         InspectorIcons.REMOVE,
-                        "hollowengine.gui.ide.objects.prefab_remove_broken_op".lang,
+                        Lang.Hollowengine.Gui.Ide.Objects.PREFAB_REMOVE_BROKEN_OP.lang,
                         id = "$rootId/diag-$index-remove",
                         tags = listOf("insp-pick-button"),
                     ) {
@@ -574,7 +575,7 @@ private fun RebindTargetPopup(
         TextField(
             value = query,
             id = "$id-search",
-            placeholder = "hollowengine.gui.ide.objects.prefab_rebind_search".lang,
+            placeholder = Lang.Hollowengine.Gui.Ide.Objects.PREFAB_REBIND_SEARCH.lang,
             fontSize = 9f,
             onChange = { query = it },
             tags = listOf("insp-input"),
@@ -585,7 +586,7 @@ private fun RebindTargetPopup(
             modifier = Modifier.scrollable(horizontal = false),
         ) {
             if (matches.isEmpty()) {
-                Text("hollowengine.gui.ide.objects.prefab_rebind_no_nodes".lang, tags = listOf("insp-hint"))
+                Text(Lang.Hollowengine.Gui.Ide.Objects.PREFAB_REBIND_NO_NODES.lang, tags = listOf("insp-hint"))
             } else {
                 matches.forEachIndexed { index, option ->
                     key("$index-${option.pathLabel}") {

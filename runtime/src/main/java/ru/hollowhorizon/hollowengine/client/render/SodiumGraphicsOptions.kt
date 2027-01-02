@@ -21,9 +21,10 @@ import ru.hollowhorizon.hollowengine.common.config.VolumeQuality
 import ru.hollowhorizon.hollowengine.common.config.ScreenReflectionQuality
 import ru.hollowhorizon.hollowengine.common.utils.rl
 import kotlin.reflect.KMutableProperty0
+import ru.hollowhorizon.hollowengine.generated.Lang
 
 internal object SodiumGraphicsOptions : SodiumGraphicsBridge {
-    private const val PAGE = "hollowengine.gui.graphics"
+    private const val PAGE = Lang.Hollowengine.Gui.GRAPHICS
     private val storage = StorageEventHandler(HollowEngineConfig::markDirty)
 
     override fun register(builder: ConfigBuilder) {

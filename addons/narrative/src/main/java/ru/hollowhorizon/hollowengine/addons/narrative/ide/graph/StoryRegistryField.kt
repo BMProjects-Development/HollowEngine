@@ -9,10 +9,10 @@ import net.minecraft.world.item.ItemStack
 import net.minecraft.world.phys.BlockHitResult
 import net.minecraft.world.phys.HitResult
 import org.lwjgl.glfw.GLFW
+import ru.hollowhorizon.hollowengine.addons.narrative.generated.Lang
 import ru.hollowhorizon.hollowengine.addons.narrative.graph.StoryParam
 import ru.hollowhorizon.hollowengine.addons.narrative.graph.StoryParamTrait
 import ru.hollowhorizon.hollowengine.addons.narrative.graph.StoryPinType
-import ru.hollowhorizon.hollowengine.addons.narrative.ide.storyLang
 import ru.hollowhorizon.hollowengine.addons.narrative.items.StoryItemSyntax
 import ru.hollowhorizon.hollowengine.client.ui.Image
 import ru.hollowhorizon.hollowengine.client.ui.Modifier
@@ -20,6 +20,8 @@ import ru.hollowhorizon.hollowengine.client.ui.input
 import ru.hollowhorizon.hollowengine.client.ui.onPress
 import ru.hollowhorizon.hollowengine.client.ui.widgets.*
 import ru.hollowhorizon.hollowengine.client.utils.lang
+import ru.hollowhorizon.hollowengine.generated.Assets as CoreAssets
+import ru.hollowhorizon.hollowengine.generated.Lang as CoreLang
 
 /** A registry a field names an entry of: its value is written as the commands of the game take it. */
 enum class StoryRegistry {
@@ -49,7 +51,7 @@ enum class StoryRegistry {
                             val stack = ItemStack(it.block.asItem())
                             UiRegistryEntry(
                                 StoryItemSyntax.of(it),
-                                "${storyLang("registry.looked")}: ${stack.hoverName.string}",
+                                "${Lang.Hollowengine.Gui.Ide.Story.Registry.LOOKED.lang}: ${stack.hoverName.string}",
                                 stack
                             )
                         }
@@ -101,7 +103,7 @@ internal fun RegistryButton(id: String, registry: StoryRegistry, field: StoryRow
         PICK_ICON,
         id = "st-registry-$id",
         tags = listOf("st-row-button"),
-        modifier = Modifier.input(hoverable = true, clickable = true).tooltipOnHover(storyLang("registry.pick"))
+        modifier = Modifier.input(hoverable = true, clickable = true).tooltipOnHover(Lang.Hollowengine.Gui.Ide.Story.Registry.PICK.lang)
             .onPress { event ->
                 if (event.button == GLFW.GLFW_MOUSE_BUTTON_LEFT) open = true
                 event.consume()
@@ -110,13 +112,13 @@ internal fun RegistryButton(id: String, registry: StoryRegistry, field: StoryRow
     if (!open) return
     val tabs = remember(registry) {
         listOf(
-            UiRegistryTab("$PICKER_LANG.inventory".lang, registry.atHand()),
-            UiRegistryTab("$PICKER_LANG.all".lang, registry.all()),
+            UiRegistryTab(CoreLang.Hollowengine.Gui.RegistryPicker.INVENTORY.lang, registry.atHand()),
+            UiRegistryTab(CoreLang.Hollowengine.Gui.RegistryPicker.ALL.lang, registry.all()),
         )
     }
     RegistryPicker(
         id = "st-registry-picker-$id",
-        title = storyLang("registry.pick"),
+        title = Lang.Hollowengine.Gui.Ide.Story.Registry.PICK.lang,
         tabs = tabs,
         onPick = field.write,
         onDismiss = { open = false },
@@ -126,5 +128,4 @@ internal fun RegistryButton(id: String, registry: StoryRegistry, field: StoryRow
     )
 }
 
-private const val PICK_ICON = "hollowengine:textures/gui/icons/search.svg"
-private const val PICKER_LANG = "hollowengine.gui.registry_picker"
+private const val PICK_ICON = CoreAssets.Hollowengine.Textures.Gui.Icons.SEARCH_ID

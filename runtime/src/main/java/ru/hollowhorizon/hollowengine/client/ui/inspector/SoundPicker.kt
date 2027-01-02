@@ -8,6 +8,7 @@ import ru.hollowhorizon.hollowengine.client.ui.widgets.*
 import ru.hollowhorizon.hollowengine.client.utils.lang
 import ru.hollowhorizon.hollowengine.common.sounds.SoundPlayback
 import ru.hollowhorizon.hollowengine.common.sounds.SoundSource
+import ru.hollowhorizon.hollowengine.generated.Lang
 
 internal class SoundPickerRequest(
     title: String, candidates: List<String>, current: String, val playback: SoundPlayback, onPick: (String) -> Unit,
@@ -16,7 +17,7 @@ internal class SoundPickerRequest(
 internal fun InspectorHost.pickSound(
     title: String, current: String = "", playback: SoundPlayback = SoundPlayback(), onPick: (String) -> Unit,
 ) {
-    pickAsset(SoundPickerRequest(title.ifBlank { "hollowengine.gui.inspector.sound.pick".lang },
+    pickAsset(SoundPickerRequest(title.ifBlank { Lang.Hollowengine.Gui.Inspector.Sound.PICK.lang },
         soundCandidates(this), current.removePrefix("event:"), playback, onPick))
 }
 

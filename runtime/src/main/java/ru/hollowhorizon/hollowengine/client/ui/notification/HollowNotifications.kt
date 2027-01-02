@@ -5,17 +5,18 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import net.minecraft.client.Minecraft
 import ru.hollowhorizon.hollowengine.HollowEngine
+import ru.hollowhorizon.hollowengine.generated.Assets
 
 enum class NotificationKind {
     SUCCESS, INFO, WARNING, ERROR, PROGRESS;
 
     internal val icon: String
         get() = when (this) {
-            SUCCESS -> "hollowengine:textures/gui/icons/success.svg"
-            INFO -> "hollowengine:textures/gui/icons/launched.svg"
-            WARNING -> "hollowengine:textures/gui/icons/changed.svg"
-            ERROR -> "hollowengine:textures/gui/icons/failure.svg"
-            PROGRESS -> "hollowengine:textures/gui/icons/run.svg"
+            SUCCESS -> Assets.Hollowengine.Textures.Gui.Icons.SUCCESS_ID
+            INFO -> Assets.Hollowengine.Textures.Gui.Icons.LAUNCHED_ID
+            WARNING -> Assets.Hollowengine.Textures.Gui.Icons.CHANGED_ID
+            ERROR -> Assets.Hollowengine.Textures.Gui.Icons.FAILURE_ID
+            PROGRESS -> Assets.Hollowengine.Textures.Gui.Icons.RUN_ID
         }
 
     internal val tag: String get() = name.lowercase()

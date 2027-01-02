@@ -9,6 +9,8 @@ import ru.hollowhorizon.hollowengine.client.ui.widgets.Video
 import ru.hollowhorizon.hollowengine.client.utils.lang
 import ru.hollowhorizon.hollowengine.client.utils.mc
 import ru.hollowhorizon.hollowengine.common.utils.Color
+import ru.hollowhorizon.hollowengine.generated.Assets
+import ru.hollowhorizon.hollowengine.generated.Lang
 
 class HollowUiDemoScreen : HollowComposeUiScreen("Hollow UI Demo", DemoStyles) {
     private var selectedTab by mutableStateOf("overview")
@@ -38,22 +40,22 @@ class HollowUiDemoScreen : HollowComposeUiScreen("Hollow UI Demo", DemoStyles) {
     override fun Content() {
         Column(id = "demo-root") {
             Row(id = "tabs", tags = listOf("tabs"), modifier = Modifier.scrollable()) {
-                tab("overview", "Главная", "hollowengine:textures/gui/npc_menu/talk.png")
-                tab("widgets", "Виджеты", "hollowengine:textures/gui/npc_menu/quests.png")
-                tab("text", "Text", "hollowengine:textures/gui/icons/info.svg")
-                tab("textlab", "TextLab", "hollowengine:textures/gui/icons/info.svg")
-                tab("inlineflow", "Flow", "hollowengine:textures/gui/icons/info.svg")
-                tab("editor", "Editor", "hollowengine:textures/gui/icons/code_editor.svg")
-                tab("layout", "Разметка", "hollowengine:textures/gui/npc_menu/trade.png")
-                tab("docking", "Docking", "hollowengine:textures/gui/icons/code_editor.svg")
-                tab("effects", "Эффекты", "hollowengine:textures/gui/npc_menu/character.png")
-                tab("shapes", "Shapes", "hollowengine:textures/gui/icons/code_editor.svg")
+                tab("overview", "Главная", Assets.Hollowengine.Textures.Gui.NpcMenu.TALK_ID)
+                tab("widgets", "Виджеты", Assets.Hollowengine.Textures.Gui.NpcMenu.QUESTS_ID)
+                tab("text", "Text", Assets.Hollowengine.Textures.Gui.Icons.INFO_ID)
+                tab("textlab", "TextLab", Assets.Hollowengine.Textures.Gui.Icons.INFO_ID)
+                tab("inlineflow", "Flow", Assets.Hollowengine.Textures.Gui.Icons.INFO_ID)
+                tab("editor", "Editor", Assets.Hollowengine.Textures.Gui.Icons.CODE_EDITOR_ID)
+                tab("layout", "Разметка", Assets.Hollowengine.Textures.Gui.NpcMenu.TRADE_ID)
+                tab("docking", "Docking", Assets.Hollowengine.Textures.Gui.Icons.CODE_EDITOR_ID)
+                tab("effects", "Эффекты", Assets.Hollowengine.Textures.Gui.NpcMenu.CHARACTER_ID)
+                tab("shapes", "Shapes", Assets.Hollowengine.Textures.Gui.Icons.CODE_EDITOR_ID)
                 tab(
                     "particles",
-                    "hollowengine.gui.particles.title".lang,
-                    "hollowengine:textures/gui/npc_menu/character.png"
+                    Lang.Hollowengine.Gui.Particles.TITLE.lang,
+                    Assets.Hollowengine.Textures.Gui.NpcMenu.CHARACTER_ID
                 )
-                tab("video", "Видео", "hollowengine:textures/gui/icons/play.svg")
+                tab("video", "Видео", Assets.Hollowengine.Textures.Gui.Icons.PLAY_ID)
             }
             Box(id = "content", tags = listOf("content")) {
                 when (selectedTab) {
@@ -98,7 +100,7 @@ class HollowUiDemoScreen : HollowComposeUiScreen("Hollow UI Demo", DemoStyles) {
             )
             repeat(18) { index ->
                 Row(tags = listOf("row")) {
-                    Image("hollowengine:textures/gui/quests/quest_icon.png", tags = listOf("small-icon"))
+                    Image(Assets.Hollowengine.Textures.Gui.Quests.QUEST_ICON_ID, tags = listOf("small-icon"))
                     Text(
                         "Какая-то фигня для прокрутки под номером ${index + 1}.", tags = listOf("body")
                     )
@@ -119,7 +121,7 @@ class HollowUiDemoScreen : HollowComposeUiScreen("Hollow UI Demo", DemoStyles) {
             }
             Column(tags = listOf("card"), modifier = Modifier.position(184.px, 0.px)) {
                 Text("Картинка", tags = listOf("card-title"))
-                Image("hollowengine:textures/gui/npc_menu/character.png", tags = listOf("preview-image"))
+                Image(Assets.Hollowengine.Textures.Gui.NpcMenu.CHARACTER_ID, tags = listOf("preview-image"))
             }
             Column(tags = listOf("card"), modifier = Modifier.position(368.px, 0.px)) {
                 Text("Предмет", tags = listOf("card-title"))
@@ -446,7 +448,7 @@ class HollowUiDemoScreen : HollowComposeUiScreen("Hollow UI Demo", DemoStyles) {
                 modifier = Modifier.position(220.px, 18.px).input(hoverable = true),
             ) {
                 Text("ЧБ фильтр", tags = listOf("card-title"))
-                Image("hollowengine:textures/gui/npc_menu/character.png", tags = listOf("preview-image"))
+                Image(Assets.Hollowengine.Textures.Gui.NpcMenu.CHARACTER_ID, tags = listOf("preview-image"))
                 Text("Работает даже на картинки")
             }
             var flipHovered by remember { mutableStateOf(false) }

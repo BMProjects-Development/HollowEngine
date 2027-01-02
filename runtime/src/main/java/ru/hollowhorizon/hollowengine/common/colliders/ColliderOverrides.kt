@@ -20,9 +20,11 @@ import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorRange
 import ru.hollowhorizon.hollowengine.common.scene.Component
 import ru.hollowhorizon.hollowengine.common.scene.RequiresExtension
 import ru.hollowhorizon.hollowengine.common.scene.RootOnly
+import ru.hollowhorizon.hollowengine.generated.Assets
+import ru.hollowhorizon.hollowengine.generated.Lang
 
-private const val LANG = "hollowengine.component.hollowengine.entity.colliders"
-private const val RIG_LANG = "hollowengine.gui.rig_editor.collider"
+private const val LANG = Lang.Hollowengine.Component.Hollowengine.Entity.COLLIDERS
+
 
 /**
  * What a script changed about the colliders of one entity, over what its rig says: kept with the entity
@@ -33,10 +35,10 @@ private const val RIG_LANG = "hollowengine.gui.rig_editor.collider"
 @RequiresExtension(Entity::class)
 @Syncable
 @SerialName("hollowengine:entity/colliders")
-@EditorCategory("hollowengine.gui.component_categories.physics")
-@EditorIcon("hollowengine:textures/gui/icons/rig/colliders.svg")
+@EditorCategory(Lang.Hollowengine.Gui.ComponentCategories.PHYSICS)
+@EditorIcon(Assets.Hollowengine.Textures.Gui.Icons.Rig.COLLIDERS_ID)
 class CollidersComponent(
-    @EditorDescription("$LANG.overrides.hint")
+    @EditorDescription(Lang.Hollowengine.Component.Hollowengine.Entity.Colliders.Overrides.HINT)
     @Persistent var overrides: Map<String, ColliderOverride> = emptyMap(),
 ) : Component()
 
@@ -44,16 +46,16 @@ class CollidersComponent(
 @Serializable
 @SchemaType
 data class ColliderOverride(
-    @EditorName("$LANG.enabled")
-    @EditorDescription("$LANG.enabled.hint")
+    @EditorName(Lang.Hollowengine.Component.Hollowengine.Entity.Colliders.ENABLED)
+    @EditorDescription(Lang.Hollowengine.Component.Hollowengine.Entity.Colliders.Enabled.HINT)
     val enabled: Boolean? = null,
-    @EditorName("$RIG_LANG.modes.hit")
+    @EditorName(Lang.Hollowengine.Gui.RigEditor.Collider.Modes.HIT)
     val hit: Boolean? = null,
-    @EditorName("$RIG_LANG.modes.interact")
+    @EditorName(Lang.Hollowengine.Gui.RigEditor.Collider.Modes.INTERACT)
     val interact: Boolean? = null,
-    @EditorName("$RIG_LANG.modes.contact")
+    @EditorName(Lang.Hollowengine.Gui.RigEditor.Collider.Modes.CONTACT)
     val contact: ColliderContact? = null,
-    @EditorName("$RIG_LANG.modes.force")
+    @EditorName(Lang.Hollowengine.Gui.RigEditor.Collider.Modes.FORCE)
     @EditorRange(min = 0.0)
     val force: Float? = null,
 ) {

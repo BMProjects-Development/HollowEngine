@@ -63,6 +63,8 @@ import ru.hollowhorizon.hollowengine.common.utils.nbt.TagModuleRevision
 import java.io.File
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.time.Duration.Companion.milliseconds
+import ru.hollowhorizon.hollowengine.generated.Assets
+import ru.hollowhorizon.hollowengine.generated.Lang
 
 /** A file dragged out of the project tree; anything that accepts drops can look for this payload. */
 data class HollowIdeFileDrag(val path: String, val isDirectory: Boolean = false, val resource: Boolean = false)
@@ -92,12 +94,12 @@ internal const val HistoryId = "ide-history"
 private const val LayoutSaveDelayMillis = 600L
 
 internal const val UiProfilerId = "ide-ui-profiler"
-internal const val LogoIcon = "hollowengine:textures/gui/logo/logo.svg"
-internal const val ProjectIcon = "hollowengine:textures/gui/icons/folder.svg"
-internal const val ConsoleIcon = "hollowengine:textures/gui/icons/console.svg"
-internal const val SearchIcon = "hollowengine:textures/gui/icons/search.svg"
-internal const val CutsceneIcon = "hollowengine:textures/gui/icons/film.svg"
-internal const val OptionsIcon = "hollowengine:textures/gui/icons/options.svg"
+internal const val LogoIcon = Assets.Hollowengine.Textures.Gui.Logo.LOGO_ID
+internal const val ProjectIcon = Assets.Hollowengine.Textures.Gui.Icons.FOLDER_ID
+internal const val ConsoleIcon = Assets.Hollowengine.Textures.Gui.Icons.CONSOLE_ID
+internal const val SearchIcon = Assets.Hollowengine.Textures.Gui.Icons.SEARCH_ID
+internal const val CutsceneIcon = Assets.Hollowengine.Textures.Gui.Icons.FILM_ID
+internal const val OptionsIcon = Assets.Hollowengine.Textures.Gui.Icons.OPTIONS_SVG_ID
 
 private val reservedCorners = mutableSetOf<Class<out Screen>>()
 
@@ -113,7 +115,7 @@ object HollowIdeOverlay {
     private val fileTypes = HollowIdeFileTypeRegistry().apply {
         registerBuiltinFileTypes(
             modelEditor = { file ->
-                if (file.isRemote) Text("hollowengine.gui.ide.remote.model_preview_unavailable".lang)
+                if (file.isRemote) Text(Lang.Hollowengine.Gui.Ide.Remote.MODEL_PREVIEW_UNAVAILABLE.lang)
                 else ModelEditorPanel(file.projectPath)
             },
             imageEditor = { file -> HollowIdeImageEditor(file, file::save) },
@@ -1080,7 +1082,7 @@ object HollowIdeOverlay {
     }
 
     private fun workspaceModifier(): Modifier =
-        Modifier.style("hollowengine:ui/styles/widgets.hss").style("hollowengine:ui/styles/ide.hss")
+        Modifier.style(Assets.Hollowengine.Ui.Styles.WIDGETS_ID).style(Assets.Hollowengine.Ui.Styles.IDE_ID)
             .size(100.percent, 100.percent).focusScope().onKeyInput { input ->
                 if (!input.repeat && handleWorkspaceKey(input.key, input.modifiers)) input.consume()
             }
@@ -1330,7 +1332,7 @@ object HollowIdeOverlay {
     private fun ToolbarMenus(operator: Boolean) {
         UiDropdown(
             id = "ide-file-menu",
-            label = "hollowengine.gui.ide.file".lang,
+            label = Lang.Hollowengine.Gui.Ide.FILE.lang,
             expanded = openDropdown == "file",
             onExpandedChange = { openDropdown = if (it) "file" else null },
             items = hollowIdeFileMenuItems(
@@ -1346,7 +1348,7 @@ object HollowIdeOverlay {
         )
         UiDropdown(
             id = "ide-windows-menu",
-            label = "hollowengine.gui.ide.windows".lang,
+            label = Lang.Hollowengine.Gui.Ide.WINDOWS.lang,
             expanded = openDropdown == "windows",
             onExpandedChange = { openDropdown = if (it) "windows" else null },
             items = hollowIdeWindowMenuItems(
@@ -1357,7 +1359,7 @@ object HollowIdeOverlay {
         if (tools.isNotEmpty()) {
             UiDropdown(
                 id = "ide-tools-menu",
-                label = "hollowengine.gui.ide.tools".lang,
+                label = Lang.Hollowengine.Gui.Ide.TOOLS.lang,
                 expanded = openDropdown == "tools",
                 onExpandedChange = { openDropdown = if (it) "tools" else null },
                 items = tools,
@@ -1377,14 +1379,14 @@ object HollowIdeOverlay {
         }
         UiDropdown(
             id = "ide-settings-menu",
-            label = "hollowengine.gui.ide.settings".lang,
+            label = Lang.Hollowengine.Gui.Ide.SETTINGS.lang,
             expanded = openDropdown == "settings",
             onExpandedChange = { openDropdown = if (it) "settings" else null },
             items = hollowIdeSettingsMenuItems() + contributions.menuItems(HollowIdeMenu.SETTINGS),
         )
         UiDropdown(
             id = "ide-help-menu",
-            label = "hollowengine.gui.ide.help".lang,
+            label = Lang.Hollowengine.Gui.Ide.HELP.lang,
             expanded = openDropdown == "help",
             onExpandedChange = { openDropdown = if (it) "help" else null },
             items = hollowIdeHelpMenuItems(onShowKeymap = { keymapVisible = true }) + contributions.menuItems(
@@ -1437,7 +1439,7 @@ object HollowIdeOverlay {
         { menu ->
             if (!menu.isVirtual || !HollowIdeVirtualSubfiles.isVirtualSubfilePath(menu.path)) null
             else HollowIdeProjectActionEntry(
-                label = "hollowengine.gui.ide.project.override_animation".lang,
+                label = Lang.Hollowengine.Gui.Ide.Project.OVERRIDE_ANIMATION.lang,
                 icon = ProjectMenuIcons.NEW_FILE,
                 id = "override-animation",
             ) { project.overrideVirtualAnimation(menu.path) }
@@ -2009,7 +2011,7 @@ object HollowIdeOverlay {
                 val text = file.text
                 if (range.first < 0 || range.last >= text.length || text.substring(range) != decoded.literal) return
                 val candidates = IdeInspectorHost.assets(EditorAssetRegistry.textureExtensions)
-                IdeInspectorHost.pickAsset(InspectorAssetRequest("hollowengine.gui.scene_ui.texture".lang, candidates, decoded.literal.drop(1).dropLast(1)) { path ->
+                IdeInspectorHost.pickAsset(InspectorAssetRequest(Lang.Hollowengine.Gui.SceneUi.TEXTURE.lang, candidates, decoded.literal.drop(1).dropLast(1)) { path ->
                     if (model.files[file.path] === file && file.text == text && !file.readOnly) {
                         val literal = "\"$path\""
                         applyEditorText(file, text.replaceRange(range, literal), range.first + literal.length)

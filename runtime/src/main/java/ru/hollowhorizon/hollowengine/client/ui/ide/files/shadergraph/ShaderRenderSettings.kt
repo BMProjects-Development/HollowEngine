@@ -7,21 +7,23 @@ import ru.hollowhorizon.hollowengine.client.ui.inspector.*
 import ru.hollowhorizon.hollowengine.client.utils.lang
 import ru.hollowhorizon.hollowengine.common.models.MaterialBlend
 import ru.hollowhorizon.hollowengine.common.models.MaterialState
+import ru.hollowhorizon.hollowengine.generated.Assets
+import ru.hollowhorizon.hollowengine.generated.Lang
 
 private fun stateLabel(key: String) = "hollowengine.gui.material_ref.$key".lang
 
 @Composable
 internal fun ReadOnlyRenderSettings(state: MaterialState) {
     if (state == MaterialState()) return
-    Section(stateLabel("state")) {
-        state.blend?.let { Readonly(stateLabel("blend"), graphText("render.${it.name.lowercase()}")) }
+    Section(Lang.Hollowengine.Gui.MaterialRef.STATE.lang) {
+        state.blend?.let { Readonly(Lang.Hollowengine.Gui.MaterialRef.BLEND.lang, graphText("render.${it.name.lowercase()}")) }
         for ((key, flag) in listOf(
             "cull" to state.cull, "depth_test" to state.depthTest,
             "depth_write" to state.depthWrite, "cast_shadow" to state.castShadow,
         )) {
             if (flag != null) Readonly(stateLabel(key), graphText(if (flag) "render.yes" else "render.no"))
         }
-        state.alphaCutoff?.let { Readonly(stateLabel("alpha_cutoff"), formatValue(it)) }
+        state.alphaCutoff?.let { Readonly(Lang.Hollowengine.Gui.MaterialRef.ALPHA_CUTOFF.lang, formatValue(it)) }
     }
 }
 
@@ -35,10 +37,10 @@ internal fun ShaderRenderSettings(
     val count = listOf(state.blend, state.cull, state.depthTest, state.depthWrite, state.castShadow, state.alphaCutoff)
         .count { it != null }
     CollapsibleSection(
-        stateLabel("state"), expanded, id, onToggle = { expanded = !expanded },
+        Lang.Hollowengine.Gui.MaterialRef.STATE.lang, expanded, id, onToggle = { expanded = !expanded },
         trailing = {
             if (count > 0) Text(count.toString(), tags = listOf("material-state-count"),
-                modifier = Modifier.tooltipOnHover(stateLabel("state_count")))
+                modifier = Modifier.tooltipOnHover(Lang.Hollowengine.Gui.MaterialRef.STATE_COUNT.lang))
         },
     ) {
         val shown = sampled ?: state
@@ -67,7 +69,7 @@ internal fun ShaderRenderSettings(
         field(MaterialState::alphaCutoff.name) {
             MaterialAlphaCutoff(id, shown.alphaCutoff, inheritedCutoff) { update(state.copy(alphaCutoff = it)) }
         }
-        if (count > 0) InspectorButton(stateLabel("reset_state"), id = "$id-reset") { update(MaterialState()) }
+        if (count > 0) InspectorButton(Lang.Hollowengine.Gui.MaterialRef.RESET_STATE.lang, id = "$id-reset") { update(MaterialState()) }
     }
 }
 
@@ -76,11 +78,11 @@ internal fun MaterialAlphaCutoff(id: String, threshold: Float?, inherited: Float
     Row(tags = listOf("insp-input-row")) {
         if (threshold == null) {
             StateLabel("alpha_cutoff")
-            InspectorButton(stateLabel("override"), id = "$id-cutoff-enable", tags = listOf("material-state-edit")) {
+            InspectorButton(Lang.Hollowengine.Gui.MaterialRef.OVERRIDE.lang, id = "$id-cutoff-enable", tags = listOf("material-state-edit")) {
                 update(inherited ?: 0.1f)
             }
         } else {
-            MaterialNumberField(threshold, "$id-alpha-cutoff", stateLabel("alpha_cutoff"), min = 0f, max = 1f,
+            MaterialNumberField(threshold, "$id-alpha-cutoff", Lang.Hollowengine.Gui.MaterialRef.ALPHA_CUTOFF.lang, min = 0f, max = 1f,
                 modifier = Modifier.size(0.px).grow(1f)) { update(it) }
             MaterialReset("$id-cutoff-reset") { update(null) }
         }
@@ -89,17 +91,17 @@ internal fun MaterialAlphaCutoff(id: String, threshold: Float?, inherited: Float
 
 @Composable
 internal fun MaterialReset(id: String, reset: () -> Unit) {
-    InspectorIconButton("hollowengine:textures/gui/icons/undo.svg", stateLabel("reset"), id,
+    InspectorIconButton(Assets.Hollowengine.Textures.Gui.Icons.UNDO_ID, Lang.Hollowengine.Gui.MaterialRef.RESET.lang, id,
         tags = listOf("insp-inline-icon"), onClick = reset)
 }
 
 @Composable
 internal fun MaterialParameterMenu(id: String, choices: MutableList<UiDropdownItem>.() -> Unit) {
     var open by remember(id) { mutableStateOf(false) }
-    val title = stateLabel("add_parameter")
+    val title = Lang.Hollowengine.Gui.MaterialRef.ADD_PARAMETER.lang
     val items = if (open) buildList(choices) else emptyList()
     UiDropdown(id, title, open, { open = it }, items,
-        icon = "hollowengine:textures/gui/icons/add.svg", tags = listOf("material-add"), search = title)
+        icon = Assets.Hollowengine.Textures.Gui.Icons.ADD_ID, tags = listOf("material-add"), search = title)
 }
 
 @Composable
@@ -119,7 +121,7 @@ private fun <T : Any> StateChoice(
     id: String, key: String, current: T?, values: List<T>, label: (T) -> String, change: (T?) -> Unit,
 ) {
     var open by remember(id) { mutableStateOf(false) }
-    val inherit = graphText("render.inherit")
+    val inherit = Lang.Hollowengine.Gui.Shadergraph.Render.INHERIT.lang
     val options = if (!open) emptyList() else buildList {
         add(UiDropdownItem(inherit, mark = UiMenuParts.radio(current == null)) { change(null) })
         for (value in values) add(UiDropdownItem(label(value), mark = UiMenuParts.radio(current == value)) { change(value) })

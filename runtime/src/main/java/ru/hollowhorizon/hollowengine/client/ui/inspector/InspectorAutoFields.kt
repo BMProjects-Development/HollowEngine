@@ -21,6 +21,8 @@ import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
 import ru.hollowhorizon.hollowengine.common.utils.math.VectorDescriptors
 import java.util.UUID
 import kotlin.math.abs
+import ru.hollowhorizon.hollowengine.generated.Assets
+import ru.hollowhorizon.hollowengine.generated.Lang
 
 @Composable
 internal fun AutoFields(
@@ -149,7 +151,7 @@ fun KeyedField(id: String, animated: Boolean, onToggle: () -> Unit, editor: @Com
     }
 }
 
-private const val KeyIcon = "hollowengine:textures/gui/icons/timeline/key_add.svg"
+private const val KeyIcon = Assets.Hollowengine.Textures.Gui.Icons.Timeline.KEY_ADD_ID
 
 @Composable
 fun FieldLabel(label: String?, description: String?) {
@@ -172,7 +174,7 @@ fun FieldHelp(description: String?) {
     )
 }
 
-private const val HelpIcon = "hollowengine:textures/gui/icons/info.svg"
+private const val HelpIcon = Assets.Hollowengine.Textures.Gui.Icons.INFO_ID
 
 /** Lets a dragged slider hand on its value no more often than every [SliderIntervalNanos]. */
 private class SliderPace {
@@ -625,7 +627,7 @@ internal fun Vec3Row(
                 InspectorIconButton(
                     id = "insp-scale-lock-$path",
                     icon = if (uniformLock) VectorScaleLockIcon else VectorScaleUnlockIcon,
-                    tooltip = "hollowengine.gui.rig_editor.scale_uniform_lock".lang,
+                    tooltip = Lang.Hollowengine.Gui.RigEditor.SCALE_UNIFORM_LOCK.lang,
                     active = uniformLock,
                     tags = listOf("inline"),
                 ) { uniformLock = !uniformLock }
@@ -643,8 +645,8 @@ internal class VectorComponent(
 )
 
 private val VectorAxes = listOf("x", "y", "z", "w")
-private const val VectorScaleLockIcon = "hollowengine:textures/gui/icons/timeline/lock.svg"
-private const val VectorScaleUnlockIcon = "hollowengine:textures/gui/icons/timeline/lock_open.svg"
+private const val VectorScaleLockIcon = Assets.Hollowengine.Textures.Gui.Icons.Timeline.LOCK_ID
+private const val VectorScaleUnlockIcon = Assets.Hollowengine.Textures.Gui.Icons.Timeline.LOCK_OPEN_ID
 
 @Composable
 internal fun VectorRow(

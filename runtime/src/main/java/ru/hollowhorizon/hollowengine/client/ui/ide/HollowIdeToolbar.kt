@@ -8,6 +8,7 @@ import ru.hollowhorizon.hollowengine.client.ui.UiAlign
 import ru.hollowhorizon.hollowengine.client.ui.alignItems
 import ru.hollowhorizon.hollowengine.client.ui.widgets.IconButton
 import ru.hollowhorizon.hollowengine.client.utils.lang
+import ru.hollowhorizon.hollowengine.generated.Lang
 
 @Composable
 internal fun HollowIdeGizmoSwitcher() {
@@ -19,7 +20,7 @@ internal fun HollowIdeGizmoSwitcher() {
             ToolbarIconButton(
                 id = "ide-gizmo-${button.mode.name.lowercase()}",
                 icon = button.icon,
-                tooltip = "hollowengine.gui.ide.gizmo".lang + ": " + button.label,
+                tooltip = Lang.Hollowengine.Gui.Ide.GIZMO.lang + ": " + button.label,
                 active = TransformGizmoEditor.isModeShown(button.mode),
             ) {
                 TransformGizmoEditor.toggleMode(button.mode)

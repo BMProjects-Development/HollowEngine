@@ -13,10 +13,11 @@ import ru.hollowhorizon.hollowengine.client.ui.widgets.UiDropdown
 import ru.hollowhorizon.hollowengine.client.ui.widgets.UiDropdownItem
 import ru.hollowhorizon.hollowengine.client.ui.widgets.UiMenuParts
 import ru.hollowhorizon.hollowengine.client.utils.lang
+import ru.hollowhorizon.hollowengine.generated.Assets
 
 private const val LANG = UndoLabel.LANG
-private const val UNDO_ICON = "hollowengine:textures/gui/icons/undo.svg"
-private const val REDO_ICON = "hollowengine:textures/gui/icons/redo.svg"
+private const val UNDO_ICON = Assets.Hollowengine.Textures.Gui.Icons.UNDO_ID
+private const val REDO_ICON = Assets.Hollowengine.Textures.Gui.Icons.REDO_ID
 
 /**
  * The steps of one history, oldest at the top: those done, the current one marked, and those taken back

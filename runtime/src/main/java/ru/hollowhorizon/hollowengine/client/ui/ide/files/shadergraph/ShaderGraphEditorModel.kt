@@ -6,7 +6,10 @@ import ru.hollowhorizon.hollowengine.client.ui.graph.*
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.HollowIdeShaderGraphDocument
 import ru.hollowhorizon.hollowengine.client.ui.widgets.UiDropdownItem
 import ru.hollowhorizon.hollowengine.client.ui.widgets.UiMenuParts
+import ru.hollowhorizon.hollowengine.client.utils.lang
 import ru.hollowhorizon.hollowengine.common.utils.Color
+import ru.hollowhorizon.hollowengine.generated.Assets
+import ru.hollowhorizon.hollowengine.generated.Lang
 
 /** A material graph as [GraphEditorController] sees it, made anew for each graph drawn. */
 internal class ShaderGraphEditorModel(
@@ -32,11 +35,11 @@ internal class ShaderGraphEditorModel(
             GraphLinkView(each, from, to, pinColor(from), style = linkStyle(from))
         },
         frames = nodes.frames.mapNotNull { (id, rect) ->
-            graph.group(id)?.let { GraphFrameView(id, it.title.ifBlank { graphEditorText("group") }, GraphGroupColors.of(it.color), rect) }
+            graph.group(id)?.let { GraphFrameView(id, it.title.ifBlank { Lang.Hollowengine.Gui.Graph.Editor.GROUP.lang }, GraphGroupColors.of(it.color), rect) }
         },
         cards = nodes.cards.values.map { card ->
             GraphCardView(
-                card.group.id, card.group.title.ifBlank { graphEditorText("group") }, GraphGroupColors.of(card.group.color),
+                card.group.id, card.group.title.ifBlank { Lang.Hollowengine.Gui.Graph.Editor.GROUP.lang }, GraphGroupColors.of(card.group.color),
                 card.rect, card.inputs, card.outputs,
             )
         },
@@ -77,7 +80,7 @@ internal class ShaderGraphEditorModel(
         val pin = pinsByNode[node.id]?.firstOrNull { !it.output && it.name == input } ?: return false
         val property = graph.exposedProperty(node, input, code.types) ?: return false
         val title = if (graph.target == ShaderTarget.SURFACE) "property.publish" else "property.publish_post"
-        val item = UiDropdownItem(graphText(title), mark = UiMenuParts.icon(graphIcon("property"))) {
+        val item = UiDropdownItem(graphText(title), mark = UiMenuParts.icon(Assets.Hollowengine.Textures.Gui.Icons.Graph.PROPERTY_ID)) {
             val current = document.graph
             if (current != graph) return@UiDropdownItem
             val occupied = scene.boxes.values + scene.cards.map { it.rect }
@@ -91,7 +94,7 @@ internal class ShaderGraphEditorModel(
     }
 
     override fun pinTooltip(pin: GraphPin): String? {
-        if (pin.name == ExtendPin) return graphText("socket.drag")
+        if (pin.name == ExtendPin) return Lang.Hollowengine.Gui.Shadergraph.Socket.DRAG.lang
         val type = typeOf(pin) ?: return null
         val label = graph.node(pin.node)?.pinLabel(pin.name, pin.output) ?: pin.name
         val title = "$label: ${type.title()}"
@@ -217,7 +220,7 @@ internal class ShaderGraphEditorModel(
 
     override fun groupNodes(nodes: Set<String>): GraphSelection? {
         if (nodes.isEmpty()) return null
-        val (next, id) = graph.withGroup(nodes, graphEditorText("group"))
+        val (next, id) = graph.withGroup(nodes, Lang.Hollowengine.Gui.Graph.Editor.GROUP.lang)
         if (id.isEmpty()) return null
         document.edit { next }
         return GraphSelection(nodes, group = id)
@@ -272,21 +275,21 @@ internal class ShaderGraphEditorModel(
         val box = nodes.boxes[node] ?: return@buildList
         if (box.isReroute) return@buildList
         if (box.node.type == ShaderNodeLibrary.FUNCTION_CALL) {
-            add(UiDropdownItem(graphText("call.open")) { openNode(node) })
+            add(UiDropdownItem(Lang.Hollowengine.Gui.Shadergraph.Call.OPEN.lang) { openNode(node) })
         }
         if (!editable) return@buildList
         if (box.node.extendSide != null) {
-            add(UiDropdownItem(graphText("socket.add"), children = fieldItems(box.node)))
+            add(UiDropdownItem(Lang.Hollowengine.Gui.Shadergraph.Socket.ADD.lang, children = fieldItems(box.node)))
         }
         if (box.node.canPreview(box.kind)) {
-            add(UiDropdownItem(graphText("show_preview"), mark = UiMenuParts.check(box.kind.showsPreview(box.node))) {
+            add(UiDropdownItem(Lang.Hollowengine.Gui.Shadergraph.SHOW_PREVIEW.lang, mark = UiMenuParts.check(box.kind.showsPreview(box.node))) {
                 document.edit { it.withPreview(node, !box.kind.showsPreview(box.node)) }
             })
         }
         val selected = document.editorState { ShaderGraphEditorState() }.editor.selection.nodes
         if (selected.isNotEmpty() && document.path.isNotBlank()) {
             val extraction = graph.extractFunction(selected, code.types)
-            add(UiDropdownItem(graphText("call.extract"), enabled = extraction != null) {
+            add(UiDropdownItem(Lang.Hollowengine.Gui.Shadergraph.Call.EXTRACT.lang, enabled = extraction != null) {
                 val call = extraction?.publish(document) ?: return@UiDropdownItem
                 select(GraphSelection.of(call.id))
             })

@@ -10,6 +10,7 @@ import ru.hollowhorizon.hollowengine.HollowEngine
 import ru.hollowhorizon.hollowengine.client.ui.HollowUiRuntime
 import ru.hollowhorizon.hollowengine.client.ui.docking.*
 import ru.hollowhorizon.hollowengine.client.utils.lang
+import ru.hollowhorizon.hollowengine.generated.Lang
 
 internal class HollowIdeDetachedWindows(
     private val dock: DockingState,
@@ -266,7 +267,7 @@ internal class HollowIdeDetachedWindows(
 
     private fun reportFailure(failure: Exception) {
         HollowEngine.LOGGER.warn("Could not display a detached IDE panel", failure)
-        onFailure("hollowengine.gui.docking.detach_failed".lang)
+        onFailure(Lang.Hollowengine.Gui.Docking.DETACH_FAILED.lang)
     }
 
     private fun closeWindow(id: String) {

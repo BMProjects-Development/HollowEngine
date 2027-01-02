@@ -10,11 +10,12 @@ import ru.hollowhorizon.hollowengine.client.ui.ide.GameViewportNodeId
 import ru.hollowhorizon.hollowengine.client.ui.ide.HollowIdeGameViewport
 import ru.hollowhorizon.hollowengine.client.ui.layout.UiRect
 import ru.hollowhorizon.hollowengine.client.utils.lang
+import ru.hollowhorizon.hollowengine.generated.Lang
 
 internal object GameViewportLang {
-    private const val ROOT = "hollowengine.gui.ide.windows.game_viewport"
+    private const val ROOT = Lang.Hollowengine.Gui.Ide.Windows.GAME_VIEWPORT
 
-    const val DETACHED = "$ROOT.detached"
+    const val DETACHED = Lang.Hollowengine.Gui.Ide.Windows.GameViewport.DETACHED
 }
 
 /**

@@ -13,6 +13,7 @@ import ru.hollowhorizon.hollowengine.client.utils.lang
 import ru.hollowhorizon.hollowengine.common.files.DirectoryManager.fromReadablePath
 import ru.hollowhorizon.hollowengine.common.scripting.ide.FileRename
 import java.io.IOException
+import ru.hollowhorizon.hollowengine.generated.Lang
 
 /** The name being typed for the declaration at [caret] of [path], whose text was [text] when F2 was pressed. */
 internal class CodeRenameDialog(
@@ -114,12 +115,12 @@ internal class HollowIdeCodeRename(
     private companion object {
         val NAME = Regex("[A-Za-z_][A-Za-z0-9_]*")
         const val LANG = "hollowengine.gui.ide.editor.rename"
-        const val LANG_TITLE = "$LANG.title"
-        const val LANG_UNAVAILABLE = "$LANG.unavailable"
-        const val LANG_INVALID = "$LANG.invalid"
-        const val LANG_NOTHING = "$LANG.nothing"
-        const val LANG_DONE = "$LANG.done"
-        const val LANG_PARTLY = "$LANG.partly"
+        const val LANG_TITLE = Lang.Hollowengine.Gui.Ide.Editor.Rename.TITLE
+        const val LANG_UNAVAILABLE = Lang.Hollowengine.Gui.Ide.Editor.Rename.UNAVAILABLE
+        const val LANG_INVALID = Lang.Hollowengine.Gui.Ide.Editor.Rename.INVALID
+        const val LANG_NOTHING = Lang.Hollowengine.Gui.Ide.Editor.Rename.NOTHING
+        const val LANG_DONE = Lang.Hollowengine.Gui.Ide.Editor.Rename.DONE
+        const val LANG_PARTLY = Lang.Hollowengine.Gui.Ide.Editor.Rename.PARTLY
         const val LANG_UNDO = "${UndoLabel.LANG}.code.rename"
     }
 

@@ -9,8 +9,8 @@ import ru.hollowhorizon.hollowengine.client.ui.notification.HollowNotifications
 import ru.hollowhorizon.hollowengine.client.ui.widgets.TextFieldState
 import ru.hollowhorizon.hollowengine.client.utils.IconHelper
 import ru.hollowhorizon.hollowengine.client.utils.lang
+import ru.hollowhorizon.hollowengine.generated.Lang
 
-private const val MENU_LANG = "hollowengine.gui.ide.project.menu"
 
 @Composable
 internal fun HollowIdeProjectContextMenu(
@@ -26,11 +26,11 @@ internal fun HollowIdeProjectContextMenu(
         if (menu.isVirtual) {
             section { contributed.forEach(::contribution) }
         } else {
-            submenu("$MENU_LANG.create".lang, ProjectMenuIcons.NEW_FILE) {
-                action("$MENU_LANG.file".lang, ProjectMenuIcons.NEW_FILE, "Alt+Insert") { project.openCreateFileDialog(path) }
-                action("$MENU_LANG.folder".lang, ProjectMenuIcons.NEW_FOLDER, "Alt+Shift+Insert") { project.openCreateFolderDialog(path) }
+            submenu(Lang.Hollowengine.Gui.Ide.Project.Menu.CREATE.lang, ProjectMenuIcons.NEW_FILE) {
+                action(Lang.Hollowengine.Gui.Ide.Project.Menu.FILE.lang, ProjectMenuIcons.NEW_FILE, "Alt+Insert") { project.openCreateFileDialog(path) }
+                action(Lang.Hollowengine.Gui.Ide.Project.Menu.FOLDER.lang, ProjectMenuIcons.NEW_FOLDER, "Alt+Shift+Insert") { project.openCreateFolderDialog(path) }
                 if (menu.canCreateScripts) section {
-                    submenu("$MENU_LANG.script".lang, IconHelper.forFile("script.kts").toString()) {
+                    submenu(Lang.Hollowengine.Gui.Ide.Project.Menu.SCRIPT.lang, IconHelper.forFile("script.kts").toString()) {
                         scriptTemplates().forEach { template ->
                             action(template.label, template.icon, template.extension) { project.openCreateScriptDialog(path, template) }
                         }
@@ -38,7 +38,7 @@ internal fun HollowIdeProjectContextMenu(
                 }
                 section {
                     if (menu.canCreateSoundEvents) {
-                        action("$MENU_LANG.sound_events".lang, IconHelper.forFile("sounds.ogg").toString()) {
+                        action(Lang.Hollowengine.Gui.Ide.Project.Menu.SOUND_EVENTS.lang, IconHelper.forFile("sounds.ogg").toString()) {
                             project.createSoundEvents(path)
                         }
                     }
@@ -48,21 +48,21 @@ internal fun HollowIdeProjectContextMenu(
         }
         section {
             if (!menu.isVirtual && path.isNotEmpty()) {
-                action("$MENU_LANG.rename".lang, ProjectMenuIcons.RENAME, HollowKeys.RENAME.shortcut) { project.openRenameDialog(path) }
-                action("$MENU_LANG.copy".lang, ProjectMenuIcons.COPY, HollowKeys.COPY.shortcut) { project.copy(path, false) }
+                action(Lang.Hollowengine.Gui.Ide.Project.Menu.RENAME.lang, ProjectMenuIcons.RENAME, HollowKeys.RENAME.shortcut) { project.openRenameDialog(path) }
+                action(Lang.Hollowengine.Gui.Ide.Project.Menu.COPY.lang, ProjectMenuIcons.COPY, HollowKeys.COPY.shortcut) { project.copy(path, false) }
             }
-            action("hollowengine.gui.ide.project.copy_path".lang, ProjectMenuIcons.COPY) { project.copyPath(path) }
+            action(Lang.Hollowengine.Gui.Ide.Project.COPY_PATH.lang, ProjectMenuIcons.COPY) { project.copyPath(path) }
             if (!menu.isVirtual) {
-                if (path.isNotEmpty()) action("$MENU_LANG.cut".lang, ProjectMenuIcons.CUT, HollowKeys.CUT.shortcut) {
+                if (path.isNotEmpty()) action(Lang.Hollowengine.Gui.Ide.Project.Menu.CUT.lang, ProjectMenuIcons.CUT, HollowKeys.CUT.shortcut) {
                     project.copy(path, true)
                 }
-                action("$MENU_LANG.paste".lang, ProjectMenuIcons.PASTE, HollowKeys.PASTE.shortcut) { project.pasteInto(path) }
+                action(Lang.Hollowengine.Gui.Ide.Project.Menu.PASTE.lang, ProjectMenuIcons.PASTE, HollowKeys.PASTE.shortcut) { project.pasteInto(path) }
             }
         }
         if (!menu.isVirtual) {
             section {
-                action("hollowengine.gui.ide.project.show_in_explorer".lang, ProjectMenuIcons.REVEAL) { project.showInExplorer(path) }
-                if (path.isNotEmpty()) action("$MENU_LANG.delete".lang, ProjectMenuIcons.DELETE, HollowKeys.DELETE.shortcut) {
+                action(Lang.Hollowengine.Gui.Ide.Project.SHOW_IN_EXPLORER.lang, ProjectMenuIcons.REVEAL) { project.showInExplorer(path) }
+                if (path.isNotEmpty()) action(Lang.Hollowengine.Gui.Ide.Project.Menu.DELETE.lang, ProjectMenuIcons.DELETE, HollowKeys.DELETE.shortcut) {
                     project.delete(path)
                 }
             }
@@ -169,9 +169,9 @@ internal data class ProjectNameDialog(
 ) {
     val title: String
         get() = when (action) {
-            ProjectNameAction.CreateFile -> fileCreation?.title ?: template?.label ?: "$MENU_LANG.file".lang
-            ProjectNameAction.CreateFolder -> "$MENU_LANG.folder".lang
-            ProjectNameAction.Rename -> "$MENU_LANG.rename".lang
+            ProjectNameAction.CreateFile -> fileCreation?.title ?: template?.label ?: Lang.Hollowengine.Gui.Ide.Project.Menu.FILE.lang
+            ProjectNameAction.CreateFolder -> Lang.Hollowengine.Gui.Ide.Project.Menu.FOLDER.lang
+            ProjectNameAction.Rename -> Lang.Hollowengine.Gui.Ide.Project.Menu.RENAME.lang
         }
 }
 
@@ -182,9 +182,9 @@ internal enum class ProjectNameAction {
 internal fun HollowIdeFileOperationResult.failureMessage(): String? {
     return when (this) {
         HollowIdeFileOperationResult.Success -> null
-        HollowIdeFileOperationResult.InvalidName -> "hollowengine.gui.ide.file.invalid_name".lang
-        HollowIdeFileOperationResult.AlreadyExists -> "hollowengine.gui.ide.file.already_exists".lang
-        HollowIdeFileOperationResult.NotFound -> "hollowengine.gui.ide.file.not_found".lang
+        HollowIdeFileOperationResult.InvalidName -> Lang.Hollowengine.Gui.Ide.File.INVALID_NAME.lang
+        HollowIdeFileOperationResult.AlreadyExists -> Lang.Hollowengine.Gui.Ide.File.ALREADY_EXISTS.lang
+        HollowIdeFileOperationResult.NotFound -> Lang.Hollowengine.Gui.Ide.File.NOT_FOUND.lang
     }
 }
 

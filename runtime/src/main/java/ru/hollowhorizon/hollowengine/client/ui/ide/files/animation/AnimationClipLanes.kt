@@ -9,6 +9,7 @@ import ru.hollowhorizon.hollowengine.common.animation.sceneTargetOf
 import ru.hollowhorizon.hollowengine.common.scene.SceneAddress
 import ru.hollowhorizon.hollowengine.common.scene.SceneObject
 import java.util.*
+import ru.hollowhorizon.hollowengine.generated.Lang
 
 /** NLA clip lanes, placements and weight curves. */
 internal class AnimationClipLanes(
@@ -91,7 +92,7 @@ internal class AnimationClipLanes(
             start = start,
             length = length,
         )
-        document.edit(label = UndoLabel(animationKey("add_clip"))) { current ->
+        document.edit(label = UndoLabel(Lang.Hollowengine.Gui.MontageEditor.ADD_CLIP)) { current ->
             current.copy(clips = current.clips + created, duration = maxOf(current.duration, created.end))
         }
         if (targetPath.isEmpty()) rootLane.isListed = true else onTouchTarget(targetPath)
@@ -109,7 +110,7 @@ internal class AnimationClipLanes(
         mergeKey: String? = null,
         change: (AnimationClipPlacement) -> AnimationClipPlacement,
     ) {
-        document.edit(mergeKey = mergeKey, label = UndoLabel(animationKey("edit_clip"))) { current ->
+        document.edit(mergeKey = mergeKey, label = UndoLabel(Lang.Hollowengine.Gui.MontageEditor.EDIT_CLIP)) { current ->
             current.copy(clips = current.clips.map { if (it.id == id) change(it) else it })
         }
     }
@@ -134,7 +135,7 @@ internal class AnimationClipLanes(
             fadeOut = target.fadeOut.coerceAtMost(rightLen),
             weightCurve = emptyList(),
         )
-        document.edit(label = UndoLabel(animationKey("split_window"))) { current ->
+        document.edit(label = UndoLabel(Lang.Hollowengine.Gui.MontageEditor.SPLIT_WINDOW)) { current ->
             val idx = current.clips.indexOfFirst { it.id == id }
             if (idx < 0) current else {
                 val next = current.clips.toMutableList()
@@ -160,7 +161,7 @@ internal class AnimationClipLanes(
             start = copyStart,
             row = freeRow,
         )
-        document.edit(label = UndoLabel(animationKey("duplicate_clip"))) { current ->
+        document.edit(label = UndoLabel(Lang.Hollowengine.Gui.MontageEditor.DUPLICATE_CLIP)) { current ->
             current.copy(
                 clips = current.clips + copy,
                 duration = maxOf(current.duration, copy.end),
@@ -178,7 +179,7 @@ internal class AnimationClipLanes(
 
     fun removeClips(ids: Set<String>) {
         if (ids.isEmpty()) return
-        document.edit(label = UndoLabel(animationKey("remove_clip"))) { current ->
+        document.edit(label = UndoLabel(Lang.Hollowengine.Gui.MontageEditor.REMOVE_CLIP)) { current ->
             current.copy(clips = current.clips.filterNot { it.id in ids })
         }
         if (timeline.selectedSegments.any { it.segment.id in ids }) {
@@ -194,7 +195,7 @@ internal class AnimationClipLanes(
     }
 
     fun toggleWeightCurve(id: String, enable: Boolean) {
-        document.edit(label = UndoLabel(animationKey("weight"))) { current ->
+        document.edit(label = UndoLabel(Lang.Hollowengine.Gui.MontageEditor.WEIGHT)) { current ->
             current.copy(
                 clips = current.clips.map { clip ->
                     if (clip.id != id) clip

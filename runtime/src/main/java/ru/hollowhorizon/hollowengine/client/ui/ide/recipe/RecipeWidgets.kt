@@ -10,6 +10,7 @@ import ru.hollowhorizon.hollowengine.client.ui.inspector.*
 import ru.hollowhorizon.hollowengine.client.ui.widgets.itemTooltip
 import ru.hollowhorizon.hollowengine.client.ui.widgets.tooltipOnHover
 import ru.hollowhorizon.hollowengine.client.utils.lang
+import ru.hollowhorizon.hollowengine.generated.Lang
 
 private const val RecipeIcons = "hollowengine:textures/gui/icons/recipe"
 private const val MaxCount = 99
@@ -56,7 +57,7 @@ fun RecipeEditing.ResultSlot(key: String = "result", count: Boolean = true) {
     Row(tags = listOf("recipe-result"), modifier = Modifier.alignItems(vertical = UiAlign.CENTER)) {
         Slot(RecipeSlotBinding.key(key, RecipeSlotKind.RESULT, id = "result-$key", counted = count))
         if (count && result != null) {
-            NumberRow(recipeLang("count").lang, result.count, id = "recipe-$key-count", min = 1, max = MaxCount) { next ->
+            NumberRow(Lang.Hollowengine.Gui.RecipeEditor.COUNT.lang, result.count, id = "recipe-$key-count", min = 1, max = MaxCount) { next ->
                 edit { RecipeResult.of(get(key))?.let { put(key, it.withCount(next).json) } }
             }
         }

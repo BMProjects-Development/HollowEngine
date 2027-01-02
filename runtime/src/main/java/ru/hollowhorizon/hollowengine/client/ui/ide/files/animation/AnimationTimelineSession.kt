@@ -18,6 +18,7 @@ import ru.hollowhorizon.hollowengine.common.utils.math.eulerDegreesXyz
 import ru.hollowhorizon.hollowengine.common.utils.math.eulerRotationXyz
 import java.util.*
 import kotlin.math.abs
+import ru.hollowhorizon.hollowengine.generated.Lang
 
 /** What the author picked on the animation's timeline. */
 internal sealed interface AnimationPick {
@@ -197,7 +198,7 @@ internal class AnimationTimelineSession(
     fun addComponent(path: List<String>, spec: Any, isScene: Boolean = false, owner: UUID? = null): AnimationComponentKey? {
         val key = AnimationComponentKey(path, UUID.randomUUID(), isScene, owner)
         val added = if (spec is ComponentType<*>) attachments.add(key, spec)
-            else attachments.write(key, spec, true, label = UndoLabel("hollowengine.gui.rig_editor.attach"))
+            else attachments.write(key, spec, true, label = UndoLabel(Lang.Hollowengine.Gui.RigEditor.ATTACH))
         if (!added) return null
         listing.touchComponent(key)
         return key

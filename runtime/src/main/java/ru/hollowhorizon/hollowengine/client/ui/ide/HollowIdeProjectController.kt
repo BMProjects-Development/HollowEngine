@@ -14,6 +14,7 @@ import ru.hollowhorizon.hollowengine.client.utils.lang
 import ru.hollowhorizon.hollowengine.common.files.DirectoryManager.fromReadablePath
 import ru.hollowhorizon.hollowengine.common.utils.DesktopUtil
 import java.io.File
+import ru.hollowhorizon.hollowengine.generated.Lang
 
 internal class HollowIdeProjectController(
     private val model: HollowIdeModel,
@@ -79,7 +80,7 @@ internal class HollowIdeProjectController(
         if (item.payload.isDirectory && enter != null) return enter()
         when (val result = model.open(item.payload)) {
             HollowIdeOpenResult.Directory -> Unit
-            HollowIdeOpenResult.Unsupported -> HollowNotifications.warning("hollowengine.gui.ide.file.unsupported".lang(item.payload.path))
+            HollowIdeOpenResult.Unsupported -> HollowNotifications.warning(Lang.Hollowengine.Gui.Ide.File.UNSUPPORTED.lang(item.payload.path))
             is HollowIdeOpenResult.File -> openFile(result.file)
         }
     }
@@ -88,7 +89,7 @@ internal class HollowIdeProjectController(
         contextMenu = null
         when (val result = model.createSoundsFile(path)) {
             is HollowIdeOpenResult.File -> openFile(result.file)
-            else -> HollowNotifications.error("hollowengine.gui.ide.file.create_sounds_failed".lang)
+            else -> HollowNotifications.error(Lang.Hollowengine.Gui.Ide.File.CREATE_SOUNDS_FAILED.lang)
         }
     }
 
@@ -168,7 +169,7 @@ internal class HollowIdeProjectController(
 
     fun pasteInto(path: String = model.selectedTreePath) {
         contextMenu = null
-        val notice = HollowNotifications.progress("hollowengine.gui.ide.file.pasting".lang)
+        val notice = HollowNotifications.progress(Lang.Hollowengine.Gui.Ide.File.PASTING.lang)
         model.pasteIntoAsync(path) { result ->
             val failure = result.failureMessage()
             if (failure == null) HollowNotifications.dismiss(notice)
@@ -203,7 +204,7 @@ internal class HollowIdeProjectController(
         val result = model.delete(targets)
         if (result == HollowIdeFileOperationResult.Success) {
             val what = targets.singleOrNull()?.substringAfterLast('/') ?: targets.size.toString()
-            HollowNotifications.warning("hollowengine.gui.ide.file.deleted".lang.format(what))
+            HollowNotifications.warning(Lang.Hollowengine.Gui.Ide.File.DELETED.lang.format(what))
         } else {
             result.notifyFailure()
         }
@@ -299,8 +300,8 @@ internal class HollowIdeProjectController(
             closeDockItem(fileDockItemId(oldPath))
             model.files[newPath]?.let(openFile)
             HollowNotifications.undo(
-                title = "hollowengine.gui.ide.file.renamed".lang.format(newName),
-                label = "hollowengine.gui.notification.undo".lang,
+                title = Lang.Hollowengine.Gui.Ide.File.RENAMED.lang.format(newName),
+                label = Lang.Hollowengine.Gui.Notification.UNDO.lang,
             ) { rename(newPath, oldPath.substringAfterLast('/')) }
         }
         return result

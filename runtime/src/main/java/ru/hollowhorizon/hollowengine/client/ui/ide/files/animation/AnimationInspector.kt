@@ -23,9 +23,11 @@ import ru.hollowhorizon.hollowengine.common.ui.scene.UiImage
 import ru.hollowhorizon.hollowengine.common.models.ComponentFields
 import ru.hollowhorizon.hollowengine.common.scene.*
 import java.util.*
+import ru.hollowhorizon.hollowengine.generated.Assets
+import ru.hollowhorizon.hollowengine.generated.Lang
 
 private const val AnimationIcon = PartIcons.MODEL
-private const val ClipIcon = "hollowengine:textures/gui/icons/timeline/film.svg"
+private const val ClipIcon = Assets.Hollowengine.Textures.Gui.Icons.Timeline.FILM_ID
 private const val BoneIcon = PartIcons.NODE
 
 /**
@@ -218,7 +220,7 @@ private fun NodeComponentsSection(state: AnimationEditorState, path: List<String
                     var expanded by remember { mutableStateOf(false) }
                     UiDropdown(
                         id = "animation-scene-component",
-                        label = "hollowengine.gui.rig_editor.attach_scene".lang,
+                        label = Lang.Hollowengine.Gui.RigEditor.ATTACH_SCENE.lang,
                         icon = PartIcons.ADD,
                         expanded = expanded,
                         onExpandedChange = { expanded = it },
@@ -233,7 +235,7 @@ private fun NodeComponentsSection(state: AnimationEditorState, path: List<String
                 var attachExpanded by remember { mutableStateOf(false) }
                 UiDropdown(
                     id = "animation-component-$path",
-                    label = "hollowengine.gui.rig_editor.attach".lang,
+                    label = Lang.Hollowengine.Gui.RigEditor.ATTACH.lang,
                     icon = PartIcons.ADD,
                     expanded = attachExpanded,
                     onExpandedChange = { attachExpanded = it },
@@ -398,11 +400,11 @@ internal fun AnimationKeyStatusBanner(
     if (!isRecording && !hasHeld) return
     val seconds = "%.2f".format(Locale.ROOT, time)
     if (isRecording) {
-        Hint(animationKey("recording_status").lang(seconds))
+        Hint(Lang.Hollowengine.Gui.MontageEditor.RECORDING_STATUS.lang(seconds))
         return
     }
     Column(tags = listOf("insp-section")) {
-        Hint(animationKey("held_status").lang(seconds))
+        Hint(Lang.Hollowengine.Gui.MontageEditor.HELD_STATUS.lang(seconds))
         InspectorButton(animationText("key_now"), tags = listOf("primary")) { onKeyNow() }
     }
 }

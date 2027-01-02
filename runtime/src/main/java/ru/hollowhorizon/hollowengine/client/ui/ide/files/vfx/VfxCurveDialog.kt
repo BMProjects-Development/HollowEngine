@@ -12,9 +12,12 @@ import ru.hollowhorizon.hollowengine.client.ui.ide.timeline.ui.TimelineFeatures
 import ru.hollowhorizon.hollowengine.client.ui.inspector.InspectorButton
 import ru.hollowhorizon.hollowengine.client.ui.inspector.InspectorIconButton
 import ru.hollowhorizon.hollowengine.client.ui.widgets.NumberField
+import ru.hollowhorizon.hollowengine.client.utils.lang
 import ru.hollowhorizon.hollowengine.common.animation.AnimCurve
 import ru.hollowhorizon.hollowengine.common.vfx.VfxCurveInput
 import ru.hollowhorizon.hollowengine.common.vfx.VfxValue
+import ru.hollowhorizon.hollowengine.generated.Assets
+import ru.hollowhorizon.hollowengine.generated.Lang
 
 /**
  * The curve of a value in graph editor.
@@ -45,11 +48,11 @@ internal fun VfxCurveDialog(value: VfxValue.OverTime, onChange: (VfxValue) -> Un
     ) {
         Column(modifier = Modifier.size(DialogWidth.px, DialogHeight.px).gap(6.px)) {
             Row(modifier = Modifier.size(100.percent).gap(4.px).alignItems(vertical = UiAlign.CENTER)) {
-                Text(vfxText("curve_title"), tags = listOf("insp-title"), modifier = Modifier.grow(1f).fontSize(10f))
-                InspectorButton(vfxText("curve_fade_out")) { preset(AnimCurve.ramp(1f, 0f)) }
-                InspectorButton(vfxText("curve_fade_in")) { preset(AnimCurve.ramp(0f, 1f)) }
-                InspectorButton(vfxText("curve_flat")) { preset(AnimCurve.flat(1f)) }
-                VfxFieldLabel(vfxText("curve_scale"), width = 58f)
+                Text(Lang.Hollowengine.Gui.Vfx.CURVE_TITLE.lang, tags = listOf("insp-title"), modifier = Modifier.grow(1f).fontSize(10f))
+                InspectorButton(Lang.Hollowengine.Gui.Vfx.CURVE_FADE_OUT.lang) { preset(AnimCurve.ramp(1f, 0f)) }
+                InspectorButton(Lang.Hollowengine.Gui.Vfx.CURVE_FADE_IN.lang) { preset(AnimCurve.ramp(0f, 1f)) }
+                InspectorButton(Lang.Hollowengine.Gui.Vfx.CURVE_FLAT.lang) { preset(AnimCurve.flat(1f)) }
+                VfxFieldLabel(Lang.Hollowengine.Gui.Vfx.CURVE_SCALE.lang, width = 58f)
                 Row(modifier = Modifier.size(56.px)) {
                     NumberField(
                         value = current.scale.toDouble(),
@@ -60,7 +63,7 @@ internal fun VfxCurveDialog(value: VfxValue.OverTime, onChange: (VfxValue) -> Un
                     controller.workAreaEnd = domainOf(input, current.curve)
                     publish(current.copy(input = input))
                 }
-                InspectorIconButton(CloseIcon, vfxText("close"), tags = listOf("insp-inline-icon")) { onClose() }
+                InspectorIconButton(CloseIcon, Lang.Hollowengine.Gui.Vfx.CLOSE.lang, tags = listOf("insp-inline-icon")) { onClose() }
             }
             EmbeddedTimelineEditor(
                 controller = controller,
@@ -74,7 +77,7 @@ internal fun VfxCurveDialog(value: VfxValue.OverTime, onChange: (VfxValue) -> Un
 
 private fun curveController(value: VfxValue.OverTime): TimelineController {
     val controller = TimelineController()
-    val name = vfxText("kind_curve")
+    val name = Lang.Hollowengine.Gui.Vfx.KIND_CURVE.lang
     val property = AnimProperty(CurvePropertyId, name, FloatPropertyType(name), value.curve.valueAt(0f, 1f))
     controller.addProperty(listOf(name), property)
     controller.replaceKeys(value.curve)
@@ -121,4 +124,4 @@ private const val HeaderWidth = 150f
 
 private const val GraphWidth = DialogWidth - HeaderWidth - 220f - 80f
 
-private const val CloseIcon = "hollowengine:textures/gui/icons/timeline/close.svg"
+private const val CloseIcon = Assets.Hollowengine.Textures.Gui.Icons.Timeline.CLOSE_ID

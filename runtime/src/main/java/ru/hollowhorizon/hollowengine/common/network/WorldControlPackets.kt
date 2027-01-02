@@ -11,6 +11,7 @@ import net.minecraft.world.level.GameRules
 import net.minecraft.world.level.GameType
 import ru.hollowhorizon.hollowengine.client.ui.ide.WorldControlClient
 import ru.hollowhorizon.hollowengine.common.utils.PlayerPermissions
+import ru.hollowhorizon.hollowengine.generated.Lang
 
 @Serializable
 enum class WorldWeather { CLEAR, RAIN, THUNDER }
@@ -81,7 +82,7 @@ class WorldControlStatePacket(
 }
 
 object WorldControlErrors {
-    const val OPERATOR_REQUIRED = "hollowengine.gui.ide.world.error.operator_required"
+    const val OPERATOR_REQUIRED = Lang.Hollowengine.Gui.Ide.World.Error.OPERATOR_REQUIRED
 }
 
 internal object WorldControl {

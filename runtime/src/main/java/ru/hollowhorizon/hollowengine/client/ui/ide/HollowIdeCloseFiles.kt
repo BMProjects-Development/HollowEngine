@@ -8,6 +8,7 @@ import ru.hollowhorizon.hollowengine.client.ui.docking.DockingState
 import ru.hollowhorizon.hollowengine.client.ui.ide.remote.message
 import ru.hollowhorizon.hollowengine.client.utils.lang
 import ru.hollowhorizon.hollowengine.common.addons.project.remote.RemoteProjectError
+import ru.hollowhorizon.hollowengine.generated.Lang
 
 internal class HollowIdeCloseFiles(private val model: HollowIdeModel, private val dock: DockingState) {
     private var pending by mutableStateOf<List<String>>(emptyList())
@@ -64,8 +65,8 @@ internal class HollowIdeCloseFiles(private val model: HollowIdeModel, private va
         val files = pending.mapNotNull(::file).filter(HollowIdeOpenFile::hasUnsavedChanges)
         if (files.isEmpty()) return
         val saving = waitingForSaves || files.any { it.remote?.saving == true }
-        val message = files.singleOrNull()?.let { "$Lang.close_unsaved_file".lang(it.title) }
-            ?: "$Lang.close_unsaved_files".lang(files.size)
+        val message = files.singleOrNull()?.let { Lang.Hollowengine.Gui.Ide.File.CLOSE_UNSAVED_FILE.lang(it.title) }
+            ?: Lang.Hollowengine.Gui.Ide.File.CLOSE_UNSAVED_FILES.lang(files.size)
         val remoteErrors = files.mapNotNull { file ->
             val remote = file.remote ?: return@mapNotNull null
             when {
@@ -75,20 +76,16 @@ internal class HollowIdeCloseFiles(private val model: HollowIdeModel, private va
                 else -> remote.error
             }
         }.distinct()
-        ProjectDialog("ide-close-unsaved", "$Lang.unsaved_indicator".lang, onDismiss = { cancel() }) {
+        ProjectDialog("ide-close-unsaved", Lang.Hollowengine.Gui.Ide.File.UNSAVED_INDICATOR.lang, onDismiss = { cancel() }) {
             Paragraph(message)
             if (!saving) remoteErrors.forEach { Paragraph(it.message(), "project-dialog-error") }
             Actions {
-                DialogButton("ide-close-cancel", "hollowengine.gui.ide.project.cancel".lang) { cancel() }
-                DialogButton("ide-close-discard", "$Lang.close_discard".lang, enabled = !saving, onClick = ::discard)
-                DialogButton("ide-close-save", "$Lang.close_save".lang, primary = true, enabled = !saving) { save() }
+                DialogButton("ide-close-cancel", Lang.Hollowengine.Gui.Ide.Project.CANCEL.lang) { cancel() }
+                DialogButton("ide-close-discard", Lang.Hollowengine.Gui.Ide.File.CLOSE_DISCARD.lang, enabled = !saving, onClick = ::discard)
+                DialogButton("ide-close-save", Lang.Hollowengine.Gui.Ide.File.CLOSE_SAVE.lang, primary = true, enabled = !saving) { save() }
             }
         }
     }
 
     private fun file(id: String): HollowIdeOpenFile? = fileDockItemPath(id)?.let(model.files::get)
-
-    private companion object {
-        const val Lang = "hollowengine.gui.ide.file"
-    }
 }

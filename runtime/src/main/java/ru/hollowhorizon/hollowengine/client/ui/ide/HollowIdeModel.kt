@@ -30,6 +30,7 @@ import java.nio.file.Path
 import java.nio.file.StandardOpenOption.CREATE_NEW
 import java.nio.file.StandardOpenOption.WRITE
 import kotlin.time.Duration.Companion.milliseconds
+import ru.hollowhorizon.hollowengine.generated.Lang
 
 private const val AutoSaveDelayMillis = 900L
 
@@ -247,7 +248,7 @@ internal class HollowIdeModel(
             true
         }.onFailure { error ->
             HollowEngine.LOGGER.error("Could not save {}", path, error)
-            HollowNotifications.error("hollowengine.gui.ide.file.save_failed".lang.format(path.substringAfterLast('/')))
+            HollowNotifications.error(Lang.Hollowengine.Gui.Ide.File.SAVE_FAILED.lang.format(path.substringAfterLast('/')))
         }.getOrDefault(false)
         if (!saved) return false
         tree.refresh()
@@ -665,7 +666,7 @@ internal class HollowIdeModel(
                     throw error
                 } catch (error: Exception) {
                     HollowEngine.LOGGER.error("Could not autosave IDE file '{}'", file.path, error)
-                    HollowNotifications.error("hollowengine.gui.ide.file.save_failed".lang.format(file.title))
+                    HollowNotifications.error(Lang.Hollowengine.Gui.Ide.File.SAVE_FAILED.lang.format(file.title))
                 } finally {
                     file.autosaveInFlight = false
                 }
@@ -718,7 +719,7 @@ internal class HollowIdeModel(
         val changed = file.reloadExternal()
         if (!changed) return false
         pendingSaves.remove(file.path)?.cancel()
-        if (unsaved) HollowNotifications.warning("hollowengine.gui.ide.file.external_change_discarded".lang.format(file.title))
+        if (unsaved) HollowNotifications.warning(Lang.Hollowengine.Gui.Ide.File.EXTERNAL_CHANGE_DISCARDED.lang.format(file.title))
         return true
     }
 }

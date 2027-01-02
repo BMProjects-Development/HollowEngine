@@ -9,13 +9,14 @@ import ru.hollowhorizon.hollowengine.client.ui.*
 import ru.hollowhorizon.hollowengine.client.ui.entity.LocalEntityEditorSession
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.scene.*
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.shadergraph.MaterialReset
-import ru.hollowhorizon.hollowengine.client.ui.ide.files.shadergraph.graphText
 import ru.hollowhorizon.hollowengine.client.ui.ide.files.vfx.*
 import ru.hollowhorizon.hollowengine.client.ui.style.UiFilterEffect.Shader
 import ru.hollowhorizon.hollowengine.client.ui.widgets.*
 import ru.hollowhorizon.hollowengine.client.utils.lang
 import ru.hollowhorizon.hollowengine.common.models.ComponentFields
 import ru.hollowhorizon.hollowengine.common.utils.Color
+import ru.hollowhorizon.hollowengine.generated.Assets
+import ru.hollowhorizon.hollowengine.generated.Lang
 
 internal val ShaderGraphProperty.title get() = label.ifBlank { name }.lang
 
@@ -57,7 +58,7 @@ internal fun staleMaterialTracks(
 @Composable
 internal fun StaleMaterialTracks(effect: Shader, prefix: String, tracks: List<String>, invalid: Set<String>, source: Any = effect) {
     val stale = staleMaterialTracks(source, effect, prefix, tracks, invalid)
-    if (stale.isNotEmpty()) Hint(surfaceText("stale") + " " + stale.joinToString())
+    if (stale.isNotEmpty()) Hint(Lang.Hollowengine.Gui.SceneUi.STALE.lang + " " + stale.joinToString())
 }
 
 /** Inherited values are displayed immediately. Only an explicit edit materializes an override. */
@@ -77,7 +78,7 @@ internal fun MaterialParameterRow(
     val hint = listOfNotNull(
         disabledHint,
         property.description.takeIf { it.isNotBlank() }?.lang,
-        property.conditions.takeIf { it.isNotEmpty() }?.joinToString(" ${graphText("condition_and")} ") { condition ->
+        property.conditions.takeIf { it.isNotEmpty() }?.joinToString(" ${Lang.Hollowengine.Gui.Shadergraph.CONDITION_AND.lang} ") { condition ->
             val driver = graph.property(condition.property)?.title ?: condition.property
             val threshold = condition.value.toString().removeSuffix(".0")
             "$driver ${condition.operator.symbol} $threshold"
@@ -94,7 +95,7 @@ internal fun MaterialParameterRow(
             tags = if (active) listOf("material-fields") else listOf("material-fields", "inactive"),
         ) {
             when {
-                key in effect.bindings -> Readonly(label, "hollowengine.gui.material_ref.binding".lang)
+                key in effect.bindings -> Readonly(label, Lang.Hollowengine.Gui.MaterialRef.BINDING.lang)
                 property.type == ShaderType.TEXTURE -> if (texture != null) {
                     texture(label, path)
                 } else AnimatedField(LocalAnimatedFields.current, path) {
@@ -118,11 +119,11 @@ internal fun MaterialParameterRow(
                 else -> ParameterNumbers(id, property, path, value, sampled, set, effect.overridesParameter(key))
             }
         }
-        if (tracked != null) IconButton("hollowengine:textures/gui/icons/timeline/filter.svg", label, "track-$id-$key") {
+        if (tracked != null) IconButton(Assets.Hollowengine.Textures.Gui.Icons.Timeline.FILTER_ID, label, "track-$id-$key") {
             focus(tracked)
         }
         if (reset != null) MaterialReset("material-reset-$id-$key", reset)
-        else if (active && !effect.overridesParameter(key)) InspectorIconButton(InspectorIcons.ADD, "hollowengine.gui.material_ref.override".lang,
+        else if (active && !effect.overridesParameter(key)) InspectorIconButton(InspectorIcons.ADD, Lang.Hollowengine.Gui.MaterialRef.OVERRIDE.lang,
             "material-override-$id-$key", tags = listOf("insp-inline-icon")) { set(value) }
         else Box(tags = listOf("material-icon-space"))
     }

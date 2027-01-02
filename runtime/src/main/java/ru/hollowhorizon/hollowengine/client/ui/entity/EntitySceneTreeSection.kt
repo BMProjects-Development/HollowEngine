@@ -22,6 +22,7 @@ import ru.hollowhorizon.hollowengine.common.utils.math.TrsTransformF
 import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
 import ru.hollowhorizon.hollowengine.common.utils.math.eulerDegreesXyz
 import ru.hollowhorizon.hollowengine.common.utils.math.eulerRotationXyz
+import ru.hollowhorizon.hollowengine.generated.Lang
 
 /**
  * Displays and edits the selected entity's live [SceneObject] hierarchy inside [EntitySidebar]:
@@ -56,7 +57,7 @@ internal fun EntitySceneTreeSection(session: EntityEditorSession) {
             Row(id = "ee-scene", tags = if (selected == null) listOf("ee-tree-row", "selected") else listOf("ee-tree-row"),
                 modifier = Modifier.input(hoverable = true, clickable = true).cursor(UiCursorShape.HAND)
                     .onClick { session.selectNode(SceneAddress.scene()) }) {
-                Text("hollowengine.gui.prefab.scene".lang, tags = listOf("ee-tree-label"))
+                Text(Lang.Hollowengine.Gui.Prefab.SCENE.lang, tags = listOf("ee-tree-label"))
             }
             for (root in session.roots) SceneNodeRows(session, root, depth = 1)
         }
@@ -64,9 +65,9 @@ internal fun EntitySceneTreeSection(session: EntityEditorSession) {
         if (selected == null) {
             SceneSourceSection(
                 id = "entity-${session.entityId}-scene-source",
-                title = "hollowengine.gui.ide.objects.scene_source".lang,
-                placeholder = "hollowengine.gui.ide.objects.scene_source_placeholder".lang,
-                clearTooltip = "hollowengine.gui.ide.objects.scene_source_clear".lang,
+                title = Lang.Hollowengine.Gui.Ide.Objects.SCENE_SOURCE.lang,
+                placeholder = Lang.Hollowengine.Gui.Ide.Objects.SCENE_SOURCE_PLACEHOLDER.lang,
+                clearTooltip = Lang.Hollowengine.Gui.Ide.Objects.SCENE_SOURCE_CLEAR.lang,
                 current = session.snapshot.sceneSource?.location.orEmpty(),
                 baseType = PrefabOwner.SCENE,
             ) { next -> session.setOwnerSource(next?.let(::SceneSource)) }
@@ -75,9 +76,9 @@ internal fun EntitySceneTreeSection(session: EntityEditorSession) {
         if (!selected.isSynthetic) {
             SceneSourceSection(
                 id = "entity-${session.entityId}-${selected.address}-source",
-                title = "hollowengine.gui.ide.objects.scene_source".lang,
-                placeholder = "hollowengine.gui.ide.objects.scene_source_placeholder".lang,
-                clearTooltip = "hollowengine.gui.ide.objects.scene_source_clear".lang,
+                title = Lang.Hollowengine.Gui.Ide.Objects.SCENE_SOURCE.lang,
+                placeholder = Lang.Hollowengine.Gui.Ide.Objects.SCENE_SOURCE_PLACEHOLDER.lang,
+                clearTooltip = Lang.Hollowengine.Gui.Ide.Objects.SCENE_SOURCE_CLEAR.lang,
                 current = selected.sceneSource?.location.orEmpty(),
                 owner = selected,
             ) { next ->

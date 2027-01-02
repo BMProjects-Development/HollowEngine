@@ -3,6 +3,7 @@ package ru.hollowhorizon.hollowengine.client.shadergraph
 import ru.hollowhorizon.hollowengine.client.shadergraph.ShaderNodeCategory.NORMAL
 import ru.hollowhorizon.hollowengine.client.shadergraph.ShaderPinType.FLOAT
 import ru.hollowhorizon.hollowengine.client.shadergraph.ShaderPinType.VEC3
+import ru.hollowhorizon.hollowengine.generated.Assets
 
 /**
  * Normals, moving the surface, and light that shows both. Normals and positions are in the axes of
@@ -55,7 +56,7 @@ internal object ShaderNormalNodes {
      * around the unlit side, as it does through something soft.
      */
     private fun lambert() = shaderNode("hollowengine:normal/lambert", NORMAL) {
-        icon(graphIcon("sun"))
+        icon(Assets.Hollowengine.Textures.Gui.Icons.Graph.SUN_ID)
         group("light")
         val normal = input("Normal", type = VEC3, fallback = ShaderInput.NORMAL)
         val direction = input("Direction", 0.4f, 1f, 0.3f, type = VEC3)

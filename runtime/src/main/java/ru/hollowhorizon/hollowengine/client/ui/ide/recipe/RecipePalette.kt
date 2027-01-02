@@ -15,10 +15,12 @@ import ru.hollowhorizon.hollowengine.client.ui.widgets.itemTooltip
 import ru.hollowhorizon.hollowengine.client.ui.widgets.tooltipOnHover
 import ru.hollowhorizon.hollowengine.client.utils.lang
 import kotlin.time.Duration.Companion.milliseconds
+import ru.hollowhorizon.hollowengine.generated.Assets
+import ru.hollowhorizon.hollowengine.generated.Lang
 
 private const val CellSize = 20f
 private const val CellGap = 2f
-private const val SearchIcon = "hollowengine:textures/gui/icons/search.svg"
+private const val SearchIcon = Assets.Hollowengine.Textures.Gui.Icons.SEARCH_ID
 private const val SearchDelayMillis = 120L
 private const val InventoryRefreshMillis = 500L
 
@@ -126,8 +128,8 @@ internal fun RecipePalette(session: RecipeEditorSession, readOnly: Boolean) {
             RecipePaletteTab.INVENTORY -> state.inventory
         }
         when {
-            entries == null -> Text(recipeLang("palette.loading").lang, tags = listOf("recipe-palette-hint"))
-            entries.isEmpty() -> Text(recipeLang("palette.empty").lang, tags = listOf("recipe-palette-hint"))
+            entries == null -> Text(Lang.Hollowengine.Gui.RecipeEditor.Palette.LOADING.lang, tags = listOf("recipe-palette-hint"))
+            entries.isEmpty() -> Text(Lang.Hollowengine.Gui.RecipeEditor.Palette.EMPTY.lang, tags = listOf("recipe-palette-hint"))
             else -> PaletteGrid(session, entries)
         }
     }
@@ -158,7 +160,7 @@ private fun SearchField(state: RecipePaletteState) {
         TextField(
             value = state.query,
             onChange = { state.query = it },
-            placeholder = recipeLang("palette.search").lang,
+            placeholder = Lang.Hollowengine.Gui.RecipeEditor.Palette.SEARCH.lang,
             id = "recipe-palette-search",
             tags = listOf("recipe-search-input"),
             modifier = Modifier.size(0.px, 100.percent).grow(1f),

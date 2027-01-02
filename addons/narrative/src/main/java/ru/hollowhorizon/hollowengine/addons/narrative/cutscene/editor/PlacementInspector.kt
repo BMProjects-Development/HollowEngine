@@ -1,6 +1,7 @@
 package ru.hollowhorizon.hollowengine.addons.narrative.cutscene.editor
 
 import androidx.compose.runtime.*
+import ru.hollowhorizon.hollowengine.addons.narrative.generated.Lang
 import ru.hollowhorizon.hollowengine.client.ui.inspector.*
 import ru.hollowhorizon.hollowengine.client.ui.*
 import ru.hollowhorizon.hollowengine.client.ui.style.UiTextOverflow
@@ -18,16 +19,16 @@ private const val KEY = "hollowengine.gui.ide.cutscene.placement."
 @Composable
 internal fun PlacementInspector(document: CutsceneSceneDocument) {
     val location = document.location
-    ToggleRow("hollowengine.gui.ide.cutscene.player_background".lang, document.previewWorldBackground) {
+    ToggleRow(Lang.Hollowengine.Gui.Ide.Cutscene.PLAYER_BACKGROUND.lang, document.previewWorldBackground) {
         document.setPlayerBackground(it)
     }
     val current = document.placement
     val trial = document.trial
     val reference = document.shown.reference
     val choices = location?.landmarks.orEmpty()
-    val name = reference?.let { choices[it.uuid]?.name ?: it.uuid.toString() } ?: "${KEY}map".lang
+    val name = reference?.let { choices[it.uuid]?.name ?: it.uuid.toString() } ?: Lang.Hollowengine.Gui.Ide.Cutscene.Placement.MAP.lang
     val session = document.bindings
-    Section("${KEY}title".lang, id = "cutscene-placement") {
+    Section(Lang.Hollowengine.Gui.Ide.Cutscene.Placement.TITLE.lang, id = "cutscene-placement") {
         Row(tags = listOf("insp-input-row", "insp-compact-actions")) {
             Button(bindingText("zero"), id = "map-zero", onClick = document::resetOrigin)
             Button(bindingText("here"), id = "map-here", onClick = document::moveToPlayer)
@@ -37,12 +38,12 @@ internal fun PlacementInspector(document: CutsceneSceneDocument) {
         if (reference != null && trial == null) {
             Text(name, tags = listOf("insp-label"), modifier = Modifier.size(100.percent).textWrap(false)
                 .textOverflow(UiTextOverflow.DOTS).tooltipOnHover(name))
-            InspectorButton("${KEY}detach".lang, id = "origin-map") { document.commit(null, true) }
+            InspectorButton(Lang.Hollowengine.Gui.Ide.Cutscene.Placement.DETACH.lang, id = "origin-map") { document.commit(null, true) }
         }
         if (trial != null) {
-            Readonly("${KEY}preview".lang, name)
+            Readonly(Lang.Hollowengine.Gui.Ide.Cutscene.Placement.PREVIEW.lang, name)
             if (trial.resolve(location).basis != null) {
-                if (reference != null) InspectorButton("${KEY}apply".lang, id = "origin-apply") {
+                if (reference != null) InspectorButton(Lang.Hollowengine.Gui.Ide.Cutscene.Placement.APPLY.lang, id = "origin-apply") {
                     document.commit(reference, preserveWorld = false)
                 }
                 if (current.resolve(location).basis != null) {
@@ -52,7 +53,7 @@ internal fun PlacementInspector(document: CutsceneSceneDocument) {
                     }
                 }
             }
-            InspectorButton("${KEY}return".lang, id = "origin-return", onClick = document::resetPreview)
+            InspectorButton(Lang.Hollowengine.Gui.Ide.Cutscene.Placement.RETURN.lang, id = "origin-return", onClick = document::resetPreview)
         } else {
             if (current.reference == null) {
                 val offset = current.offset

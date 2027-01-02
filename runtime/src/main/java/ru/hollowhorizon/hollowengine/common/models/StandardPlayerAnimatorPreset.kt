@@ -1,7 +1,9 @@
 package ru.hollowhorizon.hollowengine.common.models
 
+import ru.hollowhorizon.hollowengine.generated.Assets
+
 object StandardPlayerAnimatorPreset {
-    const val MODEL = "hollowengine:models/entity/player_model.gltf"
+    const val MODEL = Assets.Hollowengine.Models.Entity.PLAYER_MODEL_ID
 
     const val ID = "hollowengine:standard_player"
 
@@ -20,7 +22,7 @@ object StandardPlayerAnimatorPreset {
             ),
             ClipAnimationLayerSpec(
                 id = "standard_player:look",
-                animation = "hollowengine:animations/player_look.anim",
+                animation = Assets.Hollowengine.Animations.PLAYER_LOOK_ID,
                 playMode = AnimationPlayMode.Loop,
                 priority = 20,
                 blendMode = LayerBlendMode.Additive,

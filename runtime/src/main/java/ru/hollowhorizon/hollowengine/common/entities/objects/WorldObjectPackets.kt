@@ -45,6 +45,7 @@ import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
 import ru.hollowhorizon.hollowengine.common.utils.nbt.ForUuid
 import ru.hollowhorizon.hollowengine.common.utils.nbt.ForVec3
 import java.util.*
+import ru.hollowhorizon.hollowengine.generated.Lang
 
 /** Places a client-authored prefab into the player's level. */
 @HollowPacketHandler(HollowPacketHandler.Direction.TO_SERVER)
@@ -67,7 +68,7 @@ class SpawnPrefabPacket(
             }.isFailure) {
             created.closeScene()
             player.displayClientMessage(
-                Component.translatable("hollowengine.gui.ide.objects.prefab_spawn_failed"), true
+                Component.translatable(Lang.Hollowengine.Gui.Ide.Objects.PREFAB_SPAWN_FAILED), true
             )
             return
         }

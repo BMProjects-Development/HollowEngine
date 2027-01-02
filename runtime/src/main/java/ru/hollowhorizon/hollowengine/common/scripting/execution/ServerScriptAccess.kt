@@ -6,8 +6,9 @@ import net.minecraft.server.rcon.RconConsoleSource
 import ru.hollowhorizon.hollowengine.common.addons.project.remote.canAccessRemoteProject
 import ru.hollowhorizon.hollowengine.common.addons.project.remote.isConnectedPlayer
 import ru.hollowhorizon.hollowengine.common.utils.PlayerPermissions
+import ru.hollowhorizon.hollowengine.generated.Lang
 
-internal const val ServerScriptAccessDenied = "hollowengine.commands.scripting_access_denied"
+internal const val ServerScriptAccessDenied = Lang.Hollowengine.Commands.SCRIPTING_ACCESS_DENIED
 
 internal fun ServerPlayer.canControlServerScripts(): Boolean = if (server.isDedicatedServer) canAccessRemoteProject()
 else isConnectedPlayer() && server.isSingleplayerOwner(gameProfile) && hasPermissions(PlayerPermissions.GAMEMASTER)

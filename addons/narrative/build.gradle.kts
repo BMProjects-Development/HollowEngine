@@ -43,10 +43,25 @@ dependencies {
 
 tasks.withType<Test>().configureEach { useJUnitPlatform() }
 
+extra["resourcePackage"] = "ru.hollowhorizon.hollowengine.addons.narrative.generated"
 extra["langModId"] = "hollowengine-narrative"
 apply(from = rootProject.file("gradle/lang-merge.gradle"))
 
 tasks.named<ProcessResources>("processResources") {
     dependsOn("mergeLang")
     from(layout.buildDirectory.dir("generated/lang"))
+}
+
+apply(from = rootProject.file("gradle/assets-generator.gradle"))
+
+extensions.getByType<SourceSetContainer>().named("main") {
+    java.srcDir(layout.buildDirectory.dir("generated/sources/lang/kotlin"))
+    java.srcDir(layout.buildDirectory.dir("generated/sources/assets/kotlin"))
+}
+
+tasks.named("compileKotlin") {
+    dependsOn("generateLang", "generateAssets")
+}
+tasks.named("compileJava") {
+    dependsOn("generateLang", "generateAssets")
 }

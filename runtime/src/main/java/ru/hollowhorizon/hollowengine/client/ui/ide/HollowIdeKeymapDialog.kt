@@ -16,11 +16,12 @@ import ru.hollowhorizon.hollowengine.client.ui.widgets.tooltipOnHover
 import ru.hollowhorizon.hollowengine.client.utils.lang
 import ru.hollowhorizon.hollowengine.common.config.Config
 import java.io.File
+import ru.hollowhorizon.hollowengine.generated.Assets
+import ru.hollowhorizon.hollowengine.generated.Lang
 
-private const val LANG = "hollowengine.gui.keymap"
-private const val AddIcon = "hollowengine:textures/gui/icons/add.svg"
-private const val ResetIcon = "hollowengine:textures/gui/icons/undo.svg"
-private const val RemoveIcon = "hollowengine:textures/gui/icons/cross.svg"
+private const val AddIcon = Assets.Hollowengine.Textures.Gui.Icons.ADD_ID
+private const val ResetIcon = Assets.Hollowengine.Textures.Gui.Icons.UNDO_ID
+private const val RemoveIcon = Assets.Hollowengine.Textures.Gui.Icons.CROSS_ID
 private const val CaptureId = "ide-keymap-capture"
 private const val MaxHeightShare = 0.8f
 private const val DialogChromeHeight = 120f
@@ -62,10 +63,10 @@ internal fun HollowIdeKeymapDialog(visible: Boolean, onDismiss: () -> Unit) {
                 tags = listOf("ide-keymap-header"),
                 modifier = Modifier.size(100.percent, UiLength.Fit).alignItems(vertical = UiAlign.CENTER)
             ) {
-                Text("$LANG.title".lang, tags = listOf("ide-keymap-title"), modifier = Modifier.grow(1f))
-                Button("$LANG.import".lang, id = "ide-keymap-import", onClick = ::importKeymap)
-                Button("$LANG.export".lang, id = "ide-keymap-export", onClick = ::exportKeymap)
-                Button("$LANG.reset_all".lang, id = "ide-keymap-reset-all", kind = UiButtonKind.DANGER) {
+                Text(Lang.Hollowengine.Gui.Keymap.TITLE.lang, tags = listOf("ide-keymap-title"), modifier = Modifier.grow(1f))
+                Button(Lang.Hollowengine.Gui.Keymap.IMPORT.lang, id = "ide-keymap-import", onClick = ::importKeymap)
+                Button(Lang.Hollowengine.Gui.Keymap.EXPORT.lang, id = "ide-keymap-export", onClick = ::exportKeymap)
+                Button(Lang.Hollowengine.Gui.Keymap.RESET_ALL.lang, id = "ide-keymap-reset-all", kind = UiButtonKind.DANGER) {
                     HollowKeymap.resetAll()
                 }
             }
@@ -86,7 +87,7 @@ internal fun HollowIdeKeymapDialog(visible: Boolean, onDismiss: () -> Unit) {
                     }
             }
             Text(
-                "$LANG.hint".lang,
+                Lang.Hollowengine.Gui.Keymap.HINT.lang,
                 tags = listOf("ide-keymap-hint"),
                 modifier = Modifier.size(100.percent, UiLength.Fit)
             )
@@ -102,13 +103,13 @@ private fun SearchField(query: String, onChange: (String) -> Unit) {
         TextField(
             value = query,
             onChange = onChange,
-            placeholder = "$LANG.search".lang,
+            placeholder = Lang.Hollowengine.Gui.Keymap.SEARCH.lang,
             id = "ide-keymap-search",
             tags = listOf("tree-filter-input"),
             modifier = Modifier.grow(1f),
         )
         if (query.isNotEmpty()) {
-            IconButton(RemoveIcon, "$LANG.clear".lang, tags = listOf("inline", "tree-filter-close")) { onChange("") }
+            IconButton(RemoveIcon, Lang.Hollowengine.Gui.Keymap.CLEAR.lang, tags = listOf("inline", "tree-filter-close")) { onChange("") }
         }
     }
 }
@@ -134,11 +135,11 @@ private fun ActionRow(
             }
         }
         if (capture?.action == action && capture.replacing == null) CaptureChip(capture, onCaptureEnd)
-        IconButton(AddIcon, "$LANG.add".lang, id = "ide-keymap-add-${action.id}", tags = listOf("inline")) {
+        IconButton(AddIcon, Lang.Hollowengine.Gui.Keymap.ADD.lang, id = "ide-keymap-add-${action.id}", tags = listOf("inline")) {
             onCapture(KeymapCapture(action, null))
         }
         if (changed) {
-            IconButton(ResetIcon, "$LANG.reset".lang, id = "ide-keymap-reset-${action.id}", tags = listOf("inline")) {
+            IconButton(ResetIcon, Lang.Hollowengine.Gui.Keymap.RESET.lang, id = "ide-keymap-reset-${action.id}", tags = listOf("inline")) {
                 HollowKeymap.reset(action)
             }
         }
@@ -153,15 +154,15 @@ private fun ChordChip(action: HollowKeyAction, chord: HollowKeyChord, onReplace:
         tags = listOfNotNull("ide-keymap-chord", "conflict".takeIf { conflicts.isNotEmpty() }),
         modifier = Modifier.input(hoverable = true, clickable = true).cursor(UiCursorShape.HAND)
             .alignItems(vertical = UiAlign.CENTER).tooltipOnHover(
-                if (conflicts.isEmpty()) "$LANG.replace".lang
-                else "$LANG.conflict".lang(conflicts.joinToString(", ") { it.label }),
+                if (conflicts.isEmpty()) Lang.Hollowengine.Gui.Keymap.REPLACE.lang
+                else Lang.Hollowengine.Gui.Keymap.CONFLICT.lang(conflicts.joinToString(", ") { it.label }),
             ).onClick { event ->
                 if (event.button == GLFW.GLFW_MOUSE_BUTTON_LEFT) onReplace()
                 event.consume()
             },
     ) {
         Text(chord.displayText, tags = listOf("ide-keymap-chord-text"))
-        IconButton(RemoveIcon, "$LANG.remove".lang, tags = listOf("inline", "ide-keymap-chord-remove")) {
+        IconButton(RemoveIcon, Lang.Hollowengine.Gui.Keymap.REMOVE.lang, tags = listOf("inline", "ide-keymap-chord-remove")) {
             HollowKeymap.rebind(action, action.bindings - chord)
         }
     }
@@ -203,7 +204,7 @@ private fun CaptureChip(capture: KeymapCapture, onEnd: () -> Unit) {
                 if (HollowInputKind.WHEEL in action.kinds) take(HollowKeyChord.wheel(currentUiKeyModifiers()))
             },
     ) {
-        Text("$LANG.press".lang, tags = listOf("ide-keymap-chord-text"))
+        Text(Lang.Hollowengine.Gui.Keymap.PRESS.lang, tags = listOf("ide-keymap-chord-text"))
     }
 }
 
@@ -215,13 +216,13 @@ private fun HollowKeyAction.matchesQuery(query: String): Boolean {
 
 private fun exportKeymap() = Thread({
     val suggested = File(Config.CONFIG_DIR.toFile(), "hollowengine/keymap-export.json")
-    val target = NativeFileDialogs.saveJson("$LANG.export".lang, suggested) ?: return@Thread
+    val target = NativeFileDialogs.saveJson(Lang.Hollowengine.Gui.Keymap.EXPORT.lang, suggested) ?: return@Thread
     Minecraft.getInstance().execute { HollowKeymap.export(target.toPath()) }
 }, "HollowEngine keymap export").apply { isDaemon = true }.start()
 
 private fun importKeymap() = Thread({
-    val source = NativeFileDialogs.openJson("$LANG.import".lang, Config.CONFIG_DIR.toFile()) ?: return@Thread
+    val source = NativeFileDialogs.openJson(Lang.Hollowengine.Gui.Keymap.IMPORT.lang, Config.CONFIG_DIR.toFile()) ?: return@Thread
     Minecraft.getInstance().execute {
-        if (!HollowKeymap.import(source.toPath())) HollowNotifications.error("$LANG.import_failed".lang(source.name))
+        if (!HollowKeymap.import(source.toPath())) HollowNotifications.error(Lang.Hollowengine.Gui.Keymap.IMPORT_FAILED.lang(source.name))
     }
 }, "HollowEngine keymap import").apply { isDaemon = true }.start()

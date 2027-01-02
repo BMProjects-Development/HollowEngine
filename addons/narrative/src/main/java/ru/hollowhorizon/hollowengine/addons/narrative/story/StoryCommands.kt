@@ -11,6 +11,7 @@ import net.minecraft.commands.SharedSuggestionProvider
 import net.minecraft.commands.arguments.EntityArgument
 import net.minecraft.network.chat.Component
 import net.minecraft.server.level.ServerPlayer
+import ru.hollowhorizon.hollowengine.addons.narrative.generated.Lang
 import ru.hollowhorizon.hollowengine.common.scripting.source.ScriptRegistry
 import ru.hollowhorizon.hollowengine.common.utils.mcTranslate
 
@@ -79,12 +80,12 @@ internal object StoryCommands {
 
     private fun list(context: Context, runs: StoryRuns): Int {
         if (runs.keys.isEmpty()) {
-            context.source.sendSuccess({ "hollowengine.commands.story.none".mcTranslate }, false)
+            context.source.sendSuccess({ Lang.Hollowengine.Commands.Story.NONE.mcTranslate }, false)
             return 0
         }
         runs.keys.forEach { key ->
             val state = runs[key]?.state ?: return@forEach
-            context.source.sendSuccess({ "hollowengine.commands.story.entry".mcTranslate(key, state) }, false)
+            context.source.sendSuccess({ Lang.Hollowengine.Commands.Story.ENTRY.mcTranslate(key, state) }, false)
         }
         return runs.keys.size
     }
@@ -100,21 +101,21 @@ internal object StoryCommands {
             val player = runs.owner.entity as? ServerPlayer ?: context.source.player
                 ?: throw StoryException("A scene is played to a player: start it for one or as one")
             runs.launchScene(key, if (stage == null) story else "$story#$stage", listOf(player))
-            context.source.sendSuccess({ "hollowengine.commands.story.started_scene".mcTranslate(key, story) }, true)
+            context.source.sendSuccess({ Lang.Hollowengine.Commands.Story.STARTED_SCENE.mcTranslate(key, story) }, true)
             return 1
         }
         val stages = StoryInstances.stagesOf(story)
         val chosen = stage ?: stages.singleOrNull()
             ?: throw StoryException("Script '$story' has the stages ${stages.sorted()}; name one after the key")
         runs.launch(key, story, chosen)
-        context.source.sendSuccess({ "hollowengine.commands.story.started".mcTranslate(key, chosen) }, true)
+        context.source.sendSuccess({ Lang.Hollowengine.Commands.Story.STARTED.mcTranslate(key, chosen) }, true)
         return 1
     }
 
     private fun stop(context: Context, runs: StoryRuns): Int {
         val key = key(context)
         if (!runs.stop(key)) return missing(context, key)
-        context.source.sendSuccess({ "hollowengine.commands.story.stopped".mcTranslate(key) }, true)
+        context.source.sendSuccess({ Lang.Hollowengine.Commands.Story.STOPPED.mcTranslate(key) }, true)
         return 1
     }
 
@@ -124,18 +125,18 @@ internal object StoryCommands {
         val warnings = story.rewindWarnings(checkpoint)
         if (warnings.isNotEmpty()) {
             if (!force) {
-                context.source.sendFailure("hollowengine.commands.story.rewind_requires_force".mcTranslate)
+                context.source.sendFailure(Lang.Hollowengine.Commands.Story.REWIND_REQUIRES_FORCE.mcTranslate)
                 for (warning in warnings.take(80)) context.source.sendFailure(Component.literal("! " + warning.take(180)))
-                if (warnings.size > 80) context.source.sendFailure("hollowengine.commands.story.rewind_more_warnings".mcTranslate(warnings.size - 80))
+                if (warnings.size > 80) context.source.sendFailure(Lang.Hollowengine.Commands.Story.REWIND_MORE_WARNINGS.mcTranslate(warnings.size - 80))
                 return 0
             }
-            context.source.sendSuccess({ "hollowengine.commands.story.rewind_forced_warning".mcTranslate }, false)
+            context.source.sendSuccess({ Lang.Hollowengine.Commands.Story.REWIND_FORCED_WARNING.mcTranslate }, false)
             for (warning in warnings.take(80)) context.source.sendSuccess({ Component.literal("! " + warning.take(180)) }, false)
-            if (warnings.size > 80) context.source.sendSuccess({ "hollowengine.commands.story.rewind_more_warnings".mcTranslate(warnings.size - 80) }, false)
+            if (warnings.size > 80) context.source.sendSuccess({ Lang.Hollowengine.Commands.Story.REWIND_MORE_WARNINGS.mcTranslate(warnings.size - 80) }, false)
         }
         story.rewind(checkpoint)
-        val message = if (checkpoint == null) "hollowengine.commands.story.rewound_latest".mcTranslate(key)
-        else "hollowengine.commands.story.rewound".mcTranslate(key, checkpoint)
+        val message = if (checkpoint == null) Lang.Hollowengine.Commands.Story.REWOUND_LATEST.mcTranslate(key)
+        else Lang.Hollowengine.Commands.Story.REWOUND.mcTranslate(key, checkpoint)
         context.source.sendSuccess({ message }, true)
         return 1
     }
@@ -144,13 +145,13 @@ internal object StoryCommands {
         val key = key(context)
         val story = runs[key] ?: return missing(context, key)
         story.checkpoints.forEachIndexed { index, (name, run) ->
-            context.source.sendSuccess({ "hollowengine.commands.story.checkpoint".mcTranslate(index + 1, name, run) }, false)
+            context.source.sendSuccess({ Lang.Hollowengine.Commands.Story.CHECKPOINT.mcTranslate(index + 1, name, run) }, false)
         }
         return story.checkpoints.size
     }
 
     private fun missing(context: Context, key: String): Int {
-        context.source.sendFailure("hollowengine.commands.story.missing".mcTranslate(key))
+        context.source.sendFailure(Lang.Hollowengine.Commands.Story.MISSING.mcTranslate(key))
         return 0
     }
 
@@ -158,7 +159,7 @@ internal object StoryCommands {
     private fun run(context: Context, command: () -> Int): Int = try {
         command()
     } catch (failure: StoryException) {
-        context.source.sendFailure("hollowengine.commands.story.failed".mcTranslate(failure.message.orEmpty()))
+        context.source.sendFailure(Lang.Hollowengine.Commands.Story.FAILED.mcTranslate(failure.message.orEmpty()))
         0
     }
 

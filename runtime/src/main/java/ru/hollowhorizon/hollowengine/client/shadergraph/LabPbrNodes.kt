@@ -3,11 +3,12 @@ package ru.hollowhorizon.hollowengine.client.shadergraph
 import ru.hollowhorizon.hollowengine.client.shadergraph.ShaderPinType.FLOAT
 import ru.hollowhorizon.hollowengine.client.shadergraph.ShaderPinType.VEC3
 import ru.hollowhorizon.hollowengine.client.shadergraph.ShaderPinType.VEC4
+import ru.hollowhorizon.hollowengine.generated.Assets
 
 /** LabPBR 1.3, sampled in linear data space. Roughness is perceptual, like the Principled input. */
 internal val labPbr = shaderNode("hollowengine:texture/lab_pbr", ShaderNodeCategory.TEXTURE) {
     group("surface")
-    icon(graphIcon("texture"))
+    icon(Assets.Hollowengine.Textures.Gui.Icons.Graph.TEXTURE_ID)
     val normal = input("Normal Map", 0.5f, 0.5f, 1f, 1f, type = VEC4)
     val specular = input("Specular Map", 0.5f, 0.04f, 0f, 1f, type = VEC4)
     output("Normal", VEC3) {

@@ -8,6 +8,8 @@ import ru.hollowhorizon.hollowengine.client.utils.IconHelper
 import ru.hollowhorizon.hollowengine.client.utils.lang
 import ru.hollowhorizon.hollowengine.common.scripting.ide.DefinitionLocation
 import ru.hollowhorizon.hollowengine.common.scripting.ide.HoverOrigin
+import ru.hollowhorizon.hollowengine.generated.Assets
+import ru.hollowhorizon.hollowengine.generated.Lang
 
 @Composable
 internal fun HoverSourceFooter(
@@ -21,7 +23,7 @@ internal fun HoverSourceFooter(
     Column(tags = listOf("ide-hover-source"), modifier = Modifier.size(100.percent)) {
         origin.packageName?.let { name ->
             Row(tags = listOf("ide-hover-origin-row"), modifier = Modifier.size(100.percent)) {
-                Image("hollowengine:textures/gui/icons/autocomplete_package.svg", tags = listOf("ide-hover-origin-icon"))
+                Image(Assets.Hollowengine.Textures.Gui.Icons.AUTOCOMPLETE_PACKAGE_ID, tags = listOf("ide-hover-origin-icon"))
                 Text(name, tags = listOf("ide-hover-package"), modifier = Modifier.grow().textWrap(true))
             }
         }
@@ -56,14 +58,14 @@ internal fun HoverSourceFooter(
             }
             Row(tags = listOf("ide-hover-actions")) {
                 if (canOpen) IconButton(
-                    "hollowengine:textures/gui/icons/export.svg",
-                    "hollowengine.gui.keymap.action.code.definition".lang,
+                    Assets.Hollowengine.Textures.Gui.Icons.EXPORT_ID,
+                    Lang.Hollowengine.Gui.Keymap.Action.Code.DEFINITION.lang,
                     id = "ide-hover-open-source",
                     onClick = open,
                 )
                 IconButton(
-                    "hollowengine:textures/gui/icons/copy.svg",
-                    "hollowengine.gui.ide.editor.hover.copy_signature".lang,
+                    Assets.Hollowengine.Textures.Gui.Icons.COPY_ID,
+                    Lang.Hollowengine.Gui.Ide.Editor.Hover.COPY_SIGNATURE.lang,
                     id = "ide-hover-copy-signature",
                 ) { Minecraft.getInstance().keyboardHandler.clipboard = signature }
             }

@@ -7,6 +7,7 @@ import ru.hollowhorizon.hollowengine.common.models.ComponentFields
 import ru.hollowhorizon.hollowengine.common.scene.*
 import ru.hollowhorizon.hollowengine.common.utils.math.Vec3f
 import kotlin.math.abs
+import ru.hollowhorizon.hollowengine.generated.Lang
 
 internal fun Vec3f.channels() = floatArrayOf(x, y, z)
 internal fun Boolean.channel() = if (this) 1f else 0f
@@ -92,7 +93,7 @@ internal class AnimationKeyRecorder(
         val scale = tracks.propertyOf(fieldId(key, "scaleOffset")) ?: return false
         val weight = tracks.propertyOf(fieldId(key, ChildOf::weight.name)) ?: return false
         if (listOf(enabled, position, rotation, scale, weight).any(timeline::isLocked)) return false
-        val label = UndoLabel(animationKey("child_of_attach_keep_pose"))
+        val label = UndoLabel(Lang.Hollowengine.Gui.MontageEditor.CHILD_OF_ATTACH_KEEP_POSE)
         timeline.history.transaction {
             if (entry.targetAddress() != target) {
                 val updated = when (base) {
@@ -124,7 +125,7 @@ internal class AnimationKeyRecorder(
         val rotation = tracks.propertyOf(boneId(address, NodeTrackProperty.ROTATION)) ?: return false
         val scale = if (address.isScene) null else tracks.propertyOf(boneId(address, NodeTrackProperty.SCALE)) ?: return false
         if (listOfNotNull(enabled, position, rotation, scale).any(timeline::isLocked)) return false
-        timeline.edit(UndoLabel(animationKey("child_of_detach_keep_pose"))) {
+        timeline.edit(UndoLabel(Lang.Hollowengine.Gui.MontageEditor.CHILD_OF_DETACH_KEEP_POSE)) {
             transition(enabled, floatArrayOf(0f), floatArrayOf(wasEnabled.channel()))
             transition(position, offset.position.channels(), previous(address, NodeTrackProperty.POSITION).channels())
             transition(rotation, rotation.channelsFor(offset.rotationEulerDeg, timeline.currentTime),

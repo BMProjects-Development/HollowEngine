@@ -8,6 +8,7 @@ import kotlinx.serialization.descriptors.StructureKind
 import net.minecraft.locale.Language
 import net.minecraft.resources.ResourceLocation
 import net.minecraft.world.entity.Entity
+import ru.hollowhorizon.hollowengine.addons.narrative.generated.Lang
 import ru.hollowhorizon.hollowengine.addons.narrative.graph.*
 import ru.hollowhorizon.hollowengine.addons.narrative.story.StoryCategory
 import ru.hollowhorizon.hollowengine.addons.narrative.story.StoryCommand
@@ -33,10 +34,10 @@ object ComponentCommands {
     private const val COMPONENTS = "ru.hollowhorizon.hollowengine.addons.narrative.components"
     private val WORD = Regex("(?<=[a-z0-9])(?=[A-Z])")
     private const val FUNCTION = "$COMPONENTS.configureComponent"
-    private const val TITLE = "hollowengine.gui.ide.story.component.configure"
+    private const val TITLE = Lang.Hollowengine.Gui.Ide.Story.Component.CONFIGURE
     private const val READER = "read-component/"
-    private const val READ_TITLE = "hollowengine.gui.ide.story.component.read"
-    private const val HAS_TITLE = "hollowengine.gui.ide.story.component.has"
+    private const val READ_TITLE = Lang.Hollowengine.Gui.Ide.Story.Component.READ
+    private const val HAS_TITLE = Lang.Hollowengine.Gui.Ide.Story.Component.HAS
     private const val HAS = "has"
     private const val WHO = "who"
     private val GROUP =

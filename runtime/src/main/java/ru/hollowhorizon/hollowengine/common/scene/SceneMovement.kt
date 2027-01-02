@@ -22,12 +22,13 @@ import ru.hollowhorizon.hollowengine.common.entities.objects.registry.worldObjec
 import ru.hollowhorizon.hollowengine.common.utils.math.*
 import java.util.UUID
 import kotlin.math.atan2
+import ru.hollowhorizon.hollowengine.generated.Lang
 
 @Serializable
 enum class SceneCollision {
-    @EditorName("hollowengine.component.hollowengine.constraint.child_of.collision.respect")
+    @EditorName(Lang.Hollowengine.Component.Hollowengine.Constraint.ChildOf.Collision.RESPECT)
     RESPECT,
-    @EditorName("hollowengine.component.hollowengine.constraint.child_of.collision.ignore")
+    @EditorName(Lang.Hollowengine.Component.Hollowengine.Constraint.ChildOf.Collision.IGNORE)
     IGNORE,
 }
 

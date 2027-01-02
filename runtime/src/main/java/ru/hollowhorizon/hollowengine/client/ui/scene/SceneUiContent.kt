@@ -21,6 +21,7 @@ import ru.hollowhorizon.hollowengine.common.ui.UiPanelScope
 import ru.hollowhorizon.hollowengine.common.ui.scene.*
 import kotlin.math.max
 import kotlin.math.min
+import ru.hollowhorizon.hollowengine.generated.Assets
 
 @Composable
 internal fun SurfaceContent(
@@ -32,7 +33,7 @@ internal fun SurfaceContent(
     placement: HudPlacementFrame,
 ) {
     val viewport = placement.rect ?: LocalUiViewport.current
-    var outer = Modifier.style("hollowengine:ui/styles/scene-ui.hss").layer(layer).clip().opacity(placement.opacity)
+    var outer = Modifier.style(Assets.Hollowengine.Ui.Styles.SCENE_UI_ID).layer(layer).clip().opacity(placement.opacity)
     outer = if (placement.rect == null) outer.size(100.percent, 100.percent)
     else outer.size(viewport.width.px, viewport.height.px)
         .position(viewport.x.px, viewport.y.px)

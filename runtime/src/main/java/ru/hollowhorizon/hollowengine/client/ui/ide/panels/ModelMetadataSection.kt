@@ -17,6 +17,7 @@ import ru.hollowhorizon.hollowengine.common.files.writeProjectFile
 import ru.hollowhorizon.hollowengine.common.models.ModelMetadata
 import java.nio.file.Files
 import java.nio.file.Path
+import ru.hollowhorizon.hollowengine.generated.Lang
 
 /**
  * Reads and persists `<model>.hemeta/index.toml` alongside a model file and keeps
@@ -73,30 +74,30 @@ internal fun ModelMetadataSection(
     }
 
     CollapsibleSection(
-        "hollowengine.gui.model_editor.metadata".lang,
+        Lang.Hollowengine.Gui.ModelEditor.METADATA.lang,
         expanded,
         id = "model-section-metadata",
         onToggle = onToggle,
     ) {
-        ToggleRow("hollowengine.gui.model_editor.preload".lang, metadata.preload) {
+        ToggleRow(Lang.Hollowengine.Gui.ModelEditor.PRELOAD.lang, metadata.preload) {
             update(metadata.copy(preload = it))
         }
         ToggleRow(
-            "hollowengine.gui.model_editor.frustum_culling".lang,
+            Lang.Hollowengine.Gui.ModelEditor.FRUSTUM_CULLING.lang,
             metadata.frustumCulling,
-            help = "hollowengine.gui.model_editor.frustum_culling_hint".lang,
+            help = Lang.Hollowengine.Gui.ModelEditor.FRUSTUM_CULLING_HINT.lang,
         ) {
             update(metadata.copy(frustumCulling = it))
         }
 
         FieldLabel(
-            "hollowengine.gui.model_editor.animation_controller".lang,
-            "hollowengine.gui.model_editor.animation_controller_hint".lang,
+            Lang.Hollowengine.Gui.ModelEditor.ANIMATION_CONTROLLER.lang,
+            Lang.Hollowengine.Gui.ModelEditor.ANIMATION_CONTROLLER_HINT.lang,
         )
         CompositionLocalProvider(LocalInspectorAssetPath provides modelPath.takeIf(String::isNotBlank)) {
             AssetPathField(
                 value = metadata.animationController?.toString().orEmpty(),
-                label = "hollowengine.gui.model_editor.animation_controller".lang,
+                label = Lang.Hollowengine.Gui.ModelEditor.ANIMATION_CONTROLLER.lang,
                 id = "model-meta-controller",
                 candidates = { host -> host.assets(EditorAssetRegistry.extensionsOf("animator")) },
                 exists = { path ->
@@ -114,15 +115,15 @@ internal fun ModelMetadataSection(
         }
 
         FieldLabel(
-            "hollowengine.gui.model_editor.material_renames".lang,
-            "hollowengine.gui.model_editor.material_renames_hint".lang,
+            Lang.Hollowengine.Gui.ModelEditor.MATERIAL_RENAMES.lang,
+            Lang.Hollowengine.Gui.ModelEditor.MATERIAL_RENAMES_HINT.lang,
         )
         val materialNames = remember(loaded, metadata.materials) {
             (loaded?.materialNames.orEmpty() + metadata.materials.values).filter { it.isNotBlank() }
                 .distinct().sorted()
         }
         if (materialNames.isEmpty()) {
-            Text("hollowengine.gui.model_editor.no_materials".lang, tags = listOf("model-empty"))
+            Text(Lang.Hollowengine.Gui.ModelEditor.NO_MATERIALS.lang, tags = listOf("model-empty"))
         } else {
             materialNames.forEach { loadedName ->
                 key(loadedName) {
@@ -139,7 +140,7 @@ internal fun ModelMetadataSection(
                             value = draft,
                             id = "model-meta-mat-$loadedName",
                             fontSize = 9f,
-                            placeholder = "hollowengine.gui.model_editor.material_alias_placeholder".lang,
+                            placeholder = Lang.Hollowengine.Gui.ModelEditor.MATERIAL_ALIAS_PLACEHOLDER.lang,
                             tags = listOf("insp-input", "insp-inline-input"),
                             modifier = Modifier.size(0.px, 22.px).grow(1f),
                             onChange = { typed ->

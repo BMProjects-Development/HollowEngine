@@ -26,8 +26,9 @@ import ru.hollowhorizon.hollowengine.common.sounds.MediaSource
 import ru.hollowhorizon.hollowengine.common.textures.TextureContext
 import ru.hollowhorizon.hollowengine.common.textures.TextureProvider
 import ru.hollowhorizon.hollowengine.common.utils.isPhysicalClient
+import ru.hollowhorizon.hollowengine.generated.Assets
+import ru.hollowhorizon.hollowengine.generated.Lang
 
-private const val LANG = "hollowengine.gui.video_player"
 
 /** A replicated playback command. An absent game tick means paused. */
 @Serializable
@@ -47,20 +48,20 @@ data class VideoPlayhead(
 @AllowMultiple
 @Syncable
 @SerialName("hollowengine:video_player")
-@EditorName("$LANG.title")
-@EditorCategory("hollowengine.gui.component_categories.effects")
-@EditorIcon("hollowengine:textures/gui/icons/film.svg")
+@EditorName(Lang.Hollowengine.Gui.VideoPlayer.TITLE)
+@EditorCategory(Lang.Hollowengine.Gui.ComponentCategories.EFFECTS)
+@EditorIcon(Assets.Hollowengine.Textures.Gui.Icons.FILM_ID)
 class VideoPlayerComponent(
-    @EditorName("$LANG.source")
+    @EditorName(Lang.Hollowengine.Gui.VideoPlayer.SOURCE)
     @EditorAsset(".mp4", ".webm", ".mkv", ".mov", ".avi")
     @EditorNotAnimated
     var source: String = "",
-    @EditorName("$LANG.auto_play") @EditorNotAnimated var autoPlay: Boolean = true,
-    @EditorName("$LANG.loop") @EditorNotAnimated var loop: Boolean = false,
-    @EditorName("$LANG.volume") @EditorRange(min = 0.0, max = 1.0, slider = true) var volume: Float = 1f,
-    @EditorName("$LANG.speed") @EditorNotAnimated @EditorRange(min = 0.5, max = 2.0) var speed: Float = 1f,
-    @EditorName("$LANG.spatial") @EditorNotAnimated var spatialAudio: Boolean = false,
-    @EditorName("$LANG.range") @EditorRange(min = 0.0) var audioRange: Float = 16f,
+    @EditorName(Lang.Hollowengine.Gui.VideoPlayer.AUTO_PLAY) @EditorNotAnimated var autoPlay: Boolean = true,
+    @EditorName(Lang.Hollowengine.Gui.VideoPlayer.LOOP) @EditorNotAnimated var loop: Boolean = false,
+    @EditorName(Lang.Hollowengine.Gui.VideoPlayer.VOLUME) @EditorRange(min = 0.0, max = 1.0, slider = true) var volume: Float = 1f,
+    @EditorName(Lang.Hollowengine.Gui.VideoPlayer.SPEED) @EditorNotAnimated @EditorRange(min = 0.5, max = 2.0) var speed: Float = 1f,
+    @EditorName(Lang.Hollowengine.Gui.VideoPlayer.SPATIAL) @EditorNotAnimated var spatialAudio: Boolean = false,
+    @EditorName(Lang.Hollowengine.Gui.VideoPlayer.RANGE) @EditorRange(min = 0.0) var audioRange: Float = 16f,
 ) : Component(), TextureProvider, SharedTemplateComponent {
     @Transient
     @Syncable

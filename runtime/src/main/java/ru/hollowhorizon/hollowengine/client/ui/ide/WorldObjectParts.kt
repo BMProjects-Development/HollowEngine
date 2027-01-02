@@ -27,18 +27,20 @@ import ru.hollowhorizon.hollowengine.common.scene.SceneObject
 import ru.hollowhorizon.hollowengine.common.scene.SceneWorldSpace
 import ru.hollowhorizon.hollowengine.common.scene.hasComponentType
 import java.util.*
+import ru.hollowhorizon.hollowengine.generated.Assets
+import ru.hollowhorizon.hollowengine.generated.Lang
 
 internal object PartIcons {
-    const val MODEL = "hollowengine:textures/gui/icons/files/model.svg"
-    const val BONE = "hollowengine:textures/gui/icons/rig/node.svg"
-    const val NODE = "hollowengine:textures/gui/icons/rig/node.svg"
-    const val MESH = "hollowengine:textures/gui/icons/box.svg"
-    const val EFFECT = "hollowengine:textures/gui/icons/files/effect.svg"
-    const val ATTACHMENT = "hollowengine:textures/gui/icons/link.svg"
-    const val ADD = "hollowengine:textures/gui/icons/add.svg"
-    const val REMOVE = "hollowengine:textures/gui/icons/remove.svg"
-    const val VISIBLE = "hollowengine:textures/gui/icons/visible.svg"
-    const val INVISIBLE = "hollowengine:textures/gui/icons/invisible.svg"
+    const val MODEL = Assets.Hollowengine.Textures.Gui.Icons.Files.MODEL_ID
+    const val BONE = Assets.Hollowengine.Textures.Gui.Icons.Rig.NODE_ID
+    const val NODE = Assets.Hollowengine.Textures.Gui.Icons.Rig.NODE_ID
+    const val MESH = Assets.Hollowengine.Textures.Gui.Icons.BOX_ID
+    const val EFFECT = Assets.Hollowengine.Textures.Gui.Icons.Files.EFFECT_ID
+    const val ATTACHMENT = Assets.Hollowengine.Textures.Gui.Icons.LINK_ID
+    const val ADD = Assets.Hollowengine.Textures.Gui.Icons.ADD_ID
+    const val REMOVE = Assets.Hollowengine.Textures.Gui.Icons.REMOVE_ID
+    const val VISIBLE = Assets.Hollowengine.Textures.Gui.Icons.VISIBLE_ID
+    const val INVISIBLE = Assets.Hollowengine.Textures.Gui.Icons.INVISIBLE_ID
 }
 
 /** Identifies a selected [SceneObject] node or attached component inside a world object scene. */
@@ -201,7 +203,7 @@ internal object WorldObjectParts {
             if (owner.component(componentId) == null) return emptyList()
             return listOf(
                 UiDropdownItem(
-                    "hollowengine.gui.rig_editor.remove_attachment".lang,
+                    Lang.Hollowengine.Gui.RigEditor.REMOVE_ATTACHMENT.lang,
                     mark = UiMenuParts.icon(PartIcons.REMOVE),
                 ) {
                     if (WorldSceneComponentEditor.remove(selection) && selected == selection) clear()

@@ -7,6 +7,7 @@ import kotlinx.serialization.Transient
 import kotlinx.serialization.json.Json
 import ru.hollowhorizon.hollowengine.common.models.MaterialState
 import ru.hollowhorizon.hollowengine.common.models.Mesh
+import ru.hollowhorizon.hollowengine.generated.Assets
 
 /** What a graph shades, which decides its output node and the engine [inputs] it can read. */
 @Serializable
@@ -80,8 +81,8 @@ data class ShaderGraphPreview(
 ) {
     companion object {
         const val DEFAULT_TEXTURE = Mesh.WHITE_TEXTURE
-        const val DEFAULT_SCENE = "hollowengine:textures/gui/preview/sampler_preview.png"
-        const val DEFAULT_SCENE_DEPTH = "hollowengine:textures/gui/preview/depth_preview.png"
+        const val DEFAULT_SCENE = Assets.Hollowengine.Textures.Gui.Preview.SAMPLER_PREVIEW_ID
+        const val DEFAULT_SCENE_DEPTH = Assets.Hollowengine.Textures.Gui.Preview.DEPTH_PREVIEW_ID
 
         const val SCREEN_ASPECT = 0.8f
     }

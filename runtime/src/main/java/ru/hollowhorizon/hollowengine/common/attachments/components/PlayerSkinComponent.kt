@@ -12,6 +12,8 @@ import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorAsset
 import ru.hollowhorizon.hollowengine.common.scene.Component
 import ru.hollowhorizon.hollowengine.common.scene.RequiresExtension
 import ru.hollowhorizon.hollowengine.common.scene.RootOnly
+import ru.hollowhorizon.hollowengine.generated.Assets
+import ru.hollowhorizon.hollowengine.generated.Lang
 
 /** Arm shape of a vanilla player model: three pixels wide, or four. */
 @Serializable
@@ -26,8 +28,8 @@ enum class PlayerArms { WIDE, SLIM }
 @RequiresExtension(Player::class)
 @Syncable
 @SerialName("hollowengine:player_skin")
-@EditorCategory("hollowengine.gui.component_categories.entities")
-@EditorIcon("hollowengine:textures/gui/icons/players.svg")
+@EditorCategory(Lang.Hollowengine.Gui.ComponentCategories.ENTITIES)
+@EditorIcon(Assets.Hollowengine.Textures.Gui.Icons.PLAYERS_ID)
 class PlayerSkinComponent(
     @EditorAsset("png")
     @Persistent var skin: String = "",

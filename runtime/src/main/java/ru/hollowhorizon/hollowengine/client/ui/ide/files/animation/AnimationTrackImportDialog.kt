@@ -23,6 +23,7 @@ import ru.hollowhorizon.hollowengine.common.animation.NodeTrackProperty
 import ru.hollowhorizon.hollowengine.common.files.CompanionMeta
 import ru.hollowhorizon.hollowengine.common.files.DirectoryManager.fromReadablePath
 import ru.hollowhorizon.hollowengine.common.files.DirectoryManager.toReadablePath
+import ru.hollowhorizon.hollowengine.generated.Lang
 
 private enum class ImportSourceKind { MODEL_CLIP, ANIM_FILE }
 
@@ -182,7 +183,7 @@ internal fun AnimationTrackImportDialog(
                     if (extractMotion) {
                         session.extraction.motion.open(plan)
                     } else {
-                        document.edit(label = UndoLabel(animationKey("import_tracks"))) { plan.result }
+                        document.edit(label = UndoLabel(Lang.Hollowengine.Gui.MontageEditor.IMPORT_TRACKS)) { plan.result }
                         session.timeline.clearSelection()
                         session.sync(model)
                     }

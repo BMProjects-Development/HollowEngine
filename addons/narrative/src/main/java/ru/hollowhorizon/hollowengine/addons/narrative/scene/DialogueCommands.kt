@@ -5,6 +5,7 @@ import com.mojang.brigadier.context.CommandContext
 import com.mojang.brigadier.tree.CommandNode
 import net.minecraft.commands.CommandSourceStack
 import net.minecraft.commands.Commands
+import ru.hollowhorizon.hollowengine.addons.narrative.generated.Lang
 import ru.hollowhorizon.hollowengine.addons.narrative.poll.Polls
 import ru.hollowhorizon.hollowengine.addons.narrative.speech.Reading
 import ru.hollowhorizon.hollowengine.common.utils.mcTranslate
@@ -27,7 +28,7 @@ internal object DialogueCommands {
 
     private fun advance(context: CommandContext<CommandSourceStack>): Int {
         if (Reading.advance(context.source.playerOrException)) return 1
-        context.source.sendFailure("hollowengine.commands.dialogue_not_in_dialogue".mcTranslate)
+        context.source.sendFailure(Lang.Hollowengine.Commands.DIALOGUE_NOT_IN_DIALOGUE.mcTranslate)
         return 0
     }
 
@@ -35,7 +36,7 @@ internal object DialogueCommands {
         val player = context.source.playerOrException
         val option = IntegerArgumentType.getInteger(context, "option")
         if (Polls.of(player)?.vote(player, option) == true) return 1
-        context.source.sendFailure("hollowengine.commands.dialogue_no_such_option".mcTranslate(option))
+        context.source.sendFailure(Lang.Hollowengine.Commands.DIALOGUE_NO_SUCH_OPTION.mcTranslate(option))
         return 0
     }
 }

@@ -19,6 +19,7 @@ import ru.hollowhorizon.hollowengine.common.scene.ComponentConfig
 import ru.hollowhorizon.hollowengine.common.scene.sceneModels
 import ru.hollowhorizon.hollowengine.common.utils.rl
 import java.util.*
+import ru.hollowhorizon.hollowengine.generated.Lang
 
 /**
  * The extras the engine's own components bring to the editor.
@@ -107,6 +108,6 @@ internal object EntityEditorComponentLang {
     val editAnimator: String get() = ComponentLabels.translate(ROOT + "edit_animator")
     val noAnimator: String get() = ComponentLabels.translate(ROOT + "no_animator")
     val playAnimation: String get() = ComponentLabels.translate(ROOT + "play_animation")
-    val fitBody: String get() = ComponentLabels.translate("hollowengine.component.hollowengine.entity.body.fit")
-    val fitBodyHint: String get() = ComponentLabels.translate("hollowengine.component.hollowengine.entity.body.fit.hint")
+    val fitBody: String get() = ComponentLabels.translate(Lang.Hollowengine.Component.Hollowengine.Entity.Body.FIT)
+    val fitBodyHint: String get() = ComponentLabels.translate(Lang.Hollowengine.Component.Hollowengine.Entity.Body.Fit.HINT)
 }

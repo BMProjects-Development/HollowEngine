@@ -3,6 +3,8 @@ package ru.hollowhorizon.hollowengine.client.ui.graph
 import ru.hollowhorizon.hollowengine.client.ui.widgets.UiDropdownItem
 import ru.hollowhorizon.hollowengine.client.ui.widgets.UiMenuParts
 import ru.hollowhorizon.hollowengine.client.utils.lang
+import ru.hollowhorizon.hollowengine.generated.Assets
+import ru.hollowhorizon.hollowengine.generated.Lang
 
 /**
  * How graphs behave, for the menu of an empty spot of any graph: snapping to the grid. It is one of
@@ -10,7 +12,7 @@ import ru.hollowhorizon.hollowengine.client.utils.lang
  */
 fun graphViewItems(): List<UiDropdownItem> = listOf(
     UiDropdownItem(
-        text("snap_to_grid"),
+        Lang.Hollowengine.Gui.Graph.SNAP_TO_GRID.lang,
         mark = UiMenuParts.check(GraphPreferences.snapToGrid),
         separatorBefore = true,
     ) { GraphPreferences.snapToGrid = !GraphPreferences.snapToGrid },
@@ -27,7 +29,7 @@ fun graphArrangeItem(
 ): UiDropdownItem? {
     if (count < 2) return null
     return UiDropdownItem(
-        text("arrange"),
+        Lang.Hollowengine.Gui.Graph.ARRANGE.lang,
         mark = UiMenuParts.icon(ArrangeIcon),
         children = GraphAlignment.entries.map { alignment ->
             UiDropdownItem(
@@ -35,12 +37,12 @@ fun graphArrangeItem(
                 separatorBefore = alignment == GraphAlignment.TOP,
             ) { onAlign(alignment) }
         } + listOf(
-            UiDropdownItem(text("distribute.horizontal"), enabled = count > 2, separatorBefore = true) { onDistribute(true) },
-            UiDropdownItem(text("distribute.vertical"), enabled = count > 2) { onDistribute(false) },
+            UiDropdownItem(Lang.Hollowengine.Gui.Graph.Distribute.HORIZONTAL.lang, enabled = count > 2, separatorBefore = true) { onDistribute(true) },
+            UiDropdownItem(Lang.Hollowengine.Gui.Graph.Distribute.VERTICAL.lang, enabled = count > 2) { onDistribute(false) },
         ),
     )
 }
 
 private fun text(name: String): String = "hollowengine.gui.graph.$name".lang
 
-private const val ArrangeIcon = "hollowengine:textures/gui/icons/actions/align.svg"
+private const val ArrangeIcon = Assets.Hollowengine.Textures.Gui.Icons.Actions.ALIGN_ID

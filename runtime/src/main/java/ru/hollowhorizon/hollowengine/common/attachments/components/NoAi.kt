@@ -11,14 +11,16 @@ import ru.hollowhorizon.hollowengine.common.scene.Component
 import ru.hollowhorizon.hollowengine.common.scene.RequiresExtension
 import ru.hollowhorizon.hollowengine.common.scene.RootOnly
 import ru.hollowhorizon.hollowengine.common.scene.extensionOrNull
+import ru.hollowhorizon.hollowengine.generated.Assets
+import ru.hollowhorizon.hollowengine.generated.Lang
 
 @Registerable
 @RootOnly
 @Persistent
 @RequiresExtension(Entity::class)
 @SerialName("hollowengine:no_ai")
-@EditorCategory("hollowengine.gui.component_categories.entities")
-@EditorIcon("hollowengine:textures/gui/icons/logic.svg")
+@EditorCategory(Lang.Hollowengine.Gui.ComponentCategories.ENTITIES)
+@EditorIcon(Assets.Hollowengine.Textures.Gui.Icons.LOGIC_ID)
 class NoAi : Component() {
     override fun onEnable() = applyToMob(true)
 

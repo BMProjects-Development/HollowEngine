@@ -6,17 +6,19 @@ import ru.hollowhorizon.hollowengine.client.ui.entity.ComponentEditors
 import ru.hollowhorizon.hollowengine.client.ui.inspector.*
 import ru.hollowhorizon.hollowengine.client.ui.style.*
 import ru.hollowhorizon.hollowengine.client.ui.widgets.*
+import ru.hollowhorizon.hollowengine.client.utils.lang
 import ru.hollowhorizon.hollowengine.common.scene.*
 import ru.hollowhorizon.hollowengine.common.ui.scene.*
+import ru.hollowhorizon.hollowengine.generated.Lang
 
 internal fun ComponentEditors.registerAnchorEditors() {
     register(UiAnchor::class) {
         val ui = state.ui
         val target = current.refAddress("target")
-        if (target != null && node.resolveAddress(target) == null) surfaceHint(surfaceText("missing_target"))
+        if (target != null && node.resolveAddress(target) == null) surfaceHint(Lang.Hollowengine.Gui.SceneUi.MISSING_TARGET.lang)
         Fields(exclude = setOf("targetPoint", "selfPoint"))
         KeepPosition(state)
-        Button(surfaceText("pick"), "pick-$id", active = ui.targeting) {
+        Button(Lang.Hollowengine.Gui.SceneUi.PICK.lang, "pick-$id", active = ui.targeting) {
             val source = UiHierarchy.surfaceOf(node) ?: state.root
             ui.switch(SurfaceMode.UI, source.address)
             ui.targeting = !ui.targeting
@@ -45,7 +47,7 @@ internal fun ComponentEditors.registerAnchorEditors() {
 @Composable
 private fun KeepPosition(state: SceneEditorState) {
     val ui = state.ui
-    if (ui.mode == SurfaceMode.UI) ToggleRow(surfaceText("keep"), ui.keep) { ui.keep = it }
+    if (ui.mode == SurfaceMode.UI) ToggleRow(Lang.Hollowengine.Gui.SceneUi.KEEP.lang, ui.keep) { ui.keep = it }
 }
 
 @Composable

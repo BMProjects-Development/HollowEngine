@@ -15,32 +15,34 @@ import ru.hollowhorizon.hollowengine.common.attachments.editor.EditorRange
 import ru.hollowhorizon.hollowengine.common.scene.Component
 import ru.hollowhorizon.hollowengine.common.scene.RequiresExtension
 import ru.hollowhorizon.hollowengine.common.scene.RootOnly
+import ru.hollowhorizon.hollowengine.generated.Assets
+import ru.hollowhorizon.hollowengine.generated.Lang
 
-private const val LANG = "hollowengine.component.hollowengine.entity.body"
+private const val LANG = Lang.Hollowengine.Component.Hollowengine.Entity.BODY
 
 /** What an entity's own box does to the entities it meets. */
 @Serializable
 enum class BodyMode {
     /** Nothing: they pass through each other. */
-    @EditorName("$LANG.mode.empty")
+    @EditorName(Lang.Hollowengine.Component.Hollowengine.Entity.Body.Mode.EMPTY)
     EMPTY,
 
     /** They shove each other apart, the way mobs do. */
-    @EditorName("$LANG.mode.pushing")
+    @EditorName(Lang.Hollowengine.Component.Hollowengine.Entity.Body.Mode.PUSHING)
     PUSHING,
 
     /** It stops them and can be stood on, like a boat. */
-    @EditorName("$LANG.mode.blocking")
+    @EditorName(Lang.Hollowengine.Component.Hollowengine.Entity.Body.Mode.BLOCKING)
     BLOCKING,
 }
 
 @Serializable
 enum class BodyRotation {
-    @EditorName("$LANG.rotation.default")
+    @EditorName(Lang.Hollowengine.Component.Hollowengine.Entity.Body.Rotation.DEFAULT)
     DEFAULT,
-    @EditorName("$LANG.rotation.yaw")
+    @EditorName(Lang.Hollowengine.Component.Hollowengine.Entity.Body.Rotation.YAW)
     YAW,
-    @EditorName("$LANG.rotation.locked")
+    @EditorName(Lang.Hollowengine.Component.Hollowengine.Entity.Body.Rotation.LOCKED)
     LOCKED,
 }
 
@@ -49,17 +51,17 @@ enum class BodyRotation {
 @RequiresExtension(Entity::class)
 @Syncable
 @SerialName("hollowengine:entity/body")
-@EditorCategory("hollowengine.gui.component_categories.entities")
-@EditorIcon("hollowengine:textures/gui/icons/general.svg")
+@EditorCategory(Lang.Hollowengine.Gui.ComponentCategories.ENTITIES)
+@EditorIcon(Assets.Hollowengine.Textures.Gui.Icons.GENERAL_ID)
 class BodyComponent(
-    @EditorDescription("$LANG.mode.hint")
+    @EditorDescription(Lang.Hollowengine.Component.Hollowengine.Entity.Body.Mode.HINT)
     var mode: BodyMode = BodyMode.PUSHING,
-    @EditorDescription("$LANG.pushable.hint")
+    @EditorDescription(Lang.Hollowengine.Component.Hollowengine.Entity.Body.Pushable.HINT)
     var pushable: Boolean = true,
-    @EditorDescription("$LANG.width.hint")
+    @EditorDescription(Lang.Hollowengine.Component.Hollowengine.Entity.Body.Width.HINT)
     @EditorRange(min = 0.0)
     var width: Float = 0f,
-    @EditorDescription("$LANG.height.hint")
+    @EditorDescription(Lang.Hollowengine.Component.Hollowengine.Entity.Body.Height.HINT)
     @EditorRange(min = 0.0)
     var height: Float = 0f,
     var rotation: BodyRotation = BodyRotation.DEFAULT,

@@ -4,6 +4,7 @@ import androidx.compose.runtime.Composable
 import org.lwjgl.glfw.GLFW
 import ru.hollowhorizon.hollowengine.client.ui.*
 import ru.hollowhorizon.hollowengine.common.utils.Color
+import ru.hollowhorizon.hollowengine.generated.Assets
 
 /** The colors a group can be, by the name a graph file keeps; the first one is the default. */
 object GraphGroupColors {
@@ -87,4 +88,4 @@ const val GROUP_HEADER = 26f
 const val GROUP_PADDING = 16f
 
 private const val HEAD_TINT = 0.35f
-private const val GroupArrowIcon = "hollowengine:textures/gui/icons/graph/arrow.svg"
+private const val GroupArrowIcon = Assets.Hollowengine.Textures.Gui.Icons.Graph.ARROW_ID
